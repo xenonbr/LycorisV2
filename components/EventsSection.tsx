@@ -15,9 +15,15 @@ import {
   AlertCircle,
   X,
   Radio,
+  Lock,
+  PauseCircle,
 } from 'lucide-react';
 import { VRChatEvent, EventRegistration } from '@/lib/types';
-import { formatDurationLabel, getEventWindowStatus } from '@/lib/eventStatus';
+import {
+  formatDurationLabel,
+  getEventRegistrationState,
+  getEventWindowStatus,
+} from '@/lib/eventStatus';
 
 function formatEventDatePtBr(dateStr: string): string {
   const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(dateStr || '').trim());
@@ -71,9 +77,15 @@ export default function EventsSection() {
   };
 
   const openRegistration = (ev: VRChatEvent) => {
+    const regState = getEventRegistrationState(ev, nowMs);
+    const alreadyIn = Boolean(myRegistrations[ev.id]);
+    // Se encerrado, bloqueia totalmente; se pausado/prazo encerrado, bloqueia novas entradas (mas quem já se inscreveu ainda pode consultar/cancelar)
+    if (!regState.open && (!alreadyIn || regState.reason === 'ended')) {
+      return;
+    }
     setRegEvent(ev);
     setRegError('');
-    if (myRegistrations[ev.id]) {
+    if (alreadyIn) {
       setRegStatus('already');
     } else {
       setRegStatus('idle');
@@ -259,6 +271,7 @@ export default function EventsSection() {
             const isExternal = Boolean(event.is_external);
             const isAlreadyInEvent = Boolean(myRegistrations[event.id]);
             const win = getEventWindowStatus(event, nowMs);
+            const regState = getEventRegistrationState(event, nowMs);
             const isLive = win.status === 'live';
             const isUpcoming = win.status === 'upcoming';
             const isEnded = win.status === 'ended';
@@ -357,6 +370,18 @@ export default function EventsSection() {
                         <span>Inscrito</span>
                       </span>
                     )}
+                    {!isEnded && regState.reason === 'paused' && (
+                      <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-semibold bg-amber-950/85 border border-amber-500/60 text-amber-300 backdrop-blur-sm">
+                        <PauseCircle className="w-3 h-3" />
+                        <span>Inscrições Pausadas</span>
+                      </span>
+                    )}
+                    {!isEnded && regState.reason === 'deadline_passed' && (
+                      <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-semibold bg-red-950/85 border border-red-700/70 text-red-300 backdrop-blur-sm">
+                        <Lock className="w-3 h-3" />
+                        <span>Inscrições Encerradas</span>
+                      </span>
+                    )}
                   </div>
 
                   <h3
@@ -390,22 +415,68 @@ export default function EventsSection() {
                 </div>
 
                 <div className="relative z-10 pt-6 mt-6 border-t border-zinc-800/80 space-y-3">
-                  <button
-                    onClick={() => openRegistration(event)}
-                    className="w-full inline-flex items-center justify-center gap-2 py-2.5 px-4 rounded-xl bg-gradient-to-r from-lycoris-700 to-lycoris-600 hover:from-lycoris-600 hover:to-lycoris-500 text-white text-xs font-semibold shadow-lycoris-glow transition-all"
-                  >
-                    {isAlreadyInEvent ? (
-                      <>
-                        <UserCheck className="w-4 h-4" />
-                        <span>Quero Participar</span>
-                      </>
-                    ) : (
-                      <>
-                        <UserPlus className="w-4 h-4" />
-                        <span>Quero Participar</span>
-                      </>
-                    )}
-                  </button>
+                  {regState.open ? (
+                    <div className="space-y-1.5">
+                      <button
+                        onClick={() => openRegistration(event)}
+                        className="w-full inline-flex items-center justify-center gap-2 py-2.5 px-4 rounded-xl bg-gradient-to-r from-lycoris-700 to-lycoris-600 hover:from-lycoris-600 hover:to-lycoris-500 text-white text-xs font-semibold shadow-lycoris-glow transition-all"
+                      >
+                        {isAlreadyInEvent ? (
+                          <>
+                            <UserCheck className="w-4 h-4" />
+                            <span>Quero Participar</span>
+                          </>
+                        ) : (
+                          <>
+                            <UserPlus className="w-4 h-4" />
+                            <span>Quero Participar</span>
+                          </>
+                        )}
+                      </button>
+                      {regState.closesAtFormatted && (
+                        <p className="text-[11px] text-zinc-400 text-center flex items-center justify-center gap-1">
+                          <Clock className="w-3 h-3 text-gothic-gold" />
+                          <span>Inscrições até {regState.closesAtFormatted}</span>
+                        </p>
+                      )}
+                    </div>
+                  ) : isAlreadyInEvent && regState.reason !== 'ended' ? (
+                    <button
+                      onClick={() => openRegistration(event)}
+                      className="w-full inline-flex items-center justify-center gap-2 py-2.5 px-4 rounded-xl bg-emerald-950/60 hover:bg-emerald-900/70 border border-emerald-600/50 text-emerald-200 text-xs font-semibold transition-all"
+                    >
+                      <UserCheck className="w-4 h-4 text-emerald-400" />
+                      <span>
+                        Inscrito ({regState.reason === 'paused' ? 'Inscrições Pausadas' : 'Prazo Encerrado'})
+                      </span>
+                    </button>
+                  ) : (
+                    <button
+                      type="button"
+                      disabled
+                      className={`w-full inline-flex items-center justify-center gap-2 py-2.5 px-4 rounded-xl border text-xs font-semibold cursor-not-allowed ${
+                        regState.reason === 'paused'
+                          ? 'bg-amber-950/40 border-amber-700/50 text-amber-300/90'
+                          : 'bg-zinc-900/80 border-zinc-800 text-zinc-500'
+                      }`}
+                    >
+                      {regState.reason === 'paused' ? (
+                        <>
+                          <PauseCircle className="w-4 h-4" />
+                          <span>Inscrições Pausadas</span>
+                        </>
+                      ) : (
+                        <>
+                          <Lock className="w-4 h-4" />
+                          <span>
+                            {regState.reason === 'ended'
+                              ? 'Evento Encerrado — Inscrições Fechadas'
+                              : 'Inscrições Encerradas'}
+                          </span>
+                        </>
+                      )}
+                    </button>
+                  )}
                   <div className="flex items-center justify-between gap-3">
                     {event.world_url ? (
                       <>

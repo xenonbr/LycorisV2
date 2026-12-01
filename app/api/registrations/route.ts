@@ -11,6 +11,7 @@ import {
   parseCookieHeader,
 } from '@/lib/auth';
 import { getEventsExtras } from '@/lib/eventOwnership';
+import { getEventRegistrationState } from '@/lib/eventStatus';
 
 export const dynamic = 'force-dynamic';
 
@@ -179,6 +180,34 @@ export async function POST(request: Request) {
       return NextResponse.json(
         { error: 'Nome e usuário são obrigatórios.' },
         { status: 400 }
+      );
+    }
+
+    // 0. Bloqueia inscrições se o evento já encerrou, estiver pausado ou tiver atingido a data/hora limite
+    const extras = await getEventsExtras();
+    const meta = extras[event_id] || {};
+    let targetEventRow: any = null;
+    if (isSupabaseConfigured && supabaseAdmin) {
+      const { data: evRow } = await supabaseAdmin
+        .from('events')
+        .select('id, date, time')
+        .eq('id', event_id)
+        .maybeSingle();
+      targetEventRow = evRow;
+    }
+
+    const regState = getEventRegistrationState({
+      date: targetEventRow?.date,
+      time: targetEventRow?.time,
+      duration_minutes: meta.duration_minutes,
+      registrations_paused: meta.registrations_paused,
+      registration_closes_at: meta.registration_closes_at,
+    });
+
+    if (!regState.open) {
+      return NextResponse.json(
+        { error: regState.message, closedReason: regState.reason },
+        { status: 403 }
       );
     }
 

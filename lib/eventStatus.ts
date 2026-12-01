@@ -97,3 +97,91 @@ export function getEventWindowStatus(
     endTimeLabel,
   };
 }
+
+// Normaliza string de fechamento automático para "YYYY-MM-DDTHH:MM" (horário de Brasília BRT)
+export function sanitizeRegistrationClosesAt(raw: unknown): string | null {
+  const trimmed = String(raw || '').trim();
+  if (!trimmed) return null;
+  const m = /^(\d{4})-(\d{2})-(\d{2})[T ](\d{2}):(\d{2})/.exec(trimmed);
+  if (!m) return null;
+  const y = Number(m[1]);
+  const mo = Number(m[2]);
+  const d = Number(m[3]);
+  const hh = Number(m[4]);
+  const mm = Number(m[5]);
+  if (y < 2024 || y > 2035 || mo < 1 || mo > 12 || d < 1 || d > 31 || hh > 23 || mm > 59) {
+    return null;
+  }
+  const dt = new Date(Date.UTC(y, mo - 1, d));
+  if (dt.getUTCFullYear() !== y || dt.getUTCMonth() !== mo - 1 || dt.getUTCDate() !== d) {
+    return null;
+  }
+  return `${m[1]}-${m[2]}-${m[3]}T${m[4]}:${m[5]}`;
+}
+
+export function formatClosesAtShort(closesAt?: string | null): string {
+  const clean = sanitizeRegistrationClosesAt(closesAt);
+  if (!clean) return '';
+  const [, mo, d, hh, mm] = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})$/.exec(clean) || [];
+  if (!mo) return '';
+  return `${d}/${mo} às ${hh}:${mm} BRT`;
+}
+
+export type EventRegistrationBlockReason = 'open' | 'ended' | 'paused' | 'deadline_passed';
+
+export function getEventRegistrationState(
+  ev: {
+    date?: string;
+    time?: string;
+    duration_minutes?: number;
+    registrations_paused?: boolean;
+    registration_closes_at?: string | null;
+  },
+  nowMs: number = Date.now()
+): {
+  open: boolean;
+  reason: EventRegistrationBlockReason;
+  message: string;
+  closesAtFormatted: string;
+} {
+  const win = getEventWindowStatus(ev, nowMs);
+  const cleanClosesAt = sanitizeRegistrationClosesAt(ev.registration_closes_at);
+  const closesAtFormatted = formatClosesAtShort(cleanClosesAt);
+
+  if (win.status === 'ended') {
+    return {
+      open: false,
+      reason: 'ended',
+      message: 'Este evento já foi encerrado e não aceita novas inscrições.',
+      closesAtFormatted,
+    };
+  }
+
+  if (ev.registrations_paused) {
+    return {
+      open: false,
+      reason: 'paused',
+      message: 'As inscrições para este evento estão pausadas no momento.',
+      closesAtFormatted,
+    };
+  }
+
+  if (cleanClosesAt) {
+    const closesMs = Date.parse(`${cleanClosesAt}:00-03:00`);
+    if (!Number.isNaN(closesMs) && nowMs >= closesMs) {
+      return {
+        open: false,
+        reason: 'deadline_passed',
+        message: 'O prazo de inscrições para este evento foi encerrado.',
+        closesAtFormatted,
+      };
+    }
+  }
+
+  return {
+    open: true,
+    reason: 'open',
+    message: 'Inscrições abertas',
+    closesAtFormatted,
+  };
+}

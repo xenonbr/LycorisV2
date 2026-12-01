@@ -3,7 +3,7 @@ import { supabase, supabaseAdmin, isSupabaseConfigured } from '@/lib/supabase';
 import { resolveAdminSession, forbiddenMaster } from '@/lib/auth';
 import { INITIAL_EVENTS } from '@/lib/mockData';
 import { EventExtraMeta, getEventsExtras, saveEventsExtras } from '@/lib/eventOwnership';
-import { sanitizeDurationMinutes } from '@/lib/eventStatus';
+import { sanitizeDurationMinutes, sanitizeRegistrationClosesAt } from '@/lib/eventStatus';
 
 export const dynamic = 'force-dynamic';
 
@@ -110,6 +110,10 @@ function enrichEvent(ev: any, extras: Record<string, EventExtraMeta>) {
     is_external: Boolean(meta.is_external ?? ev.is_external),
     external_platform: meta.external_platform || ev.external_platform || '',
     duration_minutes: sanitizeDurationMinutes(meta.duration_minutes ?? ev.duration_minutes),
+    registrations_paused: Boolean(meta.registrations_paused ?? ev.registrations_paused),
+    registration_closes_at: sanitizeRegistrationClosesAt(
+      meta.registration_closes_at ?? ev.registration_closes_at
+    ),
     created_by_id: meta.created_by_id || '',
     created_by_label: meta.created_by_label || 'Administrador Principal',
   };
@@ -146,6 +150,8 @@ export async function POST(request: Request) {
     const is_external = Boolean(body.is_external);
     const external_platform = String(body.external_platform || '').trim();
     const duration_minutes = sanitizeDurationMinutes(body.duration_minutes);
+    const registrations_paused = Boolean(body.registrations_paused);
+    const registration_closes_at = sanitizeRegistrationClosesAt(body.registration_closes_at);
 
     if (!title || !description || !vrchat_world) {
       return NextResponse.json(
@@ -204,6 +210,8 @@ export async function POST(request: Request) {
         is_external,
         external_platform,
         duration_minutes,
+        registrations_paused,
+        registration_closes_at,
         created_by_id: creatorId,
         created_by_label: creatorLabel,
       };
@@ -217,6 +225,8 @@ export async function POST(request: Request) {
       is_external,
       external_platform,
       duration_minutes,
+      registrations_paused,
+      registration_closes_at,
       created_by_id: creatorId,
       created_by_label: creatorLabel,
     };
@@ -255,6 +265,8 @@ export async function PUT(request: Request) {
     const is_external = Boolean(body.is_external);
     const external_platform = String(body.external_platform || '').trim();
     const duration_minutes = sanitizeDurationMinutes(body.duration_minutes);
+    const registrations_paused = Boolean(body.registrations_paused);
+    const registration_closes_at = sanitizeRegistrationClosesAt(body.registration_closes_at);
 
     if (!title || !description || !vrchat_world) {
       return NextResponse.json(
@@ -300,6 +312,8 @@ export async function PUT(request: Request) {
       is_external,
       external_platform,
       duration_minutes,
+      registrations_paused,
+      registration_closes_at,
     };
     await saveEventsExtras(extras);
 
@@ -322,6 +336,58 @@ export async function PUT(request: Request) {
     return NextResponse.json(enrichEvent(updated || { id: body.id, ...patch }, extras));
   } catch (err: any) {
     return NextResponse.json({ error: err.message || 'Erro ao atualizar evento' }, { status: 500 });
+  }
+}
+
+export async function PATCH(request: Request) {
+  const session = await resolveAdminSession(request);
+  if (!session || (!session.isMaster && !session.modules.events)) return forbiddenMaster();
+  try {
+    const body = await request.json();
+    const id = String(body.id || '').trim();
+    if (!id) {
+      return NextResponse.json({ error: 'ID do evento é obrigatório' }, { status: 400 });
+    }
+
+    const extras = await getEventsExtras();
+    const existingMeta = extras[id] || {};
+    if (!session.isMaster) {
+      if (!existingMeta.created_by_id || existingMeta.created_by_id !== session.accountId) {
+        return NextResponse.json(
+          { error: 'Apenas o criador deste evento ou o Administrador Mestre pode alterar as inscrições.' },
+          { status: 403 }
+        );
+      }
+    }
+
+    const nextPaused =
+      body.registrations_paused !== undefined
+        ? Boolean(body.registrations_paused)
+        : !Boolean(existingMeta.registrations_paused);
+
+    const nextClosesAt =
+      body.registration_closes_at !== undefined
+        ? sanitizeRegistrationClosesAt(body.registration_closes_at)
+        : existingMeta.registration_closes_at ?? null;
+
+    extras[id] = {
+      ...existingMeta,
+      registrations_paused: nextPaused,
+      registration_closes_at: nextClosesAt,
+    };
+    await saveEventsExtras(extras);
+
+    return NextResponse.json({
+      success: true,
+      id,
+      registrations_paused: nextPaused,
+      registration_closes_at: nextClosesAt,
+    });
+  } catch (err: any) {
+    return NextResponse.json(
+      { error: err.message || 'Erro ao atualizar status de inscrições' },
+      { status: 500 }
+    );
   }
 }
 

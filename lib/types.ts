@@ -11,6 +11,8 @@ export interface VRChatEvent {
   is_external?: boolean;
   external_platform?: string;
   duration_minutes?: number;
+  registrations_paused?: boolean;
+  registration_closes_at?: string | null;
   created_by_id?: string;
   created_by_label?: string;
   created_at?: string;

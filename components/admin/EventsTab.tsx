@@ -1,13 +1,24 @@
 "use client";
 
 import React, { useState } from 'react';
-import { Plus, Radio, Upload, CheckCircle2, Trash2, Lock } from 'lucide-react';
+import {
+  Plus,
+  Radio,
+  Upload,
+  CheckCircle2,
+  Trash2,
+  Lock,
+  PauseCircle,
+  PlayCircle,
+  Clock,
+} from 'lucide-react';
 import { VRChatEvent } from '@/lib/types';
 import { api, compressImageFile, formatBytes } from './adminApi';
 import {
   DEFAULT_EVENT_DURATION_MINUTES,
   EVENT_DURATION_OPTIONS,
   formatDurationLabel,
+  getEventRegistrationState,
   getEventWindowStatus,
   sanitizeDurationMinutes,
 } from '@/lib/eventStatus';
@@ -18,6 +29,9 @@ const EMPTY_EVENT = {
   date: '',
   time: '21:30',
   duration_minutes: DEFAULT_EVENT_DURATION_MINUTES,
+  registrations_paused: false,
+  registration_closes_date: '',
+  registration_closes_time: '',
   vrchat_world: '',
   world_url: '',
   image_url: '',
@@ -109,8 +123,24 @@ export default function EventsTab({
     }
 
     const editing = editingEventId;
+    const hasCloseDate = Boolean(eventForm.registration_closes_date.trim());
+    const hasCloseTime = Boolean(eventForm.registration_closes_time.trim());
+    if (hasCloseDate !== hasCloseTime) {
+      showToast('Para fechar inscrições automaticamente, preencha a data e o horário limite (ou deixe ambos vazios).');
+      return;
+    }
+    if (hasCloseDate && !isValidCalendarDate(eventForm.registration_closes_date)) {
+      showToast('Data limite de inscrição inválida.');
+      return;
+    }
+    const registration_closes_at =
+      hasCloseDate && hasCloseTime
+        ? `${eventForm.registration_closes_date.trim()}T${eventForm.registration_closes_time.trim()}`
+        : null;
+
     const payload = {
       ...eventForm,
+      registration_closes_at,
       time: `${eventForm.time.trim()} BRT`,
       vrchat_world: eventForm.is_external
         ? `${eventForm.external_platform}: ${eventForm.vrchat_world.trim()}`.replace(
@@ -159,12 +189,19 @@ export default function EventsTab({
         ? rawWorld.slice(platform.length + 1).trim()
         : rawWorld;
 
+    const closesMatch = /^(\d{4}-\d{2}-\d{2})T(\d{2}:\d{2})/.exec(
+      String(ev.registration_closes_at || '').trim()
+    );
+
     setEventForm({
       title: ev.title || '',
       description: ev.description || '',
       date: isValidCalendarDate(ev.date) ? ev.date : '',
       time: extractHHMM(ev.time),
       duration_minutes: sanitizeDurationMinutes(ev.duration_minutes),
+      registrations_paused: Boolean(ev.registrations_paused),
+      registration_closes_date: closesMatch ? closesMatch[1] : '',
+      registration_closes_time: closesMatch ? closesMatch[2] : '',
       vrchat_world: cleanedWorld,
       world_url: ev.world_url || '',
       image_url:
@@ -173,6 +210,34 @@ export default function EventsTab({
       is_external: isExt,
       external_platform: platform,
     });
+  };
+
+  const handleTogglePauseRegistrations = async (ev: VRChatEvent) => {
+    const nextPaused = !Boolean(ev.registrations_paused);
+    try {
+      const res = await api('/api/events', {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ id: ev.id, registrations_paused: nextPaused }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        showToast(data.error || 'Erro ao alterar status das inscrições');
+        return;
+      }
+      setEvents((prev) =>
+        prev.map((item) =>
+          item.id === ev.id ? { ...item, registrations_paused: nextPaused } : item
+        )
+      );
+      showToast(
+        nextPaused
+          ? `Inscrições pausadas para "${ev.title}"`
+          : `Inscrições retomadas para "${ev.title}"`
+      );
+    } catch {
+      showToast('Erro de conexão ao alterar status das inscrições');
+    }
   };
 
   const handleDeleteEvent = async (id: string) => {
@@ -326,6 +391,89 @@ export default function EventsTab({
                 </option>
               ))}
             </select>
+          </div>
+
+          {/* Controle de Inscrições: Encerramento Automático + Pausa Manual */}
+          <div className="p-3.5 rounded-xl bg-zinc-900/60 border border-zinc-800 space-y-2.5">
+            <div className="flex items-center justify-between gap-2 flex-wrap">
+              <label className="text-xs font-semibold text-zinc-200 flex items-center gap-1.5">
+                <Clock className="w-3.5 h-3.5 text-gothic-gold" />
+                <span>Encerrar Inscrições Automaticamente (Opcional)</span>
+              </label>
+              <div className="flex items-center gap-1.5">
+                {eventForm.date && eventForm.time && (
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setEventForm((prev) => ({
+                        ...prev,
+                        registration_closes_date: prev.date,
+                        registration_closes_time: prev.time,
+                      }))
+                    }
+                    className="px-2 py-0.5 rounded bg-zinc-800 hover:bg-zinc-700 text-[10px] font-semibold text-gothic-gold transition-colors"
+                  >
+                    No início do evento
+                  </button>
+                )}
+                {(eventForm.registration_closes_date || eventForm.registration_closes_time) && (
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setEventForm((prev) => ({
+                        ...prev,
+                        registration_closes_date: '',
+                        registration_closes_time: '',
+                      }))
+                    }
+                    className="px-2 py-0.5 rounded bg-zinc-800 hover:bg-zinc-700 text-[10px] text-red-400 transition-colors"
+                  >
+                    Limpar
+                  </button>
+                )}
+              </div>
+            </div>
+
+            <div className="grid grid-cols-2 gap-2.5">
+              <div>
+                <label className="block text-[11px] text-zinc-400 mb-1">Data limite</label>
+                <input
+                  type="date"
+                  min="2024-01-01"
+                  max="2035-12-31"
+                  value={eventForm.registration_closes_date}
+                  onChange={(e) => {
+                    const val = e.target.value;
+                    if (val && val.split('-')[0]?.length > 4) return;
+                    setEventForm({ ...eventForm, registration_closes_date: val });
+                  }}
+                  className="w-full px-3 py-1.5 rounded-lg bg-zinc-950 border border-zinc-800 text-white text-xs focus:outline-none focus:border-gothic-gold"
+                />
+              </div>
+              <div>
+                <label className="block text-[11px] text-zinc-400 mb-1">Horário limite (BRT)</label>
+                <input
+                  type="time"
+                  value={eventForm.registration_closes_time}
+                  onChange={(e) =>
+                    setEventForm({ ...eventForm, registration_closes_time: e.target.value })
+                  }
+                  className="w-full px-3 py-1.5 rounded-lg bg-zinc-950 border border-zinc-800 text-white text-xs focus:outline-none focus:border-gothic-gold"
+                />
+              </div>
+            </div>
+
+            <label className="flex items-center gap-2 pt-1 text-xs text-zinc-300 cursor-pointer select-none">
+              <input
+                type="checkbox"
+                checked={eventForm.registrations_paused}
+                onChange={(e) =>
+                  setEventForm({ ...eventForm, registrations_paused: e.target.checked })
+                }
+                className="w-4 h-4 accent-amber-500 rounded"
+              />
+              <span>Pausar inscrições manualmente (bloqueia novas entradas até retomar)</span>
+            </label>
           </div>
 
           {eventForm.is_external ? (
@@ -537,6 +685,7 @@ export default function EventsTab({
           {events.map((ev) => {
             const hasBg = Boolean(ev.image_url && ev.image_url !== '/images/banner.jpg');
             const win = getEventWindowStatus(ev);
+            const regState = getEventRegistrationState(ev);
             return (
               <div
                 key={ev.id}
@@ -587,6 +736,26 @@ export default function EventsTab({
                         Com fundo
                       </span>
                     )}
+                    {ev.registrations_paused && win.status !== 'ended' && (
+                      <span className="inline-flex items-center gap-1 text-[10px] px-2 py-0.5 rounded-full bg-amber-950/90 border border-amber-500/60 text-amber-300 font-semibold">
+                        <PauseCircle className="w-3 h-3" />
+                        Inscrições Pausadas
+                      </span>
+                    )}
+                    {!ev.registrations_paused &&
+                      regState.reason === 'deadline_passed' &&
+                      win.status !== 'ended' && (
+                        <span className="inline-flex items-center gap-1 text-[10px] px-2 py-0.5 rounded-full bg-red-950/85 border border-red-700/70 text-red-300 font-semibold">
+                          <Lock className="w-3 h-3" />
+                          Prazo de Inscrição Encerrado
+                        </span>
+                      )}
+                    {regState.closesAtFormatted && regState.open && (
+                      <span className="inline-flex items-center gap-1 text-[10px] px-2 py-0.5 rounded bg-zinc-900 border border-zinc-700 text-zinc-300">
+                        <Clock className="w-3 h-3 text-gothic-gold" />
+                        Fecha inscrições: {regState.closesAtFormatted}
+                      </span>
+                    )}
                     <span className="text-[10px] px-2 py-0.5 rounded bg-zinc-900/90 border border-gothic-gold/30 text-zinc-300">
                       Criado por:{' '}
                       <strong className="text-gothic-gold font-semibold">
@@ -605,9 +774,37 @@ export default function EventsTab({
                   <p className="text-xs text-zinc-400 line-clamp-2">{ev.description}</p>
                 </div>
 
-                <div className="relative z-10 flex items-center gap-2 shrink-0">
+                <div className="relative z-10 flex items-center gap-2 shrink-0 flex-wrap justify-end">
                   {canManageEvent(ev) ? (
                     <>
+                      {win.status !== 'ended' && (
+                        <button
+                          type="button"
+                          onClick={() => handleTogglePauseRegistrations(ev)}
+                          title={
+                            ev.registrations_paused
+                              ? 'Retomar inscrições neste evento'
+                              : 'Pausar inscrições neste evento'
+                          }
+                          className={`px-2.5 py-1.5 rounded-lg border text-xs font-semibold inline-flex items-center gap-1.5 transition-colors ${
+                            ev.registrations_paused
+                              ? 'bg-emerald-950/75 hover:bg-emerald-900 border-emerald-600/70 text-emerald-200'
+                              : 'bg-amber-950/70 hover:bg-amber-900/80 border-amber-600/60 text-amber-200'
+                          }`}
+                        >
+                          {ev.registrations_paused ? (
+                            <>
+                              <PlayCircle className="w-3.5 h-3.5" />
+                              <span>Retomar</span>
+                            </>
+                          ) : (
+                            <>
+                              <PauseCircle className="w-3.5 h-3.5" />
+                              <span>Pausar</span>
+                            </>
+                          )}
+                        </button>
+                      )}
                       <button
                         onClick={() => handleEditEvent(ev)}
                         className="px-3 py-1.5 rounded-lg bg-zinc-800 hover:bg-zinc-700 text-white text-xs font-medium transition-colors"
