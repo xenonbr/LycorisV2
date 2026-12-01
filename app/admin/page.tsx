@@ -9,11 +9,8 @@ import {
   Image as ImageIcon,
   MessageSquare,
   Plus,
-  ExternalLink,
   CheckCircle2,
   AlertCircle,
-  LogOut,
-  RefreshCw,
   Sparkles,
   Users,
   HeartHandshake,
@@ -65,6 +62,7 @@ import HeroStatsTab from '@/components/admin/HeroStatsTab';
 import PartnerStoresTab from '@/components/admin/PartnerStoresTab';
 import UsersTab from '@/components/admin/UsersTab';
 import AccessTab from '@/components/admin/AccessTab';
+import AdminSidebar, { SidebarNavGroup } from '@/components/admin/AdminSidebar';
 
 export default function AdminPage() {
   const [isAuthenticated, setIsAuthenticated] = useState(false);
@@ -77,6 +75,8 @@ export default function AdminPage() {
     isMaster: boolean;
   }>({ id: '', label: '', isMaster: false });
   const [activeTab, setActiveTab] = useState<AdminTabKey>('events');
+  const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
+  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
 
   // Permissões de Módulos e Senhas
   const [level1Modules, setLevel1Modules] = useState<Record<AdminModuleKey, boolean>>({
@@ -366,269 +366,260 @@ export default function AdminPage() {
     );
   }
 
-  // Painel Administrativo com flores de Lycoris ao fundo
+  // Monta as seções da sidebar lateral (apenas com itens permitidos à conta logada)
+  const sidebarGroups: SidebarNavGroup[] = [
+    {
+      category: 'Eventos',
+      accentClass: 'text-lycoris-400',
+      dotClass: 'bg-lycoris-500',
+      items: [
+        ...(canAccess('events')
+          ? [
+              {
+                id: 'events',
+                label: 'Eventos',
+                count: events.length,
+                icon: Calendar,
+                isActive: activeTab === 'events',
+                onSelect: () => setActiveTab('events'),
+              },
+            ]
+          : []),
+        ...(canAccess('registrations') || canAccess('events')
+          ? [
+              {
+                id: 'registrations',
+                label: 'Inscrições',
+                count: registrations.length,
+                icon: Users,
+                isActive: activeTab === 'registrations',
+                onSelect: () => setActiveTab('registrations'),
+              },
+            ]
+          : []),
+      ],
+    },
+    {
+      category: 'Galeria',
+      accentClass: 'text-rose-300',
+      dotClass: 'bg-rose-400',
+      items: [
+        ...(canAccess('gallery')
+          ? [
+              {
+                id: 'gallery',
+                label: 'Galeria',
+                count: gallery.length,
+                icon: ImageIcon,
+                isActive: activeTab === 'gallery',
+                onSelect: () => setActiveTab('gallery'),
+              },
+            ]
+          : []),
+        ...(canAccess('submissions')
+          ? [
+              {
+                id: 'submissions',
+                label: 'Aprovar Fotos',
+                count: pendingPosts.length,
+                icon: Clock,
+                alertBadge: pendingPosts.length > 0,
+                isActive: activeTab === 'submissions',
+                onSelect: () => setActiveTab('submissions'),
+              },
+            ]
+          : []),
+        ...(canAccess('comments')
+          ? [
+              {
+                id: 'comments',
+                label: 'Moderação',
+                count: allComments.length,
+                icon: MessageSquare,
+                isActive: activeTab === 'comments',
+                onSelect: () => setActiveTab('comments'),
+              },
+            ]
+          : []),
+      ],
+    },
+    {
+      category: 'Lojas',
+      accentClass: 'text-gothic-gold',
+      dotClass: 'bg-gothic-gold',
+      items: [
+        ...partnerStores
+          .filter((st) => canAccessStore(st.id))
+          .map((st) => ({
+            id: `store-tab:${st.id}`,
+            label: st.name,
+            count: sawCatalog.filter((i) => (i.store_id || 'sawvr') === st.id).length,
+            icon: ShoppingBag,
+            goldIcon: true,
+            isActive: activeTab === 'sawvr' && !isCreatingStore && selectedStoreId === st.id,
+            onSelect: () => {
+              setActiveTab('sawvr');
+              setSelectedStoreId(st.id);
+              setIsCreatingStore(false);
+            },
+          })),
+        ...(isMasterUnlocked
+          ? [
+              {
+                id: 'store-tab:new',
+                label: '+ Nova Loja',
+                count: null,
+                icon: Plus,
+                goldIcon: true,
+                isActive: activeTab === 'sawvr' && isCreatingStore,
+                onSelect: () => {
+                  setActiveTab('sawvr');
+                  setIsCreatingStore(true);
+                },
+              },
+            ]
+          : []),
+      ],
+    },
+    {
+      category: 'ADM',
+      accentClass: 'text-zinc-300',
+      dotClass: 'bg-zinc-400',
+      items: [
+        ...(canAccess('homepage')
+          ? [
+              {
+                id: 'homepage',
+                label: 'Página Inicial',
+                count: 3,
+                icon: Home,
+                isActive: activeTab === 'homepage',
+                onSelect: () => setActiveTab('homepage'),
+              },
+            ]
+          : []),
+        ...(canAccess('stats')
+          ? [
+              {
+                id: 'stats',
+                label: 'Destaques',
+                count: heroStats.length,
+                icon: Sparkles,
+                isActive: activeTab === 'stats',
+                onSelect: () => setActiveTab('stats'),
+              },
+            ]
+          : []),
+        ...(canAccess('supporters')
+          ? [
+              {
+                id: 'supporters',
+                label: 'Apoiadores',
+                count:
+                  isMasterUnlocked && supporterApplications.length > 0
+                    ? `${supporters.length} (+${supporterApplications.length})`
+                    : supporters.length,
+                icon: HeartHandshake,
+                alertBadge: isMasterUnlocked && supporterApplications.length > 0,
+                isActive: activeTab === 'supporters',
+                onSelect: () => setActiveTab('supporters'),
+              },
+            ]
+          : []),
+        ...(canAccess('users')
+          ? [
+              {
+                id: 'users',
+                label: 'Usuários & IPs',
+                count: commentIdentities.length,
+                icon: UserCheck,
+                isActive: activeTab === 'users',
+                onSelect: () => setActiveTab('users'),
+              },
+            ]
+          : []),
+        ...(isMasterUnlocked
+          ? [
+              {
+                id: 'access',
+                label: 'Acessos & Senhas',
+                count: 1 + accounts.length,
+                icon: KeyRound,
+                goldIcon: true,
+                isActive: activeTab === 'access',
+                onSelect: () => setActiveTab('access'),
+              },
+            ]
+          : []),
+      ],
+    },
+  ].filter((group) => group.items.length > 0);
+
+  const activeNavItem = sidebarGroups
+    .flatMap((g) => g.items.map((item) => ({ ...item, category: g.category })))
+    .find((item) => item.isActive);
+
+  // Painel Administrativo com Sidebar Lateral Colapsável e flores de Lycoris ao fundo
   return (
-    <main className="relative min-h-screen bg-transparent text-zinc-100 p-4 sm:p-8 overflow-hidden">
-      <div className="relative z-10 max-w-7xl mx-auto space-y-8">
-        {/* Toast de Notificação */}
-        {notification && (
-          <div className="fixed bottom-6 right-6 z-50 px-4 py-3 rounded-xl bg-lycoris-900 border border-lycoris-600 text-white text-xs font-semibold shadow-2xl flex items-center gap-2 animate-bounce">
-            <CheckCircle2 className="w-4 h-4 text-emerald-400" />
-            <span>{notification}</span>
-          </div>
-        )}
+    <div className="relative min-h-screen bg-transparent text-zinc-100">
+      {/* Toast de Notificação */}
+      {notification && (
+        <div className="fixed bottom-6 right-6 z-50 px-4 py-3 rounded-xl bg-lycoris-900 border border-lycoris-600 text-white text-xs font-semibold shadow-2xl flex items-center gap-2 animate-bounce">
+          <CheckCircle2 className="w-4 h-4 text-emerald-400" />
+          <span>{notification}</span>
+        </div>
+      )}
 
-        {/* Topo do Painel */}
-        <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 pb-6 border-b border-zinc-800/80">
-          <div>
-            <div className="flex items-center gap-2 flex-wrap">
-              <span className="font-serif text-2xl font-bold text-white">
-                LYCORIS <span className="text-lycoris-500">ADMIN</span>
-              </span>
-              <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-lycoris-950 border border-lycoris-800 text-lycoris-300 uppercase">
-                Gerenciamento Ativo
-              </span>
-            </div>
-            {currentAdmin.label && (
-              <p className="text-sm font-medium text-zinc-200 mt-1">
-                Bem-vindo,{' '}
-                <span className="text-gothic-gold font-semibold">{currentAdmin.label}</span>
+      {/* Sidebar Lateral Fixa (Desktop) + Drawer (Mobile) */}
+      <AdminSidebar
+        groups={sidebarGroups}
+        collapsed={sidebarCollapsed}
+        onToggleCollapse={() => setSidebarCollapsed((prev) => !prev)}
+        mobileOpen={mobileMenuOpen}
+        onOpenMobile={() => setMobileMenuOpen(true)}
+        onCloseMobile={() => setMobileMenuOpen(false)}
+        activeLabel={activeNavItem?.label || 'Painel'}
+        onRefresh={fetchDashboardData}
+        onLogout={handleLogout}
+      />
+
+      {/* Área Principal de Conteúdo à Direita */}
+      <main
+        className={`relative z-10 min-h-screen transition-[padding] duration-300 ease-out ${
+          sidebarCollapsed ? 'lg:pl-[76px]' : 'lg:pl-[260px]'
+        }`}
+      >
+        <div className="max-w-7xl mx-auto p-4 sm:p-6 lg:p-8 space-y-6">
+          {/* Cabeçalho da Página (Boas-vindas + Seção Atual + Descrição) */}
+          <div className="pb-5 border-b border-zinc-800/80 flex flex-col sm:flex-row sm:items-end justify-between gap-3">
+            <div className="space-y-1">
+              {activeNavItem && (
+                <div className="inline-flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-widest text-lycoris-400">
+                  <span>{activeNavItem.category}</span>
+                  <span className="text-zinc-600">/</span>
+                  <span className="text-zinc-300">{activeNavItem.label}</span>
+                </div>
+              )}
+              {currentAdmin.label ? (
+                <h1 className="font-serif text-2xl sm:text-3xl font-bold text-white tracking-tight">
+                  Bem-vindo,{' '}
+                  <span className="text-gothic-gold">{currentAdmin.label}</span>
+                </h1>
+              ) : (
+                <h1 className="font-serif text-2xl sm:text-3xl font-bold text-white tracking-tight">
+                  Painel Administrativo
+                </h1>
+              )}
+              <p className="text-xs text-zinc-400">
+                Controle de eventos, fotos da galeria, lojas parceiras e moderação da comunidade Lycoris Garden.
               </p>
-            )}
-            <p className="text-xs text-zinc-400 mt-0.5">
-              Controle de eventos, fotos da galeria e moderação de comentários da comunidade.
-            </p>
+            </div>
           </div>
 
-          <div className="flex items-center gap-3">
-            <Link
-              href="/"
-              className="text-xs text-zinc-300 hover:text-white px-3 py-2 rounded-lg bg-zinc-900/90 border border-zinc-800 hover:border-zinc-700 flex items-center gap-1.5 transition-colors backdrop-blur-sm"
-            >
-              <span>Ver Site Público</span>
-              <ExternalLink className="w-3.5 h-3.5" />
-            </Link>
-
-            <button
-              onClick={fetchDashboardData}
-              title="Atualizar dados"
-              className="p-2 rounded-lg bg-zinc-900/90 border border-zinc-800 hover:border-zinc-700 text-zinc-300 hover:text-white transition-colors backdrop-blur-sm"
-            >
-              <RefreshCw className="w-4 h-4" />
-            </button>
-
-            <button
-              onClick={handleLogout}
-              className="text-xs text-red-400 hover:text-red-300 px-3 py-2 rounded-lg bg-red-950/40 border border-red-900/60 flex items-center gap-1.5 transition-colors backdrop-blur-sm"
-            >
-              <LogOut className="w-3.5 h-3.5" />
-              <span>Sair</span>
-            </button>
-          </div>
-        </div>
-
-        {/* Abas de Navegação Divididas por Categorias (Eventos, Galeria, Lojas, ADM) */}
-        <div className="p-3 rounded-2xl bg-zinc-950/90 border border-zinc-800/90 backdrop-blur-md flex flex-wrap items-stretch gap-3">
-          {[
-            {
-              category: 'Eventos',
-              badgeColor: 'text-lycoris-400 border-lycoris-800/70 bg-lycoris-950/70',
-              tabs: [
-                {
-                  id: 'events' as const,
-                  label: 'Eventos',
-                  count: events.length,
-                  icon: Calendar,
-                  visible: canAccess('events'),
-                },
-                {
-                  id: 'registrations' as const,
-                  label: 'Inscrições',
-                  count: registrations.length,
-                  icon: Users,
-                  visible: canAccess('registrations') || canAccess('events'),
-                },
-              ],
-            },
-            {
-              category: 'Galeria',
-              badgeColor: 'text-rose-300 border-rose-800/60 bg-rose-950/50',
-              tabs: [
-                {
-                  id: 'gallery' as const,
-                  label: 'Galeria',
-                  count: gallery.length,
-                  icon: ImageIcon,
-                  visible: canAccess('gallery'),
-                },
-                {
-                  id: 'submissions' as const,
-                  label: 'Aprovar Fotos',
-                  count: pendingPosts.length,
-                  icon: Clock,
-                  alertBadge: pendingPosts.length > 0,
-                  visible: canAccess('submissions'),
-                },
-                {
-                  id: 'comments' as const,
-                  label: 'Moderação',
-                  count: allComments.length,
-                  icon: MessageSquare,
-                  visible: canAccess('comments'),
-                },
-              ],
-            },
-            {
-              category: 'Lojas',
-              badgeColor: 'text-gothic-gold border-gothic-gold/40 bg-amber-950/40',
-              tabs: [
-                ...partnerStores.map((st) => ({
-                  id: `store-tab:${st.id}` as const,
-                  label: st.name,
-                  count: sawCatalog.filter((i) => (i.store_id || 'sawvr') === st.id).length,
-                  icon: ShoppingBag,
-                  goldIcon: true,
-                  visible: canAccessStore(st.id),
-                  storeObj: st,
-                })),
-                {
-                  id: 'store-tab:new' as const,
-                  label: '+ Nova Loja',
-                  count: null as number | null,
-                  icon: Plus,
-                  goldIcon: true,
-                  visible: isMasterUnlocked,
-                  isNewStoreBtn: true,
-                },
-              ],
-            },
-            {
-              category: 'ADM',
-              badgeColor: 'text-zinc-300 border-zinc-700/80 bg-zinc-900/90',
-              tabs: [
-                {
-                  id: 'homepage' as const,
-                  label: 'Página Inicial',
-                  count: 3,
-                  icon: Home,
-                  visible: canAccess('homepage'),
-                },
-                {
-                  id: 'stats' as const,
-                  label: 'Destaques',
-                  count: heroStats.length,
-                  icon: Sparkles,
-                  visible: canAccess('stats'),
-                },
-                {
-                  id: 'supporters' as const,
-                  label: 'Apoiadores',
-                  count:
-                    isMasterUnlocked && supporterApplications.length > 0
-                      ? `${supporters.length} (+${supporterApplications.length})`
-                      : supporters.length,
-                  icon: HeartHandshake,
-                  alertBadge: isMasterUnlocked && supporterApplications.length > 0,
-                  visible: canAccess('supporters'),
-                },
-                {
-                  id: 'users' as const,
-                  label: 'Usuários & IPs',
-                  count: commentIdentities.length,
-                  icon: UserCheck,
-                  visible: canAccess('users'),
-                },
-                {
-                  id: 'access' as const,
-                  label: 'Acessos & Senhas',
-                  count: 1 + accounts.length,
-                  icon: KeyRound,
-                  goldIcon: true,
-                  visible: isMasterUnlocked,
-                },
-              ],
-            },
-          ]
-            .map((group) => ({
-              ...group,
-              visibleTabs: group.tabs.filter((t) => t.visible),
-            }))
-            .filter((group) => group.visibleTabs.length > 0)
-            .map((group) => (
-              <div
-                key={group.category}
-                className="flex flex-wrap items-center gap-1.5 p-2 rounded-xl bg-zinc-900/45 border border-zinc-800/80"
-              >
-                <span
-                  className={`px-2 py-1 rounded-lg text-[10px] font-bold uppercase tracking-widest border select-none ${group.badgeColor}`}
-                >
-                  {group.category}
-                </span>
-                {group.visibleTabs.map((tab) => {
-                  const Icon = tab.icon;
-                  const storeObj = (tab as any).storeObj as PartnerStore | undefined;
-                  const isNewStoreBtn = Boolean((tab as any).isNewStoreBtn);
-                  const isActive = storeObj
-                    ? activeTab === 'sawvr' && !isCreatingStore && selectedStoreId === storeObj.id
-                    : isNewStoreBtn
-                    ? activeTab === 'sawvr' && isCreatingStore
-                    : activeTab === tab.id;
-                  return (
-                    <button
-                      key={tab.id}
-                      type="button"
-                      onClick={() => {
-                        if (storeObj) {
-                          setActiveTab('sawvr');
-                          setSelectedStoreId(storeObj.id);
-                          setIsCreatingStore(false);
-                        } else if (isNewStoreBtn) {
-                          setActiveTab('sawvr');
-                          setIsCreatingStore(true);
-                        } else {
-                          setActiveTab(tab.id as AdminTabKey);
-                        }
-                      }}
-                      className={`px-3 py-1.5 rounded-xl text-xs font-semibold inline-flex items-center gap-1.5 transition-all whitespace-nowrap ${
-                        isActive
-                          ? 'bg-lycoris-600/20 border border-lycoris-500/70 text-lycoris-200 shadow-lycoris-glow'
-                          : 'bg-zinc-950/70 hover:bg-zinc-900 border border-transparent hover:border-zinc-800 text-zinc-400 hover:text-zinc-200'
-                      }`}
-                    >
-                      <Icon
-                        className={`w-3.5 h-3.5 shrink-0 ${
-                          (tab as any).goldIcon
-                            ? 'text-gothic-gold'
-                            : isActive
-                            ? 'text-lycoris-400'
-                            : 'text-zinc-400'
-                        }`}
-                      />
-                      <span>{tab.label}</span>
-                      {tab.count !== null && tab.count !== undefined && (
-                        <span
-                          className={`px-1.5 py-0.5 rounded-md text-[10px] font-bold leading-none ${
-                            (tab as any).alertBadge
-                              ? 'bg-lycoris-600 text-white animate-pulse'
-                              : isActive
-                              ? 'bg-lycoris-950/90 text-lycoris-300 border border-lycoris-700/50'
-                              : 'bg-zinc-800/80 text-zinc-400'
-                          }`}
-                        >
-                          {tab.count}
-                        </span>
-                      )}
-                    </button>
-                  );
-                })}
-              </div>
-            ))}
-        </div>
-
-        <div
-          key={`${activeTab}-${selectedStoreId}-${isCreatingStore ? 'new' : 'view'}`}
-          className="lycoris-tab-panel"
-        >
+          <div
+            key={`${activeTab}-${selectedStoreId}-${isCreatingStore ? 'new' : 'view'}`}
+            className="lycoris-tab-panel"
+          >
           {activeTab === 'events' && canAccess('events') && (
             <EventsTab
               events={events}
@@ -742,8 +733,9 @@ export default function AdminPage() {
               showToast={showToast}
             />
           )}
+          </div>
         </div>
-      </div>
-    </main>
+      </main>
+    </div>
   );
 }
