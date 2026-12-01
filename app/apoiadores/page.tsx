@@ -156,7 +156,7 @@ export default function ApoiadoresPage() {
   });
 
   return (
-    <main className="relative min-h-screen w-full max-w-[100vw] overflow-x-hidden flex flex-col bg-gothic-bg text-zinc-100">
+    <main className="relative min-h-screen w-full max-w-[100vw] overflow-x-hidden flex flex-col bg-transparent text-zinc-100">
       <Navbar />
 
       {/* Cabeçalho da Página de Apoiadores & Parceiros */}

@@ -9,7 +9,7 @@ import Footer from '@/components/Footer';
 
 export default function HomePage() {
   return (
-    <main className="relative min-h-screen w-full max-w-[100vw] overflow-x-hidden flex flex-col bg-gothic-bg">
+    <main className="relative min-h-screen w-full max-w-[100vw] overflow-x-hidden flex flex-col bg-transparent">
       {/* Barra de Navegação Superior */}
       <Navbar />
 

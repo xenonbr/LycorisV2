@@ -37,17 +37,17 @@ export default function Hero() {
 
   return (
     <section className="relative min-h-[100svh] flex items-center justify-center pt-20 sm:pt-24 pb-12 sm:pb-16 px-4 sm:px-6 lg:px-8 overflow-hidden">
-      {/* Imagem de Fundo com Vinheta e Gradiente Gótico */}
-      <div className="absolute inset-0 z-0">
+      {/* Imagem de Fundo com Vinheta e Transparência para as Pétalas de Fundo */}
+      <div className="pointer-events-none absolute inset-0 z-0 [mask-image:linear-gradient(to_bottom,black_60%,transparent_100%)]">
         <Image
           src="/images/banner.jpg"
           alt="Lycoris Garden Banner"
           fill
           priority
-          className="object-cover object-center opacity-30 filter brightness-75 contrast-125 blur-[0.8px] scale-[1.01]"
+          className="object-cover object-center opacity-25 filter brightness-75 contrast-125 blur-[0.8px] scale-[1.01]"
         />
-        <div className="absolute inset-0 bg-gradient-to-b from-gothic-bg/80 via-gothic-bg/70 to-gothic-bg" />
-        <div className="absolute inset-0 bg-radial-vignette opacity-80" />
+        <div className="absolute inset-0 bg-gradient-to-b from-gothic-bg/55 via-gothic-bg/30 to-transparent" />
+        <div className="absolute inset-0 bg-radial-vignette opacity-60" />
       </div>
 
       {/* Conteúdo Central (Cascata sutil de cima para baixo) */}

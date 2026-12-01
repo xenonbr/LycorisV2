@@ -95,7 +95,7 @@ export default function LojasParceirasPage() {
   });
 
   return (
-    <main className="relative min-h-screen w-full max-w-[100vw] overflow-x-hidden flex flex-col bg-gothic-bg text-zinc-100">
+    <main className="relative min-h-screen w-full max-w-[100vw] overflow-x-hidden flex flex-col bg-transparent text-zinc-100">
       <Navbar />
 
       <section className="relative pt-28 sm:pt-36 pb-10 px-4 sm:px-6 lg:px-8 max-w-7xl mx-auto w-full z-10">

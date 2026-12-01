@@ -1807,7 +1807,7 @@ export default function AdminPage() {
   // Tela de Login com flores de Lycoris ao fundo
   if (!isAuthenticated) {
     return (
-      <main className="relative min-h-screen bg-gothic-bg flex items-center justify-center p-4 overflow-hidden">
+      <main className="relative min-h-screen bg-transparent flex items-center justify-center p-4 overflow-hidden">
         <div className="relative z-10 max-w-md w-full rounded-2xl bg-zinc-950/90 border border-lycoris-900/60 p-8 shadow-lycoris-glow backdrop-blur-md space-y-6">
           <div className="text-center space-y-2">
             <div className="w-12 h-12 rounded-full bg-lycoris-950 border border-lycoris-700 mx-auto flex items-center justify-center text-lycoris-400">
@@ -1866,7 +1866,7 @@ export default function AdminPage() {
 
   // Painel Administrativo com flores de Lycoris ao fundo
   return (
-    <main className="relative min-h-screen bg-gothic-bg text-zinc-100 p-4 sm:p-8 overflow-hidden">
+    <main className="relative min-h-screen bg-transparent text-zinc-100 p-4 sm:p-8 overflow-hidden">
       {/* Conteúdo em camada superior */}
       <div className="relative z-10 max-w-7xl mx-auto space-y-8">
         {/* Toast de Notificação */}

@@ -186,7 +186,7 @@ export default function PartnerStoreCatalogView({ slug }: { slug: string }) {
   const defaultContact = store?.contact_url || 'https://discord.gg/V5ykbQsBAE';
 
   return (
-    <main className="relative min-h-screen w-full max-w-[100vw] overflow-x-hidden flex flex-col bg-gothic-bg text-zinc-100">
+    <main className="relative min-h-screen w-full max-w-[100vw] overflow-x-hidden flex flex-col bg-transparent text-zinc-100">
       <Navbar />
 
       <section

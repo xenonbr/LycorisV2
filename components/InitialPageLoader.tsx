@@ -8,9 +8,9 @@ export default function InitialPageLoader({
 }: {
   children: React.ReactNode;
 }) {
-  // 'dark': tela preta com as pétalas em primeiro plano + Flor Lycoris centralizada com glow e título "Lycoris Garden"
-  // 'revealing': as pétalas do primeiro plano recuam e se dissipam gradualmente (scale + blur + fade) enquanto as pétalas de segundo plano surgem atrás do conteúdo
-  // 'done': animação concluída com apenas a camada de segundo plano ativa atrás do site
+  // 'dark': fundo preto + 1 única camada de pétalas nítidas + Flor Lycoris centralizada com glow e título
+  // 'revealing': a mesma camada de pétalas recua suavemente (scale + blur + opacity) enquanto o conteúdo surge gradualmente por cima dela
+  // 'done': animação concluída com as mesmas pétalas continuando atrás do conteúdo sem nenhum corte ou troca de posição
   const [phase, setPhase] = useState<'dark' | 'revealing' | 'done'>('dark');
 
   useEffect(() => {
@@ -49,39 +49,36 @@ export default function InitialPageLoader({
 
   return (
     <>
-      {/* Camada de Segundo Plano (z-[1]): sempre atrás dos cards e textos (z-10),
-          com leve desfoque de profundidade (~5%) */}
-      <LycorisParticles
-        className={`pointer-events-none fixed inset-0 h-full w-full z-[1] blur-[0.7px] transition-opacity duration-[1600ms] ease-out ${
-          phase === 'dark' ? 'opacity-0' : 'opacity-75'
-        }`}
-      />
-
-      {/* Camada de Primeiro Plano da Abertura (z-[85]):
-          Durante a fase 'dark' fica nítida em primeiro plano;
-          Ao entrar em 'revealing', recua suavemente para trás (scale-95 + blur + opacity-0)
-          em crossfade gradual com a camada de segundo plano, sem corte brusco. */}
+      {/* Fundo Preto Profundo da Abertura (z-[0]): atrás da única camada de pétalas */}
       {phase !== 'done' && (
-        <LycorisParticles
-          className={`pointer-events-none fixed inset-0 h-full w-full z-[85] transition-all ease-in-out ${
-            phase === 'dark'
-              ? 'opacity-95 scale-100 blur-none duration-500'
-              : 'opacity-0 scale-95 blur-[2.5px] duration-[1750ms]'
+        <div
+          aria-hidden="true"
+          className={`pointer-events-none fixed inset-0 z-[0] bg-[#050505] transition-opacity ease-out ${
+            phase === 'dark' ? 'opacity-100 duration-300' : 'opacity-0 duration-[1700ms]'
           }`}
         />
       )}
 
-      {/* Cortina Preta Inicial + Flor de Lycoris Centralizada com Glow + Nome Lycoris Garden */}
+      {/* ÚNICA Camada Global de Pétalas (z-[1]):
+          São exatamente as mesmas pétalas do início ao fim, sem trocar de camada nem de posição.
+          Na abertura ('dark') ficam nítidas e levemente ampliadas; ao revelar ('revealing'/'done'),
+          recuam gradualmente em profundidade (scale, blur e opacidade) enquanto o site surge à frente delas. */}
+      <LycorisParticles
+        className={`pointer-events-none fixed inset-0 h-full w-full z-[1] transition-all ease-out will-change-transform ${
+          phase === 'dark'
+            ? 'opacity-100 scale-[1.04] blur-none duration-500'
+            : 'opacity-75 scale-100 blur-[0.7px] duration-[1800ms]'
+        }`}
+      />
+
+      {/* Emblema Central da Abertura (z-[90]): Flor Lycoris com Glow + Nome Lycoris Garden */}
       {phase !== 'done' && (
         <div
           aria-hidden="true"
-          className={`pointer-events-none fixed inset-0 z-[80] bg-[#050505] flex items-center justify-center transition-opacity ease-out ${
-            phase === 'dark' ? 'opacity-100 duration-300' : 'opacity-0 duration-[1750ms]'
-          }`}
+          className="pointer-events-none fixed inset-0 z-[90] flex items-center justify-center"
         >
-          {/* Emblema Central da Abertura (Fica acima das pétalas com z-[90]) */}
           <div
-            className={`relative z-[90] flex flex-col items-center justify-center px-6 text-center transition-all ease-out ${
+            className={`relative flex flex-col items-center justify-center px-6 text-center transition-all ease-out ${
               phase === 'dark'
                 ? 'opacity-100 scale-100 translate-y-0 duration-700'
                 : 'opacity-0 scale-105 -translate-y-2 duration-[1100ms]'
@@ -114,8 +111,21 @@ export default function InitialPageLoader({
         </div>
       )}
 
-      {/* Conteúdo da Página (sem opacity no wrapper externo para nunca criar stacking context z-0 abaixo de z-[1]) */}
-      <div data-intro-phase={phase} className="lycoris-intro-stage">
+      {/* Conteúdo da Página (sempre em z-[10], acima das pétalas z-[1]):
+          Começa invisível em 'dark' para deixar as pétalas livres em destaque,
+          e surge gradualmente por cima das mesmas pétalas em 'revealing'. */}
+      <div
+        data-intro-phase={phase}
+        className={`lycoris-intro-stage relative z-[10] ${
+          phase === 'done'
+            ? 'opacity-100'
+            : `transition-opacity ease-out ${
+                phase === 'dark'
+                  ? 'opacity-0 pointer-events-none duration-300'
+                  : 'opacity-100 duration-[1500ms]'
+              }`
+        }`}
+      >
         {children}
       </div>
     </>
