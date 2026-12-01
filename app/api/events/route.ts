@@ -82,6 +82,27 @@ function validateOptionalUrl(urlStr: string): { valid: boolean; cleaned: string;
   }
 }
 
+function validateOptionalImageUrl(urlStr: unknown): {
+  valid: boolean;
+  cleaned: string | null;
+  error?: string;
+} {
+  const trimmed = String(urlStr || '').trim();
+  if (!trimmed) return { valid: true, cleaned: null };
+  if (trimmed.startsWith('/') && !trimmed.startsWith('//')) {
+    return { valid: true, cleaned: trimmed };
+  }
+  try {
+    const u = new URL(trimmed);
+    if (u.protocol === 'http:' || u.protocol === 'https:') {
+      return { valid: true, cleaned: trimmed };
+    }
+  } catch {
+    // URL inválida
+  }
+  return { valid: false, cleaned: null, error: 'URL de imagem de fundo inválida.' };
+}
+
 function enrichEvent(ev: any, extras: Record<string, EventExtraMeta>) {
   const meta = (ev?.id && extras[ev.id]) || {};
   return {
@@ -148,6 +169,11 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: urlCheck.error }, { status: 400 });
     }
 
+    const imageCheck = validateOptionalImageUrl(body.image_url);
+    if (!imageCheck.valid) {
+      return NextResponse.json({ error: imageCheck.error }, { status: 400 });
+    }
+
     const newEvent = {
       id: crypto.randomUUID(),
       title,
@@ -156,7 +182,7 @@ export async function POST(request: Request) {
       time: timeCheck.normalized!,
       vrchat_world,
       world_url: urlCheck.cleaned,
-      image_url: body.image_url ? String(body.image_url).trim() : null,
+      image_url: imageCheck.cleaned,
       category: body.category || (is_external ? 'Live / Sorteio' : 'Encontro Oficial'),
       created_at: new Date().toISOString(),
       updated_at: new Date().toISOString(),
@@ -252,6 +278,11 @@ export async function PUT(request: Request) {
       return NextResponse.json({ error: urlCheck.error }, { status: 400 });
     }
 
+    const imageCheck = validateOptionalImageUrl(body.image_url);
+    if (!imageCheck.valid) {
+      return NextResponse.json({ error: imageCheck.error }, { status: 400 });
+    }
+
     const patch = {
       title,
       description,
@@ -259,7 +290,7 @@ export async function PUT(request: Request) {
       time: timeCheck.normalized!,
       vrchat_world,
       world_url: urlCheck.cleaned,
-      image_url: body.image_url ? String(body.image_url).trim() : null,
+      image_url: imageCheck.cleaned,
       category: body.category || (is_external ? 'Live / Sorteio' : 'Encontro Oficial'),
       updated_at: new Date().toISOString(),
     };

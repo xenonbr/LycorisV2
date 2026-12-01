@@ -56,7 +56,8 @@ function sanitizeContactUrl(raw?: string): string {
 function sanitizeImageUrl(raw?: string): string {
   const trimmed = String(raw || '').trim();
   if (!trimmed) return '';
-  if (trimmed.startsWith('/') || trimmed.startsWith('data:image/')) return trimmed;
+  if (trimmed.startsWith('/') && !trimmed.startsWith('//')) return trimmed;
+  if (/^data:image\/(webp|png|jpeg|jpg|gif);base64,/i.test(trimmed)) return trimmed;
   try {
     const u = new URL(trimmed);
     if (u.protocol === 'http:' || u.protocol === 'https:') return trimmed;
@@ -134,7 +135,13 @@ export async function PUT(request: Request) {
     if (!targetItem) {
       return NextResponse.json({ error: 'Anúncio não encontrado.' }, { status: 404 });
     }
-    if (!(await canAccessPartnerStore(request, targetItem.store_id || 'sawvr'))) {
+    const currentStoreId = targetItem.store_id || 'sawvr';
+    if (!(await canAccessPartnerStore(request, currentStoreId))) {
+      return forbiddenMaster();
+    }
+    const nextStoreId =
+      body.store_id !== undefined ? String(body.store_id).trim() || 'sawvr' : currentStoreId;
+    if (nextStoreId !== currentStoreId && !(await canAccessPartnerStore(request, nextStoreId))) {
       return forbiddenMaster();
     }
     let updatedItem: SawCatalogItem | null = null;
@@ -143,10 +150,7 @@ export async function PUT(request: Request) {
       if (item.id !== body.id) return item;
       updatedItem = {
         ...item,
-        store_id:
-          body.store_id !== undefined
-            ? String(body.store_id).trim() || 'sawvr'
-            : item.store_id || 'sawvr',
+        store_id: nextStoreId,
         title: body.title !== undefined ? String(body.title).trim() : item.title,
         description:
           body.description !== undefined ? String(body.description).trim() : item.description,

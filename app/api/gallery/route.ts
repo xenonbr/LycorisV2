@@ -115,7 +115,10 @@ export async function POST(request: Request) {
     if (!url || !title) {
       return NextResponse.json({ error: 'URL e Título são obrigatórios' }, { status: 400 });
     }
-    if (!url.startsWith('/') && !/^https?:\/\//i.test(url) && !url.startsWith('data:image/')) {
+    const isSafeRelative = url.startsWith('/') && !url.startsWith('//');
+    const isSafeHttp = /^https?:\/\//i.test(url);
+    const isSafeDataImage = /^data:image\/(webp|png|jpeg|jpg|gif);base64,/i.test(url);
+    if (!isSafeRelative && !isSafeHttp && !isSafeDataImage) {
       return NextResponse.json({ error: 'URL de imagem inválida.' }, { status: 400 });
     }
 

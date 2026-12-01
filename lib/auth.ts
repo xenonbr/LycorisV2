@@ -226,10 +226,21 @@ interface RateLimitEntry {
 }
 const rateLimitStore = new Map<string, RateLimitEntry>();
 
+// Prioriza headers definidos pela borda confiável (Vercel / Cloudflare) para evitar spoofing de X-Forwarded-For
 export function getClientIp(request: Request): string {
+  const vercelIp = request.headers.get('x-vercel-forwarded-for');
+  if (vercelIp) return vercelIp.split(',')[0].trim();
+
+  const cfIp = request.headers.get('cf-connecting-ip');
+  if (cfIp) return cfIp.trim();
+
+  const realIp = request.headers.get('x-real-ip');
+  if (realIp) return realIp.trim();
+
   const xff = request.headers.get('x-forwarded-for');
   if (xff) return xff.split(',')[0].trim();
-  return request.headers.get('x-real-ip') || 'unknown-ip';
+
+  return 'unknown-ip';
 }
 
 export function checkRateLimit(
