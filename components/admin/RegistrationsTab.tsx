@@ -1,9 +1,11 @@
 "use client";
 
-import React, { useState } from 'react';
-import { Calendar, Download, Trash2 } from 'lucide-react';
+import React, { useEffect, useState } from 'react';
+import { Calendar, Download, Trash2, Trophy, Clock } from 'lucide-react';
 import { EventRegistration, VRChatEvent } from '@/lib/types';
+import { getEventWindowStatus } from '@/lib/eventStatus';
 import { api } from './adminApi';
+import RaffleModal from './RaffleModal';
 
 interface RegistrationsTabProps {
   registrations: EventRegistration[];
@@ -21,6 +23,20 @@ export default function RegistrationsTab({
   showToast,
 }: RegistrationsTabProps) {
   const [regFilter, setRegFilter] = useState('');
+  const [nowMs, setNowMs] = useState<number>(() => Date.now());
+  const [raffleTarget, setRaffleTarget] = useState<{
+    event: VRChatEvent;
+    participants: EventRegistration[];
+  } | null>(null);
+
+  useEffect(() => {
+    setNowMs(Date.now());
+    const id = setInterval(() => setNowMs(Date.now()), 15_000);
+    return () => clearInterval(id);
+  }, []);
+
+  const isRaffleCategory = (category?: string) =>
+    /sorteio/i.test(String(category || ''));
 
   const visibleEvents = currentAdmin.isMaster
     ? events
@@ -213,16 +229,66 @@ export default function RegistrationsTab({
                       )}
                     </div>
 
-                    {evRegs.length > 0 && (
-                      <button
-                        type="button"
-                        onClick={() => exportRegistrationsCsv(evId)}
-                        className="relative z-10 px-3 py-1.5 rounded-lg bg-zinc-800/90 hover:bg-zinc-700 border border-zinc-700 text-zinc-200 text-xs font-semibold inline-flex items-center gap-1.5 self-start sm:self-center shrink-0 transition-colors"
-                      >
-                        <Download className="w-3.5 h-3.5 text-lycoris-400" />
-                        <span>CSV deste Evento</span>
-                      </button>
-                    )}
+                    {(() => {
+                      const isRaffle = evObj ? isRaffleCategory(evObj.category) : false;
+                      const win = evObj ? getEventWindowStatus(evObj, nowMs) : null;
+                      const canRunRaffle =
+                        Boolean(evObj) &&
+                        isRaffle &&
+                        evRegs.length > 0 &&
+                        (win?.status === 'live' || win?.status === 'ended');
+
+                      if (!isRaffle && evRegs.length === 0) return null;
+
+                      return (
+                        <div className="relative z-10 flex items-center gap-2 flex-wrap self-start sm:self-center shrink-0">
+                          {isRaffle && evObj && (
+                            <button
+                              type="button"
+                              disabled={!canRunRaffle}
+                              onClick={() =>
+                                setRaffleTarget({ event: evObj, participants: evRegs })
+                              }
+                              title={
+                                evRegs.length === 0
+                                  ? 'É necessário ter ao menos 1 inscrito para sortear'
+                                  : win?.status === 'upcoming'
+                                  ? `O sorteio será liberado automaticamente quando o evento iniciar (${evObj.date} às ${evObj.time})`
+                                  : 'Realizar sorteio entre os inscritos (1º, 2º e 3º lugar)'
+                              }
+                              className={`px-3.5 py-1.5 rounded-lg border text-xs font-bold inline-flex items-center gap-1.5 transition-all ${
+                                canRunRaffle
+                                  ? 'bg-gradient-to-r from-amber-500 via-gothic-gold to-amber-400 hover:brightness-110 border-gothic-gold text-black shadow-gold-glow'
+                                  : 'bg-zinc-900/90 border-zinc-700 text-zinc-400 cursor-not-allowed opacity-75'
+                              }`}
+                            >
+                              {win?.status === 'upcoming' ? (
+                                <>
+                                  <Clock className="w-3.5 h-3.5 text-gothic-gold" />
+                                  <span>Sorteio (aguardando início)</span>
+                                </>
+                              ) : (
+                                <>
+                                  <Trophy className="w-3.5 h-3.5" />
+                                  <span>Realizar Sorteio</span>
+                                </>
+                              )}
+                            </button>
+                          )}
+
+                          {evRegs.length > 0 && (
+                            <button
+                              type="button"
+                              onClick={() => exportRegistrationsCsv(evId)}
+                              className="px-3 py-1.5 rounded-lg bg-zinc-800/90 hover:bg-zinc-700 border border-zinc-700 text-zinc-200 text-xs font-semibold inline-flex items-center gap-1.5 transition-colors"
+                            >
+                              <Download className="w-3.5 h-3.5 text-lycoris-400" />
+                              <span>CSV deste Evento</span>
+                            </button>
+                          )}
+                        </div>
+                      );
+                    })()}
                   </div>
 
                   {evRegs.length === 0 ? (
@@ -282,6 +348,13 @@ export default function RegistrationsTab({
           })()}
         </div>
       )}
+
+      <RaffleModal
+        open={Boolean(raffleTarget)}
+        event={raffleTarget?.event || null}
+        participants={raffleTarget?.participants || []}
+        onClose={() => setRaffleTarget(null)}
+      />
     </div>
   );
 }

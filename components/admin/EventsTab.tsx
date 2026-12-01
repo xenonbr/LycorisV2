@@ -578,6 +578,7 @@ export default function EventsTab({
               <option value="Encontro Oficial">Encontro Oficial</option>
               <option value="Live / Sorteio">Live / Sorteio</option>
               <option value="Sorteio Especial">Sorteio Especial</option>
+              <option value="Sorteio">Sorteio</option>
               <option value="Fotografia">Fotografia</option>
               <option value="Música Noturna">Música Noturna</option>
               <option value="Roleplay / Imersão">Roleplay / Imersão</option>

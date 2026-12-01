@@ -357,12 +357,36 @@ a[class*="rounded-lg"]:active {
   animation: lycoris-tab-in 260ms cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 
+/* Animação de revelação do ranking (pódio de sorteio) */
+@keyframes lycoris-podium-pop {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, 26px, 0) scale(0.88);
+    filter: blur(4px);
+  }
+  65% {
+    opacity: 1;
+    transform: translate3d(0, -6px, 0) scale(1.03);
+    filter: blur(0);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+    filter: blur(0);
+  }
+}
+
+.lycoris-podium-pop {
+  animation: lycoris-podium-pop 620ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .lycoris-page-transition,
   .lycoris-modal-backdrop,
   .lycoris-modal-panel,
   .lycoris-expand-panel,
-  .lycoris-tab-panel {
+  .lycoris-tab-panel,
+  .lycoris-podium-pop {
     animation: none !important;
   }
 }
