@@ -10,7 +10,6 @@ import {
   PanelLeftClose,
   PanelLeftOpen,
   RefreshCw,
-  Shield,
   X,
 } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
@@ -135,34 +134,24 @@ export default function AdminSidebar({
       {/* Brilho carmesim sutil no topo */}
       <div className="pointer-events-none absolute inset-x-0 top-0 h-24 bg-gradient-to-b from-lycoris-950/35 to-transparent" />
 
-      {/* Topo da Sidebar: Logo + Badge */}
+      {/* Topo da Sidebar: somente texto LYCORIS ADMIN centralizado */}
       <div
         className={`relative z-10 border-b border-zinc-800/80 flex items-center ${
-          isMini ? 'justify-center px-2 py-4' : 'justify-between px-4 py-4'
+          isMini ? 'justify-center px-2 py-4' : 'justify-center px-4 py-4'
         }`}
       >
         {isMini ? (
-          <div
-            title="LYCORIS ADMIN — Gerenciamento Ativo"
-            className="w-10 h-10 rounded-xl bg-gradient-to-br from-lycoris-950 to-zinc-900 border border-lycoris-600/60 flex items-center justify-center text-lycoris-400 shadow-lycoris-glow"
+          <span
+            title="LYCORIS ADMIN"
+            className="font-serif text-base font-bold tracking-wider select-none"
           >
-            <Shield className="w-5 h-5" />
-          </div>
+            <span className="text-white">L</span>
+            <span className="text-lycoris-500">A</span>
+          </span>
         ) : (
-          <div className="min-w-0 space-y-1.5">
-            <div className="flex items-center gap-2">
-              <div className="w-7 h-7 rounded-lg bg-lycoris-950 border border-lycoris-700/70 flex items-center justify-center text-lycoris-400 shrink-0 shadow-lycoris-glow">
-                <Shield className="w-4 h-4" />
-              </div>
-              <span className="font-serif text-lg font-bold text-white tracking-wide truncate">
-                LYCORIS <span className="text-lycoris-500">ADMIN</span>
-              </span>
-            </div>
-            <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md text-[10px] font-bold bg-lycoris-950/90 border border-lycoris-800/80 text-lycoris-300 uppercase tracking-wider">
-              <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" />
-              Gerenciamento Ativo
-            </span>
-          </div>
+          <span className="font-serif text-xl font-bold text-white tracking-wide text-center truncate">
+            LYCORIS <span className="text-lycoris-500">ADMIN</span>
+          </span>
         )}
 
         {isMobileDrawer && (
@@ -170,7 +159,7 @@ export default function AdminSidebar({
             type="button"
             onClick={onCloseMobile}
             aria-label="Fechar menu"
-            className="p-1.5 rounded-lg bg-zinc-900 hover:bg-zinc-800 border border-zinc-800 text-zinc-400 hover:text-white transition-colors"
+            className="absolute right-3 p-1.5 rounded-lg bg-zinc-900 hover:bg-zinc-800 border border-zinc-800 text-zinc-400 hover:text-white transition-colors"
           >
             <X className="w-4 h-4" />
           </button>
@@ -186,8 +175,6 @@ export default function AdminSidebar({
       >
         {groups.map((group, groupIdx) => {
           const isOpen = openGroups[group.category] !== false;
-          const hasGroupAlert = group.items.some((i) => i.alertBadge);
-          const hasActiveInGroup = group.items.some((i) => i.isActive);
 
           if (isMini) {
             return (
@@ -262,20 +249,11 @@ export default function AdminSidebar({
                 aria-expanded={isOpen}
                 className="w-full px-3 py-2 flex items-center justify-between gap-2 hover:bg-zinc-900/70 transition-colors select-none"
               >
-                <div className="flex items-center gap-2 min-w-0">
-                  <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${group.dotClass}`} />
-                  <span
-                    className={`text-[11px] font-bold uppercase tracking-widest truncate ${group.accentClass}`}
-                  >
-                    {group.category}
-                  </span>
-                  {hasGroupAlert && !isOpen && (
-                    <span className="w-2 h-2 rounded-full bg-lycoris-500 animate-pulse shrink-0" />
-                  )}
-                  {hasActiveInGroup && !isOpen && (
-                    <span className="w-1.5 h-1.5 rounded-full bg-gothic-gold shrink-0" />
-                  )}
-                </div>
+                <span
+                  className={`text-[11px] font-bold uppercase tracking-widest truncate ${group.accentClass}`}
+                >
+                  {group.category}
+                </span>
                 <ChevronDown
                   className={`w-3.5 h-3.5 text-zinc-500 transition-transform duration-200 shrink-0 ${
                     isOpen ? 'rotate-180 text-zinc-300' : ''
