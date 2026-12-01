@@ -28,11 +28,12 @@ interface RegIdentityRecord {
 
 interface RegIdentityStore {
   byRegId: Record<string, RegIdentityRecord>;
+  archivedEventIds?: string[];
 }
 
 // Fallback em memória
 let localRegistrations: any[] = [];
-let localIdentityStore: RegIdentityStore = { byRegId: {} };
+let localIdentityStore: RegIdentityStore = { byRegId: {}, archivedEventIds: [] };
 
 async function getRegIdentities(): Promise<RegIdentityStore> {
   if (isSupabaseConfigured && supabaseAdmin) {
@@ -43,7 +44,12 @@ async function getRegIdentities(): Promise<RegIdentityStore> {
       if (!error && data) {
         const parsed = JSON.parse(await data.text());
         if (parsed && typeof parsed === 'object' && parsed.byRegId) {
-          localIdentityStore = { byRegId: parsed.byRegId };
+          localIdentityStore = {
+            byRegId: parsed.byRegId,
+            archivedEventIds: Array.isArray(parsed.archivedEventIds)
+              ? parsed.archivedEventIds.map((x: any) => String(x))
+              : [],
+          };
           return localIdentityStore;
         }
       }
@@ -144,6 +150,12 @@ export async function GET(request: Request) {
   }
 
   const store = await getRegIdentities();
+  const archivedSet = new Set(store.archivedEventIds || []);
+
+  if (url.searchParams.get('archivedIds') === '1') {
+    return NextResponse.json({ archivedEventIds: Array.from(archivedSet) });
+  }
+
   let regs = await fetchAllActiveRegistrations(eventId);
 
   if (!session.isMaster) {
@@ -159,6 +171,7 @@ export async function GET(request: Request) {
   const enriched = regs.map((r) => ({
     ...r,
     ip_tag: store.byRegId[r.id]?.ipTag || null,
+    archived: archivedSet.has(r.event_id),
   }));
 
   return NextResponse.json(enriched);
@@ -333,12 +346,64 @@ export async function POST(request: Request) {
   }
 }
 
+// PATCH (Admin): arquivar ou desarquivar bloco de inscrições de um evento
+export async function PATCH(request: Request) {
+  const session = await resolveAdminSession(request);
+  if (!session || (!session.isMaster && !session.modules.registrations && !session.modules.events)) {
+    return forbiddenMaster();
+  }
+
+  try {
+    const body = await request.json();
+    const targetEventId = String(body.eventId || '').trim();
+    const archived = Boolean(body.archived);
+
+    if (!targetEventId) {
+      return NextResponse.json({ error: 'ID do evento é obrigatório.' }, { status: 400 });
+    }
+
+    if (!session.isMaster) {
+      const extras = await getEventsExtras();
+      const ownerId = extras[targetEventId]?.created_by_id;
+      if (!ownerId || ownerId !== session.accountId) {
+        return NextResponse.json(
+          { error: 'Apenas o criador deste evento ou o Administrador Mestre pode arquivar estas inscrições.' },
+          { status: 403 }
+        );
+      }
+    }
+
+    const store = await getRegIdentities();
+    const nextSet = new Set(store.archivedEventIds || []);
+    if (archived) {
+      nextSet.add(targetEventId);
+    } else {
+      nextSet.delete(targetEventId);
+    }
+    store.archivedEventIds = Array.from(nextSet);
+    await saveRegIdentities(store);
+
+    return NextResponse.json({
+      success: true,
+      eventId: targetEventId,
+      archived,
+      archivedEventIds: store.archivedEventIds,
+    });
+  } catch (err: any) {
+    return NextResponse.json(
+      { error: err.message || 'Erro ao arquivar inscrições' },
+      { status: 500 }
+    );
+  }
+}
+
 // Cancelar inscrição (pelo próprio participante via ?self=1 ou pelo Admin)
 export async function DELETE(request: Request) {
   const url = new URL(request.url);
   const id = url.searchParams.get('id');
   const eventId = url.searchParams.get('eventId');
   const isSelf = url.searchParams.get('self') === '1';
+  const deleteAllForEvent = url.searchParams.get('all') === '1';
 
   // Modo 1: O próprio participante cancela sua inscrição no evento
   if (isSelf) {
@@ -386,11 +451,46 @@ export async function DELETE(request: Request) {
     );
   }
 
-  // Modo 2: Admin remove inscrição (Admin Mestre pode tudo; demais apenas nos eventos criados por eles)
+  // Modo 2: Admin remove todas as inscrições de um evento (?eventId=...&all=1) ou uma inscrição individual (?id=...)
   const session = await resolveAdminSession(request);
   if (!session || (!session.isMaster && !session.modules.registrations && !session.modules.events)) {
     return forbiddenMaster();
   }
+
+  if (deleteAllForEvent && eventId) {
+    if (!session.isMaster) {
+      const extras = await getEventsExtras();
+      const ownerId = extras[eventId]?.created_by_id;
+      if (!ownerId || ownerId !== session.accountId) {
+        return NextResponse.json(
+          { error: 'Apenas o criador deste evento ou o Administrador Mestre pode excluir todas as inscrições.' },
+          { status: 403 }
+        );
+      }
+    }
+
+    if (isSupabaseConfigured && supabaseAdmin) {
+      const { error } = await supabaseAdmin
+        .from('event_registrations')
+        .delete()
+        .eq('event_id', eventId);
+      if (error) return NextResponse.json({ error: error.message }, { status: 400 });
+    } else {
+      localRegistrations = localRegistrations.filter((r) => r.event_id !== eventId);
+    }
+
+    const store = await getRegIdentities();
+    for (const [regId, rec] of Object.entries(store.byRegId)) {
+      if (rec?.eventId === eventId) {
+        delete store.byRegId[regId];
+      }
+    }
+    store.archivedEventIds = (store.archivedEventIds || []).filter((e) => e !== eventId);
+    await saveRegIdentities(store);
+
+    return NextResponse.json({ success: true, clearedEventId: eventId });
+  }
+
   if (!id) return NextResponse.json({ error: 'ID é obrigatório' }, { status: 400 });
 
   if (!session.isMaster) {

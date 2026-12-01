@@ -102,6 +102,7 @@ export interface EventRegistration {
   name: string;
   username: string;
   notes?: string | null;
+  archived?: boolean;
   created_at: string;
 }
 

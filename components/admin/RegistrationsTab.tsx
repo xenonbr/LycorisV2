@@ -1,7 +1,15 @@
 "use client";
 
 import React, { useEffect, useState } from 'react';
-import { Calendar, Download, Trash2, Trophy, Clock } from 'lucide-react';
+import {
+  Calendar,
+  Download,
+  Trash2,
+  Trophy,
+  Clock,
+  Archive,
+  ArchiveRestore,
+} from 'lucide-react';
 import { EventRegistration, VRChatEvent } from '@/lib/types';
 import { getEventWindowStatus } from '@/lib/eventStatus';
 import { api } from './adminApi';
@@ -23,6 +31,13 @@ export default function RegistrationsTab({
   showToast,
 }: RegistrationsTabProps) {
   const [regFilter, setRegFilter] = useState('');
+  const [viewMode, setViewMode] = useState<'active' | 'archived'>('active');
+  const [archivedEventIds, setArchivedEventIds] = useState<string[]>(() =>
+    Array.from(
+      new Set(registrations.filter((r) => r.archived).map((r) => r.event_id))
+    )
+  );
+  const [busyEventId, setBusyEventId] = useState<string | null>(null);
   const [nowMs, setNowMs] = useState<number>(() => Date.now());
   const [raffleTarget, setRaffleTarget] = useState<{
     event: VRChatEvent;
@@ -35,8 +50,86 @@ export default function RegistrationsTab({
     return () => clearInterval(id);
   }, []);
 
+  // Sincroniza IDs de blocos arquivados do servidor
+  useEffect(() => {
+    api('/api/registrations?archivedIds=1')
+      .then((r) => (r.ok ? r.json() : null))
+      .then((data) => {
+        if (data && Array.isArray(data.archivedEventIds)) {
+          setArchivedEventIds(data.archivedEventIds);
+        }
+      })
+      .catch(() => {});
+  }, [registrations.length]);
+
   const isRaffleCategory = (category?: string) =>
     /sorteio/i.test(String(category || ''));
+
+  const handleToggleArchiveEventRegs = async (evId: string, shouldArchive: boolean) => {
+    setBusyEventId(evId);
+    try {
+      const res = await api('/api/registrations', {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ eventId: evId, archived: shouldArchive }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        showToast(data.error || 'Erro ao atualizar arquivo de inscrições');
+        return;
+      }
+      if (Array.isArray(data.archivedEventIds)) {
+        setArchivedEventIds(data.archivedEventIds);
+      } else {
+        setArchivedEventIds((prev) =>
+          shouldArchive ? Array.from(new Set([...prev, evId])) : prev.filter((x) => x !== evId)
+        );
+      }
+      setRegistrations((prev) =>
+        prev.map((r) => (r.event_id === evId ? { ...r, archived: shouldArchive } : r))
+      );
+      showToast(
+        shouldArchive
+          ? 'Inscrições deste evento arquivadas!'
+          : 'Inscrições restauradas para a lista ativa!'
+      );
+    } catch {
+      showToast('Erro de conexão ao arquivar inscrições');
+    } finally {
+      setBusyEventId(null);
+    }
+  };
+
+  const handleDeleteAllForEvent = async (evId: string, title: string, count: number) => {
+    if (
+      !confirm(
+        `Deseja realmente EXCLUIR TODAS as ${count} ${
+          count === 1 ? 'inscrição' : 'inscrições'
+        } de "${title}"? Esta ação não pode ser desfeita.`
+      )
+    ) {
+      return;
+    }
+    setBusyEventId(evId);
+    try {
+      const res = await api(
+        `/api/registrations?eventId=${encodeURIComponent(evId)}&all=1`,
+        { method: 'DELETE' }
+      );
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        showToast(data.error || 'Erro ao excluir inscrições do evento');
+        return;
+      }
+      setRegistrations((prev) => prev.filter((r) => r.event_id !== evId));
+      setArchivedEventIds((prev) => prev.filter((x) => x !== evId));
+      showToast(`Todas as inscrições de "${title}" foram removidas.`);
+    } catch {
+      showToast('Erro de conexão ao excluir inscrições');
+    } finally {
+      setBusyEventId(null);
+    }
+  };
 
   const visibleEvents = currentAdmin.isMaster
     ? events
@@ -46,6 +139,14 @@ export default function RegistrationsTab({
   const visibleRegistrations = currentAdmin.isMaster
     ? registrations
     : registrations.filter((r) => visibleEventIds.has(r.event_id));
+
+  const archivedSet = new Set(archivedEventIds);
+  const activeRegsCount = visibleRegistrations.filter((r) => !archivedSet.has(r.event_id)).length;
+  const archivedRegsCount = visibleRegistrations.filter((r) => archivedSet.has(r.event_id)).length;
+
+  const modeRegistrations = visibleRegistrations.filter((r) =>
+    viewMode === 'archived' ? archivedSet.has(r.event_id) : !archivedSet.has(r.event_id)
+  );
 
   const handleDeleteRegistration = async (id: string) => {
     if (!confirm('Remover esta inscrição?')) return;
@@ -59,8 +160,8 @@ export default function RegistrationsTab({
   };
 
   const filteredRegistrations = regFilter
-    ? visibleRegistrations.filter((r) => r.event_id === regFilter)
-    : visibleRegistrations;
+    ? modeRegistrations.filter((r) => r.event_id === regFilter)
+    : modeRegistrations;
 
   const eventTitle = (id: string) =>
     visibleEvents.find((e) => e.id === id)?.title || 'Evento encerrado / removido';
@@ -110,21 +211,56 @@ export default function RegistrationsTab({
               : 'Você tem acesso somente às listas de inscritos dos eventos criados pela sua conta.'}
           </p>
         </div>
-        <div className="flex items-center gap-2">
+        <div className="flex items-center gap-2 flex-wrap">
+          <div className="inline-flex items-center p-1 rounded-xl bg-zinc-900 border border-zinc-800">
+            <button
+              type="button"
+              onClick={() => {
+                setViewMode('active');
+                setRegFilter('');
+              }}
+              className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-all ${
+                viewMode === 'active'
+                  ? 'bg-lycoris-600/25 border border-lycoris-500/70 text-lycoris-200'
+                  : 'text-zinc-400 hover:text-zinc-200 border border-transparent'
+              }`}
+            >
+              Ativas ({activeRegsCount})
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setViewMode('archived');
+                setRegFilter('');
+              }}
+              className={`px-3 py-1.5 rounded-lg text-xs font-semibold inline-flex items-center gap-1.5 transition-all ${
+                viewMode === 'archived'
+                  ? 'bg-amber-950/80 border border-gothic-gold/60 text-gothic-gold'
+                  : 'text-zinc-400 hover:text-zinc-200 border border-transparent'
+              }`}
+            >
+              <Archive className="w-3.5 h-3.5" />
+              <span>Arquivadas ({archivedRegsCount})</span>
+            </button>
+          </div>
           <select
             value={regFilter}
             onChange={(e) => setRegFilter(e.target.value)}
             className="px-3 py-2 rounded-lg bg-zinc-900 border border-zinc-800 text-white text-xs focus:outline-none focus:border-lycoris-500"
           >
-            <option value="">Todos os seus eventos ({visibleRegistrations.length})</option>
-            {visibleEvents.map((ev) => {
-              const count = visibleRegistrations.filter((r) => r.event_id === ev.id).length;
-              return (
-                <option key={ev.id} value={ev.id}>
-                  {ev.title} ({count})
-                </option>
-              );
-            })}
+            <option value="">Todos os seus eventos ({modeRegistrations.length})</option>
+            {visibleEvents
+              .filter((ev) =>
+                viewMode === 'archived' ? archivedSet.has(ev.id) : !archivedSet.has(ev.id)
+              )
+              .map((ev) => {
+                const count = modeRegistrations.filter((r) => r.event_id === ev.id).length;
+                return (
+                  <option key={ev.id} value={ev.id}>
+                    {ev.title} ({count})
+                  </option>
+                );
+              })}
           </select>
           <button
             onClick={() => exportRegistrationsCsv(regFilter || undefined)}
@@ -149,7 +285,9 @@ export default function RegistrationsTab({
             const groupedMap = new Map<string, EventRegistration[]>();
 
             visibleEvents.forEach((ev) => {
-              if (!regFilter || regFilter === ev.id) {
+              const isArch = archivedSet.has(ev.id);
+              const matchesView = viewMode === 'archived' ? isArch : !isArch;
+              if (matchesView && (!regFilter || regFilter === ev.id)) {
                 groupedMap.set(ev.id, []);
               }
             });
@@ -163,13 +301,19 @@ export default function RegistrationsTab({
             });
 
             const groups = Array.from(groupedMap.entries()).filter(
-              ([evId, list]) => list.length > 0 || visibleEvents.some((e) => e.id === evId)
+              ([evId, list]) =>
+                list.length > 0 ||
+                (viewMode === 'active' &&
+                  !archivedSet.has(evId) &&
+                  visibleEvents.some((e) => e.id === evId))
             );
 
             if (groups.length === 0) {
               return (
                 <div className="p-10 rounded-2xl bg-zinc-950/60 border border-zinc-800/80 text-center text-zinc-500 text-xs">
-                  Nenhuma inscrição encontrada para o filtro selecionado.
+                  {viewMode === 'archived'
+                    ? 'Nenhum bloco de inscrições arquivado no momento.'
+                    : 'Nenhuma inscrição encontrada para o filtro selecionado.'}
                 </div>
               );
             }
@@ -277,14 +421,59 @@ export default function RegistrationsTab({
                           )}
 
                           {evRegs.length > 0 && (
-                            <button
-                              type="button"
-                              onClick={() => exportRegistrationsCsv(evId)}
-                              className="px-3 py-1.5 rounded-lg bg-zinc-800/90 hover:bg-zinc-700 border border-zinc-700 text-zinc-200 text-xs font-semibold inline-flex items-center gap-1.5 transition-colors"
-                            >
-                              <Download className="w-3.5 h-3.5 text-lycoris-400" />
-                              <span>CSV deste Evento</span>
-                            </button>
+                            <>
+                              <button
+                                type="button"
+                                onClick={() => exportRegistrationsCsv(evId)}
+                                className="px-3 py-1.5 rounded-lg bg-zinc-800/90 hover:bg-zinc-700 border border-zinc-700 text-zinc-200 text-xs font-semibold inline-flex items-center gap-1.5 transition-colors"
+                              >
+                                <Download className="w-3.5 h-3.5 text-lycoris-400" />
+                                <span>CSV deste Evento</span>
+                              </button>
+
+                              <button
+                                type="button"
+                                disabled={busyEventId === evId}
+                                onClick={() =>
+                                  handleToggleArchiveEventRegs(evId, !archivedSet.has(evId))
+                                }
+                                title={
+                                  archivedSet.has(evId)
+                                    ? 'Restaurar estas inscrições para a lista ativa'
+                                    : 'Arquivar estas inscrições (guarda sem excluir)'
+                                }
+                                className="px-3 py-1.5 rounded-lg bg-amber-950/60 hover:bg-amber-900/70 disabled:opacity-40 border border-amber-700/60 text-amber-200 text-xs font-semibold inline-flex items-center gap-1.5 transition-colors"
+                              >
+                                {archivedSet.has(evId) ? (
+                                  <>
+                                    <ArchiveRestore className="w-3.5 h-3.5" />
+                                    <span>Desarquivar</span>
+                                  </>
+                                ) : (
+                                  <>
+                                    <Archive className="w-3.5 h-3.5" />
+                                    <span>Arquivar</span>
+                                  </>
+                                )}
+                              </button>
+
+                              <button
+                                type="button"
+                                disabled={busyEventId === evId}
+                                onClick={() =>
+                                  handleDeleteAllForEvent(
+                                    evId,
+                                    evObj ? evObj.title : 'Evento Encerrado / Removido',
+                                    evRegs.length
+                                  )
+                                }
+                                title="Excluir permanentemente todas as inscrições deste evento"
+                                className="px-3 py-1.5 rounded-lg bg-red-950/65 hover:bg-red-900/80 disabled:opacity-40 border border-red-800/80 text-red-200 text-xs font-semibold inline-flex items-center gap-1.5 transition-colors"
+                              >
+                                <Trash2 className="w-3.5 h-3.5" />
+                                <span>Excluir Todas</span>
+                              </button>
+                            </>
                           )}
                         </div>
                       );
