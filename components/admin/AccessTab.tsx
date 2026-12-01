@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useState } from 'react';
-import { KeyRound, Plus, Shield, Eye, EyeOff, Trash2 } from 'lucide-react';
+import { KeyRound, Plus, Shield, Eye, EyeOff, Trash2, ChevronDown } from 'lucide-react';
 import { AdminAccount, AdminModuleKey, PartnerStore } from '@/lib/types';
 import {
   ACCESS_MODULE_DEFS,
@@ -31,7 +31,20 @@ export default function AccessTab({
 }: AccessTabProps) {
   const [newAccountForm, setNewAccountForm] = useState({ label: '', password: '' });
   const [revealedAccountIds, setRevealedAccountIds] = useState<Record<string, boolean>>({});
+  const [expandedAccountIds, setExpandedAccountIds] = useState<Record<string, boolean>>({});
   const [savingAccess, setSavingAccess] = useState(false);
+
+  const toggleAccountExpanded = (accountId: string) => {
+    setExpandedAccountIds((prev) => ({ ...prev, [accountId]: !prev[accountId] }));
+  };
+
+  const setAllAccountsExpanded = (open: boolean) => {
+    const next: Record<string, boolean> = {};
+    accounts.forEach((a) => {
+      next[a.id] = open;
+    });
+    setExpandedAccountIds(next);
+  };
 
   const allPermissionDefs: {
     key: AdminModuleKey;
@@ -172,7 +185,10 @@ export default function AccessTab({
       { accounts: nextList },
       `Conta "${label}" criada! Ajuste os módulos abaixo.`
     );
-    if (ok) setNewAccountForm({ label: '', password: '' });
+    if (ok) {
+      setNewAccountForm({ label: '', password: '' });
+      setExpandedAccountIds((prev) => ({ ...prev, [newAccount.id]: true }));
+    }
   };
 
   const handleChangeAccountPassword = async (account: AdminAccount) => {
@@ -290,14 +306,34 @@ export default function AccessTab({
 
       {/* Lista de contas e permissões individuais */}
       <div className="space-y-4">
-        <div>
-          <h3 className="font-serif text-lg font-bold text-white flex items-center gap-2">
-            <Shield className="w-5 h-5 text-lycoris-400" />
-            Contas e Permissões ({accounts.length})
-          </h3>
-          <p className="text-xs text-zinc-400 mt-0.5">
-            Marque ou desmarque as caixinhas de cada conta: o salvamento é imediato e vale para o próximo clique da pessoa.
-          </p>
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div>
+            <h3 className="font-serif text-lg font-bold text-white flex items-center gap-2">
+              <Shield className="w-5 h-5 text-lycoris-400" />
+              Contas e Permissões ({accounts.length})
+            </h3>
+            <p className="text-xs text-zinc-400 mt-0.5">
+              Clique na seta de cada conta para expandir ou recolher as divisões de permissões. O salvamento é imediato.
+            </p>
+          </div>
+          {accounts.length > 0 && (
+            <div className="flex items-center gap-2 shrink-0">
+              <button
+                type="button"
+                onClick={() => setAllAccountsExpanded(true)}
+                className="px-2.5 py-1.5 rounded-lg bg-zinc-900 hover:bg-zinc-800 border border-zinc-800 text-zinc-300 text-[11px] font-semibold transition-colors"
+              >
+                Expandir todos
+              </button>
+              <button
+                type="button"
+                onClick={() => setAllAccountsExpanded(false)}
+                className="px-2.5 py-1.5 rounded-lg bg-zinc-900 hover:bg-zinc-800 border border-zinc-800 text-zinc-400 hover:text-zinc-200 text-[11px] font-semibold transition-colors"
+              >
+                Recolher todos
+              </button>
+            </div>
+          )}
         </div>
 
         {accounts.length === 0 ? (
@@ -305,7 +341,7 @@ export default function AccessTab({
             Nenhuma conta criada. Apenas a senha mestra consegue entrar no painel.
           </div>
         ) : (
-          <div className="space-y-4">
+          <div className="space-y-3">
             {accounts.map((acc) => {
               const isDefEnabledForAcc = (def: (typeof allPermissionDefs)[number]) =>
                 def.storeId
@@ -313,40 +349,69 @@ export default function AccessTab({
                   : Boolean(acc.modules[def.key]);
               const enabledCount = allPermissionDefs.filter(isDefEnabledForAcc).length;
               const revealed = Boolean(revealedAccountIds[acc.id]);
+              const isExpanded = Boolean(expandedAccountIds[acc.id]);
               return (
                 <div
                   key={acc.id}
-                  className="rounded-2xl bg-zinc-950/90 border border-zinc-800/90 backdrop-blur-md overflow-hidden"
+                  className="rounded-2xl bg-zinc-950/90 border border-zinc-800/90 backdrop-blur-md overflow-hidden transition-colors hover:border-zinc-700/90"
                 >
-                  <div className="p-4 sm:px-5 bg-zinc-900/60 border-b border-zinc-800 flex flex-col lg:flex-row lg:items-center justify-between gap-3">
-                    <div className="min-w-0 space-y-1.5">
-                      <div className="flex items-center gap-2 flex-wrap">
-                        <span className="font-serif font-bold text-base text-white">
-                          {acc.label}
-                        </span>
-                        <span className="px-2 py-0.5 rounded-full bg-lycoris-950 border border-lycoris-800 text-lycoris-300 text-[10px] font-bold">
-                          {enabledCount}/{allPermissionDefs.length} módulos
-                        </span>
-                      </div>
-                      <div className="flex items-center gap-2 text-xs text-zinc-400">
-                        <span>Senha:</span>
-                        <code className="px-2 py-0.5 rounded bg-zinc-950 border border-zinc-800 text-zinc-200 font-mono text-[11px]">
-                          {revealed ? acc.password : '••••••••'}
-                        </code>
-                        <button
-                          type="button"
-                          onClick={() =>
-                            setRevealedAccountIds((prev) => ({ ...prev, [acc.id]: !prev[acc.id] }))
-                          }
-                          className="p-1 rounded text-zinc-500 hover:text-white"
-                          title={revealed ? 'Ocultar senha' : 'Mostrar senha'}
-                        >
-                          {revealed ? (
-                            <EyeOff className="w-3.5 h-3.5" />
-                          ) : (
-                            <Eye className="w-3.5 h-3.5" />
-                          )}
-                        </button>
+                  <div
+                    className={`p-4 sm:px-5 bg-zinc-900/60 flex flex-col lg:flex-row lg:items-center justify-between gap-3 ${
+                      isExpanded ? 'border-b border-zinc-800' : ''
+                    }`}
+                  >
+                    <div className="flex items-start gap-3 min-w-0">
+                      <button
+                        type="button"
+                        onClick={() => toggleAccountExpanded(acc.id)}
+                        aria-expanded={isExpanded}
+                        title={isExpanded ? 'Ocultar divisões de permissões' : 'Mostrar divisões de permissões'}
+                        className={`mt-0.5 w-8 h-8 rounded-xl border flex items-center justify-center shrink-0 transition-all ${
+                          isExpanded
+                            ? 'bg-lycoris-600/20 border-lycoris-500/70 text-lycoris-300 shadow-lycoris-glow'
+                            : 'bg-zinc-950/80 hover:bg-zinc-800 border-zinc-800 text-zinc-400 hover:text-white'
+                        }`}
+                      >
+                        <ChevronDown
+                          className={`w-4 h-4 transition-transform duration-200 ${
+                            isExpanded ? 'rotate-180' : ''
+                          }`}
+                        />
+                      </button>
+
+                      <div className="min-w-0 space-y-1.5">
+                        <div className="flex items-center gap-2 flex-wrap">
+                          <button
+                            type="button"
+                            onClick={() => toggleAccountExpanded(acc.id)}
+                            className="font-serif font-bold text-base text-white hover:text-lycoris-300 transition-colors text-left"
+                          >
+                            {acc.label}
+                          </button>
+                          <span className="px-2 py-0.5 rounded-full bg-lycoris-950 border border-lycoris-800 text-lycoris-300 text-[10px] font-bold">
+                            {enabledCount}/{allPermissionDefs.length} módulos
+                          </span>
+                        </div>
+                        <div className="flex items-center gap-2 text-xs text-zinc-400">
+                          <span>Senha:</span>
+                          <code className="px-2 py-0.5 rounded bg-zinc-950 border border-zinc-800 text-zinc-200 font-mono text-[11px]">
+                            {revealed ? acc.password : '••••••••'}
+                          </code>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setRevealedAccountIds((prev) => ({ ...prev, [acc.id]: !prev[acc.id] }))
+                            }
+                            className="p-1 rounded text-zinc-500 hover:text-white"
+                            title={revealed ? 'Ocultar senha' : 'Mostrar senha'}
+                          >
+                            {revealed ? (
+                              <EyeOff className="w-3.5 h-3.5" />
+                            ) : (
+                              <Eye className="w-3.5 h-3.5" />
+                            )}
+                          </button>
+                        </div>
                       </div>
                     </div>
 
@@ -387,62 +452,70 @@ export default function AccessTab({
                     </div>
                   </div>
 
-                  <div className="p-4 sm:p-5 space-y-4">
-                    {(['Eventos', 'Galeria', 'Lojas', 'ADM'] as const).map((cat) => {
-                      const catDefs = allPermissionDefs.filter((d) => d.category === cat);
-                      return (
-                        <div key={cat} className="space-y-2">
-                          <div className="flex items-center gap-2">
-                            <span className="px-2 py-0.5 rounded bg-zinc-900 border border-zinc-700 text-[10px] font-bold uppercase tracking-widest text-zinc-300">
-                              Divisão: {cat}
-                            </span>
-                            <div className="h-[1px] flex-1 bg-zinc-800/80" />
-                          </div>
-                          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
-                            {catDefs.map((def) => {
-                              const enabled = isDefEnabledForAcc(def);
-                              return (
-                                <label
-                                  key={def.key}
-                                  className={`flex items-start gap-3 p-3 rounded-xl border cursor-pointer transition-all select-none ${
-                                    enabled
-                                      ? 'bg-gradient-to-br from-lycoris-950/60 via-zinc-900/90 to-zinc-950 border-lycoris-500/60'
-                                      : 'bg-zinc-900/50 hover:bg-zinc-900 border-zinc-800'
-                                  }`}
-                                >
-                                  <input
-                                    type="checkbox"
-                                    checked={enabled}
-                                    disabled={savingAccess}
-                                    onChange={() => handleToggleAccountModule(acc.id, def.key)}
-                                    className="mt-0.5 w-4 h-4 accent-rose-600 rounded cursor-pointer shrink-0"
-                                  />
-                                  <div className="min-w-0 space-y-0.5">
-                                    <div className="flex items-center gap-2">
-                                      <span className="text-xs font-bold text-white">
-                                        {def.title}
-                                      </span>
-                                      <span
-                                        className={`text-[10px] px-1.5 py-0.5 rounded font-semibold ${
-                                          enabled
-                                            ? 'bg-emerald-950/90 border border-emerald-600/60 text-emerald-300'
-                                            : 'bg-zinc-800 text-zinc-400'
-                                        }`}
-                                      >
-                                        {enabled ? 'Liberado' : 'Bloqueado'}
-                                      </span>
-                                    </div>
-                                    <p className="text-[11px] text-zinc-400 leading-snug">
-                                      {def.desc}
-                                    </p>
-                                  </div>
-                                </label>
-                              );
-                            })}
-                          </div>
-                        </div>
-                      );
-                    })}
+                  <div
+                    className={`grid transition-[grid-template-rows,opacity] duration-250 ease-out ${
+                      isExpanded ? 'grid-rows-[1fr] opacity-100' : 'grid-rows-[0fr] opacity-0'
+                    }`}
+                  >
+                    <div className="overflow-hidden">
+                      <div className="p-4 sm:p-5 space-y-4">
+                        {(['Eventos', 'Galeria', 'Lojas', 'ADM'] as const).map((cat) => {
+                          const catDefs = allPermissionDefs.filter((d) => d.category === cat);
+                          return (
+                            <div key={cat} className="space-y-2">
+                              <div className="flex items-center gap-2">
+                                <span className="px-2 py-0.5 rounded bg-zinc-900 border border-zinc-700 text-[10px] font-bold uppercase tracking-widest text-zinc-300">
+                                  Divisão: {cat}
+                                </span>
+                                <div className="h-[1px] flex-1 bg-zinc-800/80" />
+                              </div>
+                              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+                                {catDefs.map((def) => {
+                                  const enabled = isDefEnabledForAcc(def);
+                                  return (
+                                    <label
+                                      key={def.key}
+                                      className={`flex items-start gap-3 p-3 rounded-xl border cursor-pointer transition-all select-none ${
+                                        enabled
+                                          ? 'bg-gradient-to-br from-lycoris-950/60 via-zinc-900/90 to-zinc-950 border-lycoris-500/60'
+                                          : 'bg-zinc-900/50 hover:bg-zinc-900 border-zinc-800'
+                                      }`}
+                                    >
+                                      <input
+                                        type="checkbox"
+                                        checked={enabled}
+                                        disabled={savingAccess}
+                                        onChange={() => handleToggleAccountModule(acc.id, def.key)}
+                                        className="mt-0.5 w-4 h-4 accent-rose-600 rounded cursor-pointer shrink-0"
+                                      />
+                                      <div className="min-w-0 space-y-0.5">
+                                        <div className="flex items-center gap-2">
+                                          <span className="text-xs font-bold text-white">
+                                            {def.title}
+                                          </span>
+                                          <span
+                                            className={`text-[10px] px-1.5 py-0.5 rounded font-semibold ${
+                                              enabled
+                                                ? 'bg-emerald-950/90 border border-emerald-600/60 text-emerald-300'
+                                                : 'bg-zinc-800 text-zinc-400'
+                                            }`}
+                                          >
+                                            {enabled ? 'Liberado' : 'Bloqueado'}
+                                          </span>
+                                        </div>
+                                        <p className="text-[11px] text-zinc-400 leading-snug">
+                                          {def.desc}
+                                        </p>
+                                      </div>
+                                    </label>
+                                  );
+                                })}
+                              </div>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    </div>
                   </div>
                 </div>
               );
