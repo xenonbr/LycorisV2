@@ -88,7 +88,7 @@ function enrichEvent(ev: any, extras: Record<string, EventExtraMeta>) {
     is_external: Boolean(meta.is_external ?? ev.is_external),
     external_platform: meta.external_platform || ev.external_platform || '',
     created_by_id: meta.created_by_id || '',
-    created_by_label: meta.created_by_label || '',
+    created_by_label: meta.created_by_label || 'Administrador Principal',
   };
 }
 

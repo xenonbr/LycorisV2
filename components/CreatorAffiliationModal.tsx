@@ -1,6 +1,7 @@
 "use client";
 
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
+import { createPortal } from 'react-dom';
 import {
   X,
   Sparkles,
@@ -41,8 +42,35 @@ export default function CreatorAffiliationModal({
   const [uploadingLogo, setUploadingLogo] = useState(false);
   const [uploadingBanner, setUploadingBanner] = useState(false);
   const [bannerStats, setBannerStats] = useState<string | null>(null);
+  const [mounted, setMounted] = useState(false);
 
-  if (!open) return null;
+  useEffect(() => {
+    setMounted(true);
+  }, []);
+
+  // Trava o scroll da página de fundo enquanto o modal estiver aberto e permite fechar com Esc
+  useEffect(() => {
+    if (!open) return;
+    const prevBodyOverflow = document.body.style.overflow;
+    const prevHtmlOverflow = document.documentElement.style.overflow;
+    document.body.style.overflow = 'hidden';
+    document.documentElement.style.overflow = 'hidden';
+
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        onClose();
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+
+    return () => {
+      document.body.style.overflow = prevBodyOverflow;
+      document.documentElement.style.overflow = prevHtmlOverflow;
+      window.removeEventListener('keydown', onKeyDown);
+    };
+  }, [open, onClose]);
+
+  if (!open || !mounted) return null;
 
   const handleClose = () => {
     setError('');
@@ -146,14 +174,14 @@ export default function CreatorAffiliationModal({
     }
   };
 
-  return (
+  return createPortal(
     <div
-      className="lycoris-modal-backdrop fixed inset-0 z-50 bg-black/80 backdrop-blur-md flex items-center justify-center p-4 overflow-y-auto"
+      className="lycoris-modal-backdrop fixed inset-0 z-[120] bg-black/80 backdrop-blur-md flex items-center justify-center p-4 overflow-hidden"
       onClick={(e) => {
         if (e.target === e.currentTarget) handleClose();
       }}
     >
-      <div className="lycoris-modal-panel relative w-full max-w-xl my-8 rounded-2xl bg-zinc-950/95 border border-gothic-gold/40 shadow-[0_0_50px_-10px_rgba(218,175,55,0.35)] overflow-hidden">
+      <div className="lycoris-modal-panel relative w-full max-w-xl max-h-[90vh] flex flex-col rounded-2xl bg-zinc-950/95 border border-gothic-gold/40 shadow-[0_0_50px_-10px_rgba(218,175,55,0.35)] overflow-hidden">
         {/* Topo */}
         <div className="p-5 sm:px-6 bg-gradient-to-r from-amber-950/40 via-zinc-950 to-lycoris-950/40 border-b border-zinc-800/90 flex items-start justify-between gap-4">
           <div className="space-y-1">
@@ -202,7 +230,7 @@ export default function CreatorAffiliationModal({
         </div>
 
         {/* Corpo */}
-        <div className="p-5 sm:p-6 max-h-[75vh] overflow-y-auto">
+        <div className="p-5 sm:p-6 flex-1 min-h-0 overflow-y-auto overscroll-contain">
           {error && (
             <div className="mb-4 p-3 rounded-xl bg-red-950/60 border border-red-800 text-xs text-red-200 flex items-center gap-2">
               <AlertCircle className="w-4 h-4 shrink-0 text-red-400" />
@@ -504,6 +532,7 @@ export default function CreatorAffiliationModal({
           )}
         </div>
       </div>
-    </div>
+    </div>,
+    document.body
   );
 }

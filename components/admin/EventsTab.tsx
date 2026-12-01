@@ -532,11 +532,12 @@ export default function EventsTab({
                         Com fundo
                       </span>
                     )}
-                    {ev.created_by_label && (
-                      <span className="text-[10px] px-2 py-0.5 rounded bg-zinc-900/90 border border-zinc-700/80 text-zinc-400">
-                        Criado por {ev.created_by_label}
-                      </span>
-                    )}
+                    <span className="text-[10px] px-2 py-0.5 rounded bg-zinc-900/90 border border-gothic-gold/30 text-zinc-300">
+                      Criado por:{' '}
+                      <strong className="text-gothic-gold font-semibold">
+                        {ev.created_by_label || 'Administrador Principal'}
+                      </strong>
+                    </span>
                   </div>
                   <div className="text-xs text-zinc-400 flex items-center gap-3 flex-wrap">
                     <span>{ev.date} às {ev.time}</span>
