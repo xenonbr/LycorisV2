@@ -39,6 +39,8 @@ export async function POST(request: Request) {
         authenticated: true,
         token: createAdminToken(check.accountId),
         masterToken: check.isMaster ? createMasterToken() : undefined,
+        accountId: check.accountId,
+        isMaster: check.isMaster,
         label: check.label,
         message: 'Autenticado com sucesso',
       });

@@ -28,6 +28,7 @@ import {
   GalleryImage,
   CommentItem,
   Supporter,
+  SupporterApplication,
   EventRegistration,
   HeroStat,
   HomePageContent,
@@ -70,6 +71,11 @@ export default function AdminPage() {
   const [passwordInput, setPasswordInput] = useState('');
   const [authError, setAuthError] = useState('');
   const [isMasterUnlocked, setIsMasterUnlocked] = useState(false);
+  const [currentAdmin, setCurrentAdmin] = useState<{
+    id: string;
+    label: string;
+    isMaster: boolean;
+  }>({ id: '', label: '', isMaster: false });
   const [activeTab, setActiveTab] = useState<AdminTabKey>('events');
 
   // Permissões de Módulos e Senhas
@@ -95,6 +101,7 @@ export default function AdminPage() {
   const [allComments, setAllComments] = useState<CommentItem[]>([]);
   const [registrations, setRegistrations] = useState<EventRegistration[]>([]);
   const [supporters, setSupporters] = useState<Supporter[]>([]);
+  const [supporterApplications, setSupporterApplications] = useState<SupporterApplication[]>([]);
   const [heroStats, setHeroStats] = useState<HeroStat[]>(INITIAL_HERO_STATS);
   const [homeContent, setHomeContent] = useState<HomePageContent>(INITIAL_HOME_CONTENT);
   const [sawCatalog, setSawCatalog] = useState<SawCatalogItem[]>([]);
@@ -141,12 +148,17 @@ export default function AdminPage() {
       });
 
       if (res.ok) {
-        const { token, masterToken } = await res.json();
+        const { token, masterToken, accountId, isMaster, label } = await res.json();
         sessionStorage.setItem(TOKEN_KEY, token);
         if (masterToken) {
           sessionStorage.setItem(MASTER_TOKEN_KEY, masterToken);
           setIsMasterUnlocked(true);
         }
+        setCurrentAdmin({
+          id: accountId || (isMaster ? 'master' : ''),
+          label: label || (isMaster ? 'Administrador Principal' : 'Administrador'),
+          isMaster: Boolean(isMaster || masterToken),
+        });
         setIsAuthenticated(true);
         fetchDashboardData();
       } else {
@@ -162,11 +174,14 @@ export default function AdminPage() {
     sessionStorage.removeItem(MASTER_TOKEN_KEY);
     setIsAuthenticated(false);
     setIsMasterUnlocked(false);
+    setCurrentAdmin({ id: '', label: '', isMaster: false });
+    setSupporterApplications([]);
     setPasswordInput('');
   };
 
   const fetchDashboardData = async () => {
     try {
+      const hasMaster = Boolean(sessionStorage.getItem(MASTER_TOKEN_KEY));
       const [
         resEv,
         resGal,
@@ -180,6 +195,7 @@ export default function AdminPage() {
         resStores,
         resSub,
         resAcc,
+        resApps,
       ] = await Promise.all([
         api('/api/events'),
         api('/api/gallery?includeHidden=true'),
@@ -193,14 +209,19 @@ export default function AdminPage() {
         api('/api/stores'),
         api('/api/gallery/submissions'),
         api('/api/access'),
+        hasMaster ? api('/api/supporters/applications') : Promise.resolve(null),
       ]);
 
-      if (resAcc.status === 401 || resReg.status === 401) {
+      if (resAcc.status === 401) {
         handleLogout();
         return;
       }
       if (resReg.ok) setRegistrations(await resReg.json());
       if (resSup.ok) setSupporters(await resSup.json());
+      if (resApps && resApps.ok) {
+        const apps = await resApps.json();
+        if (Array.isArray(apps)) setSupporterApplications(apps);
+      }
       if (resStats.ok) {
         const s = await resStats.json();
         if (Array.isArray(s) && s.length > 0) setHeroStats(s);
@@ -236,6 +257,11 @@ export default function AdminPage() {
       }
       if (resAcc.ok) {
         const acc = await resAcc.json();
+        setCurrentAdmin({
+          id: acc.accountId || (acc.isMaster ? 'master' : ''),
+          label: acc.label || (acc.isMaster ? 'Administrador Principal' : 'Administrador'),
+          isMaster: Boolean(acc.isMaster),
+        });
         if (acc.myModules) {
           const nextMods = { ...level1Modules, ...acc.myModules };
           setLevel1Modules(nextMods);
@@ -355,7 +381,7 @@ export default function AdminPage() {
         {/* Topo do Painel */}
         <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 pb-6 border-b border-zinc-800/80">
           <div>
-            <div className="flex items-center gap-2">
+            <div className="flex items-center gap-2 flex-wrap">
               <span className="font-serif text-2xl font-bold text-white">
                 LYCORIS <span className="text-lycoris-500">ADMIN</span>
               </span>
@@ -363,7 +389,13 @@ export default function AdminPage() {
                 Gerenciamento Ativo
               </span>
             </div>
-            <p className="text-xs text-zinc-400 mt-1">
+            {currentAdmin.label && (
+              <p className="text-sm font-medium text-zinc-200 mt-1">
+                Bem-vindo,{' '}
+                <span className="text-gothic-gold font-semibold">{currentAdmin.label}</span>
+              </p>
+            )}
+            <p className="text-xs text-zinc-400 mt-0.5">
               Controle de eventos, fotos da galeria e moderação de comentários da comunidade.
             </p>
           </div>
@@ -414,7 +446,7 @@ export default function AdminPage() {
                   label: 'Inscrições',
                   count: registrations.length,
                   icon: Users,
-                  visible: canAccess('registrations'),
+                  visible: canAccess('registrations') || canAccess('events'),
                 },
               ],
             },
@@ -491,8 +523,12 @@ export default function AdminPage() {
                 {
                   id: 'supporters' as const,
                   label: 'Apoiadores',
-                  count: supporters.length,
+                  count:
+                    isMasterUnlocked && supporterApplications.length > 0
+                      ? `${supporters.length} (+${supporterApplications.length})`
+                      : supporters.length,
                   icon: HeartHandshake,
+                  alertBadge: isMasterUnlocked && supporterApplications.length > 0,
                   visible: canAccess('supporters'),
                 },
                 {
@@ -594,26 +630,36 @@ export default function AdminPage() {
           className="lycoris-tab-panel"
         >
           {activeTab === 'events' && canAccess('events') && (
-            <EventsTab events={events} setEvents={setEvents} showToast={showToast} />
+            <EventsTab
+              events={events}
+              setEvents={setEvents}
+              currentAdmin={currentAdmin}
+              showToast={showToast}
+            />
           )}
 
           {activeTab === 'gallery' && canAccess('gallery') && (
             <GalleryTab gallery={gallery} setGallery={setGallery} showToast={showToast} />
           )}
 
-          {activeTab === 'registrations' && canAccess('registrations') && (
-            <RegistrationsTab
-              registrations={registrations}
-              setRegistrations={setRegistrations}
-              events={events}
-              showToast={showToast}
-            />
-          )}
+          {activeTab === 'registrations' &&
+            (canAccess('registrations') || canAccess('events')) && (
+              <RegistrationsTab
+                registrations={registrations}
+                setRegistrations={setRegistrations}
+                events={events}
+                currentAdmin={currentAdmin}
+                showToast={showToast}
+              />
+            )}
 
           {activeTab === 'supporters' && canAccess('supporters') && (
             <SupportersTab
               supporters={supporters}
               setSupporters={setSupporters}
+              isMasterUnlocked={isMasterUnlocked}
+              applications={supporterApplications}
+              setApplications={setSupporterApplications}
               onReload={fetchDashboardData}
               showToast={showToast}
             />

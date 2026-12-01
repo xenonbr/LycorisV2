@@ -4,6 +4,7 @@ import React, { useEffect, useState } from 'react';
 import Link from 'next/link';
 import Navbar from '@/components/Navbar';
 import Footer from '@/components/Footer';
+import CreatorAffiliationModal from '@/components/CreatorAffiliationModal';
 import { INITIAL_SUPPORTERS } from '@/lib/mockData';
 import { Supporter, SupporterCrystalStyle } from '@/lib/types';
 import {
@@ -128,6 +129,7 @@ export default function ApoiadoresPage() {
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState('');
   const [selectedRole, setSelectedRole] = useState('Todos');
+  const [affiliationOpen, setAffiliationOpen] = useState(false);
 
   useEffect(() => {
     fetch('/api/supporters', { cache: 'no-store' })
@@ -193,8 +195,23 @@ export default function ApoiadoresPage() {
           <p className="font-sans text-zinc-400 text-sm sm:text-base leading-relaxed">
             Conheça todos os criadores, streamers, grupos e parceiros que fortalecem as noites e o crescimento contínuo do santuário Lycoris Garden no VRChat.
           </p>
+          <div className="pt-2">
+            <button
+              type="button"
+              onClick={() => setAffiliationOpen(true)}
+              className="inline-flex items-center gap-2 px-5 py-2.5 rounded-full bg-gradient-to-r from-amber-600/25 via-gothic-gold/25 to-lycoris-600/25 hover:from-gothic-gold hover:to-amber-400 border border-gothic-gold/60 text-gothic-gold hover:text-black text-xs font-bold tracking-wide transition-all shadow-gold-glow"
+            >
+              <HeartHandshake className="w-4 h-4" />
+              <span>Solicitar Filiação de Criador</span>
+            </button>
+          </div>
         </div>
       </section>
+
+      <CreatorAffiliationModal
+        open={affiliationOpen}
+        onClose={() => setAffiliationOpen(false)}
+      />
 
       {/* Filtros, Busca e Grade Completa de Apoiadores */}
       <section

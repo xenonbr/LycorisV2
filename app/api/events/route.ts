@@ -1,21 +1,13 @@
 import { NextResponse } from 'next/server';
 import { supabase, supabaseAdmin, isSupabaseConfigured } from '@/lib/supabase';
-import { canAccessAdminModule, forbiddenMaster } from '@/lib/auth';
+import { resolveAdminSession, forbiddenMaster } from '@/lib/auth';
 import { INITIAL_EVENTS } from '@/lib/mockData';
+import { EventExtraMeta, getEventsExtras, saveEventsExtras } from '@/lib/eventOwnership';
 
 export const dynamic = 'force-dynamic';
 
-const BUCKET_NAME = 'lycoris-media';
-const EVENTS_EXTRAS_PATH = 'settings/events-extras.json';
-
-interface EventExtraMeta {
-  is_external?: boolean;
-  external_platform?: string;
-}
-
 // Fallback em memória para modo demonstração
 let localEvents = [...INITIAL_EVENTS];
-let localExtras: Record<string, EventExtraMeta> = {};
 
 // Valida estritamente se a data está no formato YYYY-MM-DD, com ano de 4 dígitos (2024 a 2035) e data real no calendário
 function validateEventDate(dateStr: string): { valid: boolean; error?: string } {
@@ -89,45 +81,14 @@ function validateOptionalUrl(urlStr: string): { valid: boolean; cleaned: string;
   }
 }
 
-async function getEventsExtras(): Promise<Record<string, EventExtraMeta>> {
-  if (isSupabaseConfigured && supabaseAdmin) {
-    try {
-      const { data, error } = await supabaseAdmin.storage
-        .from(BUCKET_NAME)
-        .download(EVENTS_EXTRAS_PATH);
-      if (!error && data) {
-        const parsed = JSON.parse(await data.text());
-        if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
-          return parsed;
-        }
-      }
-    } catch {
-      // Arquivo ainda não existe
-    }
-  }
-  return localExtras;
-}
-
-async function saveEventsExtras(map: Record<string, EventExtraMeta>): Promise<void> {
-  localExtras = map;
-  if (isSupabaseConfigured && supabaseAdmin) {
-    const buffer = Buffer.from(JSON.stringify(map, null, 2), 'utf-8');
-    await supabaseAdmin.storage
-      .from(BUCKET_NAME)
-      .upload(EVENTS_EXTRAS_PATH, buffer, {
-        contentType: 'application/json',
-        cacheControl: '0',
-        upsert: true,
-      });
-  }
-}
-
 function enrichEvent(ev: any, extras: Record<string, EventExtraMeta>) {
   const meta = (ev?.id && extras[ev.id]) || {};
   return {
     ...ev,
     is_external: Boolean(meta.is_external ?? ev.is_external),
     external_platform: meta.external_platform || ev.external_platform || '',
+    created_by_id: meta.created_by_id || '',
+    created_by_label: meta.created_by_label || '',
   };
 }
 
@@ -149,7 +110,10 @@ export async function GET() {
 }
 
 export async function POST(request: Request) {
-  if (!(await canAccessAdminModule(request, 'events'))) return forbiddenMaster();
+  const session = await resolveAdminSession(request);
+  if (!session || (!session.isMaster && !session.modules.events)) return forbiddenMaster();
+  const creatorId = session.isMaster ? 'master' : session.accountId;
+  const creatorLabel = session.label;
   try {
     const body = await request.json();
 
@@ -207,14 +171,24 @@ export async function POST(request: Request) {
       }
 
       const extras = await getEventsExtras();
-      extras[data.id] = { is_external, external_platform };
+      extras[data.id] = {
+        is_external,
+        external_platform,
+        created_by_id: creatorId,
+        created_by_label: creatorLabel,
+      };
       await saveEventsExtras(extras);
 
       return NextResponse.json(enrichEvent(data, extras), { status: 201 });
     }
 
     const extras = await getEventsExtras();
-    extras[newEvent.id] = { is_external, external_platform };
+    extras[newEvent.id] = {
+      is_external,
+      external_platform,
+      created_by_id: creatorId,
+      created_by_label: creatorLabel,
+    };
     await saveEventsExtras(extras);
 
     localEvents.unshift(newEvent as any);
@@ -225,11 +199,23 @@ export async function POST(request: Request) {
 }
 
 export async function PUT(request: Request) {
-  if (!(await canAccessAdminModule(request, 'events'))) return forbiddenMaster();
+  const session = await resolveAdminSession(request);
+  if (!session || (!session.isMaster && !session.modules.events)) return forbiddenMaster();
   try {
     const body = await request.json();
     if (!body.id) {
       return NextResponse.json({ error: 'ID do evento é obrigatório' }, { status: 400 });
+    }
+
+    const extras = await getEventsExtras();
+    const existingMeta = extras[body.id];
+    if (!session.isMaster) {
+      if (!existingMeta?.created_by_id || existingMeta.created_by_id !== session.accountId) {
+        return NextResponse.json(
+          { error: 'Apenas o criador deste evento ou o Administrador Mestre pode editá-lo.' },
+          { status: 403 }
+        );
+      }
     }
 
     const title = String(body.title || '').trim();
@@ -272,8 +258,11 @@ export async function PUT(request: Request) {
       updated_at: new Date().toISOString(),
     };
 
-    const extras = await getEventsExtras();
-    extras[body.id] = { is_external, external_platform };
+    extras[body.id] = {
+      ...existingMeta,
+      is_external,
+      external_platform,
+    };
     await saveEventsExtras(extras);
 
     if (isSupabaseConfigured && supabaseAdmin) {
@@ -299,7 +288,8 @@ export async function PUT(request: Request) {
 }
 
 export async function DELETE(request: Request) {
-  if (!(await canAccessAdminModule(request, 'events'))) return forbiddenMaster();
+  const session = await resolveAdminSession(request);
+  if (!session || (!session.isMaster && !session.modules.events)) return forbiddenMaster();
   try {
     const { searchParams } = new URL(request.url);
     const id = searchParams.get('id');
@@ -309,6 +299,16 @@ export async function DELETE(request: Request) {
     }
 
     const extras = await getEventsExtras();
+    if (!session.isMaster) {
+      const existingMeta = extras[id];
+      if (!existingMeta?.created_by_id || existingMeta.created_by_id !== session.accountId) {
+        return NextResponse.json(
+          { error: 'Apenas o criador deste evento ou o Administrador Mestre pode excluí-lo.' },
+          { status: 403 }
+        );
+      }
+    }
+
     if (extras[id]) {
       delete extras[id];
       await saveEventsExtras(extras);

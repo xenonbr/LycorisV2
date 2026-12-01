@@ -9,6 +9,7 @@ interface RegistrationsTabProps {
   registrations: EventRegistration[];
   setRegistrations: React.Dispatch<React.SetStateAction<EventRegistration[]>>;
   events: VRChatEvent[];
+  currentAdmin: { id: string; label: string; isMaster: boolean };
   showToast: (msg: string) => void;
 }
 
@@ -16,9 +17,19 @@ export default function RegistrationsTab({
   registrations,
   setRegistrations,
   events,
+  currentAdmin,
   showToast,
 }: RegistrationsTabProps) {
   const [regFilter, setRegFilter] = useState('');
+
+  const visibleEvents = currentAdmin.isMaster
+    ? events
+    : events.filter((ev) => Boolean(ev.created_by_id) && ev.created_by_id === currentAdmin.id);
+
+  const visibleEventIds = new Set(visibleEvents.map((e) => e.id));
+  const visibleRegistrations = currentAdmin.isMaster
+    ? registrations
+    : registrations.filter((r) => visibleEventIds.has(r.event_id));
 
   const handleDeleteRegistration = async (id: string) => {
     if (!confirm('Remover esta inscrição?')) return;
@@ -32,15 +43,15 @@ export default function RegistrationsTab({
   };
 
   const filteredRegistrations = regFilter
-    ? registrations.filter((r) => r.event_id === regFilter)
-    : registrations;
+    ? visibleRegistrations.filter((r) => r.event_id === regFilter)
+    : visibleRegistrations;
 
   const eventTitle = (id: string) =>
-    events.find((e) => e.id === id)?.title || 'Evento encerrado / removido';
+    visibleEvents.find((e) => e.id === id)?.title || 'Evento encerrado / removido';
 
   const exportRegistrationsCsv = (targetEventId?: string) => {
     const list = targetEventId
-      ? registrations.filter((r) => r.event_id === targetEventId)
+      ? visibleRegistrations.filter((r) => r.event_id === targetEventId)
       : filteredRegistrations;
     const esc = (v: string) => `"${String(v ?? '').replace(/"/g, '""')}"`;
     const rows = [
@@ -78,7 +89,9 @@ export default function RegistrationsTab({
             Inscritos por Evento ({filteredRegistrations.length})
           </h2>
           <p className="text-xs text-zinc-400">
-            Inscrições separadas em blocos para cada evento ativo ou encerrado, evitando misturar participantes de eventos simultâneos.
+            {currentAdmin.isMaster
+              ? 'Inscrições separadas em blocos para cada evento ativo ou encerrado, evitando misturar participantes de eventos simultâneos.'
+              : 'Você tem acesso somente às listas de inscritos dos eventos criados pela sua conta.'}
           </p>
         </div>
         <div className="flex items-center gap-2">
@@ -87,9 +100,9 @@ export default function RegistrationsTab({
             onChange={(e) => setRegFilter(e.target.value)}
             className="px-3 py-2 rounded-lg bg-zinc-900 border border-zinc-800 text-white text-xs focus:outline-none focus:border-lycoris-500"
           >
-            <option value="">Todos os eventos ({registrations.length})</option>
-            {events.map((ev) => {
-              const count = registrations.filter((r) => r.event_id === ev.id).length;
+            <option value="">Todos os seus eventos ({visibleRegistrations.length})</option>
+            {visibleEvents.map((ev) => {
+              const count = visibleRegistrations.filter((r) => r.event_id === ev.id).length;
               return (
                 <option key={ev.id} value={ev.id}>
                   {ev.title} ({count})
@@ -108,16 +121,18 @@ export default function RegistrationsTab({
         </div>
       </div>
 
-      {filteredRegistrations.length === 0 && events.length === 0 ? (
+      {filteredRegistrations.length === 0 && visibleEvents.length === 0 ? (
         <div className="p-10 rounded-2xl bg-zinc-950/60 border border-zinc-800/80 text-center text-zinc-500 text-xs">
-          Nenhuma inscrição ou evento ativo até o momento.
+          {currentAdmin.isMaster
+            ? 'Nenhuma inscrição ou evento ativo até o momento.'
+            : 'Você ainda não criou nenhum evento com inscrições.'}
         </div>
       ) : (
         <div className="space-y-5">
           {(() => {
             const groupedMap = new Map<string, EventRegistration[]>();
 
-            events.forEach((ev) => {
+            visibleEvents.forEach((ev) => {
               if (!regFilter || regFilter === ev.id) {
                 groupedMap.set(ev.id, []);
               }
@@ -132,7 +147,7 @@ export default function RegistrationsTab({
             });
 
             const groups = Array.from(groupedMap.entries()).filter(
-              ([evId, list]) => list.length > 0 || events.some((e) => e.id === evId)
+              ([evId, list]) => list.length > 0 || visibleEvents.some((e) => e.id === evId)
             );
 
             if (groups.length === 0) {

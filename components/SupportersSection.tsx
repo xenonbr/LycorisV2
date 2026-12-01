@@ -2,7 +2,8 @@
 
 import React, { useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
-import { ExternalLink, Sparkles, Award, ArrowRight } from 'lucide-react';
+import { ExternalLink, Sparkles, Award, ArrowRight, HeartHandshake } from 'lucide-react';
+import CreatorAffiliationModal from '@/components/CreatorAffiliationModal';
 import { INITIAL_SUPPORTERS } from '@/lib/mockData';
 import { Supporter, SupporterCrystalStyle } from '@/lib/types';
 import {
@@ -117,6 +118,7 @@ export default function SupportersSection() {
   const dragMovedRef = useRef(false);
   const resumeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [grabbing, setGrabbing] = useState(false);
+  const [affiliationOpen, setAffiliationOpen] = useState(false);
 
   useEffect(() => {
     fetch('/api/supporters', { cache: 'no-store' })
@@ -383,7 +385,29 @@ export default function SupportersSection() {
             })}
           </div>
         </div>
+
+        {/* Botão para criadores solicitarem filiação (logo abaixo do carrossel) */}
+        <div className="mt-10 sm:mt-12 px-4 text-center">
+          <div className="inline-flex flex-col sm:flex-row items-center gap-3 sm:gap-4 px-5 py-3.5 rounded-2xl bg-zinc-950/80 border border-gothic-gold/30 backdrop-blur-md shadow-lg">
+            <span className="text-xs sm:text-sm text-zinc-300">
+              É criador de conteúdo, streamer ou projeto no VRChat?
+            </span>
+            <button
+              type="button"
+              onClick={() => setAffiliationOpen(true)}
+              className="inline-flex items-center gap-2 px-5 py-2.5 rounded-full bg-gradient-to-r from-amber-600/25 via-gothic-gold/25 to-lycoris-600/25 hover:from-gothic-gold hover:to-amber-400 border border-gothic-gold/60 text-gothic-gold hover:text-black text-xs font-bold tracking-wide transition-all shadow-gold-glow"
+            >
+              <HeartHandshake className="w-4 h-4" />
+              <span>Solicitar Filiação de Criador</span>
+            </button>
+          </div>
+        </div>
       </div>
+
+      <CreatorAffiliationModal
+        open={affiliationOpen}
+        onClose={() => setAffiliationOpen(false)}
+      />
     </section>
   );
 }

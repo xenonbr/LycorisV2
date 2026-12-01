@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState } from 'react';
+import React, { useRef, useState } from 'react';
 import {
   Plus,
   Upload,
@@ -10,8 +10,17 @@ import {
   ChevronUp,
   ChevronDown,
   Trash2,
+  HeartHandshake,
+  ExternalLink,
+  Check,
+  X,
 } from 'lucide-react';
-import { Supporter, SupporterBadgeIcon, SupporterCrystalStyle } from '@/lib/types';
+import {
+  Supporter,
+  SupporterApplication,
+  SupporterBadgeIcon,
+  SupporterCrystalStyle,
+} from '@/lib/types';
 import {
   SUPPORTER_BADGE_ICONS,
   resolveSupporterBadgeIcon,
@@ -41,6 +50,9 @@ const EMPTY_SUPPORTER = {
 interface SupportersTabProps {
   supporters: Supporter[];
   setSupporters: React.Dispatch<React.SetStateAction<Supporter[]>>;
+  isMasterUnlocked: boolean;
+  applications: SupporterApplication[];
+  setApplications: React.Dispatch<React.SetStateAction<SupporterApplication[]>>;
   onReload: () => Promise<void> | void;
   showToast: (msg: string) => void;
 }
@@ -48,15 +60,66 @@ interface SupportersTabProps {
 export default function SupportersTab({
   supporters,
   setSupporters,
+  isMasterUnlocked,
+  applications,
+  setApplications,
   onReload,
   showToast,
 }: SupportersTabProps) {
   const [supporterForm, setSupporterForm] = useState(EMPTY_SUPPORTER);
   const [editingSupporterId, setEditingSupporterId] = useState<string | null>(null);
+  const [approvingApp, setApprovingApp] = useState<SupporterApplication | null>(null);
+  const [processingAppId, setProcessingAppId] = useState<string | null>(null);
   const [draggedSupporterId, setDraggedSupporterId] = useState<string | null>(null);
   const [uploadingAvatar, setUploadingAvatar] = useState(false);
   const [uploadingSupporterBanner, setUploadingSupporterBanner] = useState(false);
   const [supporterBannerStats, setSupporterBannerStats] = useState<string | null>(null);
+  const formCardRef = useRef<HTMLDivElement | null>(null);
+
+  const handleStartApproveApplication = (app: SupporterApplication) => {
+    setApprovingApp(app);
+    setEditingSupporterId(null);
+    setSupporterBannerStats(null);
+    setSupporterForm({
+      name: app.name,
+      url: app.url,
+      tagline: app.tagline || '',
+      role: app.role || 'Criador Parceiro',
+      avatar: app.avatar || '',
+      banner_url: app.banner_url || '',
+      is_owner: false,
+      is_gold_crystal: false,
+      crystal_style: 'none',
+      badge_icon: 'none',
+    });
+    setTimeout(() => {
+      formCardRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }, 50);
+  };
+
+  const handleRejectApplication = async (app: SupporterApplication) => {
+    if (!confirm(`Recusar e remover a solicitação de filiação de "${app.name}"?`)) return;
+    setProcessingAppId(app.id);
+    try {
+      const res = await api('/api/supporters/applications?id=' + encodeURIComponent(app.id), {
+        method: 'DELETE',
+      });
+      if (res.ok) {
+        setApplications((prev) => prev.filter((a) => a.id !== app.id));
+        if (approvingApp?.id === app.id) {
+          setApprovingApp(null);
+          setSupporterForm(EMPTY_SUPPORTER);
+        }
+        showToast(`Solicitação de "${app.name}" recusada.`);
+      } else {
+        showToast('Erro ao recusar solicitação');
+      }
+    } catch {
+      showToast('Erro de conexão ao recusar solicitação');
+    } finally {
+      setProcessingAppId(null);
+    }
+  };
 
   const handleSupporterAvatarFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -125,11 +188,25 @@ export default function SupportersTab({
         showToast(data.error || 'Erro ao salvar apoiador');
         return;
       }
+      if (approvingApp) {
+        await api('/api/supporters/applications?id=' + encodeURIComponent(approvingApp.id), {
+          method: 'DELETE',
+        });
+        setApplications((prev) => prev.filter((a) => a.id !== approvingApp.id));
+      }
+      const approvedName = approvingApp?.name;
       setSupporterForm(EMPTY_SUPPORTER);
       setEditingSupporterId(null);
+      setApprovingApp(null);
       setSupporterBannerStats(null);
       await onReload();
-      showToast(editing ? 'Apoiador atualizado!' : 'Apoiador cadastrado!');
+      showToast(
+        approvedName
+          ? `Filiação de "${approvedName}" aprovada e ativada no site!`
+          : editing
+          ? 'Apoiador atualizado!'
+          : 'Apoiador cadastrado!'
+      );
     } catch {
       showToast('Erro ao salvar apoiador');
     }
@@ -206,12 +283,174 @@ export default function SupportersTab({
   };
 
   return (
-    <div className="grid grid-cols-1 lg:grid-cols-12 gap-8">
-      <div className="lg:col-span-5 p-6 rounded-2xl bg-zinc-950/85 border border-zinc-800/90 backdrop-blur-md space-y-4 h-fit">
+    <div className="space-y-8">
+      {/* Solicitações de Filiação de Criadores (Exclusivo Admin Mestre) */}
+      {isMasterUnlocked && (
+        <div className="rounded-2xl bg-zinc-950/90 border border-gothic-gold/40 backdrop-blur-md overflow-hidden">
+          <div className="p-5 bg-gradient-to-r from-amber-950/35 via-zinc-950 to-lycoris-950/30 border-b border-zinc-800/90 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+            <div>
+              <h2 className="font-serif text-lg font-bold text-white flex items-center gap-2">
+                <HeartHandshake className="w-5 h-5 text-gothic-gold" />
+                <span>Solicitações de Filiação de Criadores ({applications.length})</span>
+              </h2>
+              <p className="text-xs text-zinc-400 mt-0.5">
+                Pedidos enviados pelo botão público &ldquo;Solicitar Filiação de Criador&rdquo;. Analise as respostas e clique em <strong>Aceitar e Completar Cadastro</strong> para escolher cor, ícone e ativar no site.
+              </p>
+            </div>
+          </div>
+
+          {applications.length === 0 ? (
+            <div className="p-6 text-center text-xs text-zinc-500">
+              Nenhuma solicitação de filiação pendente no momento.
+            </div>
+          ) : (
+            <div className="p-5 grid grid-cols-1 lg:grid-cols-2 gap-4">
+              {applications.map((app) => {
+                const isSelectedForApproval = approvingApp?.id === app.id;
+                return (
+                  <div
+                    key={app.id}
+                    className={`rounded-2xl border p-4 space-y-3.5 transition-all ${
+                      isSelectedForApproval
+                        ? 'bg-amber-950/20 border-gothic-gold shadow-gold-glow'
+                        : 'bg-zinc-900/65 border-zinc-800'
+                    }`}
+                  >
+                    <div className="flex items-start justify-between gap-3">
+                      <div className="flex items-center gap-3 min-w-0">
+                        {app.avatar ? (
+                          // eslint-disable-next-line @next/next/no-img-element
+                          <img
+                            src={app.avatar}
+                            alt={app.name}
+                            className="w-11 h-11 rounded-full object-cover border border-gothic-gold/60 shrink-0"
+                          />
+                        ) : (
+                          <div className="w-11 h-11 rounded-full bg-zinc-950 border border-zinc-700 flex items-center justify-center text-gothic-gold shrink-0">
+                            <Sparkles className="w-4 h-4" />
+                          </div>
+                        )}
+                        <div className="min-w-0">
+                          <div className="flex items-center gap-2 flex-wrap">
+                            <span className="font-serif font-bold text-base text-white truncate">
+                              {app.name}
+                            </span>
+                            {app.role && (
+                              <span className="text-[10px] px-2 py-0.5 rounded-full bg-zinc-950 border border-gothic-gold/40 text-gothic-gold font-semibold">
+                                {app.role}
+                              </span>
+                            )}
+                          </div>
+                          <a
+                            href={app.url}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="text-[11px] text-lycoris-400 hover:underline inline-flex items-center gap-1 truncate max-w-full"
+                          >
+                            <span className="truncate">{app.url}</span>
+                            <ExternalLink className="w-3 h-3 shrink-0" />
+                          </a>
+                          <div className="text-[10px] text-zinc-500">
+                            Enviado em {new Date(app.created_at).toLocaleString('pt-BR')}
+                          </div>
+                        </div>
+                      </div>
+                    </div>
+
+                    {app.banner_url && (
+                      <div className="relative h-16 rounded-xl overflow-hidden border border-zinc-800 bg-zinc-950 flex items-center justify-center">
+                        {/* eslint-disable-next-line @next/next/no-img-element */}
+                        <img
+                          src={app.banner_url}
+                          alt="Banner enviado"
+                          className="absolute inset-0 w-full h-full object-cover scale-105 blur-[2px] opacity-65"
+                        />
+                        <span className="relative z-10 text-[10px] font-semibold text-zinc-200 bg-black/70 px-2 py-0.5 rounded-full border border-zinc-700">
+                          Banner enviado pelo criador
+                        </span>
+                      </div>
+                    )}
+
+                    <div className="space-y-2 text-xs bg-zinc-950/75 border border-zinc-800/80 rounded-xl p-3">
+                      <div>
+                        <span className="block text-[10px] uppercase tracking-wider text-zinc-500 font-bold">
+                          1. Como nos conheceu?
+                        </span>
+                        <p className="text-zinc-200 mt-0.5">{app.how_found}</p>
+                      </div>
+                      <div className="pt-1.5 border-t border-zinc-800/70">
+                        <span className="block text-[10px] uppercase tracking-wider text-zinc-500 font-bold">
+                          2. Por que quer participar como filiado?
+                        </span>
+                        <p className="text-zinc-200 mt-0.5">{app.why_join}</p>
+                      </div>
+                      <div className="pt-1.5 border-t border-zinc-800/70">
+                        <span className="block text-[10px] uppercase tracking-wider text-zinc-500 font-bold">
+                          3. Ajudará nossa comunidade a crescer?
+                        </span>
+                        <p className="text-zinc-200 mt-0.5">{app.will_help_grow}</p>
+                      </div>
+                      {app.tagline && (
+                        <div className="pt-1.5 border-t border-zinc-800/70">
+                          <span className="block text-[10px] uppercase tracking-wider text-zinc-500 font-bold">
+                            Descrição sugerida
+                          </span>
+                          <p className="text-zinc-300 mt-0.5">{app.tagline}</p>
+                        </div>
+                      )}
+                    </div>
+
+                    <div className="flex items-center gap-2 pt-1">
+                      <button
+                        type="button"
+                        disabled={processingAppId === app.id}
+                        onClick={() => handleStartApproveApplication(app)}
+                        className="flex-1 py-2 px-3 rounded-xl bg-emerald-600 hover:bg-emerald-500 disabled:opacity-40 text-white text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition-colors"
+                      >
+                        <Check className="w-4 h-4" />
+                        <span>Aceitar e Completar Cadastro</span>
+                      </button>
+                      <button
+                        type="button"
+                        disabled={processingAppId === app.id}
+                        onClick={() => handleRejectApplication(app)}
+                        className="py-2 px-3 rounded-xl bg-red-950/70 hover:bg-red-900 disabled:opacity-40 border border-red-800 text-red-200 text-xs font-semibold inline-flex items-center justify-center gap-1 transition-colors"
+                      >
+                        <X className="w-3.5 h-3.5" />
+                        <span>Recusar</span>
+                      </button>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </div>
+      )}
+
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-8">
+      <div
+        ref={formCardRef}
+        className="lg:col-span-5 p-6 rounded-2xl bg-zinc-950/85 border border-zinc-800/90 backdrop-blur-md space-y-4 h-fit"
+      >
         <h2 className="font-serif text-lg font-bold text-white flex items-center gap-2">
           <Plus className="w-4 h-4 text-gothic-gold" />
-          {editingSupporterId ? 'Editar Apoiador' : 'Novo Apoiador'}
+          {approvingApp
+            ? `Completar Filiação: ${approvingApp.name}`
+            : editingSupporterId
+            ? 'Editar Apoiador'
+            : 'Novo Apoiador'}
         </h2>
+        {approvingApp && (
+          <div className="p-3 rounded-xl bg-amber-950/40 border border-gothic-gold/50 text-xs text-amber-200 space-y-1">
+            <p className="font-semibold text-gothic-gold">
+              Aprovando solicitação de {approvingApp.name}
+            </p>
+            <p className="text-[11px] text-zinc-300">
+              Os dados enviados já foram carregados abaixo. Complete o cargo, descrição, cor Cristal Glass e ícone, e clique em <strong>Aprovar e Ativar Apoiador</strong>.
+            </p>
+          </div>
+        )}
         <form onSubmit={handleSaveSupporter} className="space-y-3">
           {([
             ['name', 'Nome', 'Ex: LupratuVR', 'text', true],
@@ -397,13 +636,18 @@ export default function SupportersTab({
               type="submit"
               className="flex-1 py-2.5 rounded-xl bg-lycoris-600 hover:bg-lycoris-500 text-white text-xs font-semibold shadow-lycoris-glow transition-all"
             >
-              {editingSupporterId ? 'Salvar Alterações' : 'Cadastrar Apoiador'}
+              {approvingApp
+                ? 'Aprovar e Ativar Apoiador'
+                : editingSupporterId
+                ? 'Salvar Alterações'
+                : 'Cadastrar Apoiador'}
             </button>
-            {editingSupporterId && (
+            {(editingSupporterId || approvingApp) && (
               <button
                 type="button"
                 onClick={() => {
                   setEditingSupporterId(null);
+                  setApprovingApp(null);
                   setSupporterForm(EMPTY_SUPPORTER);
                 }}
                 className="px-4 rounded-xl bg-zinc-800 hover:bg-zinc-700 text-white text-xs font-semibold"
@@ -527,6 +771,7 @@ export default function SupportersTab({
             </div>
           </div>
         ))}
+      </div>
       </div>
     </div>
   );

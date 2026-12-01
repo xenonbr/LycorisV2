@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useState } from 'react';
-import { Plus, Radio, Upload, CheckCircle2, Trash2 } from 'lucide-react';
+import { Plus, Radio, Upload, CheckCircle2, Trash2, Lock } from 'lucide-react';
 import { VRChatEvent } from '@/lib/types';
 import { api, compressImageFile, formatBytes } from './adminApi';
 
@@ -37,10 +37,19 @@ function isValidCalendarDate(dateStr?: string): boolean {
 interface EventsTabProps {
   events: VRChatEvent[];
   setEvents: React.Dispatch<React.SetStateAction<VRChatEvent[]>>;
+  currentAdmin: { id: string; label: string; isMaster: boolean };
   showToast: (msg: string) => void;
 }
 
-export default function EventsTab({ events, setEvents, showToast }: EventsTabProps) {
+export default function EventsTab({
+  events,
+  setEvents,
+  currentAdmin,
+  showToast,
+}: EventsTabProps) {
+  const canManageEvent = (ev: VRChatEvent) =>
+    currentAdmin.isMaster ||
+    (Boolean(ev.created_by_id) && Boolean(currentAdmin.id) && ev.created_by_id === currentAdmin.id);
   const [eventForm, setEventForm] = useState(EMPTY_EVENT);
   const [editingEventId, setEditingEventId] = useState<string | null>(null);
   const [uploadingEventImage, setUploadingEventImage] = useState(false);
@@ -523,6 +532,11 @@ export default function EventsTab({ events, setEvents, showToast }: EventsTabPro
                         Com fundo
                       </span>
                     )}
+                    {ev.created_by_label && (
+                      <span className="text-[10px] px-2 py-0.5 rounded bg-zinc-900/90 border border-zinc-700/80 text-zinc-400">
+                        Criado por {ev.created_by_label}
+                      </span>
+                    )}
                   </div>
                   <div className="text-xs text-zinc-400 flex items-center gap-3 flex-wrap">
                     <span>{ev.date} às {ev.time}</span>
@@ -533,19 +547,31 @@ export default function EventsTab({ events, setEvents, showToast }: EventsTabPro
                 </div>
 
                 <div className="relative z-10 flex items-center gap-2 shrink-0">
-                  <button
-                    onClick={() => handleEditEvent(ev)}
-                    className="px-3 py-1.5 rounded-lg bg-zinc-800 hover:bg-zinc-700 text-white text-xs font-medium transition-colors"
-                  >
-                    Editar
-                  </button>
-                  <button
-                    onClick={() => handleDeleteEvent(ev.id)}
-                    title="Excluir evento"
-                    className="p-2 rounded-lg text-zinc-500 hover:text-red-400 hover:bg-red-950/40 transition-colors"
-                  >
-                    <Trash2 className="w-4 h-4" />
-                  </button>
+                  {canManageEvent(ev) ? (
+                    <>
+                      <button
+                        onClick={() => handleEditEvent(ev)}
+                        className="px-3 py-1.5 rounded-lg bg-zinc-800 hover:bg-zinc-700 text-white text-xs font-medium transition-colors"
+                      >
+                        Editar
+                      </button>
+                      <button
+                        onClick={() => handleDeleteEvent(ev.id)}
+                        title="Excluir evento"
+                        className="p-2 rounded-lg text-zinc-500 hover:text-red-400 hover:bg-red-950/40 transition-colors"
+                      >
+                        <Trash2 className="w-4 h-4" />
+                      </button>
+                    </>
+                  ) : (
+                    <span
+                      title="Apenas o criador deste evento ou o Administrador Mestre pode editar ou excluir"
+                      className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-zinc-900/90 border border-zinc-800 text-[11px] text-zinc-500 select-none"
+                    >
+                      <Lock className="w-3 h-3" />
+                      <span>Somente criador</span>
+                    </span>
+                  )}
                 </div>
               </div>
             );

@@ -1,7 +1,7 @@
 import { NextResponse } from 'next/server';
 import { supabaseAdmin, isSupabaseConfigured } from '@/lib/supabase';
 import {
-  canAccessAdminModule,
+  resolveAdminSession,
   forbiddenMaster,
   checkRateLimit,
   tooManyRequests,
@@ -10,6 +10,7 @@ import {
   computeIpTag,
   parseCookieHeader,
 } from '@/lib/auth';
+import { getEventsExtras } from '@/lib/eventOwnership';
 
 export const dynamic = 'force-dynamic';
 
@@ -135,11 +136,25 @@ export async function GET(request: Request) {
     return NextResponse.json({ myRegistrations });
   }
 
-  // Modo Admin: lista todas as inscrições
-  if (!(await canAccessAdminModule(request, 'registrations'))) return forbiddenMaster();
+  // Modo Admin: Admin Mestre vê todas; demais contas veem apenas inscrições dos eventos criados por elas
+  const session = await resolveAdminSession(request);
+  if (!session || (!session.isMaster && !session.modules.registrations && !session.modules.events)) {
+    return forbiddenMaster();
+  }
 
   const store = await getRegIdentities();
-  const regs = await fetchAllActiveRegistrations(eventId);
+  let regs = await fetchAllActiveRegistrations(eventId);
+
+  if (!session.isMaster) {
+    const extras = await getEventsExtras();
+    const myEventIds = new Set(
+      Object.entries(extras)
+        .filter(([, meta]) => meta?.created_by_id === session.accountId)
+        .map(([evId]) => evId)
+    );
+    regs = regs.filter((r) => myEventIds.has(r.event_id));
+  }
+
   const enriched = regs.map((r) => ({
     ...r,
     ip_tag: store.byRegId[r.id]?.ipTag || null,
@@ -342,9 +357,28 @@ export async function DELETE(request: Request) {
     );
   }
 
-  // Modo 2: Admin remove qualquer inscrição no painel
-  if (!(await canAccessAdminModule(request, 'registrations'))) return forbiddenMaster();
+  // Modo 2: Admin remove inscrição (Admin Mestre pode tudo; demais apenas nos eventos criados por eles)
+  const session = await resolveAdminSession(request);
+  if (!session || (!session.isMaster && !session.modules.registrations && !session.modules.events)) {
+    return forbiddenMaster();
+  }
   if (!id) return NextResponse.json({ error: 'ID é obrigatório' }, { status: 400 });
+
+  if (!session.isMaster) {
+    const allRegs = await fetchAllActiveRegistrations();
+    const targetReg = allRegs.find((r) => r.id === id);
+    if (!targetReg) {
+      return NextResponse.json({ error: 'Inscrição não encontrada.' }, { status: 404 });
+    }
+    const extras = await getEventsExtras();
+    const ownerId = extras[targetReg.event_id]?.created_by_id;
+    if (!ownerId || ownerId !== session.accountId) {
+      return NextResponse.json(
+        { error: 'Apenas o criador deste evento ou o Administrador Mestre pode remover esta inscrição.' },
+        { status: 403 }
+      );
+    }
+  }
 
   if (isSupabaseConfigured && supabaseAdmin) {
     const { error } = await supabaseAdmin.from('event_registrations').delete().eq('id', id);

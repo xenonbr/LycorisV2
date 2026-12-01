@@ -23,6 +23,8 @@ export async function GET(request: Request) {
     return NextResponse.json({
       myModules: session.modules,
       label: session.label,
+      accountId: session.accountId,
+      isMaster: false,
     });
   }
 
@@ -31,6 +33,8 @@ export async function GET(request: Request) {
     ...config,
     myModules: session.modules,
     label: session.label,
+    accountId: session.accountId,
+    isMaster: true,
   });
 }
 

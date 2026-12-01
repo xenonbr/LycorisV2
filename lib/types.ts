@@ -10,6 +10,8 @@ export interface VRChatEvent {
   category?: string;
   is_external?: boolean;
   external_platform?: string;
+  created_by_id?: string;
+  created_by_label?: string;
   created_at?: string;
   updated_at?: string;
 }
@@ -75,6 +77,20 @@ export interface Supporter {
   is_gold_crystal?: boolean;
   crystal_style?: SupporterCrystalStyle;
   badge_icon?: SupporterBadgeIcon;
+}
+
+export interface SupporterApplication {
+  id: string;
+  how_found: string;
+  why_join: string;
+  will_help_grow: string;
+  name: string;
+  url: string;
+  role?: string;
+  tagline?: string;
+  avatar?: string | null;
+  banner_url?: string | null;
+  created_at: string;
 }
 
 export interface EventRegistration {
