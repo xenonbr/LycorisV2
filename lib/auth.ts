@@ -110,6 +110,7 @@ function normalizeAccount(raw: any): AdminAccount | null {
     label: String(raw?.label || 'Acesso').trim().slice(0, 60) || 'Acesso',
     password,
     modules: buildModules(raw?.modules, false),
+    password_changed_by_user: Boolean(raw?.password_changed_by_user),
     created_at: raw?.created_at || new Date().toISOString(),
   };
 }

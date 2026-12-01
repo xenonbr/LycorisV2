@@ -197,6 +197,7 @@ export interface AdminAccount {
   label: string;
   password: string;
   modules: Record<AdminModuleKey, boolean>;
+  password_changed_by_user?: boolean;
   created_at: string;
 }
 

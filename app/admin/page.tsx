@@ -63,6 +63,7 @@ import PartnerStoresTab from '@/components/admin/PartnerStoresTab';
 import UsersTab from '@/components/admin/UsersTab';
 import AccessTab from '@/components/admin/AccessTab';
 import AdminSidebar, { SidebarNavGroup } from '@/components/admin/AdminSidebar';
+import ChangePasswordWidget from '@/components/admin/ChangePasswordWidget';
 
 const EMPTY_MODULES: Record<AdminModuleKey, boolean> = {
   events: false,
@@ -90,6 +91,7 @@ export default function AdminPage() {
   const [activeTab, setActiveTab] = useState<AdminTabKey>('events');
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const [needsPasswordChange, setNeedsPasswordChange] = useState(false);
 
   // Permissões de Módulos e Senhas (inicia tudo bloqueado até o servidor confirmar)
   const [level1Modules, setLevel1Modules] =
@@ -194,6 +196,7 @@ export default function AdminPage() {
     setPendingPosts([]);
     setCommentIdentities([]);
     setIsCreatingStore(false);
+    setNeedsPasswordChange(false);
     setActiveTab('events');
     setPasswordInput('');
   };
@@ -281,6 +284,7 @@ export default function AdminPage() {
           label: acc.label || (acc.isMaster ? 'Administrador Principal' : 'Administrador'),
           isMaster: Boolean(acc.isMaster),
         });
+        setNeedsPasswordChange(!acc.isMaster && Boolean(acc.needsPasswordChange));
         if (acc.myModules) {
           // Substitui totalmente as permissões anteriores pelas permissões reais desta conta
           const nextMods: Record<AdminModuleKey, boolean> = {
@@ -587,10 +591,20 @@ export default function AdminPage() {
     <div className="relative min-h-screen bg-transparent text-zinc-100">
       {/* Toast de Notificação */}
       {notification && (
-        <div className="fixed bottom-6 right-6 z-50 px-4 py-3 rounded-xl bg-lycoris-900 border border-lycoris-600 text-white text-xs font-semibold shadow-2xl flex items-center gap-2 animate-bounce">
+        <div className="fixed bottom-16 right-4 sm:bottom-6 sm:right-16 z-50 px-4 py-3 rounded-xl bg-lycoris-900 border border-lycoris-600 text-white text-xs font-semibold shadow-2xl flex items-center gap-2 animate-bounce">
           <CheckCircle2 className="w-4 h-4 text-emerald-400" />
           <span>{notification}</span>
         </div>
+      )}
+
+      {/* Cadeadinho discreto no canto para troca de senha (exclusivo para contas criadas pelo Admin Principal) */}
+      {!isMasterUnlocked && currentAdmin.id && (
+        <ChangePasswordWidget
+          userLabel={currentAdmin.label}
+          needsPasswordChange={needsPasswordChange}
+          onPasswordChanged={() => setNeedsPasswordChange(false)}
+          showToast={showToast}
+        />
       )}
 
       {/* Sidebar Lateral Fixa (Desktop) + Drawer (Mobile) */}
