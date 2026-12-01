@@ -76,19 +76,16 @@ CREATE POLICY "Permitir modificacao da galeria via service_role"
     USING (true)
     WITH CHECK (true);
 
--- Políticas para 'comments': Leitura pública; inserção pública (qualquer visitante pode comentar); exclusão via Service Role
+-- Políticas para 'comments': Leitura pública; inserção/moderação exclusivamente via backend (service_role)
 CREATE POLICY "Permitir leitura publica de comentarios"
     ON public.comments FOR SELECT
     USING (true);
 
-CREATE POLICY "Permitir insercao publica de comentarios"
-    ON public.comments FOR INSERT
-    WITH CHECK (length(trim(author_name)) > 0 AND length(trim(content)) > 0);
-
-CREATE POLICY "Permitir exclusao de comentarios via service_role"
-    ON public.comments FOR DELETE
+CREATE POLICY "Permitir modificacao de comentarios via service_role"
+    ON public.comments FOR ALL
     TO service_role
-    USING (true);
+    USING (true)
+    WITH CHECK (true);
 
 -- 7. Dados Iniciais de Demonstração (Seed Data)
 INSERT INTO public.events (id, title, description, date, time, vrchat_world, world_url, image_url, category) VALUES

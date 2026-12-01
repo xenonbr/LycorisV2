@@ -90,8 +90,6 @@ CREATE POLICY "gallery service" ON public.gallery_images FOR ALL TO service_role
 DROP POLICY IF EXISTS "comments leitura" ON public.comments;
 CREATE POLICY "comments leitura" ON public.comments FOR SELECT USING (true);
 DROP POLICY IF EXISTS "comments insert" ON public.comments;
-CREATE POLICY "comments insert" ON public.comments FOR INSERT
-    WITH CHECK (length(trim(author_name)) > 0 AND length(trim(content)) > 0);
 DROP POLICY IF EXISTS "comments service" ON public.comments;
 CREATE POLICY "comments service" ON public.comments FOR ALL TO service_role USING (true) WITH CHECK (true);
 
@@ -116,5 +114,5 @@ WHERE NOT EXISTS (SELECT 1 FROM public.supporters);
 GRANT USAGE ON SCHEMA public TO anon, authenticated, service_role;
 GRANT ALL ON ALL TABLES IN SCHEMA public TO service_role;
 GRANT SELECT ON public.events, public.gallery_images, public.comments, public.supporters TO anon, authenticated;
-GRANT INSERT ON public.comments TO anon, authenticated;
+REVOKE INSERT ON public.comments FROM anon, authenticated;
 ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT ALL ON TABLES TO service_role;

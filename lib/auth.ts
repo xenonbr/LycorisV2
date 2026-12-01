@@ -1,4 +1,4 @@
-import { createHmac, timingSafeEqual } from 'crypto';
+import { createHmac, randomBytes, timingSafeEqual } from 'crypto';
 import { supabaseAdmin, isSupabaseConfigured } from '@/lib/supabase';
 import { AdminAccessConfig, AdminAccount, AdminModuleKey } from '@/lib/types';
 
@@ -58,12 +58,20 @@ export const DEFAULT_ACCOUNT_MODULES: Record<AdminModuleKey, boolean> = {
 };
 
 function getEnvMasterPassword(): string {
-  return process.env.MASTER_ADMIN_PASSWORD || 'ra028899';
+  return String(process.env.MASTER_ADMIN_PASSWORD || '').trim();
 }
 
+// Em desenvolvimento sem env vars configuradas, gera um segredo aleatório efêmero (nunca usa segredo hardcoded no código)
+const EPHEMERAL_FALLBACK_SECRET = randomBytes(32).toString('hex');
+
 function getSigningSecret(): string {
-  const customSecret = process.env.ADMIN_TOKEN_SECRET || '';
-  return `${customSecret}::${getEnvMasterPassword()}::lycoris-hmac-v3`;
+  const secretBase =
+    process.env.ADMIN_TOKEN_SECRET ||
+    process.env.SUPABASE_SERVICE_ROLE_KEY ||
+    process.env.SUPABASE_SECRET_KEY ||
+    process.env.MASTER_ADMIN_PASSWORD ||
+    EPHEMERAL_FALLBACK_SECRET;
+  return `${secretBase}::lycoris-hmac-v4`;
 }
 
 let cachedAccessConfig: AdminAccessConfig = {
@@ -307,7 +315,7 @@ export async function verifyAdminCredentials(password: string): Promise<{
     return { authenticated: false, isMaster: false, accountId: '', modules: none };
   }
 
-  if (safeEqual(input, config.level2Password)) {
+  if (config.level2Password && safeEqual(input, config.level2Password)) {
     return {
       authenticated: true,
       isMaster: true,
