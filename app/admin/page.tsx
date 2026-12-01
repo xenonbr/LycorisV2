@@ -64,6 +64,19 @@ import UsersTab from '@/components/admin/UsersTab';
 import AccessTab from '@/components/admin/AccessTab';
 import AdminSidebar, { SidebarNavGroup } from '@/components/admin/AdminSidebar';
 
+const EMPTY_MODULES: Record<AdminModuleKey, boolean> = {
+  events: false,
+  gallery: false,
+  registrations: false,
+  supporters: false,
+  stats: false,
+  homepage: false,
+  sawvr: false,
+  submissions: false,
+  comments: false,
+  users: false,
+};
+
 export default function AdminPage() {
   const [isAuthenticated, setIsAuthenticated] = useState(false);
   const [passwordInput, setPasswordInput] = useState('');
@@ -78,19 +91,9 @@ export default function AdminPage() {
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
 
-  // Permissões de Módulos e Senhas
-  const [level1Modules, setLevel1Modules] = useState<Record<AdminModuleKey, boolean>>({
-    events: true,
-    gallery: true,
-    registrations: true,
-    supporters: false,
-    stats: false,
-    homepage: false,
-    sawvr: false,
-    submissions: false,
-    comments: false,
-    users: false,
-  });
+  // Permissões de Módulos e Senhas (inicia tudo bloqueado até o servidor confirmar)
+  const [level1Modules, setLevel1Modules] =
+    useState<Record<AdminModuleKey, boolean>>(EMPTY_MODULES);
   const [level2PasswordEdit, setLevel2PasswordEdit] = useState('');
   const [accounts, setAccounts] = useState<AdminAccount[]>([]);
 
@@ -153,7 +156,15 @@ export default function AdminPage() {
         if (masterToken) {
           sessionStorage.setItem(MASTER_TOKEN_KEY, masterToken);
           setIsMasterUnlocked(true);
+        } else {
+          sessionStorage.removeItem(MASTER_TOKEN_KEY);
+          setIsMasterUnlocked(false);
         }
+        setLevel1Modules(EMPTY_MODULES);
+        setAccounts([]);
+        setLevel2PasswordEdit('');
+        setSupporterApplications([]);
+        setIsCreatingStore(false);
         setCurrentAdmin({
           id: accountId || (isMaster ? 'master' : ''),
           label: label || (isMaster ? 'Administrador Principal' : 'Administrador'),
@@ -175,7 +186,15 @@ export default function AdminPage() {
     setIsAuthenticated(false);
     setIsMasterUnlocked(false);
     setCurrentAdmin({ id: '', label: '', isMaster: false });
+    setLevel1Modules(EMPTY_MODULES);
+    setAccounts([]);
+    setLevel2PasswordEdit('');
     setSupporterApplications([]);
+    setRegistrations([]);
+    setPendingPosts([]);
+    setCommentIdentities([]);
+    setIsCreatingStore(false);
+    setActiveTab('events');
     setPasswordInput('');
   };
 
@@ -263,7 +282,11 @@ export default function AdminPage() {
           isMaster: Boolean(acc.isMaster),
         });
         if (acc.myModules) {
-          const nextMods = { ...level1Modules, ...acc.myModules };
+          // Substitui totalmente as permissões anteriores pelas permissões reais desta conta
+          const nextMods: Record<AdminModuleKey, boolean> = {
+            ...EMPTY_MODULES,
+            ...acc.myModules,
+          };
           setLevel1Modules(nextMods);
           if (!sessionStorage.getItem(MASTER_TOKEN_KEY)) {
             const firstAllowedStore = loadedStores.find((st) =>
