@@ -10,6 +10,7 @@ export interface VRChatEvent {
   category?: string;
   is_external?: boolean;
   external_platform?: string;
+  duration_minutes?: number;
   created_by_id?: string;
   created_by_label?: string;
   created_at?: string;

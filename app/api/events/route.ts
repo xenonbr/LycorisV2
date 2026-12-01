@@ -3,6 +3,7 @@ import { supabase, supabaseAdmin, isSupabaseConfigured } from '@/lib/supabase';
 import { resolveAdminSession, forbiddenMaster } from '@/lib/auth';
 import { INITIAL_EVENTS } from '@/lib/mockData';
 import { EventExtraMeta, getEventsExtras, saveEventsExtras } from '@/lib/eventOwnership';
+import { sanitizeDurationMinutes } from '@/lib/eventStatus';
 
 export const dynamic = 'force-dynamic';
 
@@ -87,6 +88,7 @@ function enrichEvent(ev: any, extras: Record<string, EventExtraMeta>) {
     ...ev,
     is_external: Boolean(meta.is_external ?? ev.is_external),
     external_platform: meta.external_platform || ev.external_platform || '',
+    duration_minutes: sanitizeDurationMinutes(meta.duration_minutes ?? ev.duration_minutes),
     created_by_id: meta.created_by_id || '',
     created_by_label: meta.created_by_label || 'Administrador Principal',
   };
@@ -122,6 +124,7 @@ export async function POST(request: Request) {
     const vrchat_world = String(body.vrchat_world || '').trim();
     const is_external = Boolean(body.is_external);
     const external_platform = String(body.external_platform || '').trim();
+    const duration_minutes = sanitizeDurationMinutes(body.duration_minutes);
 
     if (!title || !description || !vrchat_world) {
       return NextResponse.json(
@@ -174,6 +177,7 @@ export async function POST(request: Request) {
       extras[data.id] = {
         is_external,
         external_platform,
+        duration_minutes,
         created_by_id: creatorId,
         created_by_label: creatorLabel,
       };
@@ -186,6 +190,7 @@ export async function POST(request: Request) {
     extras[newEvent.id] = {
       is_external,
       external_platform,
+      duration_minutes,
       created_by_id: creatorId,
       created_by_label: creatorLabel,
     };
@@ -223,6 +228,7 @@ export async function PUT(request: Request) {
     const vrchat_world = String(body.vrchat_world || '').trim();
     const is_external = Boolean(body.is_external);
     const external_platform = String(body.external_platform || '').trim();
+    const duration_minutes = sanitizeDurationMinutes(body.duration_minutes);
 
     if (!title || !description || !vrchat_world) {
       return NextResponse.json(
@@ -262,6 +268,7 @@ export async function PUT(request: Request) {
       ...existingMeta,
       is_external,
       external_platform,
+      duration_minutes,
     };
     await saveEventsExtras(extras);
 

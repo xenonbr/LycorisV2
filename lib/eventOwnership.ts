@@ -6,6 +6,7 @@ const EVENTS_EXTRAS_PATH = 'settings/events-extras.json';
 export interface EventExtraMeta {
   is_external?: boolean;
   external_platform?: string;
+  duration_minutes?: number;
   created_by_id?: string;
   created_by_label?: string;
 }

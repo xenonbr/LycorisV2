@@ -4,12 +4,20 @@ import React, { useState } from 'react';
 import { Plus, Radio, Upload, CheckCircle2, Trash2, Lock } from 'lucide-react';
 import { VRChatEvent } from '@/lib/types';
 import { api, compressImageFile, formatBytes } from './adminApi';
+import {
+  DEFAULT_EVENT_DURATION_MINUTES,
+  EVENT_DURATION_OPTIONS,
+  formatDurationLabel,
+  getEventWindowStatus,
+  sanitizeDurationMinutes,
+} from '@/lib/eventStatus';
 
 const EMPTY_EVENT = {
   title: '',
   description: '',
   date: '',
   time: '21:30',
+  duration_minutes: DEFAULT_EVENT_DURATION_MINUTES,
   vrchat_world: '',
   world_url: '',
   image_url: '',
@@ -156,6 +164,7 @@ export default function EventsTab({
       description: ev.description || '',
       date: isValidCalendarDate(ev.date) ? ev.date : '',
       time: extractHHMM(ev.time),
+      duration_minutes: sanitizeDurationMinutes(ev.duration_minutes),
       vrchat_world: cleanedWorld,
       world_url: ev.world_url || '',
       image_url:
@@ -290,6 +299,33 @@ export default function EventsTab({
                 className="w-full px-3 py-2 rounded-lg bg-zinc-900 border border-zinc-800 text-white text-xs focus:outline-none focus:border-lycoris-500"
               />
             </div>
+          </div>
+
+          <div>
+            <div className="flex items-center justify-between mb-1">
+              <label className="block text-xs text-zinc-400">
+                Janela de Duração do Evento
+              </label>
+              <span className="text-[10px] text-zinc-500">
+                Define o tempo exibido como &ldquo;Em andamento&rdquo;
+              </span>
+            </div>
+            <select
+              value={eventForm.duration_minutes}
+              onChange={(e) =>
+                setEventForm({
+                  ...eventForm,
+                  duration_minutes: sanitizeDurationMinutes(e.target.value),
+                })
+              }
+              className="w-full px-3 py-2 rounded-lg bg-zinc-900 border border-zinc-800 text-white text-xs focus:outline-none focus:border-lycoris-500"
+            >
+              {EVENT_DURATION_OPTIONS.map((opt) => (
+                <option key={opt.minutes} value={opt.minutes}>
+                  {opt.label}
+                </option>
+              ))}
+            </select>
           </div>
 
           {eventForm.is_external ? (
@@ -500,10 +536,15 @@ export default function EventsTab({
         <div className="space-y-3">
           {events.map((ev) => {
             const hasBg = Boolean(ev.image_url && ev.image_url !== '/images/banner.jpg');
+            const win = getEventWindowStatus(ev);
             return (
               <div
                 key={ev.id}
-                className="relative overflow-hidden p-4 rounded-xl bg-zinc-950/85 border border-zinc-800/80 backdrop-blur-md flex items-start justify-between gap-4"
+                className={`relative overflow-hidden p-4 rounded-xl bg-zinc-950/85 border backdrop-blur-md flex items-start justify-between gap-4 ${
+                  win.status === 'live'
+                    ? 'border-emerald-500/70 shadow-[0_0_24px_-6px_rgba(16,185,129,0.45)]'
+                    : 'border-zinc-800/80'
+                }`}
               >
                 {hasBg && (
                   <div className="pointer-events-none absolute inset-0 z-0">
@@ -519,6 +560,20 @@ export default function EventsTab({
                 <div className="relative z-10 space-y-1 min-w-0">
                   <div className="flex items-center gap-2 flex-wrap">
                     <span className="font-semibold text-white text-sm">{ev.title}</span>
+                    {win.status === 'live' ? (
+                      <span className="inline-flex items-center gap-1.5 text-[10px] px-2 py-0.5 rounded-full bg-emerald-950/90 border border-emerald-400/70 text-emerald-300 font-bold uppercase tracking-wider">
+                        <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" />
+                        Em andamento
+                      </span>
+                    ) : win.status === 'upcoming' ? (
+                      <span className="text-[10px] px-2 py-0.5 rounded-full bg-amber-950/75 border border-gothic-gold/45 text-gothic-gold font-semibold">
+                        Em breve
+                      </span>
+                    ) : (
+                      <span className="text-[10px] px-2 py-0.5 rounded-full bg-zinc-900 border border-zinc-700 text-zinc-400 font-semibold">
+                        Encerrado
+                      </span>
+                    )}
                     <span className="text-[10px] px-2 py-0.5 rounded bg-lycoris-950 border border-lycoris-800 text-lycoris-300">
                       {ev.category}
                     </span>
@@ -540,7 +595,10 @@ export default function EventsTab({
                     </span>
                   </div>
                   <div className="text-xs text-zinc-400 flex items-center gap-3 flex-wrap">
-                    <span>{ev.date} às {ev.time}</span>
+                    <span>
+                      {ev.date} às {ev.time} ({formatDurationLabel(ev.duration_minutes)}
+                      {win.endTimeLabel ? ` • até ${win.endTimeLabel}` : ''})
+                    </span>
                     <span>•</span>
                     <span className="text-zinc-300">{ev.vrchat_world}</span>
                   </div>

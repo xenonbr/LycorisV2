@@ -17,6 +17,7 @@ import {
   Radio,
 } from 'lucide-react';
 import { VRChatEvent, EventRegistration } from '@/lib/types';
+import { formatDurationLabel, getEventWindowStatus } from '@/lib/eventStatus';
 
 function formatEventDatePtBr(dateStr: string): string {
   const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(dateStr || '').trim());
@@ -35,6 +36,14 @@ export default function EventsSection() {
   const [events, setEvents] = useState<VRChatEvent[]>([]);
   const [loading, setLoading] = useState(true);
   const [copiedId, setCopiedId] = useState<string | null>(null);
+  const [nowMs, setNowMs] = useState<number>(() => Date.now());
+
+  // Atualiza o relógio a cada 30s para alternar automaticamente Em breve -> Em andamento -> Encerrado
+  useEffect(() => {
+    setNowMs(Date.now());
+    const id = setInterval(() => setNowMs(Date.now()), 30_000);
+    return () => clearInterval(id);
+  }, []);
 
   // Inscrições vinculadas ao IP/dispositivo do visitante (1 por evento)
   const [myRegistrations, setMyRegistrations] = useState<Record<string, EventRegistration>>({});
@@ -233,18 +242,46 @@ export default function EventsSection() {
         </div>
       ) : (
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-8">
-          {events.map((event) => {
+          {[...events]
+            .sort((a, b) => {
+              const rank = { live: 0, upcoming: 1, ended: 2 } as const;
+              const sa = getEventWindowStatus(a, nowMs);
+              const sb = getEventWindowStatus(b, nowMs);
+              if (rank[sa.status] !== rank[sb.status]) {
+                return rank[sa.status] - rank[sb.status];
+              }
+              return (sa.startMs ?? 0) - (sb.startMs ?? 0);
+            })
+            .map((event) => {
             const hasBgImage = Boolean(
               event.image_url && event.image_url.trim() && event.image_url !== '/images/banner.jpg'
             );
             const isExternal = Boolean(event.is_external);
             const isAlreadyInEvent = Boolean(myRegistrations[event.id]);
+            const win = getEventWindowStatus(event, nowMs);
+            const isLive = win.status === 'live';
+            const isUpcoming = win.status === 'upcoming';
+            const isEnded = win.status === 'ended';
 
             return (
               <article
                 key={event.id}
-                className="group relative overflow-hidden rounded-2xl bg-gradient-to-b from-zinc-900/90 to-zinc-950/90 border border-zinc-800/80 hover:border-lycoris-600/50 p-6 flex flex-col justify-between transition-all duration-300 hover:shadow-lycoris-glow hover:-translate-y-1 backdrop-blur-sm"
+                className={`group relative overflow-hidden rounded-2xl p-6 flex flex-col justify-between transition-all duration-300 hover:-translate-y-1 backdrop-blur-sm ${
+                  isLive
+                    ? 'bg-gradient-to-b from-emerald-950/40 via-zinc-900/95 to-zinc-950/95 border border-emerald-400/75 shadow-[0_0_40px_-8px_rgba(16,185,129,0.55)] hover:shadow-[0_0_52px_-6px_rgba(16,185,129,0.75)]'
+                    : isEnded
+                    ? 'bg-gradient-to-b from-zinc-900/80 to-zinc-950/90 border border-zinc-800/70 opacity-80 hover:opacity-100'
+                    : 'bg-gradient-to-b from-zinc-900/90 to-zinc-950/90 border border-zinc-800/80 hover:border-lycoris-600/50 hover:shadow-lycoris-glow'
+                }`}
               >
+                {/* Brilho diferenciado quando o evento está EM ANDAMENTO */}
+                {isLive && (
+                  <>
+                    <div className="pointer-events-none absolute inset-x-0 top-0 h-[2px] z-20 bg-gradient-to-r from-transparent via-emerald-400 to-transparent" />
+                    <div className="pointer-events-none absolute -top-14 -right-14 w-44 h-44 rounded-full bg-emerald-500/20 blur-3xl z-0 animate-pulse" />
+                  </>
+                )}
+
                 {/* Imagem do mapa/evento como fundo meio desfocado (opcional) */}
                 {hasBgImage && (
                   <div className="pointer-events-none absolute inset-0 z-0 overflow-hidden">
@@ -255,36 +292,80 @@ export default function EventsSection() {
                       aria-hidden="true"
                       className="w-full h-full object-cover scale-105 blur-[3px] opacity-55 group-hover:opacity-65 group-hover:scale-110 transition-all duration-500"
                     />
-                    <div className="absolute inset-0 bg-gradient-to-b from-zinc-950/55 via-zinc-950/60 to-zinc-950/85" />
+                    <div
+                      className={`absolute inset-0 ${
+                        isLive
+                          ? 'bg-gradient-to-b from-emerald-950/45 via-zinc-950/60 to-zinc-950/88'
+                          : 'bg-gradient-to-b from-zinc-950/55 via-zinc-950/60 to-zinc-950/85'
+                      }`}
+                    />
                   </div>
                 )}
 
                 <div className="relative z-10 space-y-4">
+                  {/* Faixa de Status (Em andamento / Em breve / Encerrado) + Horário/Janela */}
                   <div className="flex items-center justify-between gap-2 flex-wrap">
-                    <div className="flex items-center gap-1.5 flex-wrap">
-                      <span className="px-3 py-1 rounded-full text-xs font-medium bg-lycoris-950/90 border border-lycoris-800/60 text-lycoris-300 backdrop-blur-sm">
-                        {event.category || 'Encontro Oficial'}
+                    {isLive ? (
+                      <span className="inline-flex items-center gap-2 px-3 py-1 rounded-full text-[11px] font-bold uppercase tracking-wider bg-emerald-950/90 border border-emerald-400/75 text-emerald-300 shadow-[0_0_18px_-3px_rgba(16,185,129,0.8)] backdrop-blur-sm">
+                        <span className="relative flex h-2 w-2">
+                          <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-80" />
+                          <span className="relative inline-flex rounded-full h-2 w-2 bg-emerald-400" />
+                        </span>
+                        <span>Em andamento</span>
                       </span>
-                      {isExternal && (
-                        <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-semibold bg-amber-950/85 border border-gothic-gold/50 text-gothic-gold backdrop-blur-sm">
-                          <Radio className="w-3 h-3 text-gothic-gold animate-pulse" />
-                          <span>{event.external_platform || 'Evento Externo'}</span>
-                        </span>
-                      )}
-                      {isAlreadyInEvent && (
-                        <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-semibold bg-emerald-950/85 border border-emerald-600/60 text-emerald-300 backdrop-blur-sm">
-                          <Check className="w-3 h-3 text-emerald-400" />
-                          <span>Inscrito</span>
-                        </span>
-                      )}
-                    </div>
-                    <span className="flex items-center gap-1.5 text-xs text-gothic-gold font-medium">
+                    ) : isUpcoming ? (
+                      <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-[11px] font-bold uppercase tracking-wider bg-amber-950/75 border border-gothic-gold/50 text-gothic-gold backdrop-blur-sm">
+                        <Clock className="w-3 h-3 text-gothic-gold" />
+                        <span>Em breve</span>
+                      </span>
+                    ) : (
+                      <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-[11px] font-semibold uppercase tracking-wider bg-zinc-900/90 border border-zinc-700 text-zinc-400 backdrop-blur-sm">
+                        <span>Encerrado</span>
+                      </span>
+                    )}
+
+                    <span
+                      className={`flex items-center gap-1.5 text-xs font-medium ${
+                        isLive ? 'text-emerald-300' : 'text-gothic-gold'
+                      }`}
+                    >
                       <Clock className="w-3.5 h-3.5" />
-                      {event.time}
+                      <span>
+                        {win.endTimeLabel
+                          ? `${event.time.replace(/\s*BRT$/i, '')} – ${win.endTimeLabel} BRT`
+                          : event.time}
+                      </span>
                     </span>
                   </div>
 
-                  <h3 className="font-serif text-2xl font-bold text-white group-hover:text-lycoris-300 transition-colors drop-shadow">
+                  <div className="flex items-center gap-1.5 flex-wrap">
+                    <span className="px-3 py-1 rounded-full text-xs font-medium bg-lycoris-950/90 border border-lycoris-800/60 text-lycoris-300 backdrop-blur-sm">
+                      {event.category || 'Encontro Oficial'}
+                    </span>
+                    <span className="px-2.5 py-1 rounded-full text-[11px] font-medium bg-zinc-900/85 border border-zinc-700/80 text-zinc-300 backdrop-blur-sm">
+                      Duração: {formatDurationLabel(event.duration_minutes)}
+                    </span>
+                    {isExternal && (
+                      <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-semibold bg-amber-950/85 border border-gothic-gold/50 text-gothic-gold backdrop-blur-sm">
+                        <Radio className="w-3 h-3 text-gothic-gold animate-pulse" />
+                        <span>{event.external_platform || 'Evento Externo'}</span>
+                      </span>
+                    )}
+                    {isAlreadyInEvent && (
+                      <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-semibold bg-emerald-950/85 border border-emerald-600/60 text-emerald-300 backdrop-blur-sm">
+                        <Check className="w-3 h-3 text-emerald-400" />
+                        <span>Inscrito</span>
+                      </span>
+                    )}
+                  </div>
+
+                  <h3
+                    className={`font-serif text-2xl font-bold transition-colors drop-shadow ${
+                      isLive
+                        ? 'text-white group-hover:text-emerald-300'
+                        : 'text-white group-hover:text-lycoris-300'
+                    }`}
+                  >
                     {event.title}
                   </h3>
 
