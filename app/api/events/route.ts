@@ -128,6 +128,16 @@ export async function GET(request: Request) {
   const session = wantsDrafts ? await resolveAdminSession(request) : null;
   const canSeeDrafts = Boolean(session);
 
+  const filterForCaller = (list: any[]) => {
+    if (!canSeeDrafts) {
+      return list.filter((ev) => ev.status !== 'draft');
+    }
+    if (session && !session.isMaster) {
+      return list.filter((ev) => ev.created_by_id === session.accountId);
+    }
+    return list;
+  };
+
   const extras = await getEventsExtras();
   const client = supabaseAdmin || supabase;
   if (isSupabaseConfigured && client) {
@@ -138,16 +148,12 @@ export async function GET(request: Request) {
 
     if (!error && data) {
       const enriched = data.map((ev) => enrichEvent(ev, extras));
-      return NextResponse.json(
-        canSeeDrafts ? enriched : enriched.filter((ev) => ev.status !== 'draft')
-      );
+      return NextResponse.json(filterForCaller(enriched));
     }
   }
 
   const enrichedLocal = localEvents.map((ev) => enrichEvent(ev, extras));
-  return NextResponse.json(
-    canSeeDrafts ? enrichedLocal : enrichedLocal.filter((ev) => ev.status !== 'draft')
-  );
+  return NextResponse.json(filterForCaller(enrichedLocal));
 }
 
 export async function POST(request: Request) {

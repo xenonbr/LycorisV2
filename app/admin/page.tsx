@@ -108,7 +108,7 @@ export default function AdminPage() {
   const [accounts, setAccounts] = useState<AdminAccount[]>([]);
 
   // Dados compartilhados entre abas e contadores da barra de navegação
-  const [events, setEvents] = useState<VRChatEvent[]>(INITIAL_EVENTS);
+  const [events, setEvents] = useState<VRChatEvent[]>([]);
   const [gallery, setGallery] = useState<GalleryImage[]>(INITIAL_GALLERY);
   const [pendingPosts, setPendingPosts] = useState<PendingGalleryPost[]>([]);
   const [allComments, setAllComments] = useState<CommentItem[]>([]);
@@ -186,6 +186,8 @@ export default function AdminPage() {
         setAccounts([]);
         setLevel2PasswordEdit('');
         setSupporterApplications([]);
+        setEvents([]);
+        setPolls([]);
         setIsCreatingStore(false);
         setShowLoginPassword(false);
         setActiveTab('dashboard');
@@ -214,6 +216,7 @@ export default function AdminPage() {
     setAccounts([]);
     setLevel2PasswordEdit('');
     setSupporterApplications([]);
+    setEvents([]);
     setRegistrations([]);
     setPendingPosts([]);
     setCommentIdentities([]);

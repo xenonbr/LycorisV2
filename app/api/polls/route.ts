@@ -63,7 +63,11 @@ export async function GET(request: Request) {
       return forbiddenMaster();
     }
 
-    const sortedPolls = [...store.polls].sort(
+    const visiblePolls = session.isMaster
+      ? store.polls
+      : store.polls.filter((p) => p.created_by_id === session.accountId);
+
+    const sortedPolls = [...visiblePolls].sort(
       (a, b) => Date.parse(b.created_at) - Date.parse(a.created_at)
     );
 
