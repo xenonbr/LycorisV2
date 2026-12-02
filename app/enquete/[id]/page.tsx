@@ -10,12 +10,13 @@ import { getPollsStore } from '@/lib/polls';
 export const dynamic = 'force-dynamic';
 
 interface PageProps {
-  params: { id: string };
+  params: Promise<{ id: string }>;
 }
 
 export async function generateMetadata({ params }: PageProps): Promise<Metadata> {
+  const { id } = await params;
   const store = await getPollsStore();
-  const poll = store.polls.find((p) => p.id === params.id);
+  const poll = store.polls.find((p) => p.id === id);
 
   if (!poll) {
     return {
@@ -47,7 +48,8 @@ export async function generateMetadata({ params }: PageProps): Promise<Metadata>
   };
 }
 
-export default function SinglePollPage({ params }: PageProps) {
+export default async function SinglePollPage({ params }: PageProps) {
+  const { id } = await params;
   return (
     <main className="relative min-h-screen w-full max-w-[100vw] overflow-x-hidden flex flex-col bg-transparent">
       <Navbar />
@@ -63,7 +65,7 @@ export default function SinglePollPage({ params }: PageProps) {
           </Link>
         </div>
 
-        <PollSection pollId={params.id} />
+        <PollSection pollId={id} />
       </div>
 
       <Footer />
