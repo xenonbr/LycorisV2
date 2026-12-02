@@ -7,7 +7,12 @@ import {
   computeIpTag,
   parseCookieHeader,
 } from '@/lib/auth';
-import { getPollsStore, savePollsStore, isPollEffectivelyActive } from '@/lib/polls';
+import {
+  getPollsStore,
+  savePollsStore,
+  isPollEffectivelyActive,
+  broadcastPollUpdate,
+} from '@/lib/polls';
 import { PollVoteRecord } from '@/lib/types';
 
 export const dynamic = 'force-dynamic';
@@ -133,6 +138,7 @@ export async function POST(request: Request) {
 
     store.votes.push(newVote);
     await savePollsStore(store);
+    void broadcastPollUpdate(poll_id);
 
     cookieIds.add(newVote.id);
 

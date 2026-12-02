@@ -171,6 +171,7 @@ export default function AccessTab({
         gallery: true,
         registrations: true,
         polls: false,
+        giveaways: false,
         supporters: false,
         stats: false,
         homepage: false,

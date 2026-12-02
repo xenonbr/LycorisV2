@@ -15,6 +15,7 @@ export const ALL_MODULE_KEYS: AdminModuleKey[] = [
   'gallery',
   'registrations',
   'polls',
+  'giveaways',
   'supporters',
   'stats',
   'homepage',

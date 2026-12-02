@@ -6,7 +6,12 @@ import {
   computeIpHash,
   parseCookieHeader,
 } from '@/lib/auth';
-import { getPollsStore, savePollsStore, isPollEffectivelyActive } from '@/lib/polls';
+import {
+  getPollsStore,
+  savePollsStore,
+  isPollEffectivelyActive,
+  broadcastPollUpdate,
+} from '@/lib/polls';
 import { CommunityPoll, PollOption } from '@/lib/types';
 
 export const dynamic = 'force-dynamic';
@@ -118,6 +123,7 @@ export async function GET(request: Request) {
   const nowMs = Date.now();
   const knownVoterName = store.ipNames[ipHash] || null;
   const singleId = String(url.searchParams.get('id') || '').trim();
+  const isOverlayMode = url.searchParams.get('overlay') === '1';
 
   const serializePublicPoll = (poll: CommunityPoll) => {
     const pollVotes = store.votes.filter((v) => v.poll_id === poll.id);
@@ -126,7 +132,7 @@ export async function GET(request: Request) {
     );
     const activeNow = isPollEffectivelyActive(poll, nowMs);
     const canSeeResults =
-      !activeNow || Boolean(myVoteRecord) || poll.show_results_before_vote !== false;
+      isOverlayMode || !activeNow || Boolean(myVoteRecord) || poll.show_results_before_vote !== false;
 
     const optionCounts: Record<string, number> = {};
     for (const opt of poll.options) optionCounts[opt.id] = 0;
@@ -379,6 +385,7 @@ export async function PATCH(request: Request) {
 
     store.polls[idx] = updated;
     await savePollsStore(store);
+    void broadcastPollUpdate(id);
 
     return NextResponse.json({ poll: updated });
   } catch {

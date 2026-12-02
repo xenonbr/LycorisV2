@@ -23,6 +23,8 @@ import {
   AlertCircle,
   FileEdit,
   Globe,
+  Radio,
+  QrCode,
 } from 'lucide-react';
 import { PublishStatus } from '@/lib/types';
 import { api, compressImageFile } from './adminApi';
@@ -107,6 +109,8 @@ export default function PollsTab({
   const [submitting, setSubmitting] = useState(false);
   const [expandedVotesPollId, setExpandedVotesPollId] = useState<string | null>(null);
   const [copiedPollId, setCopiedPollId] = useState<string | null>(null);
+  const [copiedObsPollId, setCopiedObsPollId] = useState<string | null>(null);
+  const [obsIncludeQrMap, setObsIncludeQrMap] = useState<Record<string, boolean>>({});
   const [previewPayload, setPreviewPayload] = useState<PreviewModalPayload | null>(null);
 
   // Detecta opções duplicadas em tempo real (normalizadas com trim + lowercase)
@@ -216,6 +220,29 @@ export default function PollsTab({
     setCopiedPollId(pollId);
     showToast('Link direto da enquete copiado!');
     setTimeout(() => setCopiedPollId((curr) => (curr === pollId ? null : curr)), 2500);
+  };
+
+  const handleCopyObsLink = async (pollId: string) => {
+    if (typeof window === 'undefined') return;
+    const includeQr = Boolean(obsIncludeQrMap[pollId]);
+    const obsUrl = `${window.location.origin}/overlay/enquete/${pollId}${includeQr ? '?qr=1' : ''}`;
+    try {
+      await navigator.clipboard.writeText(obsUrl);
+    } catch {
+      const ta = document.createElement('textarea');
+      ta.value = obsUrl;
+      document.body.appendChild(ta);
+      ta.select();
+      document.execCommand('copy');
+      document.body.removeChild(ta);
+    }
+    setCopiedObsPollId(pollId);
+    showToast(
+      includeQr
+        ? 'Link OBS (com QR Code) copiado! Use 480×600 no Browser Source.'
+        : 'Link OBS copiado! Use 500×450 no Browser Source.'
+    );
+    setTimeout(() => setCopiedObsPollId((curr) => (curr === pollId ? null : curr)), 2500);
   };
 
   const canManagePoll = (poll: AdminPollItem) =>
@@ -965,6 +992,73 @@ export default function PollsTab({
                     );
                   })}
                 </div>
+
+                {/* Barra OBS Studio (Browser Source) */}
+                {poll.status !== 'draft' && (
+                  <div className="rounded-xl bg-zinc-900/70 border border-zinc-800/90 px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2.5">
+                    <div className="flex flex-wrap items-center gap-2 text-[11px] text-zinc-400">
+                      <span className="inline-flex items-center gap-1 font-semibold text-gothic-gold">
+                        <Radio className="w-3.5 h-3.5" />
+                        OBS Overlay
+                      </span>
+                      <span className="text-zinc-600">•</span>
+                      <span>
+                        Resolução recomendada:{' '}
+                        <strong className="text-zinc-200 font-mono">
+                          {obsIncludeQrMap[poll.id] ? '480×600' : '500×450'}
+                        </strong>
+                      </span>
+                    </div>
+
+                    <div className="flex flex-wrap items-center gap-2">
+                      <label className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-zinc-950 border border-zinc-800 text-[11px] text-zinc-300 cursor-pointer hover:border-zinc-700 select-none">
+                        <input
+                          type="checkbox"
+                          checked={Boolean(obsIncludeQrMap[poll.id])}
+                          onChange={(e) =>
+                            setObsIncludeQrMap((prev) => ({
+                              ...prev,
+                              [poll.id]: e.target.checked,
+                            }))
+                          }
+                          className="rounded border-zinc-700 bg-zinc-900 text-gothic-gold focus:ring-gothic-gold"
+                        />
+                        <QrCode className="w-3 h-3 text-gothic-gold" />
+                        <span>Incluir ?qr=1</span>
+                      </label>
+
+                      <button
+                        type="button"
+                        onClick={() => handleCopyObsLink(poll.id)}
+                        className={`px-3 py-1.5 rounded-lg text-xs font-semibold border transition-all flex items-center gap-1.5 ${
+                          copiedObsPollId === poll.id
+                            ? 'bg-emerald-950/70 border-emerald-500/60 text-emerald-300'
+                            : 'bg-amber-950/50 border-gothic-gold/50 text-gothic-gold hover:bg-amber-900/50 hover:text-amber-200'
+                        }`}
+                      >
+                        {copiedObsPollId === poll.id ? (
+                          <>
+                            <Check className="w-3.5 h-3.5" /> Link OBS Copiado!
+                          </>
+                        ) : (
+                          <>
+                            <Radio className="w-3.5 h-3.5" /> Copiar Link OBS
+                          </>
+                        )}
+                      </button>
+
+                      <a
+                        href={`/overlay/enquete/${poll.id}${obsIncludeQrMap[poll.id] ? '?qr=1' : ''}`}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        title="Abrir prévia do overlay OBS"
+                        className="p-1.5 rounded-lg bg-zinc-950 border border-zinc-800 text-zinc-400 hover:text-white hover:border-zinc-700 transition-colors"
+                      >
+                        <ExternalLink className="w-3.5 h-3.5" />
+                      </a>
+                    </div>
+                  </div>
+                )}
 
                 {/* Rodapé: Total de votos + Lista de votantes por IP */}
                 <div className="pt-2 border-t border-zinc-800/70 flex flex-wrap items-center justify-between gap-2 text-xs text-zinc-400">

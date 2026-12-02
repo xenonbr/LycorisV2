@@ -22,6 +22,7 @@ import {
   UserCheck,
   Home,
   BarChart3,
+  Gift,
 } from 'lucide-react';
 import {
   VRChatEvent,
@@ -66,6 +67,7 @@ import PartnerStoresTab from '@/components/admin/PartnerStoresTab';
 import UsersTab from '@/components/admin/UsersTab';
 import AccessTab from '@/components/admin/AccessTab';
 import PollsTab, { AdminPollItem } from '@/components/admin/PollsTab';
+import GiveawaysTab, { AdminGiveawayItem } from '@/components/admin/GiveawaysTab';
 import DashboardTab from '@/components/admin/DashboardTab';
 import AdminSidebar, { SidebarNavGroup } from '@/components/admin/AdminSidebar';
 import ChangePasswordWidget from '@/components/admin/ChangePasswordWidget';
@@ -75,6 +77,7 @@ const EMPTY_MODULES: Record<AdminModuleKey, boolean> = {
   gallery: false,
   registrations: false,
   polls: false,
+  giveaways: false,
   supporters: false,
   stats: false,
   homepage: false,
@@ -124,6 +127,7 @@ export default function AdminPage() {
   const [customBlockedWords, setCustomBlockedWords] = useState<string[]>([]);
   const [commentIdentities, setCommentIdentities] = useState<CommentIdentityBinding[]>([]);
   const [polls, setPolls] = useState<AdminPollItem[]>([]);
+  const [giveaways, setGiveaways] = useState<AdminGiveawayItem[]>([]);
   const [notification, setNotification] = useState<string | null>(null);
 
   const canAccess = (mod: AdminModuleKey) =>
@@ -188,6 +192,7 @@ export default function AdminPage() {
         setSupporterApplications([]);
         setEvents([]);
         setPolls([]);
+        setGiveaways([]);
         setIsCreatingStore(false);
         setShowLoginPassword(false);
         setActiveTab('dashboard');
@@ -221,6 +226,7 @@ export default function AdminPage() {
     setPendingPosts([]);
     setCommentIdentities([]);
     setPolls([]);
+    setGiveaways([]);
     setIsCreatingStore(false);
     setNeedsPasswordChange(false);
     setShowLoginPassword(false);
@@ -246,6 +252,7 @@ export default function AdminPage() {
         resAcc,
         resApps,
         resPolls,
+        resGiveaways,
       ] = await Promise.all([
         api('/api/events?includeDrafts=1'),
         api('/api/gallery?includeHidden=true'),
@@ -261,6 +268,7 @@ export default function AdminPage() {
         api('/api/access'),
         hasMaster ? api('/api/supporters/applications') : Promise.resolve(null),
         api('/api/polls?admin=1'),
+        api('/api/giveaways?admin=1'),
       ]);
 
       if (resAcc.status === 401) {
@@ -362,6 +370,10 @@ export default function AdminPage() {
       if (resPolls.ok) {
         const pData = await resPolls.json();
         if (Array.isArray(pData?.polls)) setPolls(pData.polls);
+      }
+      if (resGiveaways.ok) {
+        const gData = await resGiveaways.json();
+        if (Array.isArray(gData?.giveaways)) setGiveaways(gData.giveaways);
       }
     } catch (err) {
       console.warn('Erro ao atualizar dados do painel:', err);
@@ -480,6 +492,19 @@ export default function AdminPage() {
                 icon: BarChart3,
                 isActive: activeTab === 'polls',
                 onSelect: () => setActiveTab('polls'),
+              },
+            ]
+          : []),
+        ...(canAccess('giveaways')
+          ? [
+              {
+                id: 'giveaways',
+                label: 'Sorteios',
+                count: giveaways.filter((g) => g.status === 'open').length,
+                icon: Gift,
+                goldIcon: true,
+                isActive: activeTab === 'giveaways',
+                onSelect: () => setActiveTab('giveaways'),
               },
             ]
           : []),
@@ -764,6 +789,15 @@ export default function AdminPage() {
               polls={polls}
               setPolls={setPolls}
               currentAdmin={currentAdmin}
+              onReload={fetchDashboardData}
+              showToast={showToast}
+            />
+          )}
+
+          {activeTab === 'giveaways' && canAccess('giveaways') && (
+            <GiveawaysTab
+              giveaways={giveaways}
+              setGiveaways={setGiveaways}
               onReload={fetchDashboardData}
               showToast={showToast}
             />

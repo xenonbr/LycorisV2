@@ -70,3 +70,18 @@ export function isPollEffectivelyActive(poll: CommunityPoll, nowMs = Date.now())
   }
   return true;
 }
+
+export async function broadcastPollUpdate(pollId: string): Promise<void> {
+  if (!isSupabaseConfigured || !supabaseAdmin || !pollId) return;
+  try {
+    const channel = supabaseAdmin.channel(`poll-overlay-${pollId}`);
+    await channel.send({
+      type: 'broadcast',
+      event: 'poll-updated',
+      payload: { pollId, ts: Date.now() },
+    });
+    await supabaseAdmin.removeChannel(channel);
+  } catch {
+    // Fallback de polling de 5s garante a atualização mesmo sem Realtime
+  }
+}

@@ -196,6 +196,7 @@ export type AdminModuleKey =
   | 'gallery'
   | 'registrations'
   | 'polls'
+  | 'giveaways'
   | 'supporters'
   | 'stats'
   | 'homepage'
@@ -204,6 +205,40 @@ export type AdminModuleKey =
   | 'comments'
   | 'users'
   | `store:${string}`;
+
+export type GiveawayStatus = 'draft' | 'open' | 'closed' | 'finished';
+export type GiveawaySpinState = 'idle' | 'spinning' | 'revealed';
+export type GiveawayEntryStatus = 'eligible' | 'winner' | 'disqualified';
+
+export interface Giveaway {
+  id: string;
+  title: string;
+  prize_description: string;
+  accent_color: string;
+  secret_keyword?: string | null;
+  requires_keyword?: boolean;
+  status: GiveawayStatus;
+  created_by: string;
+  created_by_id?: string | null;
+  spin_id: string | null;
+  spin_state: GiveawaySpinState;
+  winner_entry_id: string | null;
+  winner_index: number | null;
+  spin_started_at: string | null;
+  created_at: string;
+  entries_count?: number;
+  eligible_count?: number;
+  winner_nick?: string | null;
+}
+
+export interface GiveawayEntry {
+  id: string;
+  giveaway_id: string;
+  participant_nick: string;
+  ip_hash?: string | null;
+  status: GiveawayEntryStatus;
+  created_at: string;
+}
 
 export interface PollOption {
   id: string;
