@@ -19,6 +19,7 @@ import {
   Palette,
   Image as ImageIcon,
   Upload,
+  Pencil,
 } from 'lucide-react';
 import { api, compressImageFile } from './adminApi';
 
@@ -82,9 +83,13 @@ export default function PollsTab({
   onReload,
   showToast,
 }: PollsTabProps) {
+  const [editingPollId, setEditingPollId] = useState<string | null>(null);
   const [title, setTitle] = useState('');
   const [description, setDescription] = useState('');
-  const [options, setOptions] = useState<string[]>(['', '']);
+  const [options, setOptions] = useState<{ id?: string; label: string }[]>([
+    { label: '' },
+    { label: '' },
+  ]);
   const [activeOnCreate, setActiveOnCreate] = useState(true);
   const [showResultsBeforeVote, setShowResultsBeforeVote] = useState(true);
   const [closesAt, setClosesAt] = useState('');
@@ -96,6 +101,48 @@ export default function PollsTab({
   const [submitting, setSubmitting] = useState(false);
   const [expandedVotesPollId, setExpandedVotesPollId] = useState<string | null>(null);
   const [copiedPollId, setCopiedPollId] = useState<string | null>(null);
+
+  const isoToBrtInputValue = (iso?: string | null): string => {
+    if (!iso) return '';
+    const ms = Date.parse(iso);
+    if (Number.isNaN(ms)) return '';
+    // Converte para horário de Brasília (UTC-03:00) no formato YYYY-MM-DDTHH:mm
+    const brt = new Date(ms - 3 * 60 * 60 * 1000);
+    return brt.toISOString().slice(0, 16);
+  };
+
+  const resetForm = () => {
+    setEditingPollId(null);
+    setTitle('');
+    setDescription('');
+    setOptions([{ label: '' }, { label: '' }]);
+    setClosesAt('');
+    setBannerUrl('');
+    setLogoUrl('');
+    setAccentColor('#e11d48');
+    setActiveOnCreate(true);
+    setShowResultsBeforeVote(true);
+  };
+
+  const handleStartEditPoll = (poll: AdminPollItem) => {
+    setEditingPollId(poll.id);
+    setTitle(poll.title || '');
+    setDescription(poll.description || '');
+    setOptions(
+      poll.options.length >= 2
+        ? poll.options.map((o) => ({ id: o.id, label: o.label }))
+        : [{ label: '' }, { label: '' }]
+    );
+    setClosesAt(isoToBrtInputValue(poll.closes_at));
+    setBannerUrl(poll.banner_url || '');
+    setLogoUrl(poll.logo_url || '');
+    setAccentColor(poll.accent_color || '#e11d48');
+    setActiveOnCreate(Boolean(poll.active));
+    setShowResultsBeforeVote(poll.show_results_before_vote !== false);
+    if (typeof window !== 'undefined') {
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    }
+  };
 
   const handleUploadPollImage = async (
     file: File,
@@ -154,7 +201,7 @@ export default function PollsTab({
       showToast('Máximo de 8 opções por enquete.');
       return;
     }
-    setOptions((prev) => [...prev, '']);
+    setOptions((prev) => [...prev, { label: '' }]);
   };
 
   const handleRemoveOption = (idx: number) => {
@@ -163,12 +210,16 @@ export default function PollsTab({
   };
 
   const handleOptionChange = (idx: number, value: string) => {
-    setOptions((prev) => prev.map((opt, i) => (i === idx ? value : opt)));
+    setOptions((prev) =>
+      prev.map((opt, i) => (i === idx ? { ...opt, label: value } : opt))
+    );
   };
 
   const handleCreatePoll = async (e: React.FormEvent) => {
     e.preventDefault();
-    const cleanOptions = options.map((o) => o.trim()).filter(Boolean);
+    const cleanOptions = options
+      .map((o) => ({ id: o.id, label: o.label.trim() }))
+      .filter((o) => o.label.length > 0);
     if (title.trim().length < 3) {
       showToast('Digite um título com pelo menos 3 caracteres.');
       return;
@@ -180,39 +231,33 @@ export default function PollsTab({
 
     setSubmitting(true);
     try {
+      const isEditing = Boolean(editingPollId);
       const res = await api('/api/polls', {
-        method: 'POST',
+        method: isEditing ? 'PATCH' : 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
+          ...(isEditing ? { id: editingPollId } : {}),
           title: title.trim(),
           description: description.trim(),
           options: cleanOptions,
           active: activeOnCreate,
           show_results_before_vote: showResultsBeforeVote,
           closes_at: closesAt || null,
-          banner_url: bannerUrl.trim() || undefined,
-          logo_url: logoUrl.trim() || undefined,
+          banner_url: bannerUrl.trim(),
+          logo_url: logoUrl.trim(),
           accent_color: accentColor || '#e11d48',
         }),
       });
       const data = await res.json().catch(() => ({}));
       if (res.ok) {
-        setTitle('');
-        setDescription('');
-        setOptions(['', '']);
-        setClosesAt('');
-        setBannerUrl('');
-        setLogoUrl('');
-        setAccentColor('#e11d48');
-        setActiveOnCreate(true);
-        setShowResultsBeforeVote(true);
-        showToast('Enquete criada com sucesso!');
+        resetForm();
+        showToast(isEditing ? 'Enquete atualizada com sucesso!' : 'Enquete criada com sucesso!');
         await onReload();
       } else {
-        showToast(data.error || 'Erro ao criar enquete.');
+        showToast(data.error || (isEditing ? 'Erro ao atualizar enquete.' : 'Erro ao criar enquete.'));
       }
     } catch {
-      showToast('Erro de conexão ao criar enquete.');
+      showToast('Erro de conexão ao salvar enquete.');
     } finally {
       setSubmitting(false);
     }
@@ -252,6 +297,7 @@ export default function PollsTab({
       });
       if (res.ok) {
         setPolls((prev) => prev.filter((p) => p.id !== pollId));
+        if (editingPollId === pollId) resetForm();
         showToast('Enquete removida.');
       } else {
         const data = await res.json().catch(() => ({}));
@@ -282,15 +328,34 @@ export default function PollsTab({
 
   return (
     <div className="grid grid-cols-1 lg:grid-cols-12 gap-8">
-      {/* Formulário de Nova Enquete */}
+      {/* Formulário de Nova Enquete / Edição */}
       <form
         onSubmit={handleCreatePoll}
-        className="lg:col-span-5 rounded-2xl bg-zinc-950/90 border border-zinc-800 p-6 space-y-4 h-fit"
+        className={`lg:col-span-5 rounded-2xl bg-zinc-950/90 border p-6 space-y-4 h-fit transition-colors ${
+          editingPollId ? 'border-gothic-gold/60 shadow-[0_0_24px_-8px_rgba(212,175,55,0.35)]' : 'border-zinc-800'
+        }`}
       >
         <div className="flex items-center justify-between gap-2">
           <h2 className="font-serif text-lg font-bold text-white flex items-center gap-2">
-            <Plus className="w-5 h-5 text-lycoris-500" /> Nova Enquete / Votação
+            {editingPollId ? (
+              <>
+                <Pencil className="w-4 h-4 text-gothic-gold" /> Editando Enquete
+              </>
+            ) : (
+              <>
+                <Plus className="w-5 h-5 text-lycoris-500" /> Nova Enquete / Votação
+              </>
+            )}
           </h2>
+          {editingPollId && (
+            <button
+              type="button"
+              onClick={resetForm}
+              className="px-2.5 py-1 rounded-lg bg-zinc-900 border border-zinc-700 hover:border-zinc-500 text-[11px] font-semibold text-zinc-300 transition-colors"
+            >
+              Cancelar edição
+            </button>
+          )}
         </div>
 
         <p className="text-[11px] text-zinc-400 leading-relaxed">
@@ -336,11 +401,11 @@ export default function PollsTab({
           </div>
           <div className="space-y-2">
             {options.map((opt, idx) => (
-              <div key={idx} className="flex items-center gap-2">
+              <div key={opt.id || idx} className="flex items-center gap-2">
                 <input
                   required
                   placeholder={`Opção ${idx + 1}`}
-                  value={opt}
+                  value={opt.label}
                   onChange={(e) => handleOptionChange(idx, e.target.value)}
                   maxLength={90}
                   className="flex-1 px-3 py-2 text-sm rounded-xl bg-zinc-900 border border-zinc-800 text-white placeholder-zinc-500 focus:outline-none focus:border-lycoris-500"
@@ -568,9 +633,19 @@ export default function PollsTab({
         <button
           type="submit"
           disabled={submitting}
-          className="w-full py-2.5 rounded-xl bg-lycoris-600 hover:bg-lycoris-500 disabled:opacity-50 text-white font-semibold text-sm shadow-lycoris-glow transition-all"
+          className={`w-full py-2.5 rounded-xl disabled:opacity-50 font-semibold text-sm transition-all ${
+            editingPollId
+              ? 'bg-gothic-gold hover:brightness-110 text-zinc-950 shadow-[0_0_20px_-4px_rgba(212,175,55,0.55)]'
+              : 'bg-lycoris-600 hover:bg-lycoris-500 text-white shadow-lycoris-glow'
+          }`}
         >
-          {submitting ? 'Publicando...' : 'Publicar Enquete'}
+          {submitting
+            ? editingPollId
+              ? 'Salvando...'
+              : 'Publicando...'
+            : editingPollId
+            ? 'Salvar Alterações'
+            : 'Publicar Enquete'}
         </button>
       </form>
 
@@ -660,6 +735,18 @@ export default function PollsTab({
 
                     {owned ? (
                       <>
+                        <button
+                          type="button"
+                          onClick={() => handleStartEditPoll(poll)}
+                          title="Editar enquete"
+                          className={`px-3 py-1.5 rounded-lg text-xs font-semibold border transition-all flex items-center gap-1.5 ${
+                            editingPollId === poll.id
+                              ? 'bg-amber-950/70 border-gothic-gold/70 text-gothic-gold'
+                              : 'bg-zinc-900 border-zinc-700 text-zinc-200 hover:border-gothic-gold/60 hover:text-gothic-gold'
+                          }`}
+                        >
+                          <Pencil className="w-3.5 h-3.5" /> Editar
+                        </button>
                         <button
                           type="button"
                           onClick={() => handleToggleActive(poll)}

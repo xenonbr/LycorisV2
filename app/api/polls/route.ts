@@ -278,8 +278,59 @@ export async function PATCH(request: Request) {
       );
     }
 
+    let nextTitle = existing.title;
+    if (typeof body.title === 'string') {
+      const cleanTitle = body.title.trim().slice(0, 140);
+      if (cleanTitle.length < 3) {
+        return NextResponse.json(
+          { error: 'O título da enquete deve ter pelo menos 3 caracteres.' },
+          { status: 400 }
+        );
+      }
+      nextTitle = cleanTitle;
+    }
+
+    const nextDescription =
+      typeof body.description === 'string'
+        ? body.description.trim().slice(0, 400)
+        : existing.description;
+
+    let nextOptions = existing.options;
+    if (Array.isArray(body.options)) {
+      const existingOptionIds = new Set(existing.options.map((o) => o.id));
+      const parsedOptions: PollOption[] = body.options
+        .map((opt: any) => {
+          const label =
+            typeof opt === 'string'
+              ? opt.trim().slice(0, 90)
+              : String(opt?.label || '').trim().slice(0, 90);
+          const optId =
+            typeof opt === 'object' && opt?.id && existingOptionIds.has(String(opt.id))
+              ? String(opt.id)
+              : crypto.randomUUID();
+          return { id: optId, label };
+        })
+        .filter((o: PollOption) => o.label.length > 0)
+        .slice(0, 8);
+
+      if (parsedOptions.length < 2) {
+        return NextResponse.json(
+          { error: 'A enquete precisa ter pelo menos 2 opções de voto.' },
+          { status: 400 }
+        );
+      }
+      nextOptions = parsedOptions;
+      const validIds = new Set(parsedOptions.map((o) => o.id));
+      store.votes = store.votes.filter(
+        (v) => v.poll_id !== id || validIds.has(v.option_id)
+      );
+    }
+
     const updated: CommunityPoll = {
       ...existing,
+      title: nextTitle,
+      description: nextDescription,
+      options: nextOptions,
       ...(typeof body.active === 'boolean' ? { active: body.active } : {}),
       ...(typeof body.show_results_before_vote === 'boolean'
         ? { show_results_before_vote: body.show_results_before_vote }
