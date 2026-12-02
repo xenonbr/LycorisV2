@@ -13,6 +13,9 @@ import {
   Lock,
   CheckCircle2,
   X,
+  Link2,
+  Check,
+  ExternalLink,
 } from 'lucide-react';
 import { api } from './adminApi';
 
@@ -72,6 +75,25 @@ export default function PollsTab({
   const [closesAt, setClosesAt] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const [expandedVotesPollId, setExpandedVotesPollId] = useState<string | null>(null);
+  const [copiedPollId, setCopiedPollId] = useState<string | null>(null);
+
+  const handleCopyPollLink = async (pollId: string) => {
+    if (typeof window === 'undefined') return;
+    const shareUrl = `${window.location.origin}/enquete/${pollId}`;
+    try {
+      await navigator.clipboard.writeText(shareUrl);
+    } catch {
+      const ta = document.createElement('textarea');
+      ta.value = shareUrl;
+      document.body.appendChild(ta);
+      ta.select();
+      document.execCommand('copy');
+      document.body.removeChild(ta);
+    }
+    setCopiedPollId(pollId);
+    showToast('Link direto da enquete copiado!');
+    setTimeout(() => setCopiedPollId((curr) => (curr === pollId ? null : curr)), 2500);
+  };
 
   const canManagePoll = (poll: AdminPollItem) =>
     currentAdmin.isMaster || !poll.created_by_id || poll.created_by_id === currentAdmin.id;
@@ -376,41 +398,74 @@ export default function PollsTab({
                     )}
                   </div>
 
-                  {owned ? (
-                    <div className="flex items-center gap-2">
-                      <button
-                        type="button"
-                        onClick={() => handleToggleActive(poll)}
-                        className={`px-3 py-1.5 rounded-lg text-xs font-semibold border transition-all flex items-center gap-1.5 ${
-                          poll.active
-                            ? 'bg-zinc-900 border-zinc-700 text-zinc-300 hover:border-amber-500/50 hover:text-amber-300'
-                            : 'bg-emerald-950/60 border-emerald-700/60 text-emerald-300 hover:bg-emerald-900/60'
-                        }`}
-                      >
-                        {poll.active ? (
-                          <>
-                            <EyeOff className="w-3.5 h-3.5" /> Ocultar
-                          </>
-                        ) : (
-                          <>
-                            <Eye className="w-3.5 h-3.5" /> Ativar
-                          </>
-                        )}
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => handleDeletePoll(poll.id)}
-                        title="Excluir Enquete"
-                        className="p-2 rounded-lg bg-zinc-900 border border-zinc-800 text-zinc-500 hover:text-red-400 hover:border-red-900/60 transition-colors"
-                      >
-                        <Trash2 className="w-4 h-4" />
-                      </button>
-                    </div>
-                  ) : (
-                    <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-zinc-900 border border-zinc-800 text-[11px] text-zinc-500">
-                      <Lock className="w-3 h-3" /> Somente criador
-                    </span>
-                  )}
+                  <div className="flex flex-wrap items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => handleCopyPollLink(poll.id)}
+                      title="Copiar link direto para compartilhar fora do site"
+                      className={`px-3 py-1.5 rounded-lg text-xs font-semibold border transition-all flex items-center gap-1.5 ${
+                        copiedPollId === poll.id
+                          ? 'bg-emerald-950/70 border-emerald-500/60 text-emerald-300'
+                          : 'bg-lycoris-950/60 border-lycoris-700/60 text-lycoris-200 hover:bg-lycoris-900/60 hover:text-white'
+                      }`}
+                    >
+                      {copiedPollId === poll.id ? (
+                        <>
+                          <Check className="w-3.5 h-3.5" /> Copiado!
+                        </>
+                      ) : (
+                        <>
+                          <Link2 className="w-3.5 h-3.5" /> Copiar Link
+                        </>
+                      )}
+                    </button>
+
+                    <a
+                      href={`/enquete/${poll.id}`}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      title="Abrir página da enquete"
+                      className="p-2 rounded-lg bg-zinc-900 border border-zinc-800 text-zinc-400 hover:text-white hover:border-zinc-700 transition-colors"
+                    >
+                      <ExternalLink className="w-3.5 h-3.5" />
+                    </a>
+
+                    {owned ? (
+                      <>
+                        <button
+                          type="button"
+                          onClick={() => handleToggleActive(poll)}
+                          className={`px-3 py-1.5 rounded-lg text-xs font-semibold border transition-all flex items-center gap-1.5 ${
+                            poll.active
+                              ? 'bg-zinc-900 border-zinc-700 text-zinc-300 hover:border-amber-500/50 hover:text-amber-300'
+                              : 'bg-emerald-950/60 border-emerald-700/60 text-emerald-300 hover:bg-emerald-900/60'
+                          }`}
+                        >
+                          {poll.active ? (
+                            <>
+                              <EyeOff className="w-3.5 h-3.5" /> Ocultar
+                            </>
+                          ) : (
+                            <>
+                              <Eye className="w-3.5 h-3.5" /> Ativar
+                            </>
+                          )}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => handleDeletePoll(poll.id)}
+                          title="Excluir Enquete"
+                          className="p-2 rounded-lg bg-zinc-900 border border-zinc-800 text-zinc-500 hover:text-red-400 hover:border-red-900/60 transition-colors"
+                        >
+                          <Trash2 className="w-4 h-4" />
+                        </button>
+                      </>
+                    ) : (
+                      <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-zinc-900 border border-zinc-800 text-[11px] text-zinc-500">
+                        <Lock className="w-3 h-3" /> Somente criador
+                      </span>
+                    )}
+                  </div>
                 </div>
 
                 {/* Opções e Barras de Resultado */}

@@ -93,60 +93,75 @@ export async function GET(request: Request) {
     return NextResponse.json({ polls: enriched });
   }
 
-  // Modo Público: retorna apenas enquetes ativas (se não houver nenhuma, retorna array vazio)
+  // Modo Público: retorna apenas enquetes ativas (ou uma enquete específica via ?id=...)
   const ipHash = computeIpHash(getClientIp(request));
   const cookieVoteIds = getCookieVoteIds(request);
   const nowMs = Date.now();
   const knownVoterName = store.ipNames[ipHash] || null;
+  const singleId = String(url.searchParams.get('id') || '').trim();
+
+  const serializePublicPoll = (poll: CommunityPoll) => {
+    const pollVotes = store.votes.filter((v) => v.poll_id === poll.id);
+    const myVoteRecord = pollVotes.find(
+      (v) => v.ip_hash === ipHash || cookieVoteIds.has(v.id)
+    );
+    const activeNow = isPollEffectivelyActive(poll, nowMs);
+    const canSeeResults =
+      !activeNow || Boolean(myVoteRecord) || poll.show_results_before_vote !== false;
+
+    const optionCounts: Record<string, number> = {};
+    for (const opt of poll.options) optionCounts[opt.id] = 0;
+    for (const v of pollVotes) {
+      if (optionCounts[v.option_id] !== undefined) {
+        optionCounts[v.option_id] += 1;
+      }
+    }
+
+    const totalVotes = pollVotes.length;
+
+    return {
+      id: poll.id,
+      title: poll.title,
+      description: poll.description || '',
+      active: activeNow,
+      closes_at: poll.closes_at || null,
+      show_results_before_vote: poll.show_results_before_vote !== false,
+      totalVotes,
+      myVote: myVoteRecord
+        ? {
+            option_id: myVoteRecord.option_id,
+            voter_name: myVoteRecord.voter_name,
+            created_at: myVoteRecord.created_at,
+          }
+        : null,
+      options: poll.options.map((o) => ({
+        id: o.id,
+        label: o.label,
+        votes: canSeeResults ? optionCounts[o.id] || 0 : undefined,
+        percentage: canSeeResults
+          ? totalVotes > 0
+            ? Math.round(((optionCounts[o.id] || 0) / totalVotes) * 100)
+            : 0
+          : undefined,
+      })),
+    };
+  };
+
+  if (singleId) {
+    const found = store.polls.find((p) => p.id === singleId);
+    if (!found) {
+      return NextResponse.json({ poll: null, knownVoterName }, { status: 404 });
+    }
+    return NextResponse.json({
+      poll: serializePublicPoll(found),
+      knownVoterName,
+    });
+  }
 
   const activePolls = store.polls
     .filter((p) => isPollEffectivelyActive(p, nowMs))
     .sort((a, b) => Date.parse(b.created_at) - Date.parse(a.created_at))
-    .map((poll) => {
-      const pollVotes = store.votes.filter((v) => v.poll_id === poll.id);
-      const myVoteRecord = pollVotes.find(
-        (v) => v.ip_hash === ipHash || cookieVoteIds.has(v.id)
-      );
-
-      const canSeeResults =
-        Boolean(myVoteRecord) || poll.show_results_before_vote !== false;
-
-      const optionCounts: Record<string, number> = {};
-      for (const opt of poll.options) optionCounts[opt.id] = 0;
-      for (const v of pollVotes) {
-        if (optionCounts[v.option_id] !== undefined) {
-          optionCounts[v.option_id] += 1;
-        }
-      }
-
-      const totalVotes = pollVotes.length;
-
-      return {
-        id: poll.id,
-        title: poll.title,
-        description: poll.description || '',
-        closes_at: poll.closes_at || null,
-        show_results_before_vote: poll.show_results_before_vote !== false,
-        totalVotes,
-        myVote: myVoteRecord
-          ? {
-              option_id: myVoteRecord.option_id,
-              voter_name: myVoteRecord.voter_name,
-              created_at: myVoteRecord.created_at,
-            }
-          : null,
-        options: poll.options.map((o) => ({
-          id: o.id,
-          label: o.label,
-          votes: canSeeResults ? optionCounts[o.id] || 0 : undefined,
-          percentage: canSeeResults
-            ? totalVotes > 0
-              ? Math.round(((optionCounts[o.id] || 0) / totalVotes) * 100)
-              : 0
-            : undefined,
-        })),
-      };
-    });
+    .map(serializePublicPoll);
 
   return NextResponse.json({
     polls: activePolls,

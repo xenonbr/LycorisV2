@@ -1,7 +1,18 @@
 "use client";
 
 import React, { useEffect, useState } from 'react';
-import { BarChart3, CheckCircle2, Clock, Lock, Vote, AlertCircle } from 'lucide-react';
+import Link from 'next/link';
+import {
+  BarChart3,
+  CheckCircle2,
+  Clock,
+  Lock,
+  Vote,
+  AlertCircle,
+  Share2,
+  Check,
+  Calendar,
+} from 'lucide-react';
 
 interface PublicPollOption {
   id: string;
@@ -14,6 +25,7 @@ interface PublicPoll {
   id: string;
   title: string;
   description?: string;
+  active?: boolean;
   closes_at?: string | null;
   show_results_before_vote?: boolean;
   totalVotes: number;
@@ -25,21 +37,44 @@ interface PublicPoll {
   options: PublicPollOption[];
 }
 
-export default function PollSection() {
+interface PollSectionProps {
+  pollId?: string;
+}
+
+export default function PollSection({ pollId }: PollSectionProps) {
   const [polls, setPolls] = useState<PublicPoll[]>([]);
   const [loaded, setLoaded] = useState(false);
+  const [notFound, setNotFound] = useState(false);
   const [knownVoterName, setKnownVoterName] = useState<string | null>(null);
   const [voterNames, setVoterNames] = useState<Record<string, string>>({});
   const [selectedOptions, setSelectedOptions] = useState<Record<string, string>>({});
   const [submittingId, setSubmittingId] = useState<string | null>(null);
   const [errors, setErrors] = useState<Record<string, string>>({});
+  const [copiedPollId, setCopiedPollId] = useState<string | null>(null);
+  const [highlightedPollId, setHighlightedPollId] = useState<string | null>(null);
 
   const fetchPolls = async () => {
     try {
-      const res = await fetch('/api/polls', { cache: 'no-store' });
+      const endpoint = pollId
+        ? `/api/polls?id=${encodeURIComponent(pollId)}`
+        : '/api/polls';
+      const res = await fetch(endpoint, { cache: 'no-store' });
+      if (res.status === 404 && pollId) {
+        setNotFound(true);
+        setPolls([]);
+        return;
+      }
       if (res.ok) {
         const data = await res.json();
-        if (Array.isArray(data?.polls)) {
+        if (pollId) {
+          if (data?.poll) {
+            setPolls([data.poll]);
+            setNotFound(false);
+          } else {
+            setPolls([]);
+            setNotFound(true);
+          }
+        } else if (Array.isArray(data?.polls)) {
           setPolls(data.polls);
         }
         if (typeof data?.knownVoterName === 'string' && data.knownVoterName.trim()) {
@@ -55,21 +90,98 @@ export default function PollSection() {
 
   useEffect(() => {
     fetchPolls();
-  }, []);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [pollId]);
 
-  // Oculta completamente quando não houver nenhuma enquete ativa
+  // Na página inicial, rola suavemente até a enquete quando o link vier com ?enquete=<id> ou #enquete-<id>
+  useEffect(() => {
+    if (pollId || !loaded || polls.length === 0) return;
+    if (typeof window === 'undefined') return;
+
+    const params = new URLSearchParams(window.location.search);
+    const paramId = params.get('enquete');
+    const hash = window.location.hash || '';
+    const hashId = hash.startsWith('#enquete-') ? hash.replace('#enquete-', '') : '';
+    const targetId = paramId || hashId;
+
+    if (targetId && polls.some((p) => p.id === targetId)) {
+      setHighlightedPollId(targetId);
+      setTimeout(() => {
+        const el = document.getElementById(`enquete-${targetId}`);
+        if (el) {
+          el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        }
+      }, 150);
+    }
+  }, [pollId, loaded, polls]);
+
+  const handleCopyShareLink = async (id: string) => {
+    if (typeof window === 'undefined') return;
+    const shareUrl = `${window.location.origin}/enquete/${id}`;
+    try {
+      await navigator.clipboard.writeText(shareUrl);
+    } catch {
+      const ta = document.createElement('textarea');
+      ta.value = shareUrl;
+      document.body.appendChild(ta);
+      ta.select();
+      document.execCommand('copy');
+      document.body.removeChild(ta);
+    }
+    setCopiedPollId(id);
+    setTimeout(() => setCopiedPollId((curr) => (curr === id ? null : curr)), 2500);
+  };
+
+  // Modo Página Dedicada (/enquete/[id]) — carregamento ou não encontrada
+  if (pollId) {
+    if (!loaded) {
+      return (
+        <section className="relative py-12 px-4 sm:px-6 lg:px-8 max-w-4xl mx-auto z-10 w-full">
+          <div className="rounded-3xl bg-zinc-950/80 border border-zinc-800/80 p-10 text-center text-sm text-zinc-400">
+            Carregando enquete...
+          </div>
+        </section>
+      );
+    }
+    if (notFound || polls.length === 0) {
+      return (
+        <section className="relative py-12 px-4 sm:px-6 lg:px-8 max-w-3xl mx-auto z-10 w-full">
+          <div className="rounded-3xl bg-zinc-950/90 border border-lycoris-900/50 p-10 text-center space-y-4 backdrop-blur-md">
+            <div className="w-12 h-12 rounded-full bg-lycoris-950/80 border border-lycoris-800/60 mx-auto flex items-center justify-center text-lycoris-400">
+              <BarChart3 className="w-6 h-6" />
+            </div>
+            <h1 className="font-serif text-2xl font-bold text-white">Enquete não encontrada</h1>
+            <p className="text-sm text-zinc-400">
+              Esta enquete pode ter sido removida ou o link está incorreto.
+            </p>
+            <div className="pt-2">
+              <Link
+                href="/"
+                className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-lycoris-600 hover:bg-lycoris-500 text-white text-sm font-semibold shadow-lycoris-glow transition-all"
+              >
+                <Calendar className="w-4 h-4" />
+                Ir para a Página Inicial
+              </Link>
+            </div>
+          </div>
+        </section>
+      );
+    }
+  }
+
+  // Modo Página Inicial: oculta completamente quando não houver nenhuma enquete ativa
   if (!loaded || polls.length === 0) {
     return null;
   }
 
-  const handleVote = async (pollId: string) => {
-    const optionId = selectedOptions[pollId];
-    const nameValue = (knownVoterName || voterNames[pollId] || '').trim();
+  const handleVote = async (targetPollId: string) => {
+    const optionId = selectedOptions[targetPollId];
+    const nameValue = (knownVoterName || voterNames[targetPollId] || '').trim();
 
     if (!nameValue || nameValue.length < 2) {
       setErrors((prev) => ({
         ...prev,
-        [pollId]: 'Informe seu nome ou nick (mínimo 2 caracteres) para votar.',
+        [targetPollId]: 'Informe seu nome ou nick (mínimo 2 caracteres) para votar.',
       }));
       return;
     }
@@ -77,20 +189,20 @@ export default function PollSection() {
     if (!optionId) {
       setErrors((prev) => ({
         ...prev,
-        [pollId]: 'Selecione uma opção antes de confirmar seu voto.',
+        [targetPollId]: 'Selecione uma opção antes de confirmar seu voto.',
       }));
       return;
     }
 
-    setErrors((prev) => ({ ...prev, [pollId]: '' }));
-    setSubmittingId(pollId);
+    setErrors((prev) => ({ ...prev, [targetPollId]: '' }));
+    setSubmittingId(targetPollId);
 
     try {
       const res = await fetch('/api/polls/vote', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          poll_id: pollId,
+          poll_id: targetPollId,
           option_id: optionId,
           voter_name: nameValue,
         }),
@@ -106,7 +218,7 @@ export default function PollSection() {
         }
         setErrors((prev) => ({
           ...prev,
-          [pollId]: data?.error || 'Não foi possível registrar seu voto.',
+          [targetPollId]: data?.error || 'Não foi possível registrar seu voto.',
         }));
         if (data?.alreadyVoted) {
           await fetchPolls();
@@ -115,7 +227,7 @@ export default function PollSection() {
     } catch {
       setErrors((prev) => ({
         ...prev,
-        [pollId]: 'Erro de conexão ao enviar seu voto.',
+        [targetPollId]: 'Erro de conexão ao enviar seu voto.',
       }));
     } finally {
       setSubmittingId(null);
@@ -129,24 +241,40 @@ export default function PollSection() {
     >
       <div className="space-y-6">
         {polls.map((poll) => {
+          const isClosed = poll.active === false;
           const hasVoted = Boolean(poll.myVote);
+          const showFinalResults = hasVoted || isClosed;
           const selectedOptionId = selectedOptions[poll.id] || '';
           const currentName = knownVoterName ?? (voterNames[poll.id] || '');
           const errorMsg = errors[poll.id];
+          const isHighlighted = highlightedPollId === poll.id;
+          const isCopied = copiedPollId === poll.id;
 
           return (
             <div
               key={poll.id}
-              className="relative overflow-hidden rounded-2xl sm:rounded-3xl bg-gradient-to-b from-zinc-900/85 to-zinc-950/95 border border-lycoris-800/50 p-6 sm:p-10 shadow-[0_0_40px_-14px_rgba(225,29,72,0.35)] backdrop-blur-md space-y-6"
+              id={`enquete-${poll.id}`}
+              className={`scroll-mt-28 relative overflow-hidden rounded-2xl sm:rounded-3xl bg-gradient-to-b from-zinc-900/85 to-zinc-950/95 border p-6 sm:p-10 backdrop-blur-md space-y-6 transition-all duration-500 ${
+                isHighlighted
+                  ? 'border-lycoris-500 shadow-[0_0_50px_-10px_rgba(225,29,72,0.65)]'
+                  : 'border-lycoris-800/50 shadow-[0_0_40px_-14px_rgba(225,29,72,0.35)]'
+              }`}
             >
               <div className="pointer-events-none absolute -top-20 -right-20 w-56 h-56 rounded-full bg-lycoris-600/10 blur-3xl" />
 
               {/* Cabeçalho da Enquete */}
               <div className="relative z-10 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                 <div className="space-y-2">
-                  <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-lycoris-950/90 border border-lycoris-800/70 text-lycoris-300 text-[11px] font-semibold uppercase tracking-wider">
-                    <BarChart3 className="w-3.5 h-3.5 text-lycoris-400" />
-                    Enquete da Comunidade
+                  <div className="flex flex-wrap items-center gap-2">
+                    <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-lycoris-950/90 border border-lycoris-800/70 text-lycoris-300 text-[11px] font-semibold uppercase tracking-wider">
+                      <BarChart3 className="w-3.5 h-3.5 text-lycoris-400" />
+                      Enquete da Comunidade
+                    </div>
+                    {isClosed && (
+                      <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-zinc-900 border border-zinc-700 text-zinc-400 text-[10px] font-bold uppercase tracking-wider">
+                        Encerrada
+                      </span>
+                    )}
                   </div>
                   <h2 className="font-serif text-xl sm:text-3xl font-bold text-white tracking-tight">
                     {poll.title}
@@ -168,6 +296,28 @@ export default function PollSection() {
                       Até {new Date(poll.closes_at).toLocaleString('pt-BR')}
                     </span>
                   )}
+                  <button
+                    type="button"
+                    onClick={() => handleCopyShareLink(poll.id)}
+                    title="Copiar link direto desta enquete"
+                    className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-full border text-xs font-semibold transition-all ${
+                      isCopied
+                        ? 'bg-emerald-950/70 border-emerald-500/50 text-emerald-300'
+                        : 'bg-zinc-900/90 border-zinc-800 text-zinc-300 hover:border-lycoris-500/60 hover:text-white'
+                    }`}
+                  >
+                    {isCopied ? (
+                      <>
+                        <Check className="w-3.5 h-3.5" />
+                        Link copiado!
+                      </>
+                    ) : (
+                      <>
+                        <Share2 className="w-3.5 h-3.5 text-lycoris-400" />
+                        Compartilhar
+                      </>
+                    )}
+                  </button>
                 </div>
               </div>
 
@@ -177,11 +327,11 @@ export default function PollSection() {
                   const isMyChoice = poll.myVote?.option_id === opt.id;
                   const isSelected = selectedOptionId === opt.id;
                   const showBar =
-                    hasVoted ||
+                    showFinalResults ||
                     (poll.show_results_before_vote !== false && typeof opt.percentage === 'number');
                   const pct = opt.percentage ?? 0;
 
-                  if (hasVoted) {
+                  if (showFinalResults) {
                     return (
                       <div
                         key={opt.id}
@@ -269,7 +419,17 @@ export default function PollSection() {
 
               {/* Rodapé: Identificação por Nome + IP ou Confirmação */}
               <div className="relative z-10 pt-2 border-t border-zinc-800/70">
-                {hasVoted ? (
+                {isClosed ? (
+                  <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-zinc-400">
+                    <span>Esta votação já foi encerrada. Exibindo o resultado final.</span>
+                    {hasVoted && (
+                      <span className="text-emerald-300 font-medium">
+                        Seu voto foi registrado como{' '}
+                        <strong className="text-gothic-gold">{poll.myVote?.voter_name}</strong>
+                      </span>
+                    )}
+                  </div>
+                ) : hasVoted ? (
                   <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
                     <span className="inline-flex items-center gap-2 text-emerald-300 font-medium">
                       <CheckCircle2 className="w-4 h-4 text-emerald-400" />
