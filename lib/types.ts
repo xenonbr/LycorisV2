@@ -51,7 +51,14 @@ export interface GalleryImage {
   sort_order?: number;
 }
 
-export type SupporterCrystalStyle = 'none' | 'crimson' | 'gold' | 'purple' | 'blue' | 'pink';
+export type SupporterCrystalStyle =
+  | 'none'
+  | 'crimson'
+  | 'gold'
+  | 'purple'
+  | 'blue'
+  | 'pink'
+  | 'custom';
 
 export type SupporterBadgeIcon =
   | 'none'
@@ -79,6 +86,7 @@ export interface Supporter {
   is_owner?: boolean;
   is_gold_crystal?: boolean;
   crystal_style?: SupporterCrystalStyle;
+  crystal_color?: string;
   badge_icon?: SupporterBadgeIcon;
 }
 

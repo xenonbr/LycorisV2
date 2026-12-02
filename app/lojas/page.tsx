@@ -55,6 +55,12 @@ const CARD_STYLE: Record<
     accentClass: 'text-pink-300',
     buttonClass: 'bg-pink-500 hover:bg-pink-400 text-black',
   },
+  custom: {
+    cardClass: 'custom-crystal-card',
+    badgeClass: 'bg-zinc-950/80 border-zinc-400/50 text-zinc-100',
+    accentClass: 'text-white',
+    buttonClass: 'bg-lycoris-600 hover:bg-lycoris-500 text-white',
+  },
   none: {
     cardClass:
       'bg-gradient-to-br from-zinc-950 via-zinc-900 to-zinc-950 border border-zinc-800 hover:border-gothic-gold/50 hover:shadow-gold-glow',

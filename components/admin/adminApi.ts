@@ -186,4 +186,12 @@ export const SUPPORTER_COLOR_OPTIONS: {
     badgeLabel: 'Cristal Rosa',
     badgeClass: 'bg-pink-600/20 border-pink-400/45 text-pink-300',
   },
+  {
+    key: 'custom',
+    label: 'Personalizado',
+    dotClass: 'bg-gradient-to-tr from-rose-500 via-amber-400 to-cyan-400',
+    activeClass: 'bg-zinc-900 border-white/70 text-white shadow-md',
+    badgeLabel: 'Cristal Personalizado',
+    badgeClass: 'bg-zinc-900/90 border-zinc-600 text-zinc-100',
+  },
 ];

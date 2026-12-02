@@ -12,6 +12,7 @@ const SUPPORTER_META_PATH = 'settings/supporter-banners.json';
 interface SupporterMetaEntry {
   banner_url?: string | null;
   crystal_style?: SupporterCrystalStyle;
+  crystal_color?: string;
   badge_icon?: SupporterBadgeIcon;
   display_order?: number;
 }
@@ -25,6 +26,7 @@ const VALID_STYLES = new Set<SupporterCrystalStyle>([
   'purple',
   'blue',
   'pink',
+  'custom',
 ]);
 
 const VALID_ICONS = new Set<SupporterBadgeIcon>([
@@ -126,6 +128,12 @@ function sanitizeIcon(body: any, fallback: SupporterBadgeIcon = 'none'): Support
   return fallback;
 }
 
+function sanitizeCrystalColor(raw: unknown, fallback = '#e11d48'): string {
+  if (typeof raw !== 'string') return fallback;
+  const trimmed = raw.trim();
+  return /^#[0-9a-fA-F]{6}$/.test(trimmed) ? trimmed.toLowerCase() : fallback;
+}
+
 function enrichSupporter(s: any, metaMap: SupporterMetaMap, fallbackIndex: number) {
   const entry = readMetaEntry(metaMap[s.id]);
   const dbOrder = Number(s.sort_order ?? 0);
@@ -155,6 +163,7 @@ function enrichSupporter(s: any, metaMap: SupporterMetaMap, fallbackIndex: numbe
     is_owner: style === 'crimson',
     is_gold_crystal: style === 'gold',
     crystal_style: style,
+    crystal_color: style === 'custom' ? sanitizeCrystalColor(entry.crystal_color) : undefined,
     badge_icon: badgeIcon,
   };
 }
@@ -204,6 +213,7 @@ export async function POST(request: Request) {
         ? String(body.banner_url).trim()
         : null;
     const style = sanitizeStyle(body, 'none');
+    const crystalColor = style === 'custom' ? sanitizeCrystalColor(body.crystal_color) : undefined;
     const badgeIcon = sanitizeIcon(body, 'none');
 
     const metaMap = await getSupporterMetaMap();
@@ -231,6 +241,7 @@ export async function POST(request: Request) {
         metaMap[data.id] = {
           banner_url: bannerUrl,
           crystal_style: style,
+          ...(crystalColor ? { crystal_color: crystalColor } : {}),
           badge_icon: badgeIcon,
           display_order: nextOrder,
         };
@@ -246,6 +257,7 @@ export async function POST(request: Request) {
     metaMap[supporter.id] = {
       banner_url: bannerUrl,
       crystal_style: style,
+      ...(crystalColor ? { crystal_color: crystalColor } : {}),
       badge_icon: badgeIcon,
       display_order: nextOrder,
     };
@@ -325,6 +337,10 @@ export async function PUT(request: Request) {
 
     const currentMeta = readMetaEntry(metaMap[body.id]);
     const style = sanitizeStyle(body, currentMeta.crystal_style || 'none');
+    const crystalColor =
+      style === 'custom'
+        ? sanitizeCrystalColor(body.crystal_color, currentMeta.crystal_color || '#e11d48')
+        : undefined;
     const badgeIcon = sanitizeIcon(body, currentMeta.badge_icon || 'none');
     const displayOrder =
       typeof currentMeta.display_order === 'number'
@@ -336,6 +352,7 @@ export async function PUT(request: Request) {
     metaMap[body.id] = {
       banner_url: bannerUrl,
       crystal_style: style,
+      ...(crystalColor ? { crystal_color: crystalColor } : {}),
       badge_icon: badgeIcon,
       display_order: displayOrder,
     };

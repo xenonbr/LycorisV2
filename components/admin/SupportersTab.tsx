@@ -44,6 +44,7 @@ const EMPTY_SUPPORTER = {
   is_owner: false,
   is_gold_crystal: false,
   crystal_style: 'none' as SupporterCrystalStyle,
+  crystal_color: '#e11d48',
   badge_icon: 'none' as SupporterBadgeIcon,
 };
 
@@ -90,6 +91,7 @@ export default function SupportersTab({
       is_owner: false,
       is_gold_crystal: false,
       crystal_style: 'none',
+      crystal_color: '#e11d48',
       badge_icon: 'none',
     });
     setTimeout(() => {
@@ -227,6 +229,7 @@ export default function SupportersTab({
       is_owner: style === 'crimson',
       is_gold_crystal: style === 'gold',
       crystal_style: style,
+      crystal_color: s.crystal_color || '#e11d48',
       badge_icon: icon,
     });
   };
@@ -563,7 +566,7 @@ export default function SupportersTab({
             </div>
 
             <div className="grid grid-cols-3 gap-2">
-              {SUPPORTER_COLOR_OPTIONS.map((opt) => {
+              {SUPPORTER_COLOR_OPTIONS.filter((o) => o.key !== 'custom').map((opt) => {
                 const isSelected = supporterForm.crystal_style === opt.key;
                 return (
                   <button
@@ -588,6 +591,97 @@ export default function SupportersTab({
                   </button>
                 );
               })}
+            </div>
+
+            {/* Opção Cristal Personalizado (qualquer cor RGB/Hex) */}
+            <div className="space-y-2">
+              <button
+                type="button"
+                onClick={() =>
+                  setSupporterForm({
+                    ...supporterForm,
+                    crystal_style: 'custom',
+                    is_owner: false,
+                    is_gold_crystal: false,
+                  })
+                }
+                style={
+                  supporterForm.crystal_style === 'custom'
+                    ? {
+                        borderColor: supporterForm.crystal_color,
+                        backgroundColor: `${supporterForm.crystal_color}22`,
+                        boxShadow: `0 0 18px -4px ${supporterForm.crystal_color}88`,
+                      }
+                    : undefined
+                }
+                className={`w-full py-2 px-3 rounded-xl border text-xs font-semibold flex items-center justify-center gap-2 transition-all ${
+                  supporterForm.crystal_style === 'custom'
+                    ? 'text-white'
+                    : 'bg-zinc-900/70 hover:bg-zinc-900 border-zinc-800 text-zinc-300 hover:text-white'
+                }`}
+              >
+                <span
+                  style={
+                    supporterForm.crystal_style === 'custom'
+                      ? {
+                          backgroundColor: supporterForm.crystal_color,
+                          boxShadow: `0 0 10px ${supporterForm.crystal_color}`,
+                        }
+                      : undefined
+                  }
+                  className={`w-3 h-3 rounded-full shrink-0 ${
+                    supporterForm.crystal_style === 'custom'
+                      ? ''
+                      : 'bg-gradient-to-tr from-rose-500 via-amber-400 to-cyan-400'
+                  }`}
+                />
+                <span>Cristal Personalizado (Escolher qualquer cor)</span>
+              </button>
+
+              {supporterForm.crystal_style === 'custom' && (
+                <div
+                  style={{ borderColor: `${supporterForm.crystal_color}55` }}
+                  className="rounded-xl bg-zinc-950/90 border p-3 flex flex-wrap items-center justify-between gap-3"
+                >
+                  <label className="inline-flex items-center gap-2.5 cursor-pointer">
+                    <input
+                      type="color"
+                      value={supporterForm.crystal_color}
+                      onChange={(e) =>
+                        setSupporterForm({
+                          ...supporterForm,
+                          crystal_color: e.target.value.toLowerCase(),
+                        })
+                      }
+                      className="w-8 h-8 rounded-lg bg-transparent border border-zinc-700 cursor-pointer p-0.5"
+                    />
+                    <div className="leading-tight">
+                      <span className="block text-[11px] font-semibold text-white">
+                        Cor do Cristal
+                      </span>
+                      <span className="block text-[10px] font-mono text-zinc-400 uppercase">
+                        {supporterForm.crystal_color}
+                      </span>
+                    </div>
+                  </label>
+
+                  <span
+                    style={{
+                      borderColor: `${supporterForm.crystal_color}88`,
+                      backgroundColor: `${supporterForm.crystal_color}22`,
+                      color: '#fff',
+                      boxShadow: `0 0 16px -4px ${supporterForm.crystal_color}88`,
+                    }}
+                    className="px-3 py-1 rounded-full border text-[11px] font-semibold inline-flex items-center gap-1.5"
+                  >
+                    <Sparkles
+                      className="w-3 h-3"
+                      style={{ color: supporterForm.crystal_color }}
+                    />
+                    Prévia Cristal
+                  </span>
+                </div>
+              )}
             </div>
           </div>
 
@@ -728,6 +822,25 @@ export default function SupportersTab({
                     const style = getSupporterCrystalStyle(s);
                     const opt = SUPPORTER_COLOR_OPTIONS.find((o) => o.key === style);
                     if (!opt || opt.key === 'none') return null;
+                    if (style === 'custom') {
+                      const hex = s.crystal_color || '#e11d48';
+                      return (
+                        <span
+                          style={{
+                            borderColor: `${hex}80`,
+                            backgroundColor: `${hex}22`,
+                            color: '#f4f4f5',
+                          }}
+                          className="text-[10px] px-2 py-0.5 rounded-full border font-semibold inline-flex items-center gap-1.5"
+                        >
+                          <span
+                            style={{ backgroundColor: hex, boxShadow: `0 0 6px ${hex}` }}
+                            className="w-1.5 h-1.5 rounded-full"
+                          />
+                          <span>Cristal ({hex.toUpperCase()})</span>
+                        </span>
+                      );
+                    }
                     return (
                       <span
                         className={`text-[10px] px-2 py-0.5 rounded-full border font-semibold inline-flex items-center gap-1.5 ${opt.badgeClass}`}

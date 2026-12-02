@@ -11,6 +11,8 @@ import {
   resolveSupporterStyle,
   resolveSupporterBadgeIcon,
   renderSupporterBadgeIcon,
+  crystalHexToRgbTriplet,
+  sanitizeCrystalHex,
 } from '@/lib/supporterUI';
 import {
   Award,
@@ -107,6 +109,19 @@ const CRYSTAL_THEME: Record<
     titleClass: 'text-white group-hover:text-pink-300 pink-glow',
     dividerClass: 'border-pink-500/25',
     linkClass: 'text-pink-300 hover:text-white',
+  },
+  custom: {
+    cardClass: 'custom-crystal-card',
+    bannerOverlay: 'bg-gradient-to-b from-zinc-950/60 via-zinc-950/70 to-zinc-950/92',
+    orbTop: '',
+    orbBottom: '',
+    topLine: '',
+    badgeClass: 'shadow-sm backdrop-blur-md text-white',
+    sparkleClass: 'animate-pulse',
+    avatarClass: 'border-2',
+    titleClass: 'text-white',
+    dividerClass: '',
+    linkClass: 'hover:text-white',
   },
   none: {
     cardClass:
@@ -269,12 +284,20 @@ export default function ApoiadoresPage() {
               const style = resolveSupporterStyle(supporter);
               const t = CRYSTAL_THEME[style];
               const isCrystal = style !== 'none';
+              const isCustom = style === 'custom';
+              const customHex = isCustom ? sanitizeCrystalHex(supporter.crystal_color) : '';
+              const customRgb = isCustom ? crystalHexToRgbTriplet(customHex) : '';
               const isSawPartner = supporter.name.toLowerCase().includes('saw');
               const hasCustomBanner = Boolean(supporter.banner_url && supporter.banner_url.trim());
 
               return (
                 <div
                   key={supporter.id || `${supporter.name}-${idx}`}
+                  style={
+                    isCustom
+                      ? ({ '--crystal-rgb': customRgb } as React.CSSProperties)
+                      : undefined
+                  }
                   className={`group relative rounded-2xl p-6 sm:p-7 flex flex-col justify-between transition-all duration-300 hover:-translate-y-1.5 overflow-hidden ${t.cardClass}`}
                 >
                   {/* Plano de Fundo Desfocado Exclusivo da Página de Apoiadores */}
@@ -294,12 +317,29 @@ export default function ApoiadoresPage() {
                   {isCrystal ? (
                     <>
                       <div
+                        style={
+                          isCustom
+                            ? { backgroundColor: `rgba(${customRgb}, 0.28)` }
+                            : undefined
+                        }
                         className={`pointer-events-none absolute -top-12 -right-12 w-40 h-40 rounded-full blur-3xl transition-all duration-500 ${t.orbTop}`}
                       />
                       <div
+                        style={
+                          isCustom
+                            ? { backgroundColor: `rgba(${customRgb}, 0.22)` }
+                            : undefined
+                        }
                         className={`pointer-events-none absolute -bottom-12 -left-12 w-36 h-36 rounded-full blur-3xl transition-all duration-500 ${t.orbBottom}`}
                       />
                       <div
+                        style={
+                          isCustom
+                            ? {
+                                background: `linear-gradient(90deg, transparent, rgba(${customRgb}, 0.8), transparent)`,
+                              }
+                            : undefined
+                        }
                         className={`pointer-events-none absolute inset-x-0 top-0 h-[1px] bg-gradient-to-r from-transparent to-transparent ${t.topLine}`}
                       />
                     </>
@@ -310,15 +350,29 @@ export default function ApoiadoresPage() {
                   <div className="relative z-10 space-y-4">
                     <div className="flex items-center justify-between">
                       <span
+                        style={
+                          isCustom
+                            ? {
+                                backgroundColor: `rgba(${customRgb}, 0.22)`,
+                                borderColor: `rgba(${customRgb}, 0.55)`,
+                                borderWidth: 1,
+                              }
+                            : undefined
+                        }
                         className={`px-3 py-1 rounded-full text-xs font-semibold inline-flex items-center gap-1.5 ${t.badgeClass}`}
                       >
-                        {renderSupporterBadgeIcon(
-                          resolveSupporterBadgeIcon(supporter),
-                          `w-3.5 h-3.5 shrink-0 ${t.sparkleClass.replace('animate-pulse', '').trim()}`
-                        )}
+                        <span style={isCustom ? { color: customHex } : undefined}>
+                          {renderSupporterBadgeIcon(
+                            resolveSupporterBadgeIcon(supporter),
+                            `w-3.5 h-3.5 shrink-0 ${t.sparkleClass.replace('animate-pulse', '').trim()}`
+                          )}
+                        </span>
                         {supporter.role}
                       </span>
-                      <Sparkles className={`w-4 h-4 ${t.sparkleClass}`} />
+                      <Sparkles
+                        style={isCustom ? { color: customHex } : undefined}
+                        className={`w-4 h-4 ${t.sparkleClass}`}
+                      />
                     </div>
 
                     <div className="flex items-center gap-4">
@@ -327,10 +381,23 @@ export default function ApoiadoresPage() {
                         <img
                           src={supporter.avatar}
                           alt={supporter.name}
+                          style={
+                            isCustom
+                              ? {
+                                  borderColor: `rgba(${customRgb}, 0.8)`,
+                                  boxShadow: `0 0 16px rgba(${customRgb}, 0.45)`,
+                                }
+                              : undefined
+                          }
                           className={`w-14 h-14 rounded-full object-cover shrink-0 ${t.avatarClass}`}
                         />
                       )}
                       <h3
+                        style={
+                          isCustom
+                            ? { textShadow: `0 0 14px rgba(${customRgb}, 0.55)` }
+                            : undefined
+                        }
                         className={`font-serif text-2xl sm:text-3xl font-bold transition-colors truncate ${t.titleClass}`}
                       >
                         {supporter.name}
@@ -345,12 +412,16 @@ export default function ApoiadoresPage() {
                   </div>
 
                   <div
+                    style={
+                      isCustom ? { borderColor: `rgba(${customRgb}, 0.28)` } : undefined
+                    }
                     className={`relative z-10 pt-5 mt-6 border-t flex items-center justify-between gap-3 flex-wrap ${t.dividerClass}`}
                   >
                     <a
                       href={supporter.url}
                       target="_blank"
                       rel="noopener noreferrer"
+                      style={isCustom ? { color: customHex } : undefined}
                       className={`inline-flex items-center gap-2 text-sm font-semibold transition-colors group-hover:translate-x-1 duration-200 ${t.linkClass}`}
                     >
                       <span>Conheça</span>

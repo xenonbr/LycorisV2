@@ -655,7 +655,7 @@ export default function PartnerStoresTab({
                   Cor Cristal Glass do Bloco da Loja
                 </label>
                 <div className="grid grid-cols-3 gap-1.5">
-                  {SUPPORTER_COLOR_OPTIONS.map((opt) => {
+                  {SUPPORTER_COLOR_OPTIONS.filter((o) => o.key !== 'custom').map((opt) => {
                     const isSelected = (storeForm.crystal_style || 'gold') === opt.key;
                     return (
                       <button

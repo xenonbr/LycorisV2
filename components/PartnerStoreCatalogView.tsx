@@ -84,6 +84,16 @@ const STORE_THEME: Record<
     button: 'bg-pink-500 hover:bg-pink-400 text-black shadow-[0_0_20px_rgba(244,114,182,0.45)]',
     itemBorder: 'hover:border-pink-400/60 hover:shadow-[0_0_24px_-4px_rgba(244,114,182,0.45)]',
   },
+  custom: {
+    bannerCard: 'custom-crystal-card',
+    topLine: 'via-white/60',
+    orbTop: 'bg-white/10',
+    orbBottom: 'bg-white/10',
+    badge: 'bg-zinc-950/85 border-zinc-400/50 text-zinc-100',
+    accentText: 'text-white',
+    button: 'bg-lycoris-600 hover:bg-lycoris-500 text-white shadow-lycoris-glow',
+    itemBorder: 'hover:border-zinc-400/60',
+  },
   none: {
     bannerCard:
       'bg-gradient-to-br from-zinc-950 via-zinc-900/95 to-zinc-950 border border-gothic-gold/40 shadow-[0_0_35px_-8px_rgba(218,175,55,0.3)]',

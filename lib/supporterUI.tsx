@@ -54,6 +54,20 @@ export function resolveSupporterBadgeIcon(supporter: Supporter): SupporterBadgeI
   return 'none';
 }
 
+export function sanitizeCrystalHex(raw?: string | null, fallback = '#e11d48'): string {
+  if (typeof raw !== 'string') return fallback;
+  const trimmed = raw.trim();
+  return /^#[0-9a-fA-F]{6}$/.test(trimmed) ? trimmed.toLowerCase() : fallback;
+}
+
+export function crystalHexToRgbTriplet(hex?: string | null): string {
+  const clean = sanitizeCrystalHex(hex);
+  const r = parseInt(clean.slice(1, 3), 16);
+  const g = parseInt(clean.slice(3, 5), 16);
+  const b = parseInt(clean.slice(5, 7), 16);
+  return `${r}, ${g}, ${b}`;
+}
+
 export function renderSupporterBadgeIcon(
   iconKey: SupporterBadgeIcon | undefined,
   className = 'w-3.5 h-3.5'
