@@ -33,6 +33,7 @@ export interface SidebarNavGroup {
 }
 
 interface AdminSidebarProps {
+  topItem?: SidebarNavItem;
   groups: SidebarNavGroup[];
   collapsed: boolean;
   onToggleCollapse: () => void;
@@ -47,6 +48,7 @@ interface AdminSidebarProps {
 const ACCORDION_STORAGE_KEY = 'lycoris_admin_sidebar_sections';
 
 export default function AdminSidebar({
+  topItem,
   groups,
   collapsed,
   onToggleCollapse,
@@ -173,6 +175,66 @@ export default function AdminSidebar({
           isMini ? 'px-2 space-y-2.5' : 'px-3 space-y-2'
         }`}
       >
+        {topItem && (() => {
+          const TopIcon = topItem.icon;
+          if (isMini) {
+            return (
+              <div className="pb-2.5 border-b border-zinc-800/75 flex justify-center">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setMiniTooltip(null);
+                    topItem.onSelect();
+                    if (isMobileDrawer) onCloseMobile();
+                  }}
+                  onMouseEnter={(e) => {
+                    const rect = e.currentTarget.getBoundingClientRect();
+                    setMiniTooltip({
+                      label: topItem.label,
+                      top: rect.top + rect.height / 2,
+                    });
+                  }}
+                  onMouseLeave={() => setMiniTooltip(null)}
+                  title={topItem.label}
+                  className={`relative w-11 h-11 rounded-xl flex items-center justify-center border transition-all ${
+                    topItem.isActive
+                      ? 'bg-lycoris-600/20 border-lycoris-500/75 text-lycoris-200 shadow-lycoris-glow'
+                      : 'bg-zinc-900/50 hover:bg-zinc-900 border-zinc-800/80 hover:border-zinc-700 text-zinc-400 hover:text-white'
+                  }`}
+                >
+                  {topItem.isActive && (
+                    <span className="absolute left-0 top-2.5 bottom-2.5 w-[3px] rounded-r-full bg-lycoris-500" />
+                  )}
+                  <TopIcon className="w-4 h-4" />
+                </button>
+              </div>
+            );
+          }
+          return (
+            <button
+              type="button"
+              onClick={() => {
+                topItem.onSelect();
+                if (isMobileDrawer) onCloseMobile();
+              }}
+              className={`relative w-full px-3.5 py-2.5 rounded-xl border text-xs font-semibold flex items-center gap-2.5 transition-all ${
+                topItem.isActive
+                  ? 'bg-gradient-to-r from-lycoris-600/25 via-lycoris-950/70 to-zinc-950 border-lycoris-500/70 text-white shadow-lycoris-glow'
+                  : 'bg-zinc-950/60 hover:bg-zinc-900/90 border-zinc-800/80 text-zinc-300 hover:text-white'
+              }`}
+            >
+              {topItem.isActive && (
+                <span className="absolute left-0 top-2 bottom-2 w-[3px] rounded-r-full bg-lycoris-500" />
+              )}
+              <TopIcon
+                className={`w-4 h-4 shrink-0 ${
+                  topItem.isActive ? 'text-lycoris-400' : 'text-gothic-gold'
+                }`}
+              />
+              <span className="truncate">{topItem.label}</span>
+            </button>
+          );
+        })()}
         {groups.map((group, groupIdx) => {
           const isOpen = openGroups[group.category] !== false;
 

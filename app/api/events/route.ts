@@ -105,8 +105,11 @@ function validateOptionalImageUrl(urlStr: unknown): {
 
 function enrichEvent(ev: any, extras: Record<string, EventExtraMeta>) {
   const meta = (ev?.id && extras[ev.id]) || {};
+  const rawStatus = ev?.status || meta.status;
+  const status: 'draft' | 'published' = rawStatus === 'draft' ? 'draft' : 'published';
   return {
     ...ev,
+    status,
     is_external: Boolean(meta.is_external ?? ev.is_external),
     external_platform: meta.external_platform || ev.external_platform || '',
     duration_minutes: sanitizeDurationMinutes(meta.duration_minutes ?? ev.duration_minutes),
@@ -119,7 +122,12 @@ function enrichEvent(ev: any, extras: Record<string, EventExtraMeta>) {
   };
 }
 
-export async function GET() {
+export async function GET(request: Request) {
+  const url = new URL(request.url);
+  const wantsDrafts = url.searchParams.get('includeDrafts') === '1';
+  const session = wantsDrafts ? await resolveAdminSession(request) : null;
+  const canSeeDrafts = Boolean(session);
+
   const extras = await getEventsExtras();
   const client = supabaseAdmin || supabase;
   if (isSupabaseConfigured && client) {
@@ -129,11 +137,17 @@ export async function GET() {
       .order('date', { ascending: true });
 
     if (!error && data) {
-      return NextResponse.json(data.map((ev) => enrichEvent(ev, extras)));
+      const enriched = data.map((ev) => enrichEvent(ev, extras));
+      return NextResponse.json(
+        canSeeDrafts ? enriched : enriched.filter((ev) => ev.status !== 'draft')
+      );
     }
   }
 
-  return NextResponse.json(localEvents.map((ev) => enrichEvent(ev, extras)));
+  const enrichedLocal = localEvents.map((ev) => enrichEvent(ev, extras));
+  return NextResponse.json(
+    canSeeDrafts ? enrichedLocal : enrichedLocal.filter((ev) => ev.status !== 'draft')
+  );
 }
 
 export async function POST(request: Request) {
@@ -180,6 +194,8 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: imageCheck.error }, { status: 400 });
     }
 
+    const status: 'draft' | 'published' = body.status === 'draft' ? 'draft' : 'published';
+
     const newEvent = {
       id: crypto.randomUUID(),
       title,
@@ -190,6 +206,7 @@ export async function POST(request: Request) {
       world_url: urlCheck.cleaned,
       image_url: imageCheck.cleaned,
       category: body.category || (is_external ? 'Live / Sorteio' : 'Encontro Oficial'),
+      status,
       created_at: new Date().toISOString(),
       updated_at: new Date().toISOString(),
     };
@@ -212,6 +229,7 @@ export async function POST(request: Request) {
         duration_minutes,
         registrations_paused,
         registration_closes_at,
+        status,
         created_by_id: creatorId,
         created_by_label: creatorLabel,
       };
@@ -227,6 +245,7 @@ export async function POST(request: Request) {
       duration_minutes,
       registrations_paused,
       registration_closes_at,
+      status,
       created_by_id: creatorId,
       created_by_label: creatorLabel,
     };
@@ -295,6 +314,11 @@ export async function PUT(request: Request) {
       return NextResponse.json({ error: imageCheck.error }, { status: 400 });
     }
 
+    const status: 'draft' | 'published' =
+      body.status === 'draft' || body.status === 'published'
+        ? body.status
+        : existingMeta?.status || 'published';
+
     const patch = {
       title,
       description,
@@ -304,6 +328,7 @@ export async function PUT(request: Request) {
       world_url: urlCheck.cleaned,
       image_url: imageCheck.cleaned,
       category: body.category || (is_external ? 'Live / Sorteio' : 'Encontro Oficial'),
+      status,
       updated_at: new Date().toISOString(),
     };
 
@@ -314,6 +339,7 @@ export async function PUT(request: Request) {
       duration_minutes,
       registrations_paused,
       registration_closes_at,
+      status,
     };
     await saveEventsExtras(extras);
 
@@ -363,23 +389,45 @@ export async function PATCH(request: Request) {
     const nextPaused =
       body.registrations_paused !== undefined
         ? Boolean(body.registrations_paused)
-        : !Boolean(existingMeta.registrations_paused);
+        : body.status === undefined
+        ? !Boolean(existingMeta.registrations_paused)
+        : Boolean(existingMeta.registrations_paused);
 
     const nextClosesAt =
       body.registration_closes_at !== undefined
         ? sanitizeRegistrationClosesAt(body.registration_closes_at)
         : existingMeta.registration_closes_at ?? null;
 
+    const nextStatus: 'draft' | 'published' =
+      body.status === 'draft' || body.status === 'published'
+        ? body.status
+        : existingMeta.status || 'published';
+
     extras[id] = {
       ...existingMeta,
       registrations_paused: nextPaused,
       registration_closes_at: nextClosesAt,
+      status: nextStatus,
     };
     await saveEventsExtras(extras);
+
+    if (body.status === 'draft' || body.status === 'published') {
+      if (isSupabaseConfigured && supabaseAdmin) {
+        await supabaseAdmin
+          .from('events')
+          .update({ status: nextStatus, updated_at: new Date().toISOString() })
+          .eq('id', id);
+      } else {
+        localEvents = localEvents.map((e) =>
+          e.id === id ? ({ ...e, status: nextStatus } as any) : e
+        );
+      }
+    }
 
     return NextResponse.json({
       success: true,
       id,
+      status: nextStatus,
       registrations_paused: nextPaused,
       registration_closes_at: nextClosesAt,
     });

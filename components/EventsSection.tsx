@@ -253,7 +253,15 @@ export default function EventsSection() {
           </p>
         </div>
       ) : (
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-8">
+        <div
+          className={
+            events.length === 1
+              ? 'grid grid-cols-1 max-w-lg mx-auto gap-8'
+              : events.length === 2
+              ? 'grid grid-cols-1 md:grid-cols-2 max-w-4xl mx-auto gap-8'
+              : 'grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-8'
+          }
+        >
           {[...events]
             .sort((a, b) => {
               const rank = { live: 0, upcoming: 1, ended: 2 } as const;
@@ -343,11 +351,7 @@ export default function EventsSection() {
                       }`}
                     >
                       <Clock className="w-3.5 h-3.5" />
-                      <span>
-                        {win.endTimeLabel
-                          ? `${event.time.replace(/\s*BRT$/i, '')} – ${win.endTimeLabel} BRT`
-                          : event.time}
-                      </span>
+                      <span>{win.timeRangeLabel || event.time}</span>
                     </span>
                   </div>
 

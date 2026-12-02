@@ -60,6 +60,7 @@ export async function savePollsStore(store: PollsStore): Promise<void> {
 }
 
 export function isPollEffectivelyActive(poll: CommunityPoll, nowMs = Date.now()): boolean {
+  if (poll.status === 'draft') return false;
   if (!poll.active) return false;
   if (poll.closes_at) {
     const closeMs = Date.parse(poll.closes_at);

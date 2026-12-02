@@ -1,10 +1,12 @@
 "use client";
 
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import Link from 'next/link';
 import {
   Shield,
-  Lock,
+  Eye,
+  EyeOff,
+  LayoutDashboard,
   Calendar,
   Image as ImageIcon,
   MessageSquare,
@@ -64,6 +66,7 @@ import PartnerStoresTab from '@/components/admin/PartnerStoresTab';
 import UsersTab from '@/components/admin/UsersTab';
 import AccessTab from '@/components/admin/AccessTab';
 import PollsTab, { AdminPollItem } from '@/components/admin/PollsTab';
+import DashboardTab from '@/components/admin/DashboardTab';
 import AdminSidebar, { SidebarNavGroup } from '@/components/admin/AdminSidebar';
 import ChangePasswordWidget from '@/components/admin/ChangePasswordWidget';
 
@@ -84,6 +87,7 @@ const EMPTY_MODULES: Record<AdminModuleKey, boolean> = {
 export default function AdminPage() {
   const [isAuthenticated, setIsAuthenticated] = useState(false);
   const [passwordInput, setPasswordInput] = useState('');
+  const [showLoginPassword, setShowLoginPassword] = useState(false);
   const [authError, setAuthError] = useState('');
   const [isMasterUnlocked, setIsMasterUnlocked] = useState(false);
   const [currentAdmin, setCurrentAdmin] = useState<{
@@ -91,10 +95,11 @@ export default function AdminPage() {
     label: string;
     isMaster: boolean;
   }>({ id: '', label: '', isMaster: false });
-  const [activeTab, setActiveTab] = useState<AdminTabKey>('events');
+  const [activeTab, setActiveTab] = useState<AdminTabKey>('dashboard');
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [needsPasswordChange, setNeedsPasswordChange] = useState(false);
+  const mainContentRef = useRef<HTMLElement | null>(null);
 
   // Permissões de Módulos e Senhas (inicia tudo bloqueado até o servidor confirmar)
   const [level1Modules, setLevel1Modules] =
@@ -140,6 +145,17 @@ export default function AdminPage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
+  // Reseta o scroll ao trocar de aba ou loja no painel administrativo
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    window.scrollTo({ top: 0, left: 0, behavior: 'instant' as ScrollBehavior });
+    document.documentElement.scrollTop = 0;
+    document.body.scrollTop = 0;
+    if (mainContentRef.current) {
+      mainContentRef.current.scrollTop = 0;
+    }
+  }, [activeTab, selectedStoreId, isCreatingStore]);
+
   const showToast = (msg: string) => {
     setNotification(msg);
     setTimeout(() => setNotification(null), 3500);
@@ -171,6 +187,8 @@ export default function AdminPage() {
         setLevel2PasswordEdit('');
         setSupporterApplications([]);
         setIsCreatingStore(false);
+        setShowLoginPassword(false);
+        setActiveTab('dashboard');
         setCurrentAdmin({
           id: accountId || (isMaster ? 'master' : ''),
           label: label || (isMaster ? 'Administrador Principal' : 'Administrador'),
@@ -202,7 +220,8 @@ export default function AdminPage() {
     setPolls([]);
     setIsCreatingStore(false);
     setNeedsPasswordChange(false);
-    setActiveTab('events');
+    setShowLoginPassword(false);
+    setActiveTab('dashboard');
     setPasswordInput('');
   };
 
@@ -225,7 +244,7 @@ export default function AdminPage() {
         resApps,
         resPolls,
       ] = await Promise.all([
-        api('/api/events'),
+        api('/api/events?includeDrafts=1'),
         api('/api/gallery?includeHidden=true'),
         api('/api/comments'),
         api('/api/registrations'),
@@ -234,7 +253,7 @@ export default function AdminPage() {
         api('/api/homepage'),
         api('/api/moderation'),
         api('/api/sawvr'),
-        api('/api/stores'),
+        api('/api/stores?includeDrafts=1'),
         api('/api/gallery/submissions'),
         api('/api/access'),
         hasMaster ? api('/api/supporters/applications') : Promise.resolve(null),
@@ -304,7 +323,9 @@ export default function AdminPage() {
               isStoreEnabledInModules(nextMods, st.id)
             );
             const currentTabAllowed =
-              activeTab === 'sawvr'
+              activeTab === 'dashboard'
+                ? true
+                : activeTab === 'sawvr'
                 ? Boolean(firstAllowedStore)
                 : Boolean(nextMods[activeTab as AdminModuleKey]);
 
@@ -368,14 +389,26 @@ export default function AdminPage() {
               </label>
               <div className="relative">
                 <input
-                  type="password"
+                  type={showLoginPassword ? 'text' : 'password'}
                   required
                   placeholder="Digite sua senha de administrador..."
                   value={passwordInput}
                   onChange={(e) => setPasswordInput(e.target.value)}
-                  className="w-full px-4 py-3 text-sm rounded-xl bg-zinc-900/90 border border-zinc-800 text-white placeholder-zinc-500 focus:outline-none focus:border-lycoris-500"
+                  className="w-full px-4 pr-11 py-3 text-sm rounded-xl bg-zinc-900/90 border border-zinc-800 text-white placeholder-zinc-500 focus:outline-none focus:border-lycoris-500"
                 />
-                <Lock className="w-4 h-4 text-zinc-500 absolute right-3.5 top-3.5" />
+                <button
+                  type="button"
+                  onClick={() => setShowLoginPassword((prev) => !prev)}
+                  aria-label={showLoginPassword ? 'Ocultar senha' : 'Mostrar senha'}
+                  title={showLoginPassword ? 'Ocultar senha' : 'Mostrar senha'}
+                  className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1.5 rounded-lg text-zinc-400 hover:text-white hover:bg-zinc-800/80 transition-colors"
+                >
+                  {showLoginPassword ? (
+                    <EyeOff className="w-4 h-4" />
+                  ) : (
+                    <Eye className="w-4 h-4" />
+                  )}
+                </button>
               </div>
             </div>
 
@@ -632,19 +665,27 @@ export default function AdminPage() {
 
       {/* Sidebar Lateral Fixa (Desktop) + Drawer (Mobile) */}
       <AdminSidebar
+        topItem={{
+          id: 'dashboard',
+          label: 'Visão Geral',
+          icon: LayoutDashboard,
+          isActive: activeTab === 'dashboard',
+          onSelect: () => setActiveTab('dashboard'),
+        }}
         groups={sidebarGroups}
         collapsed={sidebarCollapsed}
         onToggleCollapse={() => setSidebarCollapsed((prev) => !prev)}
         mobileOpen={mobileMenuOpen}
         onOpenMobile={() => setMobileMenuOpen(true)}
         onCloseMobile={() => setMobileMenuOpen(false)}
-        activeLabel={activeNavItem?.label || 'Painel'}
+        activeLabel={activeTab === 'dashboard' ? 'Visão Geral' : activeNavItem?.label || 'Painel'}
         onRefresh={fetchDashboardData}
         onLogout={handleLogout}
       />
 
       {/* Área Principal de Conteúdo à Direita */}
       <main
+        ref={mainContentRef}
         className={`relative z-10 min-h-screen transition-[padding] duration-300 ease-out ${
           sidebarCollapsed ? 'lg:pl-[76px]' : 'lg:pl-[260px]'
         }`}
@@ -680,6 +721,17 @@ export default function AdminPage() {
             key={`${activeTab}-${selectedStoreId}-${isCreatingStore ? 'new' : 'view'}`}
             className="lycoris-tab-panel"
           >
+          {activeTab === 'dashboard' && (
+            <DashboardTab
+              events={events}
+              pendingPosts={pendingPosts}
+              allComments={allComments}
+              polls={polls}
+              canAccess={canAccess}
+              onNavigateTab={(tab) => setActiveTab(tab)}
+            />
+          )}
+
           {activeTab === 'events' && canAccess('events') && (
             <EventsTab
               events={events}

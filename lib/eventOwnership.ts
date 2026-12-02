@@ -9,6 +9,7 @@ export interface EventExtraMeta {
   duration_minutes?: number;
   registrations_paused?: boolean;
   registration_closes_at?: string | null;
+  status?: 'draft' | 'published';
   created_by_id?: string;
   created_by_label?: string;
 }

@@ -5,6 +5,7 @@ import { PartnerStore, SupporterCrystalStyle } from '@/lib/types';
 import {
   isMasterAdminRequest,
   canAccessPartnerStore,
+  resolveAdminSession,
   forbiddenMaster,
 } from '@/lib/auth';
 
@@ -74,6 +75,7 @@ function normalizeStore(raw: any, index: number): PartnerStore {
     item_contact_label:
       String(raw?.item_contact_label || `Negociar com ${name}`).trim().slice(0, 70),
     crystal_style,
+    status: raw?.status === 'draft' ? 'draft' : 'published',
     sort_order: typeof raw?.sort_order === 'number' ? raw.sort_order : index,
     created_at: raw?.created_at || new Date().toISOString(),
   };
@@ -116,9 +118,14 @@ async function savePartnerStoresList(stores: PartnerStore[]): Promise<void> {
   }
 }
 
-export async function GET() {
+export async function GET(request: Request) {
+  const url = new URL(request.url);
+  const wantsDrafts = url.searchParams.get('includeDrafts') === '1';
+  const session = wantsDrafts ? await resolveAdminSession(request) : null;
   const stores = await getPartnerStoresList();
-  return NextResponse.json(stores);
+  return NextResponse.json(
+    session ? stores : stores.filter((s) => s.status !== 'draft')
+  );
 }
 
 export async function POST(request: Request) {

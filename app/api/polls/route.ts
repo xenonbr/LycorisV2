@@ -167,7 +167,7 @@ export async function GET(request: Request) {
 
   if (singleId) {
     const found = store.polls.find((p) => p.id === singleId);
-    if (!found) {
+    if (!found || found.status === 'draft') {
       return NextResponse.json({ poll: null, knownVoterName }, { status: 404 });
     }
     return NextResponse.json({
@@ -225,12 +225,24 @@ export async function POST(request: Request) {
       );
     }
 
+    const normalizedOptionSet = new Set(cleanOptions.map((o) => o.label.trim().toLowerCase()));
+    if (normalizedOptionSet.size !== cleanOptions.length) {
+      return NextResponse.json(
+        { error: 'Não é permitido cadastrar opções duplicadas na mesma enquete.' },
+        { status: 400 }
+      );
+    }
+
+    const nextStatus: 'draft' | 'published' =
+      body.status === 'draft' ? 'draft' : 'published';
+
     const newPoll: CommunityPoll = {
       id: crypto.randomUUID(),
       title,
       description,
       options: cleanOptions,
-      active: body.active !== false,
+      active: nextStatus === 'draft' ? false : body.active !== false,
+      status: nextStatus,
       show_results_before_vote: body.show_results_before_vote !== false,
       banner_url: sanitizeImageUrl(body.banner_url),
       logo_url: sanitizeImageUrl(body.logo_url),
@@ -319,6 +331,14 @@ export async function PATCH(request: Request) {
           { status: 400 }
         );
       }
+
+      const normalizedEditSet = new Set(parsedOptions.map((o) => o.label.trim().toLowerCase()));
+      if (normalizedEditSet.size !== parsedOptions.length) {
+        return NextResponse.json(
+          { error: 'Não é permitido cadastrar opções duplicadas na mesma enquete.' },
+          { status: 400 }
+        );
+      }
       nextOptions = parsedOptions;
       const validIds = new Set(parsedOptions.map((o) => o.id));
       store.votes = store.votes.filter(
@@ -326,12 +346,22 @@ export async function PATCH(request: Request) {
       );
     }
 
+    const nextStatus: 'draft' | 'published' =
+      body.status === 'draft' || body.status === 'published'
+        ? body.status
+        : existing.status || 'published';
+
     const updated: CommunityPoll = {
       ...existing,
       title: nextTitle,
       description: nextDescription,
       options: nextOptions,
-      ...(typeof body.active === 'boolean' ? { active: body.active } : {}),
+      status: nextStatus,
+      ...(typeof body.active === 'boolean'
+        ? { active: nextStatus === 'draft' ? false : body.active }
+        : nextStatus === 'draft'
+        ? { active: false }
+        : {}),
       ...(typeof body.show_results_before_vote === 'boolean'
         ? { show_results_before_vote: body.show_results_before_vote }
         : {}),

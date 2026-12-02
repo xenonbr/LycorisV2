@@ -38,6 +38,9 @@ export function getEventWindowStatus(
   endMs: number | null;
   durationMinutes: number;
   endTimeLabel: string;
+  endDateLabel: string;
+  dayOffset: number;
+  timeRangeLabel: string;
 } {
   const durationMinutes = sanitizeDurationMinutes(ev.duration_minutes);
   const dateMatch = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(ev.date || '').trim());
@@ -50,11 +53,15 @@ export function getEventWindowStatus(
       endMs: null,
       durationMinutes,
       endTimeLabel: '',
+      endDateLabel: '',
+      dayOffset: 0,
+      timeRangeLabel: String(ev.time || '').trim(),
     };
   }
 
   // Interpreta sempre no fuso de Brasília (BRT, UTC-03:00)
-  const startIso = `${dateMatch[1]}-${dateMatch[2]}-${dateMatch[3]}T${timeMatch[1]}:${timeMatch[2]}:00-03:00`;
+  const startTimeShort = `${timeMatch[1]}:${timeMatch[2]}`;
+  const startIso = `${dateMatch[1]}-${dateMatch[2]}-${dateMatch[3]}T${startTimeShort}:00-03:00`;
   const startMs = Date.parse(startIso);
   if (Number.isNaN(startMs)) {
     return {
@@ -63,24 +70,43 @@ export function getEventWindowStatus(
       endMs: null,
       durationMinutes,
       endTimeLabel: '',
+      endDateLabel: '',
+      dayOffset: 0,
+      timeRangeLabel: String(ev.time || '').trim(),
     };
   }
 
   const endMs = startMs + durationMinutes * 60_000;
 
-  let endTimeLabel = '';
-  try {
-    endTimeLabel = new Date(endMs).toLocaleTimeString('pt-BR', {
-      hour: '2-digit',
-      minute: '2-digit',
-      timeZone: 'America/Sao_Paulo',
-    });
-  } catch {
-    const endMinutesOfDay = (Number(timeMatch[1]) * 60 + Number(timeMatch[2]) + durationMinutes) % 1440;
-    const eh = String(Math.floor(endMinutesOfDay / 60)).padStart(2, '0');
-    const em = String(endMinutesOfDay % 60).padStart(2, '0');
-    endTimeLabel = `${eh}:${em}`;
-  }
+  // Calcula data/hora final em BRT (UTC-03:00 fixo)
+  const BRT_OFFSET_MS = 3 * 60 * 60 * 1000;
+  const startBrt = new Date(startMs - BRT_OFFSET_MS);
+  const endBrt = new Date(endMs - BRT_OFFSET_MS);
+
+  const eh = String(endBrt.getUTCHours()).padStart(2, '0');
+  const em = String(endBrt.getUTCMinutes()).padStart(2, '0');
+  const endTimeLabel = `${eh}:${em}`;
+
+  const endDay = String(endBrt.getUTCDate()).padStart(2, '0');
+  const endMonth = String(endBrt.getUTCMonth() + 1).padStart(2, '0');
+  const endDateLabel = `${endDay}/${endMonth}`;
+
+  const startDayNum = Math.floor(
+    Date.UTC(startBrt.getUTCFullYear(), startBrt.getUTCMonth(), startBrt.getUTCDate()) /
+      86_400_000
+  );
+  const endDayNum = Math.floor(
+    Date.UTC(endBrt.getUTCFullYear(), endBrt.getUTCMonth(), endBrt.getUTCDate()) /
+      86_400_000
+  );
+  const dayOffset = Math.max(0, endDayNum - startDayNum);
+
+  const timeRangeLabel =
+    dayOffset === 0
+      ? `${startTimeShort} – ${endTimeLabel} BRT`
+      : dayOffset === 1
+      ? `${startTimeShort} BRT → ${endTimeLabel} (+1 dia)`
+      : `${startTimeShort} BRT → ${endDateLabel} ${endTimeLabel}`;
 
   let status: EventWindowState = 'upcoming';
   if (nowMs >= startMs && nowMs <= endMs) {
@@ -95,6 +121,9 @@ export function getEventWindowStatus(
     endMs,
     durationMinutes,
     endTimeLabel,
+    endDateLabel,
+    dayOffset,
+    timeRangeLabel,
   };
 }
 

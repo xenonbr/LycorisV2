@@ -20,8 +20,13 @@ import {
   Image as ImageIcon,
   Upload,
   Pencil,
+  AlertCircle,
+  FileEdit,
+  Globe,
 } from 'lucide-react';
+import { PublishStatus } from '@/lib/types';
 import { api, compressImageFile } from './adminApi';
+import PreviewModal, { PreviewModalPayload } from './PreviewModal';
 
 const POLL_COLOR_PRESETS = [
   { name: 'Carmesim', hex: '#e11d48' },
@@ -55,6 +60,7 @@ export interface AdminPollItem {
   description?: string;
   options: AdminPollOption[];
   active: boolean;
+  status?: PublishStatus;
   effectivelyActive?: boolean;
   show_results_before_vote?: boolean;
   banner_url?: string;
@@ -101,6 +107,25 @@ export default function PollsTab({
   const [submitting, setSubmitting] = useState(false);
   const [expandedVotesPollId, setExpandedVotesPollId] = useState<string | null>(null);
   const [copiedPollId, setCopiedPollId] = useState<string | null>(null);
+  const [previewPayload, setPreviewPayload] = useState<PreviewModalPayload | null>(null);
+
+  // Detecta opções duplicadas em tempo real (normalizadas com trim + lowercase)
+  const duplicateIndices = (() => {
+    const seen = new Map<string, number[]>();
+    options.forEach((o, i) => {
+      const norm = o.label.trim().toLowerCase();
+      if (!norm) return;
+      const arr = seen.get(norm) || [];
+      arr.push(i);
+      seen.set(norm, arr);
+    });
+    const dupes = new Set<number>();
+    seen.forEach((idxs) => {
+      if (idxs.length > 1) idxs.forEach((idx) => dupes.add(idx));
+    });
+    return dupes;
+  })();
+  const hasDuplicateOptions = duplicateIndices.size > 0;
 
   const isoToBrtInputValue = (iso?: string | null): string => {
     if (!iso) return '';
@@ -215,8 +240,7 @@ export default function PollsTab({
     );
   };
 
-  const handleCreatePoll = async (e: React.FormEvent) => {
-    e.preventDefault();
+  const submitPollWithStatus = async (targetStatus: PublishStatus) => {
     const cleanOptions = options
       .map((o) => ({ id: o.id, label: o.label.trim() }))
       .filter((o) => o.label.length > 0);
@@ -226,6 +250,10 @@ export default function PollsTab({
     }
     if (cleanOptions.length < 2) {
       showToast('Adicione pelo menos 2 opções preenchidas.');
+      return;
+    }
+    if (hasDuplicateOptions) {
+      showToast('Remova ou renomeie as opções duplicadas antes de salvar.');
       return;
     }
 
@@ -240,7 +268,8 @@ export default function PollsTab({
           title: title.trim(),
           description: description.trim(),
           options: cleanOptions,
-          active: activeOnCreate,
+          status: targetStatus,
+          active: targetStatus === 'draft' ? false : activeOnCreate,
           show_results_before_vote: showResultsBeforeVote,
           closes_at: closesAt || null,
           banner_url: bannerUrl.trim(),
@@ -251,7 +280,13 @@ export default function PollsTab({
       const data = await res.json().catch(() => ({}));
       if (res.ok) {
         resetForm();
-        showToast(isEditing ? 'Enquete atualizada com sucesso!' : 'Enquete criada com sucesso!');
+        showToast(
+          targetStatus === 'draft'
+            ? 'Enquete salva como rascunho (oculta no site)!'
+            : isEditing
+            ? 'Enquete atualizada e publicada!'
+            : 'Enquete criada e publicada!'
+        );
         await onReload();
       } else {
         showToast(data.error || (isEditing ? 'Erro ao atualizar enquete.' : 'Erro ao criar enquete.'));
@@ -260,6 +295,39 @@ export default function PollsTab({
       showToast('Erro de conexão ao salvar enquete.');
     } finally {
       setSubmitting(false);
+    }
+  };
+
+  const handleCreatePoll = async (e: React.FormEvent) => {
+    e.preventDefault();
+    await submitPollWithStatus('published');
+  };
+
+  const handleTogglePollStatus = async (poll: AdminPollItem) => {
+    const nextStatus: PublishStatus = poll.status === 'draft' ? 'published' : 'draft';
+    try {
+      const res = await api('/api/polls', {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          id: poll.id,
+          status: nextStatus,
+          active: nextStatus === 'published' ? true : false,
+        }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (res.ok) {
+        showToast(
+          nextStatus === 'published'
+            ? 'Enquete publicada e ativada na Home!'
+            : 'Enquete movida para Rascunho (oculta no site).'
+        );
+        await onReload();
+      } else {
+        showToast(data.error || 'Não foi possível alterar o status.');
+      }
+    } catch {
+      showToast('Erro de conexão.');
     }
   };
 
@@ -400,28 +468,41 @@ export default function PollsTab({
             )}
           </div>
           <div className="space-y-2">
-            {options.map((opt, idx) => (
-              <div key={opt.id || idx} className="flex items-center gap-2">
-                <input
-                  required
-                  placeholder={`Opção ${idx + 1}`}
-                  value={opt.label}
-                  onChange={(e) => handleOptionChange(idx, e.target.value)}
-                  maxLength={90}
-                  className="flex-1 px-3 py-2 text-sm rounded-xl bg-zinc-900 border border-zinc-800 text-white placeholder-zinc-500 focus:outline-none focus:border-lycoris-500"
-                />
-                {options.length > 2 && (
-                  <button
-                    type="button"
-                    onClick={() => handleRemoveOption(idx)}
-                    title="Remover opção"
-                    className="p-2 rounded-lg bg-zinc-900 border border-zinc-800 text-zinc-500 hover:text-red-400 hover:border-red-900/60"
-                  >
-                    <X className="w-4 h-4" />
-                  </button>
-                )}
+            {options.map((opt, idx) => {
+              const isDupe = duplicateIndices.has(idx);
+              return (
+                <div key={opt.id || idx} className="flex items-center gap-2">
+                  <input
+                    required
+                    placeholder={`Opção ${idx + 1}`}
+                    value={opt.label}
+                    onChange={(e) => handleOptionChange(idx, e.target.value)}
+                    maxLength={90}
+                    className={`flex-1 px-3 py-2 text-sm rounded-xl border text-white placeholder-zinc-500 focus:outline-none transition-colors ${
+                      isDupe
+                        ? 'bg-red-950/30 border-red-500/80 focus:border-red-400'
+                        : 'bg-zinc-900 border-zinc-800 focus:border-lycoris-500'
+                    }`}
+                  />
+                  {options.length > 2 && (
+                    <button
+                      type="button"
+                      onClick={() => handleRemoveOption(idx)}
+                      title="Remover opção"
+                      className="p-2 rounded-lg bg-zinc-900 border border-zinc-800 text-zinc-500 hover:text-red-400 hover:border-red-900/60"
+                    >
+                      <X className="w-4 h-4" />
+                    </button>
+                  )}
+                </div>
+              );
+            })}
+            {hasDuplicateOptions && (
+              <div className="p-2.5 rounded-xl bg-red-950/60 border border-red-500/60 text-xs text-red-200 flex items-center gap-2">
+                <AlertCircle className="w-4 h-4 text-red-400 shrink-0" />
+                <span>Existem opções duplicadas destacadas em vermelho. Cada opção precisa ser única.</span>
               </div>
-            ))}
+            )}
           </div>
         </div>
 
@@ -630,23 +711,54 @@ export default function PollsTab({
           </label>
         </div>
 
-        <button
-          type="submit"
-          disabled={submitting}
-          className={`w-full py-2.5 rounded-xl disabled:opacity-50 font-semibold text-sm transition-all ${
-            editingPollId
-              ? 'bg-gothic-gold hover:brightness-110 text-zinc-950 shadow-[0_0_20px_-4px_rgba(212,175,55,0.55)]'
-              : 'bg-lycoris-600 hover:bg-lycoris-500 text-white shadow-lycoris-glow'
-          }`}
-        >
-          {submitting
-            ? editingPollId
-              ? 'Salvando...'
-              : 'Publicando...'
-            : editingPollId
-            ? 'Salvar Alterações'
-            : 'Publicar Enquete'}
-        </button>
+        <div className="space-y-2">
+          <div className="flex flex-wrap gap-2">
+            <button
+              type="submit"
+              disabled={submitting || hasDuplicateOptions}
+              className={`flex-1 min-w-[140px] py-2.5 px-3 rounded-xl disabled:opacity-50 font-semibold text-xs transition-all inline-flex items-center justify-center gap-1.5 ${
+                editingPollId
+                  ? 'bg-gothic-gold hover:brightness-110 text-zinc-950 shadow-[0_0_20px_-4px_rgba(212,175,55,0.55)]'
+                  : 'bg-lycoris-600 hover:bg-lycoris-500 text-white shadow-lycoris-glow'
+              }`}
+            >
+              <Globe className="w-3.5 h-3.5" />
+              {submitting
+                ? 'Salvando...'
+                : editingPollId
+                ? 'Salvar e Publicar'
+                : 'Publicar Enquete'}
+            </button>
+            <button
+              type="button"
+              disabled={submitting || hasDuplicateOptions}
+              onClick={() => submitPollWithStatus('draft')}
+              className="flex-1 min-w-[140px] py-2.5 px-3 rounded-xl bg-amber-950/70 hover:bg-amber-900/80 disabled:opacity-50 border border-amber-500/50 text-amber-200 text-xs font-semibold transition-all inline-flex items-center justify-center gap-1.5"
+            >
+              <FileEdit className="w-3.5 h-3.5" />
+              Salvar como Rascunho
+            </button>
+          </div>
+          <button
+            type="button"
+            onClick={() =>
+              setPreviewPayload({
+                kind: 'poll',
+                title,
+                description,
+                options: options.map((o) => o.label),
+                banner_url: bannerUrl,
+                logo_url: logoUrl,
+                accent_color: accentColor,
+                closes_at: closesAt || null,
+              })
+            }
+            className="w-full py-2 px-3 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-zinc-700 text-zinc-200 text-xs font-semibold transition-colors inline-flex items-center justify-center gap-1.5"
+          >
+            <Eye className="w-3.5 h-3.5 text-lycoris-400" />
+            Pré-visualizar Enquete
+          </button>
+        </div>
       </form>
 
       {/* Lista de Enquetes */}
@@ -679,7 +791,12 @@ export default function PollsTab({
                 <div className="flex flex-wrap items-start justify-between gap-3">
                   <div className="space-y-1">
                     <div className="flex flex-wrap items-center gap-2">
-                      {isEffectivelyActive ? (
+                      {poll.status === 'draft' ? (
+                        <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-amber-950/90 border border-amber-500/60 text-amber-300 text-[10px] font-bold uppercase tracking-wider">
+                          <FileEdit className="w-3 h-3" />
+                          Rascunho
+                        </span>
+                      ) : isEffectivelyActive ? (
                         <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-emerald-950/80 border border-emerald-500/40 text-emerald-300 text-[10px] font-bold uppercase tracking-wider">
                           <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" />
                           Ativa na Home
@@ -704,24 +821,46 @@ export default function PollsTab({
                   <div className="flex flex-wrap items-center gap-2">
                     <button
                       type="button"
-                      onClick={() => handleCopyPollLink(poll.id)}
-                      title="Copiar link direto para compartilhar fora do site"
-                      className={`px-3 py-1.5 rounded-lg text-xs font-semibold border transition-all flex items-center gap-1.5 ${
-                        copiedPollId === poll.id
-                          ? 'bg-emerald-950/70 border-emerald-500/60 text-emerald-300'
-                          : 'bg-lycoris-950/60 border-lycoris-700/60 text-lycoris-200 hover:bg-lycoris-900/60 hover:text-white'
-                      }`}
+                      onClick={() =>
+                        setPreviewPayload({
+                          kind: 'poll',
+                          title: poll.title,
+                          description: poll.description,
+                          options: poll.options.map((o) => o.label),
+                          banner_url: poll.banner_url,
+                          logo_url: poll.logo_url,
+                          accent_color: poll.accent_color,
+                          closes_at: poll.closes_at,
+                          status: poll.status,
+                        })
+                      }
+                      title="Pré-visualizar enquete"
+                      className="p-2 rounded-lg bg-zinc-900 border border-zinc-700 text-zinc-300 hover:text-white transition-colors"
                     >
-                      {copiedPollId === poll.id ? (
-                        <>
-                          <Check className="w-3.5 h-3.5" /> Copiado!
-                        </>
-                      ) : (
-                        <>
-                          <Link2 className="w-3.5 h-3.5" /> Copiar Link
-                        </>
-                      )}
+                      <Eye className="w-3.5 h-3.5" />
                     </button>
+                    {poll.status !== 'draft' && (
+                      <button
+                        type="button"
+                        onClick={() => handleCopyPollLink(poll.id)}
+                        title="Copiar link direto para compartilhar fora do site"
+                        className={`px-3 py-1.5 rounded-lg text-xs font-semibold border transition-all flex items-center gap-1.5 ${
+                          copiedPollId === poll.id
+                            ? 'bg-emerald-950/70 border-emerald-500/60 text-emerald-300'
+                            : 'bg-lycoris-950/60 border-lycoris-700/60 text-lycoris-200 hover:bg-lycoris-900/60 hover:text-white'
+                        }`}
+                      >
+                        {copiedPollId === poll.id ? (
+                          <>
+                            <Check className="w-3.5 h-3.5" /> Copiado!
+                          </>
+                        ) : (
+                          <>
+                            <Link2 className="w-3.5 h-3.5" /> Copiar Link
+                          </>
+                        )}
+                      </button>
+                    )}
 
                     <a
                       href={`/enquete/${poll.id}`}
@@ -746,6 +885,25 @@ export default function PollsTab({
                           }`}
                         >
                           <Pencil className="w-3.5 h-3.5" /> Editar
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => handleTogglePollStatus(poll)}
+                          className={`px-3 py-1.5 rounded-lg text-xs font-semibold border transition-all flex items-center gap-1.5 ${
+                            poll.status === 'draft'
+                              ? 'bg-emerald-950/70 border-emerald-500/60 text-emerald-200 hover:bg-emerald-900/80'
+                              : 'bg-zinc-900 border-zinc-700 text-zinc-300 hover:border-amber-500/50 hover:text-amber-200'
+                          }`}
+                        >
+                          {poll.status === 'draft' ? (
+                            <>
+                              <Globe className="w-3.5 h-3.5" /> Publicar
+                            </>
+                          ) : (
+                            <>
+                              <FileEdit className="w-3.5 h-3.5" /> Rascunho
+                            </>
+                          )}
                         </button>
                         <button
                           type="button"
@@ -882,6 +1040,7 @@ export default function PollsTab({
           })
         )}
       </div>
+      <PreviewModal payload={previewPayload} onClose={() => setPreviewPayload(null)} />
     </div>
   );
 }

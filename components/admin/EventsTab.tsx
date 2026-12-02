@@ -11,9 +11,13 @@ import {
   PauseCircle,
   PlayCircle,
   Clock,
+  Eye,
+  FileEdit,
+  Globe,
 } from 'lucide-react';
-import { VRChatEvent } from '@/lib/types';
+import { PublishStatus, VRChatEvent } from '@/lib/types';
 import { api, compressImageFile, formatBytes } from './adminApi';
+import PreviewModal, { PreviewModalPayload } from './PreviewModal';
 import {
   DEFAULT_EVENT_DURATION_MINUTES,
   EVENT_DURATION_OPTIONS,
@@ -38,6 +42,7 @@ const EMPTY_EVENT = {
   category: 'Encontro Oficial',
   is_external: false,
   external_platform: 'TikTok Live',
+  status: 'published' as PublishStatus,
 };
 
 function extractHHMM(rawTime?: string): string {
@@ -74,6 +79,7 @@ export default function EventsTab({
     (Boolean(ev.created_by_id) && Boolean(currentAdmin.id) && ev.created_by_id === currentAdmin.id);
   const [eventForm, setEventForm] = useState(EMPTY_EVENT);
   const [editingEventId, setEditingEventId] = useState<string | null>(null);
+  const [previewPayload, setPreviewPayload] = useState<PreviewModalPayload | null>(null);
   const [uploadingEventImage, setUploadingEventImage] = useState(false);
   const [eventCompressionStats, setEventCompressionStats] = useState<string | null>(null);
 
@@ -109,9 +115,7 @@ export default function EventsTab({
     }
   };
 
-  const handleCreateEvent = async (e: React.FormEvent) => {
-    e.preventDefault();
-
+  const submitEventWithStatus = async (targetStatus: PublishStatus) => {
     if (!isValidCalendarDate(eventForm.date)) {
       showToast('Data inválida! Escolha uma data válida entre 2024 e 2035.');
       return;
@@ -140,6 +144,7 @@ export default function EventsTab({
 
     const payload = {
       ...eventForm,
+      status: targetStatus,
       registration_closes_at,
       time: `${eventForm.time.trim()} BRT`,
       vrchat_world: eventForm.is_external
@@ -165,16 +170,55 @@ export default function EventsTab({
 
       if (editing) {
         setEvents((prev) => prev.map((ev) => (ev.id === editing ? data : ev)));
-        showToast('Evento atualizado com sucesso!');
+        showToast(
+          targetStatus === 'draft'
+            ? 'Evento salvo como rascunho!'
+            : 'Evento atualizado e publicado!'
+        );
       } else {
         setEvents((prev) => [data, ...prev]);
-        showToast('Evento criado com sucesso!');
+        showToast(
+          targetStatus === 'draft'
+            ? 'Evento salvo como rascunho (oculto no site)!'
+            : 'Evento criado e publicado!'
+        );
       }
       setEventForm(EMPTY_EVENT);
       setEditingEventId(null);
       setEventCompressionStats(null);
     } catch {
       showToast('Erro ao salvar evento');
+    }
+  };
+
+  const handleCreateEvent = async (e: React.FormEvent) => {
+    e.preventDefault();
+    await submitEventWithStatus('published');
+  };
+
+  const handleToggleEventStatus = async (ev: VRChatEvent) => {
+    const nextStatus: PublishStatus = ev.status === 'draft' ? 'published' : 'draft';
+    try {
+      const res = await api('/api/events', {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ id: ev.id, status: nextStatus }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        showToast(data.error || 'Erro ao alterar status do evento');
+        return;
+      }
+      setEvents((prev) =>
+        prev.map((item) => (item.id === ev.id ? { ...item, status: nextStatus } : item))
+      );
+      showToast(
+        nextStatus === 'published'
+          ? `"${ev.title}" publicado no site!`
+          : `"${ev.title}" movido para Rascunho (oculto no site).`
+      );
+    } catch {
+      showToast('Erro de conexão ao alterar status do evento');
     }
   };
 
@@ -209,6 +253,7 @@ export default function EventsTab({
       category: ev.category || (isExt ? 'Live / Sorteio' : 'Encontro Oficial'),
       is_external: isExt,
       external_platform: platform,
+      status: ev.status === 'draft' ? 'draft' : 'published',
     });
   };
 
@@ -655,26 +700,62 @@ export default function EventsTab({
             />
           </div>
 
-          <div className="flex gap-2">
-            <button
-              type="submit"
-              className="flex-1 py-2.5 rounded-xl bg-lycoris-600 hover:bg-lycoris-500 text-white text-xs font-semibold shadow-lycoris-glow transition-all"
-            >
-              {editingEventId ? 'Salvar Alterações do Evento' : 'Salvar e Publicar Evento'}
-            </button>
-            {editingEventId && (
+          <div className="space-y-2">
+            <div className="flex flex-wrap gap-2">
+              <button
+                type="submit"
+                className="flex-1 min-w-[140px] py-2.5 px-3 rounded-xl bg-lycoris-600 hover:bg-lycoris-500 text-white text-xs font-semibold shadow-lycoris-glow transition-all inline-flex items-center justify-center gap-1.5"
+              >
+                <Globe className="w-3.5 h-3.5" />
+                {editingEventId ? 'Salvar e Publicar' : 'Publicar Evento'}
+              </button>
               <button
                 type="button"
-                onClick={() => {
-                  setEditingEventId(null);
-                  setEventForm(EMPTY_EVENT);
-                  setEventCompressionStats(null);
-                }}
-                className="px-4 rounded-xl bg-zinc-800 hover:bg-zinc-700 text-white text-xs font-semibold"
+                onClick={() => submitEventWithStatus('draft')}
+                className="flex-1 min-w-[140px] py-2.5 px-3 rounded-xl bg-amber-950/70 hover:bg-amber-900/80 border border-amber-500/50 text-amber-200 text-xs font-semibold transition-all inline-flex items-center justify-center gap-1.5"
               >
-                Cancelar
+                <FileEdit className="w-3.5 h-3.5" />
+                Salvar como Rascunho
               </button>
-            )}
+            </div>
+            <div className="flex gap-2">
+              <button
+                type="button"
+                onClick={() =>
+                  setPreviewPayload({
+                    kind: 'event',
+                    title: eventForm.title,
+                    description: eventForm.description,
+                    date: eventForm.date,
+                    time: eventForm.time ? `${eventForm.time} BRT` : '',
+                    vrchat_world: eventForm.vrchat_world,
+                    category: eventForm.category,
+                    image_url: eventForm.image_url,
+                    is_external: eventForm.is_external,
+                    external_platform: eventForm.external_platform,
+                    duration_minutes: eventForm.duration_minutes,
+                    status: eventForm.status,
+                  })
+                }
+                className="flex-1 py-2 px-3 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-zinc-700 text-zinc-200 text-xs font-semibold transition-colors inline-flex items-center justify-center gap-1.5"
+              >
+                <Eye className="w-3.5 h-3.5 text-lycoris-400" />
+                Pré-visualizar Card
+              </button>
+              {editingEventId && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setEditingEventId(null);
+                    setEventForm(EMPTY_EVENT);
+                    setEventCompressionStats(null);
+                  }}
+                  className="px-4 py-2 rounded-xl bg-zinc-800 hover:bg-zinc-700 text-white text-xs font-semibold"
+                >
+                  Cancelar
+                </button>
+              )}
+            </div>
           </div>
         </form>
       </div>
@@ -710,6 +791,17 @@ export default function EventsTab({
                 <div className="relative z-10 space-y-1 min-w-0">
                   <div className="flex items-center gap-2 flex-wrap">
                     <span className="font-semibold text-white text-sm">{ev.title}</span>
+                    {ev.status === 'draft' ? (
+                      <span className="inline-flex items-center gap-1 text-[10px] px-2 py-0.5 rounded-full bg-amber-950/90 border border-amber-500/60 text-amber-300 font-bold uppercase tracking-wider">
+                        <FileEdit className="w-3 h-3" />
+                        Rascunho
+                      </span>
+                    ) : (
+                      <span className="inline-flex items-center gap-1 text-[10px] px-2 py-0.5 rounded-full bg-emerald-950/70 border border-emerald-500/40 text-emerald-300 font-semibold uppercase tracking-wider">
+                        <Globe className="w-3 h-3" />
+                        Publicado
+                      </span>
+                    )}
                     {win.status === 'live' ? (
                       <span className="inline-flex items-center gap-1.5 text-[10px] px-2 py-0.5 rounded-full bg-emerald-950/90 border border-emerald-400/70 text-emerald-300 font-bold uppercase tracking-wider">
                         <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" />
@@ -766,8 +858,7 @@ export default function EventsTab({
                   </div>
                   <div className="text-xs text-zinc-400 flex items-center gap-3 flex-wrap">
                     <span>
-                      {ev.date} às {ev.time} ({formatDurationLabel(ev.duration_minutes)}
-                      {win.endTimeLabel ? ` • até ${win.endTimeLabel}` : ''})
+                      {ev.date} • {win.timeRangeLabel || ev.time} ({formatDurationLabel(ev.duration_minutes)})
                     </span>
                     <span>•</span>
                     <span className="text-zinc-300">{ev.vrchat_world}</span>
@@ -776,8 +867,57 @@ export default function EventsTab({
                 </div>
 
                 <div className="relative z-10 flex items-center gap-2 shrink-0 flex-wrap justify-end">
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setPreviewPayload({
+                        kind: 'event',
+                        title: ev.title,
+                        description: ev.description,
+                        date: ev.date,
+                        time: ev.time,
+                        vrchat_world: ev.vrchat_world,
+                        category: ev.category,
+                        image_url: ev.image_url,
+                        is_external: ev.is_external,
+                        external_platform: ev.external_platform,
+                        duration_minutes: ev.duration_minutes,
+                        status: ev.status,
+                      })
+                    }
+                    title="Pré-visualizar como aparecerá no site"
+                    className="p-2 rounded-lg bg-zinc-900 hover:bg-zinc-800 border border-zinc-700 text-zinc-300 hover:text-white transition-colors"
+                  >
+                    <Eye className="w-3.5 h-3.5" />
+                  </button>
                   {canManageEvent(ev) ? (
                     <>
+                      <button
+                        type="button"
+                        onClick={() => handleToggleEventStatus(ev)}
+                        title={
+                          ev.status === 'draft'
+                            ? 'Publicar evento no site'
+                            : 'Mover evento para rascunho (ocultar)'
+                        }
+                        className={`px-2.5 py-1.5 rounded-lg border text-xs font-semibold inline-flex items-center gap-1.5 transition-colors ${
+                          ev.status === 'draft'
+                            ? 'bg-emerald-950/75 hover:bg-emerald-900 border-emerald-500/60 text-emerald-200'
+                            : 'bg-zinc-900 hover:bg-zinc-800 border-zinc-700 text-zinc-300 hover:text-amber-200'
+                        }`}
+                      >
+                        {ev.status === 'draft' ? (
+                          <>
+                            <Globe className="w-3.5 h-3.5" />
+                            <span>Publicar</span>
+                          </>
+                        ) : (
+                          <>
+                            <FileEdit className="w-3.5 h-3.5" />
+                            <span>Rascunho</span>
+                          </>
+                        )}
+                      </button>
                       {win.status !== 'ended' && (
                         <button
                           type="button"
@@ -835,6 +975,7 @@ export default function EventsTab({
           })}
         </div>
       </div>
+      <PreviewModal payload={previewPayload} onClose={() => setPreviewPayload(null)} />
     </div>
   );
 }

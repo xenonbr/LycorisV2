@@ -4,6 +4,7 @@ export const TOKEN_KEY = 'lycoris_admin_token';
 export const MASTER_TOKEN_KEY = 'lycoris_master_admin_token';
 
 export type AdminTabKey =
+  | 'dashboard'
   | 'events'
   | 'registrations'
   | 'polls'

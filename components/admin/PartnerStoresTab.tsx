@@ -9,9 +9,13 @@ import {
   Trash2,
   Upload,
   CheckCircle2,
+  Eye,
+  FileEdit,
+  Globe,
 } from 'lucide-react';
-import { PartnerStore, SawCatalogItem } from '@/lib/types';
+import { PartnerStore, PublishStatus, SawCatalogItem } from '@/lib/types';
 import { INITIAL_PARTNER_STORES } from '@/lib/mockData';
+import PreviewModal, { PreviewModalPayload } from './PreviewModal';
 import {
   SUPPORTER_COLOR_OPTIONS,
   api,
@@ -44,6 +48,7 @@ const NEW_STORE_TEMPLATE = (): PartnerStore => ({
   contact_label: 'Falar no Discord',
   item_contact_label: 'Entrar em Contato',
   crystal_style: 'gold',
+  status: 'published',
   created_at: new Date().toISOString(),
 });
 
@@ -87,6 +92,7 @@ export default function PartnerStoresTab({
     isCreatingStore ? NEW_STORE_TEMPLATE() : activeStore
   );
   const [savingStore, setSavingStore] = useState<boolean>(false);
+  const [previewPayload, setPreviewPayload] = useState<PreviewModalPayload | null>(null);
   const [uploadingStoreLogo, setUploadingStoreLogo] = useState<boolean>(false);
   const [uploadingStoreBanner, setUploadingStoreBanner] = useState<boolean>(false);
   const [sawForm, setSawForm] = useState({
@@ -180,14 +186,13 @@ export default function PartnerStoresTab({
     }
   };
 
-  const handleSavePartnerStore = async (e: React.FormEvent) => {
-    e.preventDefault();
+  const submitPartnerStoreWithStatus = async (targetStatus: PublishStatus) => {
     setSavingStore(true);
     try {
       const res = await api('/api/stores', {
         method: isCreatingStore ? 'POST' : 'PUT',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(storeForm),
+        body: JSON.stringify({ ...storeForm, status: targetStatus }),
       });
       const data = await res.json().catch(() => ({}));
       if (!res.ok) {
@@ -206,15 +211,22 @@ export default function PartnerStoresTab({
       }
       await onReload();
       showToast(
-        wasCreating
-          ? `Nova loja "${data.name}" criada com sucesso!`
-          : `Bloco da loja "${data.name}" atualizado!`
+        targetStatus === 'draft'
+          ? `Loja "${data.name}" salva como rascunho (oculta no site)!`
+          : wasCreating
+          ? `Nova loja "${data.name}" criada e publicada!`
+          : `Loja "${data.name}" atualizada e publicada!`
       );
     } catch {
       showToast('Erro de conexão ao salvar loja');
     } finally {
       setSavingStore(false);
     }
+  };
+
+  const handleSavePartnerStore = async (e: React.FormEvent) => {
+    e.preventDefault();
+    await submitPartnerStoreWithStatus('published');
   };
 
   const handleDeletePartnerStore = async (store: PartnerStore) => {
@@ -691,7 +703,47 @@ export default function PartnerStoresTab({
                 )}
               </div>
 
-              <div className="flex items-center gap-2">
+              <div className="flex flex-wrap items-center gap-2">
+                {!isCreatingStore && (
+                  <span
+                    className={`px-2.5 py-1 rounded-full border text-[10px] font-bold uppercase tracking-wider inline-flex items-center gap-1 ${
+                      storeForm.status === 'draft'
+                        ? 'bg-amber-950/80 border-amber-500/60 text-amber-300'
+                        : 'bg-emerald-950/70 border-emerald-500/40 text-emerald-300'
+                    }`}
+                  >
+                    {storeForm.status === 'draft' ? (
+                      <>
+                        <FileEdit className="w-3 h-3" /> Rascunho
+                      </>
+                    ) : (
+                      <>
+                        <Globe className="w-3 h-3" /> Publicada
+                      </>
+                    )}
+                  </span>
+                )}
+                <button
+                  type="button"
+                  onClick={() =>
+                    setPreviewPayload({
+                      kind: 'store',
+                      name: storeForm.name,
+                      badge: storeForm.badge,
+                      tagline: storeForm.tagline,
+                      description: storeForm.description,
+                      logo_url: storeForm.logo_url,
+                      banner_url: storeForm.banner_url,
+                      contact_label: storeForm.contact_label,
+                      crystal_style: storeForm.crystal_style,
+                      status: storeForm.status,
+                    })
+                  }
+                  className="px-3.5 py-2.5 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-zinc-700 text-zinc-200 text-xs font-semibold inline-flex items-center gap-1.5 transition-colors"
+                >
+                  <Eye className="w-3.5 h-3.5 text-gothic-gold" />
+                  Pré-visualizar
+                </button>
                 {isCreatingStore && (
                   <button
                     type="button"
@@ -702,15 +754,25 @@ export default function PartnerStoresTab({
                   </button>
                 )}
                 <button
+                  type="button"
+                  disabled={savingStore}
+                  onClick={() => submitPartnerStoreWithStatus('draft')}
+                  className="px-4 py-2.5 rounded-xl bg-amber-950/75 hover:bg-amber-900/85 disabled:opacity-50 border border-amber-500/50 text-amber-200 text-xs font-bold inline-flex items-center gap-1.5 transition-all"
+                >
+                  <FileEdit className="w-3.5 h-3.5" />
+                  Salvar como Rascunho
+                </button>
+                <button
                   type="submit"
                   disabled={savingStore}
-                  className="px-6 py-2.5 rounded-xl bg-gothic-gold hover:bg-amber-400 disabled:opacity-50 text-black text-xs font-bold shadow-gold-glow transition-all"
+                  className="px-5 py-2.5 rounded-xl bg-gothic-gold hover:bg-amber-400 disabled:opacity-50 text-black text-xs font-bold shadow-gold-glow inline-flex items-center gap-1.5 transition-all"
                 >
+                  <Globe className="w-3.5 h-3.5" />
                   {savingStore
                     ? 'Salvando...'
                     : isCreatingStore
-                    ? 'Criar Loja Parceira'
-                    : 'Salvar Informações do Bloco da Loja'}
+                    ? 'Publicar Nova Loja'
+                    : 'Salvar e Publicar'}
                 </button>
               </div>
             </div>
@@ -1001,6 +1063,7 @@ export default function PartnerStoresTab({
           </div>
         </div>
       )}
+      <PreviewModal payload={previewPayload} onClose={() => setPreviewPayload(null)} />
     </div>
   );
 }

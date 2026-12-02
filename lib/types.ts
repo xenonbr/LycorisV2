@@ -1,3 +1,5 @@
+export type PublishStatus = 'draft' | 'published';
+
 export interface VRChatEvent {
   id: string;
   title: string;
@@ -8,6 +10,7 @@ export interface VRChatEvent {
   world_url?: string;
   image_url?: string;
   category?: string;
+  status?: PublishStatus;
   is_external?: boolean;
   external_platform?: string;
   duration_minutes?: number;
@@ -158,6 +161,7 @@ export interface PartnerStore {
   contact_label: string;
   item_contact_label?: string;
   crystal_style?: SupporterCrystalStyle;
+  status?: PublishStatus;
   sort_order?: number;
   created_at: string;
 }
@@ -222,6 +226,7 @@ export interface CommunityPoll {
   description?: string;
   options: PollOption[];
   active: boolean;
+  status?: PublishStatus;
   show_results_before_vote?: boolean;
   banner_url?: string;
   logo_url?: string;
