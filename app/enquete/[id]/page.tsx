@@ -29,6 +29,7 @@ export async function generateMetadata({ params }: PageProps): Promise<Metadata>
   const description =
     poll.description?.trim() ||
     `Vote agora na enquete "${poll.title}" da comunidade Lycoris Garden!`;
+  const ogImage = poll.banner_url || '/images/banner.jpg';
 
   return {
     title,
@@ -37,13 +38,13 @@ export async function generateMetadata({ params }: PageProps): Promise<Metadata>
       title,
       description,
       type: 'website',
-      images: ['/images/banner.jpg'],
+      images: [ogImage],
     },
     twitter: {
       card: 'summary_large_image',
       title,
       description,
-      images: ['/images/banner.jpg'],
+      images: [ogImage],
     },
   };
 }

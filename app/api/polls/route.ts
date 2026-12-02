@@ -37,6 +37,21 @@ function sanitizeClosesAt(raw: unknown): string | null {
   return new Date(ms).toISOString();
 }
 
+function sanitizeImageUrl(raw: unknown): string {
+  if (typeof raw !== 'string') return '';
+  const trimmed = raw.trim().slice(0, 600);
+  if (!trimmed) return '';
+  if (trimmed.startsWith('//')) return '';
+  if (/^https?:\/\//i.test(trimmed) || trimmed.startsWith('/')) return trimmed;
+  return '';
+}
+
+function sanitizeHexColor(raw: unknown): string {
+  if (typeof raw !== 'string') return '';
+  const trimmed = raw.trim();
+  return /^#[0-9a-fA-F]{6}$/.test(trimmed) ? trimmed.toLowerCase() : '';
+}
+
 export async function GET(request: Request) {
   const url = new URL(request.url);
   const isAdminQuery = url.searchParams.get('admin') === '1';
@@ -126,6 +141,9 @@ export async function GET(request: Request) {
       active: activeNow,
       closes_at: poll.closes_at || null,
       show_results_before_vote: poll.show_results_before_vote !== false,
+      banner_url: poll.banner_url || '',
+      logo_url: poll.logo_url || '',
+      accent_color: poll.accent_color || '',
       totalVotes,
       myVote: myVoteRecord
         ? {
@@ -214,6 +232,9 @@ export async function POST(request: Request) {
       options: cleanOptions,
       active: body.active !== false,
       show_results_before_vote: body.show_results_before_vote !== false,
+      banner_url: sanitizeImageUrl(body.banner_url),
+      logo_url: sanitizeImageUrl(body.logo_url),
+      accent_color: sanitizeHexColor(body.accent_color),
       created_by_id: session.accountId,
       created_by_label: session.label,
       created_at: new Date().toISOString(),
@@ -262,6 +283,11 @@ export async function PATCH(request: Request) {
       ...(typeof body.active === 'boolean' ? { active: body.active } : {}),
       ...(typeof body.show_results_before_vote === 'boolean'
         ? { show_results_before_vote: body.show_results_before_vote }
+        : {}),
+      ...(body.banner_url !== undefined ? { banner_url: sanitizeImageUrl(body.banner_url) } : {}),
+      ...(body.logo_url !== undefined ? { logo_url: sanitizeImageUrl(body.logo_url) } : {}),
+      ...(body.accent_color !== undefined
+        ? { accent_color: sanitizeHexColor(body.accent_color) }
         : {}),
       ...(body.closes_at !== undefined ? { closes_at: sanitizeClosesAt(body.closes_at) } : {}),
     };

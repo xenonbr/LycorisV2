@@ -16,8 +16,20 @@ import {
   Link2,
   Check,
   ExternalLink,
+  Palette,
+  Image as ImageIcon,
+  Upload,
 } from 'lucide-react';
-import { api } from './adminApi';
+import { api, compressImageFile } from './adminApi';
+
+const POLL_COLOR_PRESETS = [
+  { name: 'Carmesim', hex: '#e11d48' },
+  { name: 'Dourado', hex: '#d4af37' },
+  { name: 'Roxo', hex: '#9333ea' },
+  { name: 'Esmeralda', hex: '#10b981' },
+  { name: 'Azul', hex: '#3b82f6' },
+  { name: 'Rosa', hex: '#ec4899' },
+];
 
 export interface AdminPollOption {
   id: string;
@@ -44,6 +56,9 @@ export interface AdminPollItem {
   active: boolean;
   effectivelyActive?: boolean;
   show_results_before_vote?: boolean;
+  banner_url?: string;
+  logo_url?: string;
+  accent_color?: string;
   created_by_id?: string;
   created_by_label?: string;
   created_at: string;
@@ -73,9 +88,45 @@ export default function PollsTab({
   const [activeOnCreate, setActiveOnCreate] = useState(true);
   const [showResultsBeforeVote, setShowResultsBeforeVote] = useState(true);
   const [closesAt, setClosesAt] = useState('');
+  const [bannerUrl, setBannerUrl] = useState('');
+  const [logoUrl, setLogoUrl] = useState('');
+  const [accentColor, setAccentColor] = useState('#e11d48');
+  const [uploadingBanner, setUploadingBanner] = useState(false);
+  const [uploadingLogo, setUploadingLogo] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [expandedVotesPollId, setExpandedVotesPollId] = useState<string | null>(null);
   const [copiedPollId, setCopiedPollId] = useState<string | null>(null);
+
+  const handleUploadPollImage = async (
+    file: File,
+    target: 'banner' | 'logo'
+  ) => {
+    const setBusy = target === 'banner' ? setUploadingBanner : setUploadingLogo;
+    setBusy(true);
+    try {
+      const compressed = await compressImageFile(
+        file,
+        target === 'logo' ? 512 : 1600,
+        target === 'logo' ? 0.85 : 0.82
+      );
+      const fd = new FormData();
+      fd.append('file', compressed);
+      fd.append('folder', 'polls');
+      const res = await api('/api/upload', { method: 'POST', body: fd });
+      const data = await res.json().catch(() => ({}));
+      if (res.ok && data?.url) {
+        if (target === 'banner') setBannerUrl(data.url);
+        else setLogoUrl(data.url);
+        showToast(target === 'banner' ? 'Banner enviado!' : 'Logo enviada!');
+      } else {
+        showToast(data?.error || 'Falha ao enviar imagem.');
+      }
+    } catch {
+      showToast('Erro ao processar ou enviar imagem.');
+    } finally {
+      setBusy(false);
+    }
+  };
 
   const handleCopyPollLink = async (pollId: string) => {
     if (typeof window === 'undefined') return;
@@ -139,6 +190,9 @@ export default function PollsTab({
           active: activeOnCreate,
           show_results_before_vote: showResultsBeforeVote,
           closes_at: closesAt || null,
+          banner_url: bannerUrl.trim() || undefined,
+          logo_url: logoUrl.trim() || undefined,
+          accent_color: accentColor || '#e11d48',
         }),
       });
       const data = await res.json().catch(() => ({}));
@@ -147,6 +201,9 @@ export default function PollsTab({
         setDescription('');
         setOptions(['', '']);
         setClosesAt('');
+        setBannerUrl('');
+        setLogoUrl('');
+        setAccentColor('#e11d48');
         setActiveOnCreate(true);
         setShowResultsBeforeVote(true);
         showToast('Enquete criada com sucesso!');
@@ -313,6 +370,177 @@ export default function PollsTab({
             onChange={(e) => setClosesAt(e.target.value)}
             className="w-full px-3.5 py-2 text-sm rounded-xl bg-zinc-900 border border-zinc-800 text-white focus:outline-none focus:border-lycoris-500"
           />
+        </div>
+
+        {/* Estilização da Enquete (Opcional) */}
+        <div className="rounded-xl bg-zinc-900/60 border border-zinc-800/90 p-4 space-y-3.5">
+          <div className="flex items-center justify-between">
+            <span className="text-xs font-semibold text-zinc-200 flex items-center gap-1.5">
+              <Palette className="w-3.5 h-3.5 text-gothic-gold" />
+              Estilização da Enquete (opcional)
+            </span>
+            <span className="text-[10px] text-zinc-500">Banner • Cor • Logo</span>
+          </div>
+
+          {/* Cor do Bloco */}
+          <div className="space-y-1.5">
+            <label className="block text-[11px] text-zinc-400">Cor do Bloco / Destaque</label>
+            <div className="flex flex-wrap items-center gap-2">
+              {POLL_COLOR_PRESETS.map((preset) => {
+                const selected = accentColor.toLowerCase() === preset.hex;
+                return (
+                  <button
+                    key={preset.hex}
+                    type="button"
+                    onClick={() => setAccentColor(preset.hex)}
+                    title={preset.name}
+                    style={{ backgroundColor: preset.hex }}
+                    className={`w-6 h-6 rounded-full border-2 transition-transform ${
+                      selected
+                        ? 'border-white scale-110 shadow-md'
+                        : 'border-zinc-950 opacity-80 hover:opacity-100'
+                    }`}
+                  />
+                );
+              })}
+              <label
+                title="Escolher cor personalizada"
+                className="inline-flex items-center gap-1.5 px-2 py-1 rounded-lg bg-zinc-950 border border-zinc-800 text-[11px] text-zinc-300 cursor-pointer hover:border-zinc-600"
+              >
+                <input
+                  type="color"
+                  value={accentColor}
+                  onChange={(e) => setAccentColor(e.target.value)}
+                  className="w-4 h-4 rounded bg-transparent border-0 cursor-pointer p-0"
+                />
+                <span className="font-mono text-[10px] uppercase">{accentColor}</span>
+              </label>
+            </div>
+          </div>
+
+          {/* Banner de Fundo */}
+          <div className="space-y-1.5">
+            <label className="block text-[11px] text-zinc-400">Banner de Fundo</label>
+            <div className="flex items-center gap-2">
+              <input
+                type="url"
+                placeholder="URL da imagem ou envie um arquivo..."
+                value={bannerUrl}
+                onChange={(e) => setBannerUrl(e.target.value)}
+                className="flex-1 px-3 py-1.5 text-xs rounded-lg bg-zinc-950 border border-zinc-800 text-white placeholder-zinc-500 focus:outline-none focus:border-lycoris-500"
+              />
+              <label className="px-2.5 py-1.5 rounded-lg bg-zinc-950 border border-zinc-700 hover:border-lycoris-500 text-[11px] font-semibold text-zinc-200 cursor-pointer inline-flex items-center gap-1 shrink-0 transition-colors">
+                <Upload className="w-3 h-3 text-lycoris-400" />
+                {uploadingBanner ? '...' : 'Enviar'}
+                <input
+                  type="file"
+                  accept="image/*"
+                  disabled={uploadingBanner}
+                  className="hidden"
+                  onChange={(e) => {
+                    const f = e.target.files?.[0];
+                    if (f) handleUploadPollImage(f, 'banner');
+                    e.target.value = '';
+                  }}
+                />
+              </label>
+              {bannerUrl && (
+                <button
+                  type="button"
+                  onClick={() => setBannerUrl('')}
+                  title="Remover banner"
+                  className="p-1.5 rounded-lg bg-zinc-950 border border-zinc-800 text-zinc-500 hover:text-red-400"
+                >
+                  <X className="w-3.5 h-3.5" />
+                </button>
+              )}
+            </div>
+          </div>
+
+          {/* Logo da Enquete */}
+          <div className="space-y-1.5">
+            <label className="block text-[11px] text-zinc-400">Logo da Enquete</label>
+            <div className="flex items-center gap-2">
+              <input
+                type="url"
+                placeholder="URL da logo ou envie um arquivo..."
+                value={logoUrl}
+                onChange={(e) => setLogoUrl(e.target.value)}
+                className="flex-1 px-3 py-1.5 text-xs rounded-lg bg-zinc-950 border border-zinc-800 text-white placeholder-zinc-500 focus:outline-none focus:border-lycoris-500"
+              />
+              <label className="px-2.5 py-1.5 rounded-lg bg-zinc-950 border border-zinc-700 hover:border-lycoris-500 text-[11px] font-semibold text-zinc-200 cursor-pointer inline-flex items-center gap-1 shrink-0 transition-colors">
+                <ImageIcon className="w-3 h-3 text-gothic-gold" />
+                {uploadingLogo ? '...' : 'Enviar'}
+                <input
+                  type="file"
+                  accept="image/*"
+                  disabled={uploadingLogo}
+                  className="hidden"
+                  onChange={(e) => {
+                    const f = e.target.files?.[0];
+                    if (f) handleUploadPollImage(f, 'logo');
+                    e.target.value = '';
+                  }}
+                />
+              </label>
+              {logoUrl && (
+                <button
+                  type="button"
+                  onClick={() => setLogoUrl('')}
+                  title="Remover logo"
+                  className="p-1.5 rounded-lg bg-zinc-950 border border-zinc-800 text-zinc-500 hover:text-red-400"
+                >
+                  <X className="w-3.5 h-3.5" />
+                </button>
+              )}
+            </div>
+          </div>
+
+          {/* Mini Pré-visualização ao vivo */}
+          {(bannerUrl || logoUrl || accentColor !== '#e11d48') && (
+            <div
+              style={{ borderColor: `${accentColor}88` }}
+              className="relative overflow-hidden rounded-xl border bg-zinc-950 p-3"
+            >
+              {bannerUrl && (
+                <>
+                  <img
+                    src={bannerUrl}
+                    alt=""
+                    className="pointer-events-none absolute inset-0 w-full h-full object-cover opacity-35"
+                  />
+                  <div className="pointer-events-none absolute inset-0 bg-gradient-to-r from-zinc-950/90 via-zinc-950/75 to-zinc-950/85" />
+                </>
+              )}
+              <div className="relative z-10 flex items-center gap-3">
+                {logoUrl && (
+                  <img
+                    src={logoUrl}
+                    alt="Logo"
+                    style={{ borderColor: `${accentColor}99` }}
+                    className="w-10 h-10 rounded-lg object-cover border shrink-0 bg-zinc-900"
+                  />
+                )}
+                <div className="min-w-0 flex-1">
+                  <span
+                    style={{ color: accentColor }}
+                    className="block text-[9px] font-bold uppercase tracking-wider"
+                  >
+                    Prévia do Bloco
+                  </span>
+                  <p className="font-serif text-xs font-bold text-white truncate">
+                    {title.trim() || 'Título da sua enquete'}
+                  </p>
+                </div>
+                <span
+                  style={{ backgroundColor: accentColor }}
+                  className="px-2.5 py-1 rounded-md text-[10px] font-semibold text-white shrink-0"
+                >
+                  Votar
+                </span>
+              </div>
+            </div>
+          )}
         </div>
 
         <div className="space-y-2 pt-1">

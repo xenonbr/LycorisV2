@@ -215,6 +215,9 @@ export interface CommunityPoll {
   options: PollOption[];
   active: boolean;
   show_results_before_vote?: boolean;
+  banner_url?: string;
+  logo_url?: string;
+  accent_color?: string;
   created_by_id?: string;
   created_by_label?: string;
   created_at: string;

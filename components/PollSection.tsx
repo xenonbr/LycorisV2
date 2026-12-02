@@ -28,6 +28,9 @@ interface PublicPoll {
   active?: boolean;
   closes_at?: string | null;
   show_results_before_vote?: boolean;
+  banner_url?: string;
+  logo_url?: string;
+  accent_color?: string;
   totalVotes: number;
   myVote: {
     option_id: string;
@@ -39,6 +42,16 @@ interface PublicPoll {
 
 interface PollSectionProps {
   pollId?: string;
+}
+
+const DEFAULT_ACCENT = '#e11d48';
+
+function hexToRgba(hex: string, alpha: number): string {
+  const clean = /^#[0-9a-fA-F]{6}$/.test(hex) ? hex : DEFAULT_ACCENT;
+  const r = parseInt(clean.slice(1, 3), 16);
+  const g = parseInt(clean.slice(3, 5), 16);
+  const b = parseInt(clean.slice(5, 7), 16);
+  return `rgba(${r}, ${g}, ${b}, ${alpha})`;
 }
 
 export default function PollSection({ pollId }: PollSectionProps) {
@@ -249,41 +262,95 @@ export default function PollSection({ pollId }: PollSectionProps) {
           const errorMsg = errors[poll.id];
           const isHighlighted = highlightedPollId === poll.id;
           const isCopied = copiedPollId === poll.id;
+          const accent = /^#[0-9a-fA-F]{6}$/.test(poll.accent_color || '')
+            ? (poll.accent_color as string)
+            : DEFAULT_ACCENT;
 
           return (
             <div
               key={poll.id}
               id={`enquete-${poll.id}`}
-              className={`scroll-mt-28 relative overflow-hidden rounded-2xl sm:rounded-3xl bg-gradient-to-b from-zinc-900/85 to-zinc-950/95 border p-6 sm:p-10 backdrop-blur-md space-y-6 transition-all duration-500 ${
-                isHighlighted
-                  ? 'border-lycoris-500 shadow-[0_0_50px_-10px_rgba(225,29,72,0.65)]'
-                  : 'border-lycoris-800/50 shadow-[0_0_40px_-14px_rgba(225,29,72,0.35)]'
-              }`}
+              style={{
+                borderColor: hexToRgba(accent, isHighlighted ? 0.85 : 0.45),
+                boxShadow: `0 0 ${isHighlighted ? '52px -8px' : '40px -14px'} ${hexToRgba(
+                  accent,
+                  isHighlighted ? 0.65 : 0.35
+                )}`,
+              }}
+              className="scroll-mt-28 relative overflow-hidden rounded-2xl sm:rounded-3xl bg-gradient-to-b from-zinc-900/90 to-zinc-950/95 border p-6 sm:p-10 backdrop-blur-md space-y-6 transition-all duration-500"
             >
-              <div className="pointer-events-none absolute -top-20 -right-20 w-56 h-56 rounded-full bg-lycoris-600/10 blur-3xl" />
+              {/* Banner de Fundo Personalizado */}
+              {poll.banner_url && (
+                <>
+                  <img
+                    src={poll.banner_url}
+                    alt=""
+                    aria-hidden="true"
+                    className="pointer-events-none absolute inset-0 w-full h-full object-cover opacity-30"
+                  />
+                  <div className="pointer-events-none absolute inset-0 bg-gradient-to-b from-zinc-950/75 via-zinc-950/80 to-zinc-950/95" />
+                </>
+              )}
+
+              {/* Brilho suave na cor do bloco */}
+              <div
+                style={{ backgroundColor: hexToRgba(accent, 0.14) }}
+                className="pointer-events-none absolute -top-20 -right-20 w-60 h-60 rounded-full blur-3xl"
+              />
+              <div
+                style={{
+                  background: `linear-gradient(90deg, transparent, ${hexToRgba(accent, 0.65)}, transparent)`,
+                }}
+                className="pointer-events-none absolute inset-x-0 top-0 h-[1px]"
+              />
 
               {/* Cabeçalho da Enquete */}
-              <div className="relative z-10 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                <div className="space-y-2">
-                  <div className="flex flex-wrap items-center gap-2">
-                    <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-lycoris-950/90 border border-lycoris-800/70 text-lycoris-300 text-[11px] font-semibold uppercase tracking-wider">
-                      <BarChart3 className="w-3.5 h-3.5 text-lycoris-400" />
-                      Enquete da Comunidade
+              <div className="relative z-10 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                <div className="flex items-start gap-4 min-w-0">
+                  {poll.logo_url && (
+                    <div
+                      style={{
+                        borderColor: hexToRgba(accent, 0.55),
+                        boxShadow: `0 0 18px -4px ${hexToRgba(accent, 0.5)}`,
+                      }}
+                      className="w-14 h-14 sm:w-16 sm:h-16 rounded-2xl overflow-hidden border bg-zinc-950/80 shrink-0"
+                    >
+                      <img
+                        src={poll.logo_url}
+                        alt={poll.title}
+                        className="w-full h-full object-cover"
+                      />
                     </div>
-                    {isClosed && (
-                      <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-zinc-900 border border-zinc-700 text-zinc-400 text-[10px] font-bold uppercase tracking-wider">
-                        Encerrada
-                      </span>
+                  )}
+
+                  <div className="space-y-2 min-w-0">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <div
+                        style={{
+                          backgroundColor: hexToRgba(accent, 0.18),
+                          borderColor: hexToRgba(accent, 0.45),
+                          color: '#f4f4f5',
+                        }}
+                        className="inline-flex items-center gap-2 px-3 py-1 rounded-full border text-[11px] font-semibold uppercase tracking-wider"
+                      >
+                        <BarChart3 className="w-3.5 h-3.5" style={{ color: accent }} />
+                        Enquete da Comunidade
+                      </div>
+                      {isClosed && (
+                        <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-zinc-900 border border-zinc-700 text-zinc-400 text-[10px] font-bold uppercase tracking-wider">
+                          Encerrada
+                        </span>
+                      )}
+                    </div>
+                    <h2 className="font-serif text-xl sm:text-3xl font-bold text-white tracking-tight">
+                      {poll.title}
+                    </h2>
+                    {poll.description && (
+                      <p className="text-xs sm:text-sm text-zinc-300/90 max-w-2xl leading-relaxed">
+                        {poll.description}
+                      </p>
                     )}
                   </div>
-                  <h2 className="font-serif text-xl sm:text-3xl font-bold text-white tracking-tight">
-                    {poll.title}
-                  </h2>
-                  {poll.description && (
-                    <p className="text-xs sm:text-sm text-zinc-300/90 max-w-2xl leading-relaxed">
-                      {poll.description}
-                    </p>
-                  )}
                 </div>
 
                 <div className="flex flex-wrap items-center gap-2 shrink-0">
@@ -303,7 +370,7 @@ export default function PollSection({ pollId }: PollSectionProps) {
                     className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-full border text-xs font-semibold transition-all ${
                       isCopied
                         ? 'bg-emerald-950/70 border-emerald-500/50 text-emerald-300'
-                        : 'bg-zinc-900/90 border-zinc-800 text-zinc-300 hover:border-lycoris-500/60 hover:text-white'
+                        : 'bg-zinc-900/90 border-zinc-800 text-zinc-300 hover:border-zinc-600 hover:text-white'
                     }`}
                   >
                     {isCopied ? (
@@ -313,7 +380,7 @@ export default function PollSection({ pollId }: PollSectionProps) {
                       </>
                     ) : (
                       <>
-                        <Share2 className="w-3.5 h-3.5 text-lycoris-400" />
+                        <Share2 className="w-3.5 h-3.5" style={{ color: accent }} />
                         Compartilhar
                       </>
                     )}
@@ -335,24 +402,38 @@ export default function PollSection({ pollId }: PollSectionProps) {
                     return (
                       <div
                         key={opt.id}
-                        className={`relative overflow-hidden rounded-xl border p-4 transition-all ${
+                        style={
                           isMyChoice
-                            ? 'bg-lycoris-950/40 border-lycoris-500/70 shadow-[0_0_20px_-6px_rgba(225,29,72,0.5)]'
-                            : 'bg-zinc-900/70 border-zinc-800/90'
+                            ? {
+                                backgroundColor: hexToRgba(accent, 0.16),
+                                borderColor: hexToRgba(accent, 0.7),
+                                boxShadow: `0 0 20px -6px ${hexToRgba(accent, 0.5)}`,
+                              }
+                            : undefined
+                        }
+                        className={`relative overflow-hidden rounded-xl border p-4 transition-all ${
+                          isMyChoice ? '' : 'bg-zinc-900/75 border-zinc-800/90'
                         }`}
                       >
                         <div
-                          className={`absolute inset-y-0 left-0 transition-all duration-700 ${
-                            isMyChoice
-                              ? 'bg-gradient-to-r from-lycoris-600/35 to-lycoris-500/15'
-                              : 'bg-zinc-800/45'
-                          }`}
-                          style={{ width: `${pct}%` }}
+                          className="absolute inset-y-0 left-0 transition-all duration-700"
+                          style={{
+                            width: `${pct}%`,
+                            background: isMyChoice
+                              ? `linear-gradient(90deg, ${hexToRgba(accent, 0.38)}, ${hexToRgba(
+                                  accent,
+                                  0.14
+                                )})`
+                              : 'rgba(63, 63, 70, 0.45)',
+                          }}
                         />
                         <div className="relative z-10 flex items-center justify-between gap-3">
                           <div className="flex items-center gap-2 min-w-0">
                             {isMyChoice && (
-                              <CheckCircle2 className="w-4 h-4 text-lycoris-400 shrink-0" />
+                              <CheckCircle2
+                                className="w-4 h-4 shrink-0"
+                                style={{ color: accent }}
+                              />
                             )}
                             <span
                               className={`text-sm font-semibold truncate ${
@@ -377,25 +458,40 @@ export default function PollSection({ pollId }: PollSectionProps) {
                       onClick={() =>
                         setSelectedOptions((prev) => ({ ...prev, [poll.id]: opt.id }))
                       }
+                      style={
+                        isSelected
+                          ? {
+                              backgroundColor: hexToRgba(accent, 0.18),
+                              borderColor: accent,
+                              boxShadow: `0 0 22px -6px ${hexToRgba(accent, 0.65)}`,
+                            }
+                          : undefined
+                      }
                       className={`group relative overflow-hidden rounded-xl border p-4 text-left transition-all ${
                         isSelected
-                          ? 'bg-lycoris-950/45 border-lycoris-500 shadow-[0_0_22px_-6px_rgba(225,29,72,0.65)]'
-                          : 'bg-zinc-900/70 border-zinc-800 hover:border-lycoris-700/60 hover:bg-zinc-900'
+                          ? ''
+                          : 'bg-zinc-900/75 border-zinc-800 hover:border-zinc-600 hover:bg-zinc-900/90'
                       }`}
                     >
                       {showBar && (
                         <div
-                          className="absolute inset-y-0 left-0 bg-lycoris-900/20 transition-all duration-500"
-                          style={{ width: `${pct}%` }}
+                          className="absolute inset-y-0 left-0 transition-all duration-500"
+                          style={{
+                            width: `${pct}%`,
+                            backgroundColor: hexToRgba(accent, 0.14),
+                          }}
                         />
                       )}
                       <div className="relative z-10 flex items-center justify-between gap-3">
                         <div className="flex items-center gap-3 min-w-0">
                           <span
-                            className={`w-4 h-4 rounded-full border flex items-center justify-center shrink-0 transition-colors ${
+                            style={
                               isSelected
-                                ? 'border-lycoris-400 bg-lycoris-500'
-                                : 'border-zinc-600 group-hover:border-lycoris-400'
+                                ? { borderColor: accent, backgroundColor: accent }
+                                : undefined
+                            }
+                            className={`w-4 h-4 rounded-full border flex items-center justify-center shrink-0 transition-colors ${
+                              isSelected ? '' : 'border-zinc-600'
                             }`}
                           >
                             {isSelected && (
@@ -458,7 +554,7 @@ export default function PollSection({ pollId }: PollSectionProps) {
                         className={`w-full px-4 py-2.5 text-sm rounded-xl border text-white placeholder-zinc-500 focus:outline-none ${
                           knownVoterName
                             ? 'bg-zinc-900/60 border-gothic-gold/40 text-gothic-gold pr-36 cursor-not-allowed'
-                            : 'bg-zinc-900/90 border-zinc-800 focus:border-lycoris-500'
+                            : 'bg-zinc-900/90 border-zinc-800 focus:border-zinc-500'
                         }`}
                       />
                       {knownVoterName && (
@@ -472,7 +568,11 @@ export default function PollSection({ pollId }: PollSectionProps) {
                       type="button"
                       disabled={submittingId === poll.id}
                       onClick={() => handleVote(poll.id)}
-                      className="px-6 py-2.5 rounded-xl bg-lycoris-600 hover:bg-lycoris-500 disabled:opacity-50 text-white font-semibold text-sm shadow-lycoris-glow transition-all inline-flex items-center justify-center gap-2 shrink-0"
+                      style={{
+                        backgroundColor: accent,
+                        boxShadow: `0 0 24px -4px ${hexToRgba(accent, 0.7)}`,
+                      }}
+                      className="px-6 py-2.5 rounded-xl hover:brightness-110 disabled:opacity-50 text-white font-semibold text-sm transition-all inline-flex items-center justify-center gap-2 shrink-0"
                     >
                       <Vote className="w-4 h-4" />
                       {submittingId === poll.id ? 'Registrando...' : 'Confirmar Voto'}
