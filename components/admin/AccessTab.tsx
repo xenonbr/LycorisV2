@@ -170,6 +170,7 @@ export default function AccessTab({
         events: true,
         gallery: true,
         registrations: true,
+        polls: false,
         supporters: false,
         stats: false,
         homepage: false,

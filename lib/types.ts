@@ -183,6 +183,7 @@ export type AdminModuleKey =
   | 'events'
   | 'gallery'
   | 'registrations'
+  | 'polls'
   | 'supporters'
   | 'stats'
   | 'homepage'
@@ -191,6 +192,34 @@ export type AdminModuleKey =
   | 'comments'
   | 'users'
   | `store:${string}`;
+
+export interface PollOption {
+  id: string;
+  label: string;
+}
+
+export interface PollVoteRecord {
+  id: string;
+  poll_id: string;
+  option_id: string;
+  voter_name: string;
+  ip_hash: string;
+  ip_tag: string;
+  created_at: string;
+}
+
+export interface CommunityPoll {
+  id: string;
+  title: string;
+  description?: string;
+  options: PollOption[];
+  active: boolean;
+  show_results_before_vote?: boolean;
+  created_by_id?: string;
+  created_by_label?: string;
+  created_at: string;
+  closes_at?: string | null;
+}
 
 export interface AdminAccount {
   id: string;

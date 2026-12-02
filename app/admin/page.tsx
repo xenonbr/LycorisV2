@@ -19,6 +19,7 @@ import {
   KeyRound,
   UserCheck,
   Home,
+  BarChart3,
 } from 'lucide-react';
 import {
   VRChatEvent,
@@ -62,6 +63,7 @@ import HeroStatsTab from '@/components/admin/HeroStatsTab';
 import PartnerStoresTab from '@/components/admin/PartnerStoresTab';
 import UsersTab from '@/components/admin/UsersTab';
 import AccessTab from '@/components/admin/AccessTab';
+import PollsTab, { AdminPollItem } from '@/components/admin/PollsTab';
 import AdminSidebar, { SidebarNavGroup } from '@/components/admin/AdminSidebar';
 import ChangePasswordWidget from '@/components/admin/ChangePasswordWidget';
 
@@ -69,6 +71,7 @@ const EMPTY_MODULES: Record<AdminModuleKey, boolean> = {
   events: false,
   gallery: false,
   registrations: false,
+  polls: false,
   supporters: false,
   stats: false,
   homepage: false,
@@ -115,6 +118,7 @@ export default function AdminPage() {
   const [isCreatingStore, setIsCreatingStore] = useState<boolean>(false);
   const [customBlockedWords, setCustomBlockedWords] = useState<string[]>([]);
   const [commentIdentities, setCommentIdentities] = useState<CommentIdentityBinding[]>([]);
+  const [polls, setPolls] = useState<AdminPollItem[]>([]);
   const [notification, setNotification] = useState<string | null>(null);
 
   const canAccess = (mod: AdminModuleKey) =>
@@ -195,6 +199,7 @@ export default function AdminPage() {
     setRegistrations([]);
     setPendingPosts([]);
     setCommentIdentities([]);
+    setPolls([]);
     setIsCreatingStore(false);
     setNeedsPasswordChange(false);
     setActiveTab('events');
@@ -218,6 +223,7 @@ export default function AdminPage() {
         resSub,
         resAcc,
         resApps,
+        resPolls,
       ] = await Promise.all([
         api('/api/events'),
         api('/api/gallery?includeHidden=true'),
@@ -232,6 +238,7 @@ export default function AdminPage() {
         api('/api/gallery/submissions'),
         api('/api/access'),
         hasMaster ? api('/api/supporters/applications') : Promise.resolve(null),
+        api('/api/polls?admin=1'),
       ]);
 
       if (resAcc.status === 401) {
@@ -328,6 +335,10 @@ export default function AdminPage() {
       if (resEv.ok) setEvents(await resEv.json());
       if (resGal.ok) setGallery(await resGal.json());
       if (resComm.ok) setAllComments(await resComm.json());
+      if (resPolls.ok) {
+        const pData = await resPolls.json();
+        if (Array.isArray(pData?.polls)) setPolls(pData.polls);
+      }
     } catch (err) {
       console.warn('Erro ao atualizar dados do painel:', err);
     }
@@ -421,6 +432,18 @@ export default function AdminPage() {
                 icon: Users,
                 isActive: activeTab === 'registrations',
                 onSelect: () => setActiveTab('registrations'),
+              },
+            ]
+          : []),
+        ...(canAccess('polls')
+          ? [
+              {
+                id: 'polls',
+                label: 'Enquete / Votação',
+                count: polls.filter((p) => p.effectivelyActive ?? p.active).length,
+                icon: BarChart3,
+                isActive: activeTab === 'polls',
+                onSelect: () => setActiveTab('polls'),
               },
             ]
           : []),
@@ -680,6 +703,16 @@ export default function AdminPage() {
                 showToast={showToast}
               />
             )}
+
+          {activeTab === 'polls' && canAccess('polls') && (
+            <PollsTab
+              polls={polls}
+              setPolls={setPolls}
+              currentAdmin={currentAdmin}
+              onReload={fetchDashboardData}
+              showToast={showToast}
+            />
+          )}
 
           {activeTab === 'supporters' && canAccess('supporters') && (
             <SupportersTab

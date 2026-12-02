@@ -2,6 +2,7 @@ import React from 'react';
 import Navbar from '@/components/Navbar';
 import Hero from '@/components/Hero';
 import AboutSection from '@/components/AboutSection';
+import PollSection from '@/components/PollSection';
 import EventsSection from '@/components/EventsSection';
 import GallerySection from '@/components/GallerySection';
 import SupportersSection from '@/components/SupportersSection';
@@ -18,6 +19,9 @@ export default function HomePage() {
 
       {/* Seção Sobre / Filosofia da Marca (Editável no Admin -> Página Inicial) */}
       <AboutSection />
+
+      {/* Enquete / Votação da Comunidade (exibida somente quando houver enquete ativa) */}
+      <PollSection />
 
       {/* Seção de Eventos Dinâmicos */}
       <EventsSection />
