@@ -12,7 +12,16 @@ import { AdminModuleKey } from '@/lib/types';
 export const dynamic = 'force-dynamic';
 
 const BUCKET_NAME = 'lycoris-media';
-const ALLOWED_FOLDERS = new Set(['events', 'gallery', 'supporters', 'sawvr', 'homepage', 'polls']);
+const ALLOWED_FOLDERS = new Set([
+  'events',
+  'gallery',
+  'supporters',
+  'sawvr',
+  'homepage',
+  'polls',
+  'giveaways',
+  'wheels',
+]);
 // Cada pasta de upload só pode ser usada por quem tem o módulo correspondente liberado
 const FOLDER_MODULE: Record<string, AdminModuleKey> = {
   events: 'events',
@@ -21,6 +30,8 @@ const FOLDER_MODULE: Record<string, AdminModuleKey> = {
   sawvr: 'sawvr',
   homepage: 'homepage',
   polls: 'polls',
+  giveaways: 'giveaways',
+  wheels: 'wheels',
 };
 
 function detectImageFormat(buf: Buffer): 'webp' | 'png' | 'jpg' | 'gif' | null {
