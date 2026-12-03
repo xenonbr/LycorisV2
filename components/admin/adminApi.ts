@@ -9,6 +9,7 @@ export type AdminTabKey =
   | 'registrations'
   | 'polls'
   | 'giveaways'
+  | 'wheels'
   | 'supporters'
   | 'gallery'
   | 'comments'
@@ -32,6 +33,7 @@ export const ACCESS_MODULE_DEFS: {
   { key: 'registrations', title: 'Inscrições', desc: 'Ver inscritos por evento e baixar CSV.', category: 'Eventos' },
   { key: 'polls', title: 'Enquete / Votação', desc: 'Criar, ativar/ocultar enquetes na página inicial e ver votos por IP.', category: 'Eventos' },
   { key: 'giveaways', title: 'Sorteios', desc: 'Criar sorteios, gerenciar participantes e girar a roleta ao vivo no OBS.', category: 'Eventos' },
+  { key: 'wheels', title: 'Wheel of Fortune', desc: 'Roleta personalizada com probabilidades, fundos por fatia e integração LivePix.', category: 'Eventos' },
   // Divisão 2: Galeria
   { key: 'gallery', title: 'Galeria de Fotos', desc: 'Publicar fotos, reordenar e ocultar imagens.', category: 'Galeria' },
   { key: 'submissions', title: 'Aprovar Fotos', desc: 'Aprovar ou recusar fotos enviadas pela comunidade.', category: 'Galeria' },

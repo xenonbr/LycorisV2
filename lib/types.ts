@@ -197,6 +197,7 @@ export type AdminModuleKey =
   | 'registrations'
   | 'polls'
   | 'giveaways'
+  | 'wheels'
   | 'supporters'
   | 'stats'
   | 'homepage'
@@ -205,6 +206,45 @@ export type AdminModuleKey =
   | 'comments'
   | 'users'
   | `store:${string}`;
+
+export interface WheelSlice {
+  id: string;
+  label: string;
+  weight: number; // % de chance configurada pelo usuário (> 0)
+  bg_color: string;
+  bg_image_url?: string;
+  text_color?: string;
+}
+
+export interface WheelConfig {
+  id: string;
+  title: string;
+  accent_color: string;
+  slices: WheelSlice[];
+  webhook_token?: string;
+  livepix_enabled: boolean;
+  livepix_min_amount: number;
+  livepix_multi_spin: boolean;
+  livepix_client_id?: string | null;
+  livepix_has_secret?: boolean;
+  created_by: string;
+  created_by_id?: string | null;
+  created_at: string;
+}
+
+export interface WheelSpinRecord {
+  id: string;
+  wheel_id: string;
+  slice_index: number;
+  slice_label: string;
+  slice_color: string;
+  trigger_source: 'manual' | 'livepix' | 'test';
+  donor_name?: string | null;
+  amount_brl?: number | null;
+  external_event_id?: string | null;
+  status: 'queued' | 'completed' | 'cancelled';
+  created_at: string;
+}
 
 export type GiveawayStatus = 'draft' | 'open' | 'closed' | 'finished';
 export type GiveawaySpinState = 'idle' | 'spinning' | 'revealed';

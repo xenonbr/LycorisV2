@@ -23,6 +23,7 @@ import {
   Home,
   BarChart3,
   Gift,
+  Disc3,
 } from 'lucide-react';
 import {
   VRChatEvent,
@@ -68,6 +69,7 @@ import UsersTab from '@/components/admin/UsersTab';
 import AccessTab from '@/components/admin/AccessTab';
 import PollsTab, { AdminPollItem } from '@/components/admin/PollsTab';
 import GiveawaysTab, { AdminGiveawayItem } from '@/components/admin/GiveawaysTab';
+import WheelTab, { AdminWheelItem } from '@/components/admin/WheelTab';
 import DashboardTab from '@/components/admin/DashboardTab';
 import AdminSidebar, { SidebarNavGroup } from '@/components/admin/AdminSidebar';
 import ChangePasswordWidget from '@/components/admin/ChangePasswordWidget';
@@ -78,6 +80,7 @@ const EMPTY_MODULES: Record<AdminModuleKey, boolean> = {
   registrations: false,
   polls: false,
   giveaways: false,
+  wheels: false,
   supporters: false,
   stats: false,
   homepage: false,
@@ -128,6 +131,7 @@ export default function AdminPage() {
   const [commentIdentities, setCommentIdentities] = useState<CommentIdentityBinding[]>([]);
   const [polls, setPolls] = useState<AdminPollItem[]>([]);
   const [giveaways, setGiveaways] = useState<AdminGiveawayItem[]>([]);
+  const [wheels, setWheels] = useState<AdminWheelItem[]>([]);
   const [notification, setNotification] = useState<string | null>(null);
 
   const canAccess = (mod: AdminModuleKey) =>
@@ -193,6 +197,7 @@ export default function AdminPage() {
         setEvents([]);
         setPolls([]);
         setGiveaways([]);
+        setWheels([]);
         setIsCreatingStore(false);
         setShowLoginPassword(false);
         setActiveTab('dashboard');
@@ -227,6 +232,7 @@ export default function AdminPage() {
     setCommentIdentities([]);
     setPolls([]);
     setGiveaways([]);
+    setWheels([]);
     setIsCreatingStore(false);
     setNeedsPasswordChange(false);
     setShowLoginPassword(false);
@@ -253,6 +259,7 @@ export default function AdminPage() {
         resApps,
         resPolls,
         resGiveaways,
+        resWheels,
       ] = await Promise.all([
         api('/api/events?includeDrafts=1'),
         api('/api/gallery?includeHidden=true'),
@@ -269,6 +276,7 @@ export default function AdminPage() {
         hasMaster ? api('/api/supporters/applications') : Promise.resolve(null),
         api('/api/polls?admin=1'),
         api('/api/giveaways?admin=1'),
+        api('/api/wheels?admin=1'),
       ]);
 
       if (resAcc.status === 401) {
@@ -374,6 +382,10 @@ export default function AdminPage() {
       if (resGiveaways.ok) {
         const gData = await resGiveaways.json();
         if (Array.isArray(gData?.giveaways)) setGiveaways(gData.giveaways);
+      }
+      if (resWheels.ok) {
+        const wData = await resWheels.json();
+        if (Array.isArray(wData?.wheels)) setWheels(wData.wheels);
       }
     } catch (err) {
       console.warn('Erro ao atualizar dados do painel:', err);
@@ -505,6 +517,19 @@ export default function AdminPage() {
                 goldIcon: true,
                 isActive: activeTab === 'giveaways',
                 onSelect: () => setActiveTab('giveaways'),
+              },
+            ]
+          : []),
+        ...(canAccess('wheels')
+          ? [
+              {
+                id: 'wheels',
+                label: 'Wheel of Fortune',
+                count: wheels.length,
+                icon: Disc3,
+                goldIcon: true,
+                isActive: activeTab === 'wheels',
+                onSelect: () => setActiveTab('wheels'),
               },
             ]
           : []),
@@ -799,6 +824,15 @@ export default function AdminPage() {
             <GiveawaysTab
               giveaways={giveaways}
               setGiveaways={setGiveaways}
+              onReload={fetchDashboardData}
+              showToast={showToast}
+            />
+          )}
+
+          {activeTab === 'wheels' && canAccess('wheels') && (
+            <WheelTab
+              wheels={wheels}
+              setWheels={setWheels}
               onReload={fetchDashboardData}
               showToast={showToast}
             />

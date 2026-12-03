@@ -1,0 +1,944 @@
+"use client";
+
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import {
+  Disc3,
+  Plus,
+  Pencil,
+  Trash2,
+  Play,
+  Radio,
+  Check,
+  ExternalLink,
+  Upload,
+  X,
+  Zap,
+  Volume2,
+  EyeOff,
+  Copy,
+  RefreshCw,
+  Sparkles,
+  Scale,
+  History,
+  KeyRound,
+} from 'lucide-react';
+import { WheelConfig, WheelSlice, WheelSpinRecord } from '@/lib/types';
+import { supabase } from '@/lib/supabase';
+import { api, compressImageFile } from './adminApi';
+
+export interface AdminWheelItem extends WheelConfig {
+  spins?: WheelSpinRecord[];
+}
+
+interface WheelTabProps {
+  wheels: AdminWheelItem[];
+  setWheels: React.Dispatch<React.SetStateAction<AdminWheelItem[]>>;
+  onReload: () => Promise<void> | void;
+  showToast: (msg: string) => void;
+}
+
+const DEFAULT_SLICES: WheelSlice[] = [
+  { id: 'slice-1', label: 'VIP 1 Semana', weight: 25, bg_color: '#E11D48', text_color: '#FFFFFF' },
+  { id: 'slice-2', label: 'Desafio no Chat', weight: 25, bg_color: '#181822', text_color: '#FFFFFF' },
+  { id: 'slice-3', label: 'Prêmio Dourado', weight: 10, bg_color: '#DAAF37', text_color: '#09090B' },
+  { id: 'slice-4', label: 'Salve na Live', weight: 40, bg_color: '#4C0519', text_color: '#FFFFFF' },
+];
+
+const SLICE_COLOR_CYCLE = ['#E11D48', '#181822', '#DAAF37', '#4C0519', '#9333EA', '#0F766E'];
+
+export default function WheelTab({
+  wheels,
+  setWheels,
+  onReload,
+  showToast,
+}: WheelTabProps) {
+  const [editingId, setEditingId] = useState<string | null>(null);
+  const [title, setTitle] = useState('');
+  const [accentColor, setAccentColor] = useState('#E11D48');
+  const [slices, setSlices] = useState<WheelSlice[]>(DEFAULT_SLICES);
+  const [livepixEnabled, setLivepixEnabled] = useState(true);
+  const [livepixMinAmount, setLivepixMinAmount] = useState('5');
+  const [livepixMultiSpin, setLivepixMultiSpin] = useState(false);
+  const [livepixClientId, setLivepixClientId] = useState('');
+  const [livepixClientSecret, setLivepixClientSecret] = useState('');
+  const [hasSavedSecret, setHasSavedSecret] = useState(false);
+  const [uploadingSliceIdx, setUploadingSliceIdx] = useState<number | null>(null);
+  const [submitting, setSubmitting] = useState(false);
+
+  const [selectedId, setSelectedId] = useState<string | null>(wheels[0]?.id || null);
+  const [spinning, setSpinning] = useState(false);
+  const [copiedKey, setCopiedKey] = useState<string | null>(null);
+  const [obsSound, setObsSound] = useState(true);
+  const [obsHideIdle, setObsHideIdle] = useState(false);
+
+  useEffect(() => {
+    if (!selectedId && wheels.length > 0) {
+      setSelectedId(wheels[0].id);
+    } else if (selectedId && !wheels.some((w) => w.id === selectedId)) {
+      setSelectedId(wheels[0]?.id || null);
+    }
+  }, [wheels, selectedId]);
+
+  const selectedWheel = useMemo(
+    () => wheels.find((w) => w.id === selectedId) || null,
+    [wheels, selectedId]
+  );
+
+  const refreshWheels = useCallback(async () => {
+    try {
+      const res = await api('/api/wheels?admin=1');
+      if (res.ok) {
+        const data = await res.json();
+        if (Array.isArray(data?.wheels)) setWheels(data.wheels);
+      }
+    } catch {
+      // ignora erro temporário
+    }
+  }, [setWheels]);
+
+  // Atualiza histórico de giros em tempo real
+  useEffect(() => {
+    if (!selectedId) return;
+    const interval = window.setInterval(refreshWheels, 5000);
+    let channel: ReturnType<NonNullable<typeof supabase>['channel']> | null = null;
+    if (supabase) {
+      channel = supabase
+        .channel(`admin-wheel-${selectedId}`)
+        .on(
+          'postgres_changes',
+          {
+            event: '*',
+            schema: 'public',
+            table: 'wheel_spins',
+            filter: `wheel_id=eq.${selectedId}`,
+          },
+          () => refreshWheels()
+        )
+        .subscribe();
+    }
+    return () => {
+      window.clearInterval(interval);
+      if (supabase && channel) supabase.removeChannel(channel);
+    };
+  }, [selectedId, refreshWheels]);
+
+  const totalWeight = useMemo(
+    () => slices.reduce((sum, s) => sum + (Number.isFinite(s.weight) && s.weight > 0 ? s.weight : 0), 0),
+    [slices]
+  );
+
+  const resetForm = () => {
+    setEditingId(null);
+    setTitle('');
+    setAccentColor('#E11D48');
+    setSlices(
+      DEFAULT_SLICES.map((s) => ({ ...s, id: crypto.randomUUID() }))
+    );
+    setLivepixEnabled(true);
+    setLivepixMinAmount('5');
+    setLivepixMultiSpin(false);
+    setLivepixClientId('');
+    setLivepixClientSecret('');
+    setHasSavedSecret(false);
+  };
+
+  const handleStartEdit = (w: AdminWheelItem) => {
+    setEditingId(w.id);
+    setTitle(w.title);
+    setAccentColor(w.accent_color || '#E11D48');
+    setSlices(
+      w.slices && w.slices.length >= 2
+        ? w.slices.map((s) => ({ ...s }))
+        : DEFAULT_SLICES.map((s) => ({ ...s, id: crypto.randomUUID() }))
+    );
+    setLivepixEnabled(Boolean(w.livepix_enabled));
+    setLivepixMinAmount(String(w.livepix_min_amount ?? 5));
+    setLivepixMultiSpin(Boolean(w.livepix_multi_spin));
+    setLivepixClientId(w.livepix_client_id || '');
+    setLivepixClientSecret('');
+    setHasSavedSecret(Boolean(w.livepix_has_secret));
+    if (typeof window !== 'undefined') {
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    }
+  };
+
+  const handleAddSlice = () => {
+    if (slices.length >= 24) {
+      showToast('Máximo de 24 campos por roleta.');
+      return;
+    }
+    const nextColor = SLICE_COLOR_CYCLE[slices.length % SLICE_COLOR_CYCLE.length];
+    setSlices((prev) => [
+      ...prev,
+      {
+        id: crypto.randomUUID(),
+        label: `Prêmio ${prev.length + 1}`,
+        weight: 10,
+        bg_color: nextColor,
+        text_color: nextColor === '#DAAF37' ? '#09090B' : '#FFFFFF',
+      },
+    ]);
+  };
+
+  const handleRemoveSlice = (idx: number) => {
+    if (slices.length <= 2) return;
+    setSlices((prev) => prev.filter((_, i) => i !== idx));
+  };
+
+  const handleUpdateSlice = (idx: number, patch: Partial<WheelSlice>) => {
+    setSlices((prev) => prev.map((s, i) => (i === idx ? { ...s, ...patch } : s)));
+  };
+
+  const handleEqualizeWeights = () => {
+    if (slices.length === 0) return;
+    const each = Math.round((100 / slices.length) * 100) / 100;
+    setSlices((prev) => prev.map((s) => ({ ...s, weight: each })));
+    showToast('Chances equilibradas igualmente!');
+  };
+
+  const handleUploadSliceImage = async (idx: number, file: File) => {
+    setUploadingSliceIdx(idx);
+    try {
+      const compressed = await compressImageFile(file, 720, 0.8);
+      const fd = new FormData();
+      fd.append('file', compressed);
+      fd.append('folder', 'wheels');
+      const res = await api('/api/upload', { method: 'POST', body: fd });
+      const data = await res.json().catch(() => ({}));
+      if (res.ok && data?.url) {
+        handleUpdateSlice(idx, { bg_image_url: data.url });
+        showToast('Imagem da fatia enviada!');
+      } else {
+        showToast(data?.error || 'Falha ao enviar imagem.');
+      }
+    } catch {
+      showToast('Erro ao processar imagem.');
+    } finally {
+      setUploadingSliceIdx(null);
+    }
+  };
+
+  const handleSave = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const cleanSlices = slices.filter((s) => s.label.trim().length > 0);
+    if (title.trim().length < 2) {
+      showToast('Digite um título para a roleta.');
+      return;
+    }
+    if (cleanSlices.length < 2) {
+      showToast('Preencha pelo menos 2 campos/fatias.');
+      return;
+    }
+
+    setSubmitting(true);
+    try {
+      const isEdit = Boolean(editingId);
+      const res = await api('/api/wheels', {
+        method: isEdit ? 'PATCH' : 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          ...(isEdit ? { id: editingId } : {}),
+          title: title.trim(),
+          accent_color: accentColor,
+          slices: cleanSlices,
+          livepix_enabled: livepixEnabled,
+          livepix_min_amount: Number(livepixMinAmount) || 0,
+          livepix_multi_spin: livepixMultiSpin,
+          livepix_client_id: livepixClientId.trim(),
+          ...(livepixClientSecret.trim()
+            ? { livepix_client_secret: livepixClientSecret.trim() }
+            : {}),
+        }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (res.ok) {
+        if (data?.wheel?.id) setSelectedId(data.wheel.id);
+        resetForm();
+        showToast(isEdit ? 'Wheel of Fortune atualizada!' : 'Wheel of Fortune criada!');
+        await refreshWheels();
+        await onReload();
+      } else {
+        showToast(data?.error || 'Erro ao salvar roleta.');
+      }
+    } catch {
+      showToast('Erro de conexão ao salvar roleta.');
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const handleDelete = async (id: string) => {
+    if (!confirm('Tem certeza que deseja excluir esta Wheel of Fortune?')) return;
+    try {
+      const res = await api(`/api/wheels?id=${encodeURIComponent(id)}`, { method: 'DELETE' });
+      if (res.ok) {
+        if (editingId === id) resetForm();
+        showToast('Roleta excluída.');
+        await refreshWheels();
+      }
+    } catch {
+      showToast('Erro ao excluir roleta.');
+    }
+  };
+
+  const handleSpin = async (
+    wheelId: string,
+    action: 'spin' | 'test_livepix' | 'clear_history'
+  ) => {
+    setSpinning(true);
+    try {
+      const res = await api('/api/wheels/spin', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          wheel_id: wheelId,
+          action,
+          ...(action === 'test_livepix'
+            ? {
+                donor_name: 'Teste_LivePix',
+                amount_brl: selectedWheel?.livepix_min_amount || 5,
+              }
+            : {}),
+        }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (res.ok) {
+        if (action === 'clear_history') {
+          showToast('Histórico de giros limpo.');
+        } else if (action === 'test_livepix') {
+          showToast('Pix simulado! A roleta está girando no overlay OBS.');
+        } else {
+          showToast('Play disparado! A roleta está girando ao vivo no OBS.');
+        }
+        await refreshWheels();
+      } else {
+        showToast(data?.error || 'Erro ao acionar roleta.');
+      }
+    } catch {
+      showToast('Erro de conexão.');
+    } finally {
+      setSpinning(false);
+    }
+  };
+
+  const handleCopy = async (key: string, text: string, msg: string) => {
+    try {
+      await navigator.clipboard.writeText(text);
+    } catch {
+      const ta = document.createElement('textarea');
+      ta.value = text;
+      document.body.appendChild(ta);
+      ta.select();
+      document.execCommand('copy');
+      document.body.removeChild(ta);
+    }
+    setCopiedKey(key);
+    showToast(msg);
+    setTimeout(() => setCopiedKey((c) => (c === key ? null : c)), 2500);
+  };
+
+  const origin = typeof window !== 'undefined' ? window.location.origin : '';
+
+  const buildObsUrl = (wheelId: string) => {
+    const params = new URLSearchParams();
+    if (obsSound) params.set('sound', '1');
+    if (obsHideIdle) params.set('hide_idle', '1');
+    const qs = params.toString();
+    return `${origin}/overlay/roleta/${wheelId}${qs ? `?${qs}` : ''}`;
+  };
+
+  return (
+    <div className="grid grid-cols-1 lg:grid-cols-12 gap-8">
+      {/* Formulário: Criar / Editar Wheel of Fortune */}
+      <form
+        onSubmit={handleSave}
+        className={`lg:col-span-6 rounded-2xl bg-zinc-950/90 border p-6 space-y-5 h-fit ${
+          editingId
+            ? 'border-gothic-gold/60 shadow-[0_0_24px_-8px_rgba(218,175,55,0.35)]'
+            : 'border-zinc-800'
+        }`}
+      >
+        <div className="flex items-center justify-between gap-2">
+          <h2 className="font-serif text-lg font-bold text-white flex items-center gap-2">
+            {editingId ? (
+              <>
+                <Pencil className="w-4 h-4 text-gothic-gold" /> Editando Wheel of Fortune
+              </>
+            ) : (
+              <>
+                <Disc3 className="w-5 h-5 text-gothic-gold" /> Nova Wheel of Fortune
+              </>
+            )}
+          </h2>
+          {editingId && (
+            <button
+              type="button"
+              onClick={resetForm}
+              className="px-2.5 py-1 rounded-lg bg-zinc-900 border border-zinc-700 text-[11px] font-semibold text-zinc-300"
+            >
+              Cancelar edição
+            </button>
+          )}
+        </div>
+
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+          <div className="sm:col-span-2">
+            <label className="block text-xs text-zinc-400 mb-1">Nome da Roleta *</label>
+            <input
+              required
+              maxLength={120}
+              placeholder="Ex: Roleta de Desafios da Live"
+              value={title}
+              onChange={(e) => setTitle(e.target.value)}
+              className="w-full px-3.5 py-2.5 text-sm rounded-xl bg-zinc-900 border border-zinc-800 text-white placeholder-zinc-500 focus:outline-none focus:border-lycoris-500"
+            />
+          </div>
+          <div>
+            <label className="block text-xs text-zinc-400 mb-1">Cor do Halo</label>
+            <div className="flex items-center gap-2 px-3 py-2 rounded-xl bg-zinc-900 border border-zinc-800">
+              <input
+                type="color"
+                value={accentColor}
+                onChange={(e) => setAccentColor(e.target.value.toUpperCase())}
+                className="w-6 h-6 rounded bg-transparent border-0 cursor-pointer p-0"
+              />
+              <span className="font-mono text-xs text-zinc-300">{accentColor}</span>
+            </div>
+          </div>
+        </div>
+
+        {/* Campos / Fatias 100% Personalizáveis */}
+        <div className="space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <span className="text-xs font-bold text-zinc-200">
+                Campos da Roleta ({slices.length}/24)
+              </span>
+              <span
+                className={`ml-2 text-[11px] font-mono ${
+                  Math.abs(totalWeight - 100) < 0.1
+                    ? 'text-emerald-400'
+                    : 'text-amber-300'
+                }`}
+              >
+                Soma: {totalWeight.toFixed(1)}%
+              </span>
+            </div>
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={handleEqualizeWeights}
+                className="px-2.5 py-1 rounded-lg bg-zinc-900 hover:bg-zinc-800 border border-zinc-700 text-[11px] text-zinc-300 inline-flex items-center gap-1"
+              >
+                <Scale className="w-3 h-3 text-gothic-gold" /> Equilibrar %
+              </button>
+              <button
+                type="button"
+                onClick={handleAddSlice}
+                className="px-2.5 py-1 rounded-lg bg-lycoris-950/70 hover:bg-lycoris-900/70 border border-lycoris-600/60 text-[11px] font-semibold text-lycoris-200 inline-flex items-center gap-1"
+              >
+                <Plus className="w-3 h-3" /> Campo
+              </button>
+            </div>
+          </div>
+
+          <div className="space-y-2.5 max-h-[380px] overflow-y-auto pr-1">
+            {slices.map((slice, idx) => {
+              const realPct =
+                totalWeight > 0 ? ((slice.weight / totalWeight) * 100).toFixed(1) : '0.0';
+              return (
+                <div
+                  key={slice.id}
+                  className="rounded-xl bg-zinc-900/75 border border-zinc-800 p-3 space-y-2.5"
+                >
+                  <div className="flex items-center gap-2">
+                    <span className="text-[10px] font-mono text-zinc-500 w-5 shrink-0">
+                      #{idx + 1}
+                    </span>
+                    <input
+                      required
+                      maxLength={80}
+                      placeholder="Conteúdo / Prêmio da fatia"
+                      value={slice.label}
+                      onChange={(e) => handleUpdateSlice(idx, { label: e.target.value })}
+                      className="flex-1 px-2.5 py-1.5 text-xs rounded-lg bg-zinc-950 border border-zinc-800 text-white placeholder-zinc-500 focus:outline-none focus:border-lycoris-500"
+                    />
+                    <div className="flex items-center gap-1 shrink-0" title="Chance em %">
+                      <input
+                        type="number"
+                        step="0.1"
+                        min="0.1"
+                        max="1000"
+                        value={slice.weight}
+                        onChange={(e) =>
+                          handleUpdateSlice(idx, {
+                            weight: Math.max(0.1, Number(e.target.value) || 0.1),
+                          })
+                        }
+                        className="w-16 px-2 py-1.5 text-xs font-mono text-right rounded-lg bg-zinc-950 border border-zinc-800 text-gothic-gold focus:outline-none focus:border-gothic-gold"
+                      />
+                      <span className="text-[10px] text-zinc-400 font-mono">%</span>
+                    </div>
+                    {slices.length > 2 && (
+                      <button
+                        type="button"
+                        onClick={() => handleRemoveSlice(idx)}
+                        title="Remover campo"
+                        className="p-1.5 rounded-lg bg-zinc-950 border border-zinc-800 text-zinc-500 hover:text-red-400"
+                      >
+                        <X className="w-3.5 h-3.5" />
+                      </button>
+                    )}
+                  </div>
+
+                  {/* Personalização visual do campo: Cor de Fundo, Cor do Texto e Imagem de Fundo */}
+                  <div className="flex flex-wrap items-center gap-2 text-[11px]">
+                    <label className="inline-flex items-center gap-1.5 px-2 py-1 rounded-lg bg-zinc-950 border border-zinc-800 text-zinc-400 cursor-pointer">
+                      <input
+                        type="color"
+                        value={slice.bg_color || '#E11D48'}
+                        onChange={(e) =>
+                          handleUpdateSlice(idx, { bg_color: e.target.value.toUpperCase() })
+                        }
+                        className="w-4 h-4 rounded bg-transparent border-0 cursor-pointer p-0"
+                      />
+                      <span>Fundo</span>
+                    </label>
+
+                    <label className="inline-flex items-center gap-1.5 px-2 py-1 rounded-lg bg-zinc-950 border border-zinc-800 text-zinc-400 cursor-pointer">
+                      <input
+                        type="color"
+                        value={slice.text_color || '#FFFFFF'}
+                        onChange={(e) =>
+                          handleUpdateSlice(idx, { text_color: e.target.value.toUpperCase() })
+                        }
+                        className="w-4 h-4 rounded bg-transparent border-0 cursor-pointer p-0"
+                      />
+                      <span>Texto</span>
+                    </label>
+
+                    <div className="flex-1 min-w-[140px] flex items-center gap-1.5">
+                      <input
+                        type="url"
+                        placeholder="Imagem de fundo (URL opcional)"
+                        value={slice.bg_image_url || ''}
+                        onChange={(e) =>
+                          handleUpdateSlice(idx, { bg_image_url: e.target.value })
+                        }
+                        className="flex-1 px-2 py-1 text-[11px] rounded-lg bg-zinc-950 border border-zinc-800 text-zinc-200 placeholder-zinc-600 focus:outline-none focus:border-lycoris-500"
+                      />
+                      <label className="px-2 py-1 rounded-lg bg-zinc-950 border border-zinc-700 hover:border-lycoris-500 text-zinc-300 cursor-pointer inline-flex items-center gap-1 shrink-0">
+                        <Upload className="w-3 h-3 text-lycoris-400" />
+                        {uploadingSliceIdx === idx ? '...' : 'Foto'}
+                        <input
+                          type="file"
+                          accept="image/*"
+                          disabled={uploadingSliceIdx === idx}
+                          className="hidden"
+                          onChange={(e) => {
+                            const f = e.target.files?.[0];
+                            if (f) handleUploadSliceImage(idx, f);
+                            e.target.value = '';
+                          }}
+                        />
+                      </label>
+                    </div>
+
+                    <span className="text-[10px] font-mono text-zinc-500 ml-auto">
+                      Real: {realPct}%
+                    </span>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+
+        {/* Configuração LivePix Webhook */}
+        <div className="rounded-xl bg-zinc-900/60 border border-emerald-900/50 p-4 space-y-3">
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-xs font-bold text-emerald-300 flex items-center gap-1.5">
+              <Zap className="w-4 h-4" />
+              Integração Automática LivePix (Webhook)
+            </span>
+            <label className="inline-flex items-center gap-1.5 text-xs text-zinc-200 cursor-pointer">
+              <input
+                type="checkbox"
+                checked={livepixEnabled}
+                onChange={(e) => setLivepixEnabled(e.target.checked)}
+                className="rounded border-zinc-700 bg-zinc-950 text-emerald-500"
+              />
+              <span>Ativo</span>
+            </label>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div>
+              <label className="block text-[11px] text-zinc-400 mb-1">
+                Valor mínimo do Pix (R$)
+              </label>
+              <input
+                type="number"
+                step="0.50"
+                min="0"
+                value={livepixMinAmount}
+                onChange={(e) => setLivepixMinAmount(e.target.value)}
+                className="w-full px-3 py-1.5 text-xs rounded-lg bg-zinc-950 border border-zinc-800 text-white"
+              />
+            </div>
+            <label className="flex items-center gap-2 text-xs text-zinc-300 cursor-pointer pt-4">
+              <input
+                type="checkbox"
+                checked={livepixMultiSpin}
+                onChange={(e) => setLivepixMultiSpin(e.target.checked)}
+                className="rounded border-zinc-700 bg-zinc-950 text-emerald-500"
+              />
+              <span>Múltiplos giros (ex.: R$ 15 = 3×)</span>
+            </label>
+          </div>
+
+          <div className="pt-2 border-t border-zinc-800/80 space-y-2">
+            <p className="text-[11px] text-zinc-400 leading-relaxed flex items-start gap-1.5">
+              <KeyRound className="w-3.5 h-3.5 text-gothic-gold shrink-0 mt-0.5" />
+              <span>
+                <strong className="text-zinc-200">Opcional (API LivePix):</strong> sem preencher abaixo,
+                qualquer Pix recebido no Webhook já gira 1× na hora. Preenchendo{' '}
+                <strong className="text-zinc-200">Client ID</strong> e{' '}
+                <strong className="text-zinc-200">Client Secret</strong>, o site valida o valor mínimo e
+                mostra o nome + valor do apoiador no overlay.
+              </span>
+            </p>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+              <input
+                type="text"
+                placeholder="LivePix Client ID (opcional)"
+                value={livepixClientId}
+                onChange={(e) => setLivepixClientId(e.target.value)}
+                className="px-3 py-1.5 text-xs rounded-lg bg-zinc-950 border border-zinc-800 text-white placeholder-zinc-600"
+              />
+              <input
+                type="password"
+                placeholder={
+                  hasSavedSecret
+                    ? 'Client Secret salvo (digite p/ trocar)'
+                    : 'LivePix Client Secret (opcional)'
+                }
+                value={livepixClientSecret}
+                onChange={(e) => setLivepixClientSecret(e.target.value)}
+                className="px-3 py-1.5 text-xs rounded-lg bg-zinc-950 border border-zinc-800 text-white placeholder-zinc-600"
+              />
+            </div>
+          </div>
+        </div>
+
+        <button
+          type="submit"
+          disabled={submitting}
+          className={`w-full py-2.5 px-4 rounded-xl text-xs font-bold transition-all disabled:opacity-50 ${
+            editingId
+              ? 'bg-gothic-gold text-zinc-950 hover:brightness-110'
+              : 'bg-lycoris-600 hover:bg-lycoris-500 text-white shadow-lycoris-glow'
+          }`}
+        >
+          {submitting
+            ? 'Salvando...'
+            : editingId
+            ? 'Salvar Alterações da Roleta'
+            : 'Criar Wheel of Fortune'}
+        </button>
+      </form>
+
+      {/* Coluna Direita: Lista, Controles de Live, Webhook LivePix e Histórico */}
+      <div className="lg:col-span-6 space-y-5">
+        {/* Lista de Roletas Criadas */}
+        <div className="rounded-2xl bg-zinc-950/90 border border-zinc-800 p-5 space-y-3">
+          <h3 className="font-serif text-base font-bold text-white flex items-center gap-2">
+            <Sparkles className="w-4 h-4 text-gothic-gold" />
+            Roletas Criadas ({wheels.length})
+          </h3>
+
+          {wheels.length === 0 ? (
+            <p className="text-xs text-zinc-500 text-center py-4">
+              Nenhuma Wheel of Fortune criada ainda. Crie a primeira ao lado!
+            </p>
+          ) : (
+            <div className="space-y-2 max-h-56 overflow-y-auto pr-1">
+              {wheels.map((w) => {
+                const isSel = w.id === selectedId;
+                return (
+                  <div
+                    key={w.id}
+                    onClick={() => setSelectedId(w.id)}
+                    className={`cursor-pointer rounded-xl p-3 border flex items-center justify-between gap-2 transition-all ${
+                      isSel
+                        ? 'bg-lycoris-950/35 border-lycoris-500/70'
+                        : 'bg-zinc-900/60 border-zinc-800 hover:border-zinc-700'
+                    }`}
+                  >
+                    <div className="min-w-0">
+                      <p className="text-xs font-bold text-white truncate">{w.title}</p>
+                      <div className="flex items-center gap-2 mt-0.5 text-[10px] text-zinc-400">
+                        <span>{w.slices.length} campos</span>
+                        {w.livepix_enabled && (
+                          <span className="text-emerald-400 font-semibold inline-flex items-center gap-0.5">
+                            <Zap className="w-2.5 h-2.5" /> LivePix ON
+                          </span>
+                        )}
+                      </div>
+                    </div>
+                    <div
+                      className="flex items-center gap-1 shrink-0"
+                      onClick={(e) => e.stopPropagation()}
+                    >
+                      <button
+                        type="button"
+                        onClick={() => handleStartEdit(w)}
+                        title="Editar roleta"
+                        className="p-1.5 rounded-lg bg-zinc-950 border border-zinc-800 text-zinc-400 hover:text-gothic-gold"
+                      >
+                        <Pencil className="w-3.5 h-3.5" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleDelete(w.id)}
+                        title="Excluir roleta"
+                        className="p-1.5 rounded-lg bg-zinc-950 border border-zinc-800 text-zinc-500 hover:text-red-400"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </div>
+
+        {/* Controles ao Vivo da Roleta Selecionada */}
+        {selectedWheel && (
+          <>
+            <div className="rounded-2xl bg-zinc-950/90 border border-zinc-800 p-5 space-y-4">
+              <div className="flex items-center justify-between gap-2">
+                <h3 className="font-serif text-lg font-bold text-white truncate">
+                  {selectedWheel.title}
+                </h3>
+                <span className="text-[11px] font-mono text-zinc-400">
+                  OBS: 700×700
+                </span>
+              </div>
+
+              {/* Botão Principal: Girar Roleta Manualmente */}
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                <button
+                  type="button"
+                  disabled={spinning}
+                  onClick={() => handleSpin(selectedWheel.id, 'spin')}
+                  className="py-3 px-4 rounded-xl bg-gradient-to-r from-lycoris-600 via-lycoris-500 to-amber-500 hover:brightness-110 disabled:opacity-50 text-white font-bold text-sm shadow-lycoris-glow flex items-center justify-center gap-2"
+                >
+                  <Play className="w-4 h-4 fill-current" />
+                  {spinning ? 'Girando...' : 'Girar Roleta (Play)'}
+                </button>
+
+                <button
+                  type="button"
+                  disabled={spinning}
+                  onClick={() => handleSpin(selectedWheel.id, 'test_livepix')}
+                  className="py-3 px-4 rounded-xl bg-emerald-950/60 hover:bg-emerald-900/70 disabled:opacity-50 border border-emerald-500/50 text-emerald-200 font-semibold text-xs flex items-center justify-center gap-1.5"
+                >
+                  <Zap className="w-4 h-4 text-emerald-400" />
+                  Simular Pix (Testar)
+                </button>
+              </div>
+
+              {/* Link OBS + Toggles */}
+              <div className="rounded-xl bg-zinc-900/70 border border-zinc-800 p-3.5 space-y-2.5">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="text-xs font-bold text-gothic-gold flex items-center gap-1.5">
+                    <Radio className="w-3.5 h-3.5" /> Overlay OBS Studio
+                  </span>
+                  <div className="flex flex-wrap items-center gap-3 text-[11px] text-zinc-300">
+                    <label className="inline-flex items-center gap-1.5 cursor-pointer select-none">
+                      <input
+                        type="checkbox"
+                        checked={obsSound}
+                        onChange={(e) => setObsSound(e.target.checked)}
+                        className="rounded border-zinc-700 bg-zinc-950 text-gothic-gold"
+                      />
+                      <Volume2 className="w-3 h-3 text-gothic-gold" />
+                      Som
+                    </label>
+                    <label className="inline-flex items-center gap-1.5 cursor-pointer select-none">
+                      <input
+                        type="checkbox"
+                        checked={obsHideIdle}
+                        onChange={(e) => setObsHideIdle(e.target.checked)}
+                        className="rounded border-zinc-700 bg-zinc-950 text-gothic-gold"
+                      />
+                      <EyeOff className="w-3 h-3 text-gothic-gold" />
+                      Ocultar parada
+                    </label>
+                  </div>
+                </div>
+
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() =>
+                      handleCopy(
+                        `obs-${selectedWheel.id}`,
+                        buildObsUrl(selectedWheel.id),
+                        'Link OBS da Wheel of Fortune copiado! Use 700×700 no Browser Source.'
+                      )
+                    }
+                    className={`flex-1 py-2 px-3 rounded-xl text-xs font-semibold border flex items-center justify-center gap-1.5 transition-all ${
+                      copiedKey === `obs-${selectedWheel.id}`
+                        ? 'bg-emerald-950/70 border-emerald-500/60 text-emerald-300'
+                        : 'bg-amber-950/50 border-gothic-gold/55 text-gothic-gold hover:bg-amber-900/60'
+                    }`}
+                  >
+                    {copiedKey === `obs-${selectedWheel.id}` ? (
+                      <>
+                        <Check className="w-3.5 h-3.5" /> Link OBS Copiado!
+                      </>
+                    ) : (
+                      <>
+                        <Radio className="w-3.5 h-3.5" /> Copiar Link OBS
+                      </>
+                    )}
+                  </button>
+                  <a
+                    href={buildObsUrl(selectedWheel.id)}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    title="Abrir prévia da roleta OBS"
+                    className="p-2 rounded-xl bg-zinc-950 border border-zinc-800 text-zinc-400 hover:text-white"
+                  >
+                    <ExternalLink className="w-4 h-4" />
+                  </a>
+                </div>
+              </div>
+
+              {/* URL Webhook LivePix */}
+              <div className="rounded-xl bg-emerald-950/20 border border-emerald-800/50 p-3.5 space-y-2">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-xs font-bold text-emerald-300 flex items-center gap-1.5">
+                    <Zap className="w-3.5 h-3.5" /> URL Webhook LivePix
+                  </span>
+                  <span className="text-[10px] text-zinc-400">
+                    Cole no painel de Webhooks da LivePix
+                  </span>
+                </div>
+                <div className="flex items-center gap-2">
+                  <input
+                    readOnly
+                    value={
+                      selectedWheel.webhook_token
+                        ? `${origin}/api/wheels/webhook/${selectedWheel.id}?token=${selectedWheel.webhook_token}`
+                        : ''
+                    }
+                    className="flex-1 px-2.5 py-1.5 text-[11px] font-mono rounded-lg bg-black/60 border border-zinc-800 text-zinc-300 truncate"
+                  />
+                  <button
+                    type="button"
+                    onClick={() =>
+                      handleCopy(
+                        `wh-${selectedWheel.id}`,
+                        `${origin}/api/wheels/webhook/${selectedWheel.id}?token=${selectedWheel.webhook_token}`,
+                        'URL Webhook LivePix copiada! Cole na aba Webhooks do painel LivePix.'
+                      )
+                    }
+                    className={`px-3 py-1.5 rounded-lg text-xs font-semibold border shrink-0 inline-flex items-center gap-1.5 ${
+                      copiedKey === `wh-${selectedWheel.id}`
+                        ? 'bg-emerald-950/80 border-emerald-500 text-emerald-300'
+                        : 'bg-emerald-950/50 border-emerald-600/60 text-emerald-200 hover:bg-emerald-900/60'
+                    }`}
+                  >
+                    {copiedKey === `wh-${selectedWheel.id}` ? (
+                      <>
+                        <Check className="w-3.5 h-3.5" /> Copiado!
+                      </>
+                    ) : (
+                      <>
+                        <Copy className="w-3.5 h-3.5" /> Copiar
+                      </>
+                    )}
+                  </button>
+                </div>
+              </div>
+            </div>
+
+            {/* Histórico de Giros */}
+            <div className="rounded-2xl bg-zinc-950/90 border border-zinc-800 p-5 space-y-3">
+              <div className="flex items-center justify-between gap-2">
+                <h4 className="font-serif text-sm font-bold text-white flex items-center gap-2">
+                  <History className="w-4 h-4 text-gothic-gold" />
+                  Últimos Giros ({selectedWheel.spins?.length ?? 0})
+                </h4>
+                {(selectedWheel.spins?.length ?? 0) > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => handleSpin(selectedWheel.id, 'clear_history')}
+                    className="text-[11px] text-zinc-400 hover:text-red-400 inline-flex items-center gap-1"
+                  >
+                    <RefreshCw className="w-3 h-3" /> Limpar histórico
+                  </button>
+                )}
+              </div>
+
+              {!selectedWheel.spins || selectedWheel.spins.length === 0 ? (
+                <p className="text-xs text-zinc-500 text-center py-4">
+                  Nenhum giro registrado ainda. Clique em &ldquo;Girar Roleta&rdquo; ou envie um Pix!
+                </p>
+              ) : (
+                <div className="rounded-xl bg-black/40 border border-zinc-800/80 divide-y divide-zinc-800/60 max-h-60 overflow-y-auto">
+                  {selectedWheel.spins.map((sp) => (
+                    <div
+                      key={sp.id}
+                      className="px-3.5 py-2.5 flex items-center justify-between gap-2 text-xs"
+                    >
+                      <div className="flex items-center gap-2 min-w-0">
+                        <span
+                          style={{ backgroundColor: sp.slice_color || '#E11D48' }}
+                          className="w-2.5 h-2.5 rounded-full shrink-0"
+                        />
+                        <span className="font-semibold text-white truncate">
+                          {sp.slice_label}
+                        </span>
+                        {sp.trigger_source === 'livepix' && (
+                          <span className="px-1.5 py-0.5 rounded bg-emerald-950/80 border border-emerald-600/50 text-[10px] text-emerald-300 font-bold shrink-0">
+                            LivePix
+                          </span>
+                        )}
+                        {sp.trigger_source === 'test' && (
+                          <span className="px-1.5 py-0.5 rounded bg-amber-950/80 border border-amber-600/50 text-[10px] text-amber-300 font-bold shrink-0">
+                            Teste
+                          </span>
+                        )}
+                      </div>
+                      <div className="flex items-center gap-2 shrink-0 text-[11px] text-zinc-400">
+                        {sp.donor_name && (
+                          <span className="text-zinc-300">
+                            {sp.donor_name}
+                            {sp.amount_brl
+                              ? ` (R$ ${Number(sp.amount_brl).toFixed(2).replace('.', ',')})`
+                              : ''}
+                          </span>
+                        )}
+                        <span>
+                          {new Date(sp.created_at).toLocaleTimeString('pt-BR', {
+                            hour: '2-digit',
+                            minute: '2-digit',
+                          })}
+                        </span>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          </>
+        )}
+      </div>
+    </div>
+  );
+}
