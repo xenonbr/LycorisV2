@@ -11,6 +11,11 @@ function sanitizeTheme(raw: unknown): OverlayThemeConfig {
   const hex = (v: unknown, fb: string) =>
     typeof v === 'string' && /^#[0-9a-fA-F]{6}$/.test(v.trim()) ? v.trim().toUpperCase() : fb;
   const op = Number(obj.card_opacity);
+  const rawSound = typeof obj.completion_sound_url === 'string' ? obj.completion_sound_url.trim().slice(0, 600) : '';
+  const completion_sound_url =
+    rawSound && !rawSound.startsWith('//') && (/^https?:\/\//i.test(rawSound) || rawSound.startsWith('/'))
+      ? rawSound
+      : undefined;
   return {
     primary_color: hex(obj.primary_color, DEFAULT_OVERLAY_THEME.primary_color),
     secondary_color: hex(obj.secondary_color, DEFAULT_OVERLAY_THEME.secondary_color),
@@ -18,6 +23,7 @@ function sanitizeTheme(raw: unknown): OverlayThemeConfig {
     card_opacity: Number.isFinite(op) ? Math.min(100, Math.max(0, Math.round(op))) : 88,
     text_primary: hex(obj.text_primary, DEFAULT_OVERLAY_THEME.text_primary),
     text_secondary: hex(obj.text_secondary, DEFAULT_OVERLAY_THEME.text_secondary),
+    ...(completion_sound_url ? { completion_sound_url } : {}),
   };
 }
 

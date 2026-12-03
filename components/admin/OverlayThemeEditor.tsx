@@ -15,6 +15,7 @@ export function mergeOverlayTheme(raw?: Partial<OverlayThemeConfig> | null): Ove
         : DEFAULT_OVERLAY_THEME.card_opacity,
     text_primary: raw?.text_primary || DEFAULT_OVERLAY_THEME.text_primary,
     text_secondary: raw?.text_secondary || DEFAULT_OVERLAY_THEME.text_secondary,
+    ...(raw?.completion_sound_url ? { completion_sound_url: raw.completion_sound_url } : {}),
   };
 }
 

@@ -77,6 +77,7 @@ export default function OverlayGalleryTab({
   const [goalTarget, setGoalTarget] = useState('200');
   const [goalAutoSync, setGoalAutoSync] = useState(true);
   const [goalTheme, setGoalTheme] = useState<OverlayThemeConfig>({ ...DEFAULT_OVERLAY_THEME });
+  const [uploadingGoalSound, setUploadingGoalSound] = useState(false);
 
   // Form states — Timer Pixathon
   const [editingTimerId, setEditingTimerId] = useState<string | null>(null);
@@ -186,6 +187,27 @@ export default function OverlayGalleryTab({
   };
 
   // --- Handlers: Metas PIX ---
+  const uploadGoalSound = async (file: File) => {
+    setUploadingGoalSound(true);
+    try {
+      const fd = new FormData();
+      fd.append('file', file);
+      fd.append('folder', 'overlays');
+      const res = await api('/api/upload', { method: 'POST', body: fd });
+      const data = await res.json().catch(() => ({}));
+      if (res.ok && data?.url) {
+        setGoalTheme((prev) => ({ ...prev, completion_sound_url: data.url }));
+        showToast('Áudio de conclusão da meta enviado!');
+      } else {
+        showToast(data?.error || 'Falha ao enviar áudio.');
+      }
+    } catch {
+      showToast('Erro ao enviar áudio.');
+    } finally {
+      setUploadingGoalSound(false);
+    }
+  };
+
   const saveGoal = async (e: React.FormEvent) => {
     e.preventDefault();
     const res = await api('/api/overlays/goals', {
@@ -949,6 +971,54 @@ export default function OverlayGalleryTab({
               />
               <span>Somar automaticamente novos PIX recebidos via LivePix</span>
             </label>
+
+            {/* Áudio ao bater 100% da meta */}
+            <div className="space-y-1">
+              <label className="block text-[11px] text-zinc-400">
+                Áudio ao bater a meta (.mp3/.wav/.ogg — opcional; vazio toca fanfarra padrão)
+              </label>
+              <div className="flex items-center gap-1.5">
+                <input
+                  type="url"
+                  placeholder="URL do áudio ou envie um arquivo..."
+                  value={goalTheme.completion_sound_url || ''}
+                  onChange={(e) =>
+                    setGoalTheme((prev) => ({
+                      ...prev,
+                      completion_sound_url: e.target.value,
+                    }))
+                  }
+                  className="flex-1 px-2.5 py-1.5 text-xs rounded-lg bg-zinc-900 border border-zinc-800 text-white placeholder-zinc-600"
+                />
+                <label className="px-2.5 py-1.5 rounded-lg bg-zinc-900 border border-zinc-700 hover:border-gothic-gold text-xs text-zinc-200 cursor-pointer inline-flex items-center gap-1 shrink-0">
+                  <Upload className="w-3 h-3 text-gothic-gold" />
+                  {uploadingGoalSound ? '...' : 'Áudio'}
+                  <input
+                    type="file"
+                    accept="audio/mpeg,audio/wav,audio/ogg,.mp3,.wav,.ogg"
+                    disabled={uploadingGoalSound}
+                    className="hidden"
+                    onChange={(e) => {
+                      const f = e.target.files?.[0];
+                      if (f) uploadGoalSound(f);
+                      e.target.value = '';
+                    }}
+                  />
+                </label>
+                {goalTheme.completion_sound_url && (
+                  <button
+                    type="button"
+                    onClick={() =>
+                      new Audio(goalTheme.completion_sound_url).play().catch(() => {})
+                    }
+                    title="Ouvir áudio da meta"
+                    className="p-1.5 rounded-lg bg-zinc-900 border border-zinc-700 text-emerald-400 hover:text-emerald-300"
+                  >
+                    <Volume2 className="w-3.5 h-3.5" />
+                  </button>
+                )}
+              </div>
+            </div>
 
             <OverlayThemeEditor value={goalTheme} onChange={setGoalTheme} />
 

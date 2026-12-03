@@ -275,6 +275,7 @@ export interface OverlayThemeConfig {
   card_opacity: number; // 0 a 100
   text_primary: string;
   text_secondary: string;
+  completion_sound_url?: string;
 }
 
 export const DEFAULT_OVERLAY_THEME: OverlayThemeConfig = {

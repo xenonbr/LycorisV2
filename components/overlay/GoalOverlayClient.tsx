@@ -1,7 +1,7 @@
 "use client";
 
-import React, { useCallback, useEffect, useState } from 'react';
-import { Sparkles, Trophy, Target } from 'lucide-react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Sparkles, Trophy, Target, CheckCircle2 } from 'lucide-react';
 import { supabase } from '@/lib/supabase';
 import { PixGoal } from '@/lib/types';
 import {
@@ -10,9 +10,46 @@ import {
   mergeOverlayTheme,
 } from '@/components/admin/OverlayThemeEditor';
 
+function playDefaultGoalFanfare() {
+  try {
+    if (typeof window === 'undefined') return;
+    const AudioCtx =
+      window.AudioContext ||
+      (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+    if (!AudioCtx) return;
+    const ctx = new AudioCtx();
+    if (ctx.state === 'suspended') ctx.resume().catch(() => {});
+
+    // Fanfarra triunfante leve (C5 -> E5 -> G5 -> C6)
+    const notes = [523.25, 659.25, 783.99, 1046.5];
+    notes.forEach((freq, idx) => {
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      const start = ctx.currentTime + idx * 0.1;
+      osc.type = idx === notes.length - 1 ? 'triangle' : 'sine';
+      osc.frequency.setValueAtTime(freq, start);
+      gain.gain.setValueAtTime(0.001, start);
+      gain.gain.linearRampToValueAtTime(0.11, start + 0.03);
+      gain.gain.exponentialRampToValueAtTime(0.001, start + 0.65);
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start(start);
+      osc.stop(start + 0.7);
+    });
+  } catch {
+    // ignora restrição de autoplay
+  }
+}
+
 export default function GoalOverlayClient({ goalId }: { goalId: string }) {
   const [goal, setGoal] = useState<PixGoal | null>(null);
   const [notFound, setNotFound] = useState(false);
+  const [celebrating, setCelebrating] = useState(false);
+
+  const initializedRef = useRef(false);
+  const wasCompletedRef = useRef(false);
+  const audioRef = useRef<HTMLAudioElement | null>(null);
+  const celebTimerRef = useRef<number | null>(null);
 
   const fetchGoal = useCallback(async () => {
     try {
@@ -56,9 +93,68 @@ export default function GoalOverlayClient({ goalId }: { goalId: string }) {
     }
     return () => {
       window.clearInterval(interval);
+      if (celebTimerRef.current) window.clearTimeout(celebTimerRef.current);
+      if (audioRef.current) audioRef.current.pause();
       if (supabase && channel) supabase.removeChannel(channel);
     };
   }, [goalId, fetchGoal]);
+
+  // Detecta o momento exato em que a meta bate 100% para tocar áudio + disparar celebração
+  useEffect(() => {
+    if (!goal) return;
+    const totalCurrent = Math.max(
+      0,
+      Number(goal.current_amount || 0) + Number(goal.manual_offset || 0)
+    );
+    const target = Math.max(1, Number(goal.target_amount || 100));
+    const isNowCompleted = totalCurrent >= target;
+
+    if (!initializedRef.current) {
+      initializedRef.current = true;
+      wasCompletedRef.current = isNowCompleted;
+      return;
+    }
+
+    if (isNowCompleted && !wasCompletedRef.current) {
+      wasCompletedRef.current = true;
+      setCelebrating(true);
+
+      const soundUrl = goal.theme_config?.completion_sound_url?.trim();
+      if (soundUrl) {
+        try {
+          if (audioRef.current) audioRef.current.pause();
+          const audio = new Audio(soundUrl);
+          audio.volume = 0.85;
+          audioRef.current = audio;
+          audio.play().catch(() => playDefaultGoalFanfare());
+        } catch {
+          playDefaultGoalFanfare();
+        }
+      } else {
+        playDefaultGoalFanfare();
+      }
+
+      if (celebTimerRef.current) window.clearTimeout(celebTimerRef.current);
+      celebTimerRef.current = window.setTimeout(() => setCelebrating(false), 7000);
+    } else if (!isNowCompleted && wasCompletedRef.current) {
+      // Se o streamer zerou a meta, libera para celebrar novamente quando bater 100%
+      wasCompletedRef.current = false;
+      setCelebrating(false);
+    }
+  }, [goal]);
+
+  const particles = useMemo(
+    () =>
+      Array.from({ length: 18 }, (_, i) => ({
+        id: i,
+        left: `${4 + ((i * 53) % 92)}%`,
+        delay: `${(i % 6) * 0.14}s`,
+        duration: `${1.8 + (i % 4) * 0.35}s`,
+        isSecondary: i % 2 === 0,
+        size: 6 + (i % 3) * 3,
+      })),
+    []
+  );
 
   if (notFound || !goal) {
     return <div className="w-full h-full bg-transparent" />;
@@ -79,19 +175,57 @@ export default function GoalOverlayClient({ goalId }: { goalId: string }) {
 
   return (
     <div className="w-full h-full flex items-center justify-center p-3 bg-transparent">
+      <style>{`
+        @keyframes lycoris-goal-shimmer {
+          0% { transform: translateX(-120%) skewX(-18deg); }
+          100% { transform: translateX(320%) skewX(-18deg); }
+        }
+        @keyframes lycoris-goal-burst {
+          0% { transform: translateY(20px) scale(0.5) rotate(0deg); opacity: 0; }
+          20% { opacity: 1; }
+          100% { transform: translateY(-90px) scale(1.1) rotate(260deg); opacity: 0; }
+        }
+        @keyframes lycoris-goal-pop {
+          0% { transform: scale(0.95); }
+          45% { transform: scale(1.035); }
+          100% { transform: scale(1); }
+        }
+      `}</style>
+
       <div
         style={{
           backgroundColor: cardBgRgba(theme),
           borderColor: isCompleted
-            ? `rgba(${secondaryRgb}, 0.85)`
+            ? `rgba(${secondaryRgb}, 0.9)`
             : `rgba(${primaryRgb}, 0.65)`,
           boxShadow: isCompleted
-            ? `0 0 38px -4px rgba(${secondaryRgb}, 0.65), inset 0 1px 1px rgba(255,255,255,0.16)`
+            ? `0 0 44px -4px rgba(${secondaryRgb}, 0.72), 0 0 24px -6px rgba(${primaryRgb}, 0.55), inset 0 1px 1px rgba(255,255,255,0.22)`
             : `0 0 30px -6px rgba(${primaryRgb}, 0.48), inset 0 1px 1px rgba(255,255,255,0.12)`,
+          animation: celebrating ? 'lycoris-goal-pop 650ms cubic-bezier(0.16,1,0.3,1)' : undefined,
         }}
         className="relative w-full max-w-[580px] overflow-hidden rounded-2xl border backdrop-blur-xl px-5 py-4 space-y-3 transition-all duration-500"
       >
-        <div className="flex items-center justify-between gap-3">
+        {/* Partículas celebratórias quando a meta é batida */}
+        {isCompleted && (
+          <div className="pointer-events-none absolute inset-0 overflow-hidden">
+            {particles.map((p) => (
+              <span
+                key={p.id}
+                style={{
+                  left: p.left,
+                  bottom: '-6px',
+                  width: p.size,
+                  height: p.size,
+                  backgroundColor: p.isSecondary ? theme.secondary_color : theme.primary_color,
+                  animation: `lycoris-goal-burst ${p.duration} ease-out ${p.delay} infinite`,
+                }}
+                className="absolute rounded-full opacity-90 shadow-sm"
+              />
+            ))}
+          </div>
+        )}
+
+        <div className="relative z-10 flex items-center justify-between gap-3">
           <div className="flex items-center gap-2 min-w-0">
             {isCompleted ? (
               <Trophy
@@ -110,6 +244,19 @@ export default function GoalOverlayClient({ goalId }: { goalId: string }) {
             >
               {goal.title}
             </h1>
+            {isCompleted && (
+              <span
+                style={{
+                  backgroundColor: `rgba(${secondaryRgb}, 0.22)`,
+                  borderColor: `rgba(${secondaryRgb}, 0.7)`,
+                  color: theme.secondary_color,
+                }}
+                className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full border text-[10px] font-black uppercase tracking-wider shrink-0"
+              >
+                <CheckCircle2 className="w-3 h-3" />
+                Concluída
+              </span>
+            )}
           </div>
 
           <div className="flex items-baseline gap-1.5 shrink-0 font-mono">
@@ -125,12 +272,14 @@ export default function GoalOverlayClient({ goalId }: { goalId: string }) {
           </div>
         </div>
 
-        {/* Barra de progresso horizontal fluida */}
+        {/* Barra de progresso horizontal fluida com feixe shimmer ao concluir */}
         <div
           style={{
-            borderColor: `rgba(${primaryRgb}, 0.35)`,
+            borderColor: isCompleted
+              ? `rgba(${secondaryRgb}, 0.7)`
+              : `rgba(${primaryRgb}, 0.35)`,
           }}
-          className="relative h-7 rounded-full bg-black/55 border overflow-hidden"
+          className="relative z-10 h-7 rounded-full bg-black/55 border overflow-hidden"
         >
           <div
             style={{
@@ -140,14 +289,26 @@ export default function GoalOverlayClient({ goalId }: { goalId: string }) {
                 : `linear-gradient(90deg, ${theme.primary_color}, rgba(${secondaryRgb}, 0.9))`,
               boxShadow: `0 0 20px rgba(${primaryRgb}, 0.65)`,
             }}
-            className="absolute inset-y-0 left-0 rounded-full transition-[width] duration-700 ease-out"
-          />
+            className="absolute inset-y-0 left-0 rounded-full transition-[width] duration-700 ease-out overflow-hidden"
+          >
+            {isCompleted && (
+              <div
+                style={{
+                  animation: 'lycoris-goal-shimmer 2.1s ease-in-out infinite',
+                  background:
+                    'linear-gradient(90deg, transparent, rgba(255,255,255,0.45), transparent)',
+                }}
+                className="absolute inset-y-0 w-1/3"
+              />
+            )}
+          </div>
 
           <div className="relative z-10 h-full px-3 flex items-center justify-between text-xs font-bold">
             <span style={{ color: theme.text_primary }} className="drop-shadow">
               {isCompleted ? (
                 <span className="inline-flex items-center gap-1">
-                  <Sparkles className="w-3.5 h-3.5" /> META BATIDA!
+                  <Sparkles className="w-3.5 h-3.5 animate-spin" style={{ animationDuration: '4s' }} />
+                  META BATIDA!
                 </span>
               ) : (
                 `${Math.round(rawPct)}% concluído`
