@@ -267,10 +267,10 @@ export default function SettingsTab({
           <div className="rounded-xl bg-zinc-900/70 border border-zinc-800 p-4 space-y-2">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <span className="text-xs font-bold text-emerald-300">
-                URL Webhook — Mensagens PIX (Recebimento em Tempo Real)
+                URL Webhook LivePix (Única para Mensagens PIX e Wheel of Fortune)
               </span>
               <span className="text-[11px] text-zinc-500">
-                (Para girar uma roleta específica, use a URL Webhook da aba Wheel of Fortune)
+                Cole uma única vez na aba Webhooks da LivePix — aciona tudo automaticamente
               </span>
             </div>
             <div className="flex items-center gap-2">

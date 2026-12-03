@@ -15,7 +15,6 @@ import {
   Zap,
   Volume2,
   EyeOff,
-  Copy,
   RefreshCw,
   Sparkles,
   Scale,
@@ -802,54 +801,6 @@ export default function WheelTab({
                   >
                     <ExternalLink className="w-4 h-4" />
                   </a>
-                </div>
-              </div>
-
-              {/* URL Webhook LivePix */}
-              <div className="rounded-xl bg-emerald-950/20 border border-emerald-800/50 p-3.5 space-y-2">
-                <div className="flex items-center justify-between gap-2">
-                  <span className="text-xs font-bold text-emerald-300 flex items-center gap-1.5">
-                    <Zap className="w-3.5 h-3.5" /> URL Webhook LivePix
-                  </span>
-                  <span className="text-[10px] text-zinc-400">
-                    Cole no painel de Webhooks da LivePix
-                  </span>
-                </div>
-                <div className="flex items-center gap-2">
-                  <input
-                    readOnly
-                    value={
-                      selectedWheel.webhook_token
-                        ? `${origin}/api/wheels/webhook/${selectedWheel.id}?token=${selectedWheel.webhook_token}`
-                        : ''
-                    }
-                    className="flex-1 px-2.5 py-1.5 text-[11px] font-mono rounded-lg bg-black/60 border border-zinc-800 text-zinc-300 truncate"
-                  />
-                  <button
-                    type="button"
-                    onClick={() =>
-                      handleCopy(
-                        `wh-${selectedWheel.id}`,
-                        `${origin}/api/wheels/webhook/${selectedWheel.id}?token=${selectedWheel.webhook_token}`,
-                        'URL Webhook LivePix copiada! Cole na aba Webhooks do painel LivePix.'
-                      )
-                    }
-                    className={`px-3 py-1.5 rounded-lg text-xs font-semibold border shrink-0 inline-flex items-center gap-1.5 ${
-                      copiedKey === `wh-${selectedWheel.id}`
-                        ? 'bg-emerald-950/80 border-emerald-500 text-emerald-300'
-                        : 'bg-emerald-950/50 border-emerald-600/60 text-emerald-200 hover:bg-emerald-900/60'
-                    }`}
-                  >
-                    {copiedKey === `wh-${selectedWheel.id}` ? (
-                      <>
-                        <Check className="w-3.5 h-3.5" /> Copiado!
-                      </>
-                    ) : (
-                      <>
-                        <Copy className="w-3.5 h-3.5" /> Copiar
-                      </>
-                    )}
-                  </button>
                 </div>
               </div>
             </div>

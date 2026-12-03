@@ -812,7 +812,7 @@ export default function AdminPage() {
               )}
               {currentAdmin.label ? (
                 <h1 className="font-serif text-2xl sm:text-3xl font-bold text-white tracking-tight">
-                  Bem-vindo,{' '}
+                  Bem-vindo(a),{' '}
                   <span className="text-gothic-gold">{currentAdmin.label}</span>
                 </h1>
               ) : (
