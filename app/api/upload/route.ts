@@ -21,6 +21,7 @@ const ALLOWED_FOLDERS = new Set([
   'polls',
   'giveaways',
   'wheels',
+  'overlays',
 ]);
 // Cada pasta de upload só pode ser usada por quem tem o módulo correspondente liberado
 const FOLDER_MODULE: Record<string, AdminModuleKey> = {
@@ -32,9 +33,12 @@ const FOLDER_MODULE: Record<string, AdminModuleKey> = {
   polls: 'polls',
   giveaways: 'giveaways',
   wheels: 'wheels',
+  overlays: 'overlays',
 };
 
-function detectImageFormat(buf: Buffer): 'webp' | 'png' | 'jpg' | 'gif' | null {
+function detectMediaFormat(
+  buf: Buffer
+): 'webp' | 'png' | 'jpg' | 'gif' | 'mp3' | 'wav' | 'ogg' | null {
   if (buf.length < 12) return null;
   if (buf[0] === 0xff && buf[1] === 0xd8 && buf[2] === 0xff) return 'jpg';
   if (
@@ -70,6 +74,30 @@ function detectImageFormat(buf: Buffer): 'webp' | 'png' | 'jpg' | 'gif' | null {
     buf[11] === 0x50
   ) {
     return 'webp';
+  }
+  // Áudio WAV (RIFF....WAVE)
+  if (
+    buf[0] === 0x52 &&
+    buf[1] === 0x49 &&
+    buf[2] === 0x46 &&
+    buf[3] === 0x46 &&
+    buf[8] === 0x57 &&
+    buf[9] === 0x41 &&
+    buf[10] === 0x56 &&
+    buf[11] === 0x45
+  ) {
+    return 'wav';
+  }
+  // Áudio OGG (OggS)
+  if (buf[0] === 0x4f && buf[1] === 0x67 && buf[2] === 0x67 && buf[3] === 0x53) {
+    return 'ogg';
+  }
+  // Áudio MP3 (ID3 tag ou frame sync 0xFF 0xFB/0xF3/0xF2)
+  if (
+    (buf[0] === 0x49 && buf[1] === 0x44 && buf[2] === 0x33) ||
+    (buf[0] === 0xff && (buf[1] & 0xe0) === 0xe0)
+  ) {
+    return 'mp3';
   }
   return null;
 }
@@ -126,10 +154,16 @@ export async function POST(request: Request) {
     const buffer = Buffer.from(arrayBuffer);
 
     // Validação real de magic bytes para impedir upload de scripts/HTML/SVG disfarçados
-    const ext = detectImageFormat(buffer);
-    if (!ext) {
+    const ext = detectMediaFormat(buffer);
+    const isAudio = ext === 'mp3' || ext === 'wav' || ext === 'ogg';
+    if (!ext || (isAudio && folder !== 'overlays')) {
       return NextResponse.json(
-        { error: 'Arquivo inválido. Apenas imagens reais (WebP, PNG, JPG, GIF) são aceitas.' },
+        {
+          error:
+            folder === 'overlays'
+              ? 'Arquivo inválido. Aceitamos imagens (WebP, PNG, JPG, GIF) ou áudios (MP3, WAV, OGG).'
+              : 'Arquivo inválido. Apenas imagens reais (WebP, PNG, JPG, GIF) são aceitas.',
+        },
         { status: 400 }
       );
     }
@@ -141,6 +175,12 @@ export async function POST(request: Request) {
         ? 'image/png'
         : ext === 'gif'
         ? 'image/gif'
+        : ext === 'mp3'
+        ? 'audio/mpeg'
+        : ext === 'wav'
+        ? 'audio/wav'
+        : ext === 'ogg'
+        ? 'audio/ogg'
         : 'image/jpeg';
 
     if (isSupabaseConfigured && supabaseAdmin) {

@@ -17,6 +17,7 @@ import {
   Gift,
   Disc3,
   Zap,
+  Layers,
 } from 'lucide-react';
 import {
   AdminModuleKey,
@@ -63,6 +64,7 @@ export default function DashboardTab({
   const canGiveaways = canAccess('giveaways');
   const canWheels = canAccess('wheels');
   const canPixMessages = canAccess('pix_messages');
+  const canOverlays = canAccess('overlays');
   const canGallery = canAccess('gallery');
 
   // Próximo evento (prioriza ao vivo, depois próximo futuro; fallback para o mais recente)
@@ -110,7 +112,8 @@ export default function DashboardTab({
     canPolls ||
     canGiveaways ||
     canWheels ||
-    canPixMessages;
+    canPixMessages ||
+    canOverlays;
 
   return (
     <div className="space-y-6">
@@ -473,6 +476,42 @@ export default function DashboardTab({
               </div>
             </div>
           )}
+
+          {/* 8. Galeria de Overlays OBS */}
+          {canOverlays && (
+            <div className="relative overflow-hidden rounded-2xl bg-zinc-950/85 border border-zinc-800/90 hover:border-lycoris-500/50 p-5 backdrop-blur-md flex flex-col justify-between gap-4 transition-all">
+              <div className="relative z-10 flex items-start justify-between gap-3">
+                <div className="space-y-1.5 min-w-0 flex-1">
+                  <span className="text-[11px] font-bold uppercase tracking-wider text-zinc-400">
+                    Galeria de Overlays OBS
+                  </span>
+                  <h3 className="font-serif text-lg font-bold text-white truncate">
+                    Metas, Timer, Alertas &amp; Widgets
+                  </h3>
+                  <p className="text-xs text-zinc-400">
+                    Personalize cores ao vivo, simule PIX e copie links para o OBS Studio.
+                  </p>
+                </div>
+                <div className="w-10 h-10 rounded-xl bg-lycoris-950/70 border border-lycoris-600/50 flex items-center justify-center text-gothic-gold shrink-0">
+                  <Layers className="w-5 h-5" />
+                </div>
+              </div>
+
+              <div className="relative z-10 pt-3 border-t border-zinc-800/70 flex items-center justify-between">
+                <span className="text-[11px] text-zinc-500">
+                  Funcionalidades &rsaquo; Galeria de Overlays
+                </span>
+                <button
+                  type="button"
+                  onClick={() => onNavigateTab('overlays')}
+                  className="inline-flex items-center gap-1.5 text-xs font-semibold text-gothic-gold hover:text-amber-300 transition-colors"
+                >
+                  <span>Abrir galeria</span>
+                  <ArrowRight className="w-3.5 h-3.5" />
+                </button>
+              </div>
+            </div>
+          )}
         </div>
       )}
 
@@ -532,6 +571,16 @@ export default function DashboardTab({
             >
               <Zap className="w-3.5 h-3.5 text-emerald-400" />
               Mensagens PIX
+            </button>
+          )}
+          {canOverlays && (
+            <button
+              type="button"
+              onClick={() => onNavigateTab('overlays')}
+              className="px-4 py-2.5 rounded-xl bg-lycoris-950/50 hover:bg-lycoris-900/60 border border-lycoris-500/50 text-lycoris-200 text-xs font-semibold inline-flex items-center gap-2 transition-all"
+            >
+              <Layers className="w-3.5 h-3.5 text-gothic-gold" />
+              Galeria de Overlays
             </button>
           )}
           {canGallery && (

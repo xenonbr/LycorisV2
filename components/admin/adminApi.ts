@@ -11,6 +11,7 @@ export type AdminTabKey =
   | 'giveaways'
   | 'wheels'
   | 'pix_messages'
+  | 'overlays'
   | 'supporters'
   | 'gallery'
   | 'comments'
@@ -37,6 +38,7 @@ export const ACCESS_MODULE_DEFS: {
   { key: 'giveaways', title: 'Sorteios', desc: 'Criar sorteios, gerenciar participantes e girar a roleta ao vivo no OBS.', category: 'Funcionalidades' },
   { key: 'wheels', title: 'Wheel of Fortune', desc: 'Roleta personalizada com probabilidades, fundos por fatia e integração LivePix.', category: 'Funcionalidades' },
   { key: 'pix_messages', title: 'Mensagens PIX', desc: 'Visualizar nickname, valor e mensagens recentes enviadas via LivePix.', category: 'Funcionalidades' },
+  { key: 'overlays', title: 'Galeria de Overlays', desc: 'Metas PIX, Timer Pixathon, Alertas + TTS, Widgets de Apoiadores e temas OBS.', category: 'Funcionalidades' },
   // Divisão 2: Galeria
   { key: 'gallery', title: 'Galeria de Fotos', desc: 'Publicar fotos, reordenar e ocultar imagens.', category: 'Galeria' },
   { key: 'submissions', title: 'Aprovar Fotos', desc: 'Aprovar ou recusar fotos enviadas pela comunidade.', category: 'Galeria' },

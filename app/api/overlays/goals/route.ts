@@ -1,0 +1,191 @@
+import { NextResponse } from 'next/server';
+import { supabaseAdmin, isSupabaseConfigured } from '@/lib/supabase';
+import { resolveAdminSession, forbiddenMaster } from '@/lib/auth';
+import { DEFAULT_OVERLAY_THEME, OverlayThemeConfig } from '@/lib/types';
+import { dispatchLivePixToOverlays } from '@/lib/livepixDispatch';
+
+export const dynamic = 'force-dynamic';
+
+function sanitizeTheme(raw: unknown): OverlayThemeConfig {
+  const obj = (raw && typeof raw === 'object' ? raw : {}) as Record<string, unknown>;
+  const hex = (v: unknown, fb: string) =>
+    typeof v === 'string' && /^#[0-9a-fA-F]{6}$/.test(v.trim()) ? v.trim().toUpperCase() : fb;
+  const op = Number(obj.card_opacity);
+  return {
+    primary_color: hex(obj.primary_color, DEFAULT_OVERLAY_THEME.primary_color),
+    secondary_color: hex(obj.secondary_color, DEFAULT_OVERLAY_THEME.secondary_color),
+    card_bg_color: hex(obj.card_bg_color, DEFAULT_OVERLAY_THEME.card_bg_color),
+    card_opacity: Number.isFinite(op) ? Math.min(100, Math.max(0, Math.round(op))) : 88,
+    text_primary: hex(obj.text_primary, DEFAULT_OVERLAY_THEME.text_primary),
+    text_secondary: hex(obj.text_secondary, DEFAULT_OVERLAY_THEME.text_secondary),
+  };
+}
+
+export async function GET(request: Request) {
+  if (!isSupabaseConfigured || !supabaseAdmin) {
+    return NextResponse.json({ error: 'Supabase não configurado.' }, { status: 503 });
+  }
+
+  const url = new URL(request.url);
+  const singleId = String(url.searchParams.get('id') || '').trim();
+  const isAdmin = url.searchParams.get('admin') === '1';
+
+  if (isAdmin) {
+    const session = await resolveAdminSession(request);
+    if (!session || (!session.isMaster && !session.modules.overlays)) {
+      return forbiddenMaster();
+    }
+    let q = supabaseAdmin.from('pix_goals').select('*').order('created_at', { ascending: false });
+    if (!session.isMaster) q = q.eq('owner_id', session.accountId);
+    const { data, error } = await q;
+    if (error) return NextResponse.json({ error: error.message }, { status: 500 });
+    return NextResponse.json({ goals: data || [] });
+  }
+
+  if (!singleId) return NextResponse.json({ error: 'ID obrigatório.' }, { status: 400 });
+  const { data: goal } = await supabaseAdmin
+    .from('pix_goals')
+    .select('*')
+    .eq('id', singleId)
+    .maybeSingle();
+
+  if (!goal) return NextResponse.json({ goal: null }, { status: 404 });
+  return NextResponse.json({ goal });
+}
+
+export async function POST(request: Request) {
+  const session = await resolveAdminSession(request);
+  if (!session || (!session.isMaster && !session.modules.overlays)) return forbiddenMaster();
+  if (!isSupabaseConfigured || !supabaseAdmin) {
+    return NextResponse.json({ error: 'Supabase não configurado.' }, { status: 503 });
+  }
+
+  try {
+    const body = await request.json();
+    const title = String(body.title || '').trim().slice(0, 120);
+    const target = Math.max(1, Number(body.target_amount || 100));
+    if (title.length < 2) {
+      return NextResponse.json({ error: 'Informe um título para a meta.' }, { status: 400 });
+    }
+
+    const { data, error } = await supabaseAdmin
+      .from('pix_goals')
+      .insert({
+        owner_id: session.accountId || 'master',
+        title,
+        target_amount: Math.round(target * 100) / 100,
+        current_amount: 0,
+        manual_offset: Math.round(Number(body.manual_offset || 0) * 100) / 100,
+        auto_sync_livepix: body.auto_sync_livepix !== false,
+        started_at: new Date().toISOString(),
+        status: 'active',
+        theme_config: sanitizeTheme(body.theme_config),
+      })
+      .select('*')
+      .single();
+
+    if (error) return NextResponse.json({ error: error.message }, { status: 500 });
+    return NextResponse.json({ goal: data }, { status: 201 });
+  } catch {
+    return NextResponse.json({ error: 'Erro ao criar meta.' }, { status: 500 });
+  }
+}
+
+export async function PATCH(request: Request) {
+  const session = await resolveAdminSession(request);
+  if (!session || (!session.isMaster && !session.modules.overlays)) return forbiddenMaster();
+  if (!isSupabaseConfigured || !supabaseAdmin) {
+    return NextResponse.json({ error: 'Supabase não configurado.' }, { status: 503 });
+  }
+
+  try {
+    const body = await request.json();
+    const id = String(body.id || '').trim();
+    if (!id) return NextResponse.json({ error: 'ID obrigatório.' }, { status: 400 });
+
+    const { data: existing } = await supabaseAdmin
+      .from('pix_goals')
+      .select('*')
+      .eq('id', id)
+      .maybeSingle();
+
+    if (!existing) return NextResponse.json({ error: 'Meta não encontrada.' }, { status: 404 });
+    if (!session.isMaster && existing.owner_id !== session.accountId) return forbiddenMaster();
+
+    if (body.action === 'simulate_pix') {
+      const amount = Math.max(1, Number(body.amount_brl || 15));
+      await dispatchLivePixToOverlays({
+        ownerId: existing.owner_id,
+        senderNick: String(body.sender_nick || 'Apoiador_Teste'),
+        amountBrl: amount,
+        targetGoalId: existing.id,
+        skipTimer: true,
+        skipAlert: true,
+        isTest: true,
+      });
+      const { data: refreshed } = await supabaseAdmin
+        .from('pix_goals')
+        .select('*')
+        .eq('id', id)
+        .single();
+      return NextResponse.json({ goal: refreshed });
+    }
+
+    const patch: Record<string, unknown> = {};
+    if (body.action === 'adjust') {
+      const delta = Number(body.delta || 0);
+      patch.manual_offset = Math.round((Number(existing.manual_offset || 0) + delta) * 100) / 100;
+    } else if (body.action === 'reset') {
+      patch.current_amount = 0;
+      patch.manual_offset = 0;
+      patch.started_at = new Date().toISOString();
+      patch.status = 'active';
+    } else {
+      if (typeof body.title === 'string' && body.title.trim().length >= 2) {
+        patch.title = body.title.trim().slice(0, 120);
+      }
+      if (body.target_amount !== undefined) {
+        const t = Number(body.target_amount);
+        if (Number.isFinite(t) && t >= 1) patch.target_amount = Math.round(t * 100) / 100;
+      }
+      if (typeof body.auto_sync_livepix === 'boolean') {
+        patch.auto_sync_livepix = body.auto_sync_livepix;
+      }
+      if (['active', 'paused', 'completed'].includes(body.status)) {
+        patch.status = body.status;
+      }
+      if (body.theme_config) {
+        patch.theme_config = sanitizeTheme(body.theme_config);
+      }
+    }
+
+    const { data: updated, error } = await supabaseAdmin
+      .from('pix_goals')
+      .update(patch)
+      .eq('id', id)
+      .select('*')
+      .single();
+
+    if (error) return NextResponse.json({ error: error.message }, { status: 500 });
+    return NextResponse.json({ goal: updated });
+  } catch {
+    return NextResponse.json({ error: 'Erro ao atualizar meta.' }, { status: 500 });
+  }
+}
+
+export async function DELETE(request: Request) {
+  const session = await resolveAdminSession(request);
+  if (!session || (!session.isMaster && !session.modules.overlays)) return forbiddenMaster();
+  if (!isSupabaseConfigured || !supabaseAdmin) {
+    return NextResponse.json({ error: 'Supabase não configurado.' }, { status: 503 });
+  }
+
+  const id = String(new URL(request.url).searchParams.get('id') || '').trim();
+  if (!id) return NextResponse.json({ error: 'ID obrigatório.' }, { status: 400 });
+
+  let q = supabaseAdmin.from('pix_goals').delete().eq('id', id);
+  if (!session.isMaster) q = q.eq('owner_id', session.accountId);
+  const { error } = await q;
+  if (error) return NextResponse.json({ error: error.message }, { status: 500 });
+  return NextResponse.json({ deletedId: id });
+}

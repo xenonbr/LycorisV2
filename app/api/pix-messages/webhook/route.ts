@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import { supabaseAdmin, isSupabaseConfigured } from '@/lib/supabase';
 import { safeEqual } from '@/lib/auth';
 import { fetchLivePixMessages, recordPixMessage } from '@/lib/livepix';
+import { dispatchLivePixToOverlays } from '@/lib/livepixDispatch';
 import { pickWeightedSliceIndex } from '@/lib/wheelMath';
 import { WheelSlice } from '@/lib/types';
 
@@ -105,6 +106,17 @@ export async function POST(request: Request) {
     flagged,
     createdAt,
   });
+
+  // Atualiza automaticamente Metas PIX, Timers Pixathon e Alertas + TTS da conta
+  if (amountBrl !== null && amountBrl > 0) {
+    await dispatchLivePixToOverlays({
+      ownerId,
+      senderNick,
+      amountBrl,
+      message: messageText,
+      isTest: false,
+    });
+  }
 
   // Dispara automaticamente todas as Wheel of Fortune ativas (livepix_enabled = true) desta conta
   const { data: activeWheels } = await supabaseAdmin

@@ -199,6 +199,7 @@ export type AdminModuleKey =
   | 'giveaways'
   | 'wheels'
   | 'pix_messages'
+  | 'overlays'
   | 'supporters'
   | 'stats'
   | 'homepage'
@@ -265,6 +266,104 @@ export interface PixIntegrationConfig {
   livepix_client_id: string;
   livepix_has_secret: boolean;
   inherited_from_wheel?: boolean;
+}
+
+export interface OverlayThemeConfig {
+  primary_color: string;
+  secondary_color: string;
+  card_bg_color: string;
+  card_opacity: number; // 0 a 100
+  text_primary: string;
+  text_secondary: string;
+}
+
+export const DEFAULT_OVERLAY_THEME: OverlayThemeConfig = {
+  primary_color: '#E11D48',
+  secondary_color: '#DAAF37',
+  card_bg_color: '#09090D',
+  card_opacity: 88,
+  text_primary: '#FFFFFF',
+  text_secondary: '#A1A1AA',
+};
+
+export interface PixGoal {
+  id: string;
+  owner_id: string;
+  title: string;
+  target_amount: number;
+  current_amount: number;
+  manual_offset: number;
+  auto_sync_livepix: boolean;
+  started_at: string;
+  status: 'active' | 'paused' | 'completed';
+  theme_config: OverlayThemeConfig;
+  created_at: string;
+}
+
+export interface PixathonTimer {
+  id: string;
+  owner_id: string;
+  title: string;
+  remaining_seconds: number;
+  status: 'idle' | 'running' | 'paused' | 'ended';
+  seconds_per_brl: number;
+  min_pix_amount: number;
+  max_cap_seconds?: number | null;
+  last_added_seconds?: number | null;
+  last_donor_name?: string | null;
+  last_event_id?: string | null;
+  last_updated_at: string;
+  theme_config: OverlayThemeConfig;
+  created_at: string;
+}
+
+export interface PixAlertRule {
+  id: string;
+  owner_id: string;
+  name: string;
+  min_amount: number;
+  max_amount?: number | null;
+  sound_url?: string | null;
+  media_url?: string | null;
+  duration_seconds: number;
+  enable_tts: boolean;
+  tts_min_amount: number;
+  tts_voice?: string | null;
+  tts_rate: number;
+  trigger_wheel_id?: string | null;
+  theme_config: OverlayThemeConfig;
+  is_active: boolean;
+  created_at: string;
+}
+
+export interface PixAlertEvent {
+  id: string;
+  owner_id: string;
+  rule_id?: string | null;
+  sender_nick: string;
+  amount_brl: number;
+  message: string;
+  sound_url?: string | null;
+  media_url?: string | null;
+  duration_seconds: number;
+  enable_tts: boolean;
+  tts_voice?: string | null;
+  tts_rate: number;
+  theme_config: OverlayThemeConfig;
+  is_test: boolean;
+  created_at: string;
+}
+
+export interface SupporterWidget {
+  id: string;
+  owner_id: string;
+  title: string;
+  mode: 'last_pix' | 'top_supporters' | 'ticker';
+  period: 'today' | '7d' | '30d' | 'all';
+  limit_items: number;
+  ticker_speed: number;
+  theme_config: OverlayThemeConfig;
+  created_at: string;
 }
 
 export type GiveawayStatus = 'draft' | 'open' | 'closed' | 'finished';

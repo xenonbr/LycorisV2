@@ -1,0 +1,1806 @@
+"use client";
+
+import React, { useCallback, useEffect, useState } from 'react';
+import {
+  Layers,
+  Target,
+  Clock,
+  BellRing,
+  Crown,
+  Disc3,
+  Gift,
+  BarChart3,
+  Plus,
+  Pencil,
+  Trash2,
+  Radio,
+  Check,
+  ExternalLink,
+  Zap,
+  Play,
+  Pause,
+  RotateCcw,
+  Upload,
+  Volume2,
+  Palette,
+  Sparkles,
+} from 'lucide-react';
+import {
+  DEFAULT_OVERLAY_THEME,
+  OverlayThemeConfig,
+  PixAlertRule,
+  PixGoal,
+  PixathonTimer,
+  SupporterWidget,
+} from '@/lib/types';
+import { AdminPollItem } from './PollsTab';
+import { AdminGiveawayItem } from './GiveawaysTab';
+import { AdminWheelItem } from './WheelTab';
+import { AdminTabKey, api, compressImageFile } from './adminApi';
+import OverlayThemeEditor, {
+  cardBgRgba,
+  hexToRgbString,
+  mergeOverlayTheme,
+} from './OverlayThemeEditor';
+
+type SubTab = 'gallery' | 'goals' | 'timers' | 'alerts' | 'supporters';
+
+interface OverlayGalleryTabProps {
+  ownerId: string;
+  polls: AdminPollItem[];
+  giveaways: AdminGiveawayItem[];
+  wheels: AdminWheelItem[];
+  onNavigateTab: (tab: AdminTabKey) => void;
+  showToast: (msg: string) => void;
+}
+
+export default function OverlayGalleryTab({
+  ownerId,
+  polls,
+  giveaways,
+  wheels,
+  onNavigateTab,
+  showToast,
+}: OverlayGalleryTabProps) {
+  const [subTab, setSubTab] = useState<SubTab>('gallery');
+  const [goals, setGoals] = useState<PixGoal[]>([]);
+  const [timers, setTimers] = useState<PixathonTimer[]>([]);
+  const [rules, setRules] = useState<PixAlertRule[]>([]);
+  const [widgets, setWidgets] = useState<SupporterWidget[]>([]);
+  const [alertOwnerId, setAlertOwnerId] = useState<string>(ownerId || 'master');
+  const [copiedKey, setCopiedKey] = useState<string | null>(null);
+  const [ptVoices, setPtVoices] = useState<string[]>([]);
+
+  // Form states — Metas PIX
+  const [editingGoalId, setEditingGoalId] = useState<string | null>(null);
+  const [goalTitle, setGoalTitle] = useState('');
+  const [goalTarget, setGoalTarget] = useState('200');
+  const [goalAutoSync, setGoalAutoSync] = useState(true);
+  const [goalTheme, setGoalTheme] = useState<OverlayThemeConfig>({ ...DEFAULT_OVERLAY_THEME });
+
+  // Form states — Timer Pixathon
+  const [editingTimerId, setEditingTimerId] = useState<string | null>(null);
+  const [timerTitle, setTimerTitle] = useState('');
+  const [timerInitMin, setTimerInitMin] = useState('60');
+  const [timerSecPerBrl, setTimerSecPerBrl] = useState('30');
+  const [timerMinPix, setTimerMinPix] = useState('1');
+  const [timerCapMin, setTimerCapMin] = useState('');
+  const [timerTheme, setTimerTheme] = useState<OverlayThemeConfig>({ ...DEFAULT_OVERLAY_THEME });
+
+  // Form states — Alertas + TTS
+  const [editingRuleId, setEditingRuleId] = useState<string | null>(null);
+  const [ruleName, setRuleName] = useState('');
+  const [ruleMin, setRuleMin] = useState('5');
+  const [ruleMax, setRuleMax] = useState('');
+  const [ruleSoundUrl, setRuleSoundUrl] = useState('');
+  const [ruleMediaUrl, setRuleMediaUrl] = useState('');
+  const [ruleDuration, setRuleDuration] = useState('6');
+  const [ruleTts, setRuleTts] = useState(true);
+  const [ruleTtsMin, setRuleTtsMin] = useState('5');
+  const [ruleTtsVoice, setRuleTtsVoice] = useState('');
+  const [ruleTtsRate, setRuleTtsRate] = useState('1');
+  const [ruleWheelId, setRuleWheelId] = useState('');
+  const [ruleTheme, setRuleTheme] = useState<OverlayThemeConfig>({ ...DEFAULT_OVERLAY_THEME });
+  const [uploadingAsset, setUploadingAsset] = useState<'sound' | 'media' | null>(null);
+
+  // Form states — Widgets de Apoiadores
+  const [editingWidgetId, setEditingWidgetId] = useState<string | null>(null);
+  const [widgetTitle, setWidgetTitle] = useState('');
+  const [widgetMode, setWidgetMode] = useState<'last_pix' | 'top_supporters' | 'ticker'>(
+    'top_supporters'
+  );
+  const [widgetPeriod, setWidgetPeriod] = useState<'today' | '7d' | '30d' | 'all'>('30d');
+  const [widgetLimit, setWidgetLimit] = useState('5');
+  const [widgetSpeed, setWidgetSpeed] = useState('30');
+  const [widgetTheme, setWidgetTheme] = useState<OverlayThemeConfig>({
+    ...DEFAULT_OVERLAY_THEME,
+  });
+
+  const loadAll = useCallback(async () => {
+    try {
+      const [rGoals, rTimers, rAlerts, rWidgets] = await Promise.all([
+        api('/api/overlays/goals?admin=1'),
+        api('/api/overlays/timers?admin=1'),
+        api('/api/overlays/alerts?admin=1'),
+        api('/api/overlays/supporters?admin=1'),
+      ]);
+      if (rGoals.ok) {
+        const d = await rGoals.json();
+        if (Array.isArray(d?.goals)) setGoals(d.goals);
+      }
+      if (rTimers.ok) {
+        const d = await rTimers.json();
+        if (Array.isArray(d?.timers)) setTimers(d.timers);
+      }
+      if (rAlerts.ok) {
+        const d = await rAlerts.json();
+        if (Array.isArray(d?.rules)) setRules(d.rules);
+        if (d?.ownerId) setAlertOwnerId(d.ownerId);
+      }
+      if (rWidgets.ok) {
+        const d = await rWidgets.json();
+        if (Array.isArray(d?.widgets)) setWidgets(d.widgets);
+      }
+    } catch {
+      // ignora falha temporária
+    }
+  }, []);
+
+  useEffect(() => {
+    loadAll();
+  }, [loadAll]);
+
+  // Lista vozes PT-BR disponíveis no navegador para o seletor de TTS
+  useEffect(() => {
+    if (typeof window === 'undefined' || !('speechSynthesis' in window)) return;
+    const syncVoices = () => {
+      const voices = window.speechSynthesis
+        .getVoices()
+        .filter((v) => v.lang.toLowerCase().startsWith('pt'))
+        .map((v) => v.name);
+      setPtVoices(Array.from(new Set(voices)));
+    };
+    syncVoices();
+    window.speechSynthesis.onvoiceschanged = syncVoices;
+    return () => {
+      window.speechSynthesis.onvoiceschanged = null;
+    };
+  }, []);
+
+  const origin = typeof window !== 'undefined' ? window.location.origin : '';
+
+  const copyLink = async (key: string, url: string, dimHint: string) => {
+    try {
+      await navigator.clipboard.writeText(url);
+    } catch {
+      const ta = document.createElement('textarea');
+      ta.value = url;
+      document.body.appendChild(ta);
+      ta.select();
+      document.execCommand('copy');
+      document.body.removeChild(ta);
+    }
+    setCopiedKey(key);
+    showToast(`Link OBS copiado! Resolução recomendada: ${dimHint}`);
+    setTimeout(() => setCopiedKey((c) => (c === key ? null : c)), 2500);
+  };
+
+  // --- Handlers: Metas PIX ---
+  const saveGoal = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const res = await api('/api/overlays/goals', {
+      method: editingGoalId ? 'PATCH' : 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        ...(editingGoalId ? { id: editingGoalId } : {}),
+        title: goalTitle.trim(),
+        target_amount: Number(goalTarget) || 100,
+        auto_sync_livepix: goalAutoSync,
+        theme_config: goalTheme,
+      }),
+    });
+    if (res.ok) {
+      showToast(editingGoalId ? 'Meta PIX atualizada ao vivo!' : 'Meta PIX criada!');
+      setEditingGoalId(null);
+      setGoalTitle('');
+      setGoalTarget('200');
+      setGoalTheme({ ...DEFAULT_OVERLAY_THEME });
+      await loadAll();
+    } else {
+      const d = await res.json().catch(() => ({}));
+      showToast(d?.error || 'Erro ao salvar meta.');
+    }
+  };
+
+  const goalAction = async (id: string, payload: Record<string, unknown>, msg: string) => {
+    const res = await api('/api/overlays/goals', {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ id, ...payload }),
+    });
+    if (res.ok) {
+      showToast(msg);
+      await loadAll();
+    }
+  };
+
+  const deleteGoal = async (id: string) => {
+    if (!confirm('Excluir esta Barra de Meta PIX?')) return;
+    const res = await api(`/api/overlays/goals?id=${encodeURIComponent(id)}`, { method: 'DELETE' });
+    if (res.ok) {
+      showToast('Meta excluída.');
+      await loadAll();
+    }
+  };
+
+  // --- Handlers: Timer Pixathon ---
+  const saveTimer = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const res = await api('/api/overlays/timers', {
+      method: editingTimerId ? 'PATCH' : 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        ...(editingTimerId ? { id: editingTimerId } : {}),
+        title: timerTitle.trim(),
+        initial_minutes: Number(timerInitMin) || 60,
+        seconds_per_brl: Number(timerSecPerBrl) || 30,
+        min_pix_amount: Number(timerMinPix) || 1,
+        max_cap_minutes: timerCapMin ? Number(timerCapMin) : null,
+        theme_config: timerTheme,
+      }),
+    });
+    if (res.ok) {
+      showToast(editingTimerId ? 'Timer atualizado ao vivo!' : 'Timer Pixathon criado!');
+      setEditingTimerId(null);
+      setTimerTitle('');
+      setTimerTheme({ ...DEFAULT_OVERLAY_THEME });
+      await loadAll();
+    } else {
+      const d = await res.json().catch(() => ({}));
+      showToast(d?.error || 'Erro ao salvar timer.');
+    }
+  };
+
+  const timerAction = async (id: string, payload: Record<string, unknown>, msg: string) => {
+    const res = await api('/api/overlays/timers', {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ id, ...payload }),
+    });
+    if (res.ok) {
+      showToast(msg);
+      await loadAll();
+    }
+  };
+
+  const deleteTimer = async (id: string) => {
+    if (!confirm('Excluir este Timer Pixathon?')) return;
+    const res = await api(`/api/overlays/timers?id=${encodeURIComponent(id)}`, {
+      method: 'DELETE',
+    });
+    if (res.ok) {
+      showToast('Timer excluído.');
+      await loadAll();
+    }
+  };
+
+  // --- Handlers: Alertas + TTS ---
+  const uploadAlertAsset = async (file: File, kind: 'sound' | 'media') => {
+    setUploadingAsset(kind);
+    try {
+      let toUpload = file;
+      // Comprime imagens estáticas para WebP; mantém GIF animado e áudio intactos
+      if (kind === 'media' && file.type.startsWith('image/') && file.type !== 'image/gif') {
+        toUpload = await compressImageFile(file, 800, 0.82);
+      }
+      const fd = new FormData();
+      fd.append('file', toUpload);
+      fd.append('folder', 'overlays');
+      const res = await api('/api/upload', { method: 'POST', body: fd });
+      const data = await res.json().catch(() => ({}));
+      if (res.ok && data?.url) {
+        if (kind === 'sound') setRuleSoundUrl(data.url);
+        else setRuleMediaUrl(data.url);
+        showToast(kind === 'sound' ? 'Áudio enviado!' : 'Mídia/GIF enviado!');
+      } else {
+        showToast(data?.error || 'Falha no upload.');
+      }
+    } catch {
+      showToast('Erro ao enviar arquivo.');
+    } finally {
+      setUploadingAsset(null);
+    }
+  };
+
+  const saveRule = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const res = await api('/api/overlays/alerts', {
+      method: editingRuleId ? 'PATCH' : 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        ...(editingRuleId ? { id: editingRuleId } : {}),
+        name: ruleName.trim(),
+        min_amount: Number(ruleMin) || 1,
+        max_amount: ruleMax ? Number(ruleMax) : null,
+        sound_url: ruleSoundUrl.trim() || null,
+        media_url: ruleMediaUrl.trim() || null,
+        duration_seconds: Number(ruleDuration) || 6,
+        enable_tts: ruleTts,
+        tts_min_amount: Number(ruleTtsMin) || 5,
+        tts_voice: ruleTtsVoice || null,
+        tts_rate: Number(ruleTtsRate) || 1,
+        trigger_wheel_id: ruleWheelId || null,
+        theme_config: ruleTheme,
+      }),
+    });
+    if (res.ok) {
+      showToast(editingRuleId ? 'Regra de alerta atualizada!' : 'Regra de alerta criada!');
+      setEditingRuleId(null);
+      setRuleName('');
+      setRuleSoundUrl('');
+      setRuleMediaUrl('');
+      setRuleWheelId('');
+      setRuleTheme({ ...DEFAULT_OVERLAY_THEME });
+      await loadAll();
+    } else {
+      const d = await res.json().catch(() => ({}));
+      showToast(d?.error || 'Erro ao salvar regra.');
+    }
+  };
+
+  const testAlert = async (ruleId?: string, amountBrl = 15) => {
+    const res = await api('/api/overlays/alerts', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        action: 'test',
+        rule_id: ruleId || undefined,
+        amount_brl: amountBrl,
+        sender_nick: 'Apoiador_Teste',
+        message: 'Salve na live! Alerta PIX + TTS funcionando ao vivo!',
+      }),
+    });
+    if (res.ok) {
+      showToast('Alerta de teste disparado no overlay OBS!');
+    }
+  };
+
+  const deleteRule = async (id: string) => {
+    if (!confirm('Excluir esta regra de alerta?')) return;
+    const res = await api(`/api/overlays/alerts?id=${encodeURIComponent(id)}`, {
+      method: 'DELETE',
+    });
+    if (res.ok) {
+      showToast('Regra removida.');
+      await loadAll();
+    }
+  };
+
+  // --- Handlers: Widgets de Apoiadores ---
+  const saveWidget = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const res = await api('/api/overlays/supporters', {
+      method: editingWidgetId ? 'PATCH' : 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        ...(editingWidgetId ? { id: editingWidgetId } : {}),
+        title: widgetTitle.trim(),
+        mode: widgetMode,
+        period: widgetPeriod,
+        limit_items: Number(widgetLimit) || 5,
+        ticker_speed: Number(widgetSpeed) || 30,
+        theme_config: widgetTheme,
+      }),
+    });
+    if (res.ok) {
+      showToast(editingWidgetId ? 'Widget atualizado ao vivo!' : 'Widget criado!');
+      setEditingWidgetId(null);
+      setWidgetTitle('');
+      setWidgetTheme({ ...DEFAULT_OVERLAY_THEME });
+      await loadAll();
+    } else {
+      const d = await res.json().catch(() => ({}));
+      showToast(d?.error || 'Erro ao salvar widget.');
+    }
+  };
+
+  const deleteWidget = async (id: string) => {
+    if (!confirm('Excluir este widget de apoiadores?')) return;
+    const res = await api(`/api/overlays/supporters?id=${encodeURIComponent(id)}`, {
+      method: 'DELETE',
+    });
+    if (res.ok) {
+      showToast('Widget removido.');
+      await loadAll();
+    }
+  };
+
+  const formatTimerPreview = (sec: number) => {
+    const s = Math.max(0, Math.floor(sec));
+    const h = Math.floor(s / 3600);
+    const m = Math.floor((s % 3600) / 60);
+    const r = s % 60;
+    return [h, m, r].map((n) => String(n).padStart(2, '0')).join(':');
+  };
+
+  const navButtons: { id: SubTab; label: string; icon: React.ElementType; count?: number }[] = [
+    { id: 'gallery', label: 'Galeria Geral', icon: Layers },
+    { id: 'goals', label: 'Metas PIX', icon: Target, count: goals.length },
+    { id: 'timers', label: 'Timer Pixathon', icon: Clock, count: timers.length },
+    { id: 'alerts', label: 'Alertas + TTS', icon: BellRing, count: rules.length },
+    { id: 'supporters', label: 'Apoiadores / Letreiro', icon: Crown, count: widgets.length },
+  ];
+
+  return (
+    <div className="space-y-6">
+      {/* Barra de Sub-abas */}
+      <div className="flex flex-wrap gap-2">
+        {navButtons.map((b) => {
+          const Icon = b.icon;
+          const active = subTab === b.id;
+          return (
+            <button
+              key={b.id}
+              type="button"
+              onClick={() => setSubTab(b.id)}
+              className={`px-3.5 py-2 rounded-xl text-xs font-bold border inline-flex items-center gap-2 transition-all ${
+                active
+                  ? 'bg-lycoris-600/25 border-lycoris-500 text-white shadow-lycoris-glow'
+                  : 'bg-zinc-950/90 border-zinc-800 text-zinc-400 hover:text-white hover:border-zinc-700'
+              }`}
+            >
+              <Icon className={`w-3.5 h-3.5 ${active ? 'text-gothic-gold' : 'text-zinc-500'}`} />
+              <span>{b.label}</span>
+              {b.count !== undefined && (
+                <span className="px-1.5 py-0.5 rounded bg-zinc-900 text-[10px] text-zinc-300">
+                  {b.count}
+                </span>
+              )}
+            </button>
+          );
+        })}
+      </div>
+
+      {/* ================= SUB-ABA 0: GALERIA CENTRAL DE OVERLAYS ================= */}
+      {subTab === 'gallery' && (
+        <div className="space-y-5">
+          <div className="rounded-2xl bg-zinc-950/90 border border-zinc-800 p-5 flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <h2 className="font-serif text-lg font-bold text-white flex items-center gap-2">
+                <Sparkles className="w-5 h-5 text-gothic-gold" />
+                Central de Overlays OBS Studio
+              </h2>
+              <p className="text-xs text-zinc-400 mt-0.5">
+                Todos os seus overlays ao vivo em um só lugar — com preview de cores, dimensão
+                recomendada, teste de PIX instantâneo e cópia rápida para Browser Source.
+              </p>
+            </div>
+            <div className="flex flex-wrap gap-2">
+              <button
+                type="button"
+                onClick={() => setSubTab('goals')}
+                className="px-3 py-1.5 rounded-lg bg-lycoris-950/60 border border-lycoris-600/60 text-lycoris-200 text-xs font-semibold"
+              >
+                + Nova Meta
+              </button>
+              <button
+                type="button"
+                onClick={() => setSubTab('timers')}
+                className="px-3 py-1.5 rounded-lg bg-amber-950/50 border border-gothic-gold/50 text-gothic-gold text-xs font-semibold"
+              >
+                + Novo Timer
+              </button>
+              <button
+                type="button"
+                onClick={() => setSubTab('supporters')}
+                className="px-3 py-1.5 rounded-lg bg-zinc-900 border border-zinc-700 text-zinc-200 text-xs font-semibold"
+              >
+                + Novo Widget
+              </button>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
+            {/* Card Unificado: Alertas + TTS */}
+            <div className="rounded-2xl bg-zinc-950/90 border border-zinc-800 p-4 flex flex-col justify-between gap-4">
+              <div className="space-y-3">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="inline-flex items-center gap-1.5 text-xs font-bold text-gothic-gold">
+                    <BellRing className="w-4 h-4" /> Alertas PIX + TTS
+                  </span>
+                  <span className="text-[10px] font-mono text-zinc-400 bg-zinc-900 px-2 py-0.5 rounded">
+                    600×420
+                  </span>
+                </div>
+                <div className="rounded-xl bg-[#09090d] border border-lycoris-500/50 p-3 text-center space-y-1">
+                  <span className="text-[10px] uppercase tracking-wider text-lycoris-400 font-bold">
+                    {rules.length} {rules.length === 1 ? 'regra ativa' : 'regras configuradas'}
+                  </span>
+                  <p className="font-serif text-sm font-bold text-white">Apoiador • R$ 15,00</p>
+                  <p className="text-[11px] text-zinc-400">Som + GIF + Voz PT-BR com filtro</p>
+                </div>
+              </div>
+              <div className="flex flex-wrap gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => setSubTab('alerts')}
+                  className="px-2.5 py-1.5 rounded-lg bg-zinc-900 hover:bg-zinc-800 border border-zinc-700 text-zinc-200 text-[11px] font-semibold inline-flex items-center gap-1"
+                >
+                  <Palette className="w-3 h-3 text-gothic-gold" /> Configurar
+                </button>
+                <button
+                  type="button"
+                  onClick={() => testAlert(undefined, 15)}
+                  className="px-2.5 py-1.5 rounded-lg bg-emerald-950/60 hover:bg-emerald-900/70 border border-emerald-500/50 text-emerald-200 text-[11px] font-semibold inline-flex items-center gap-1"
+                >
+                  <Zap className="w-3 h-3" /> Simular PIX
+                </button>
+                <button
+                  type="button"
+                  onClick={() =>
+                    copyLink(
+                      'alerts-main',
+                      `${origin}/overlay/alertas/${encodeURIComponent(alertOwnerId)}`,
+                      '600×420'
+                    )
+                  }
+                  className="ml-auto px-2.5 py-1.5 rounded-lg bg-amber-950/50 border border-gothic-gold/50 text-gothic-gold text-[11px] font-semibold inline-flex items-center gap-1"
+                >
+                  {copiedKey === 'alerts-main' ? (
+                    <Check className="w-3 h-3" />
+                  ) : (
+                    <Radio className="w-3 h-3" />
+                  )}
+                  Copiar OBS
+                </button>
+              </div>
+            </div>
+
+            {/* Cards: Barras de Meta PIX */}
+            {goals.map((g) => {
+              const t = mergeOverlayTheme(g.theme_config);
+              const cur = Number(g.current_amount || 0) + Number(g.manual_offset || 0);
+              const pct = Math.min(100, Math.round((cur / Math.max(1, Number(g.target_amount))) * 100));
+              return (
+                <div
+                  key={g.id}
+                  className="rounded-2xl bg-zinc-950/90 border border-zinc-800 p-4 flex flex-col justify-between gap-4"
+                >
+                  <div className="space-y-3">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="inline-flex items-center gap-1.5 text-xs font-bold text-lycoris-400 truncate">
+                        <Target className="w-4 h-4 shrink-0" /> Meta: {g.title}
+                      </span>
+                      <span className="text-[10px] font-mono text-zinc-400 bg-zinc-900 px-2 py-0.5 rounded shrink-0">
+                        600×160
+                      </span>
+                    </div>
+                    <div
+                      style={{
+                        backgroundColor: cardBgRgba(t),
+                        borderColor: `rgba(${hexToRgbString(t.primary_color)}, 0.65)`,
+                      }}
+                      className="rounded-xl border p-3 space-y-2"
+                    >
+                      <div className="flex justify-between text-[11px] font-bold">
+                        <span style={{ color: t.text_primary }} className="truncate">
+                          {g.title}
+                        </span>
+                        <span style={{ color: t.secondary_color }} className="font-mono shrink-0">
+                          {pct}%
+                        </span>
+                      </div>
+                      <div className="h-3 rounded-full bg-black/50 overflow-hidden">
+                        <div
+                          style={{
+                            width: `${pct}%`,
+                            background: `linear-gradient(90deg, ${t.primary_color}, ${t.secondary_color})`,
+                          }}
+                          className="h-full rounded-full"
+                        />
+                      </div>
+                    </div>
+                  </div>
+                  <div className="flex flex-wrap gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setEditingGoalId(g.id);
+                        setGoalTitle(g.title);
+                        setGoalTarget(String(g.target_amount));
+                        setGoalAutoSync(g.auto_sync_livepix);
+                        setGoalTheme(mergeOverlayTheme(g.theme_config));
+                        setSubTab('goals');
+                      }}
+                      className="px-2.5 py-1.5 rounded-lg bg-zinc-900 hover:bg-zinc-800 border border-zinc-700 text-zinc-200 text-[11px] font-semibold inline-flex items-center gap-1"
+                    >
+                      <Palette className="w-3 h-3 text-gothic-gold" /> Cores
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        goalAction(g.id, { action: 'simulate_pix', amount_brl: 15 }, 'PIX de R$ 15 simulado na meta!')
+                      }
+                      className="px-2.5 py-1.5 rounded-lg bg-emerald-950/60 hover:bg-emerald-900/70 border border-emerald-500/50 text-emerald-200 text-[11px] font-semibold inline-flex items-center gap-1"
+                    >
+                      <Zap className="w-3 h-3" /> Simular
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => copyLink(`goal-${g.id}`, `${origin}/overlay/meta/${g.id}`, '600×160')}
+                      className="ml-auto px-2.5 py-1.5 rounded-lg bg-amber-950/50 border border-gothic-gold/50 text-gothic-gold text-[11px] font-semibold inline-flex items-center gap-1"
+                    >
+                      {copiedKey === `goal-${g.id}` ? <Check className="w-3 h-3" /> : <Radio className="w-3 h-3" />}
+                      Copiar OBS
+                    </button>
+                  </div>
+                </div>
+              );
+            })}
+
+            {/* Cards: Timers Pixathon */}
+            {timers.map((tm) => {
+              const t = mergeOverlayTheme(tm.theme_config);
+              return (
+                <div
+                  key={tm.id}
+                  className="rounded-2xl bg-zinc-950/90 border border-zinc-800 p-4 flex flex-col justify-between gap-4"
+                >
+                  <div className="space-y-3">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="inline-flex items-center gap-1.5 text-xs font-bold text-gothic-gold truncate">
+                        <Clock className="w-4 h-4 shrink-0" /> {tm.title}
+                      </span>
+                      <span className="text-[10px] font-mono text-zinc-400 bg-zinc-900 px-2 py-0.5 rounded shrink-0">
+                        480×220
+                      </span>
+                    </div>
+                    <div
+                      style={{
+                        backgroundColor: cardBgRgba(t),
+                        borderColor: `rgba(${hexToRgbString(t.primary_color)}, 0.65)`,
+                      }}
+                      className="rounded-xl border p-3 text-center"
+                    >
+                      <span style={{ color: t.text_primary }} className="font-mono text-2xl font-black">
+                        {formatTimerPreview(tm.remaining_seconds)}
+                      </span>
+                      <p style={{ color: t.secondary_color }} className="text-[10px] font-bold mt-0.5">
+                        Status: {tm.status.toUpperCase()} • R$1 = +{tm.seconds_per_brl}s
+                      </p>
+                    </div>
+                  </div>
+                  <div className="flex flex-wrap gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setEditingTimerId(tm.id);
+                        setTimerTitle(tm.title);
+                        setTimerSecPerBrl(String(tm.seconds_per_brl));
+                        setTimerMinPix(String(tm.min_pix_amount));
+                        setTimerCapMin(tm.max_cap_seconds ? String(Math.round(tm.max_cap_seconds / 60)) : '');
+                        setTimerTheme(mergeOverlayTheme(tm.theme_config));
+                        setSubTab('timers');
+                      }}
+                      className="px-2.5 py-1.5 rounded-lg bg-zinc-900 hover:bg-zinc-800 border border-zinc-700 text-zinc-200 text-[11px] font-semibold inline-flex items-center gap-1"
+                    >
+                      <Palette className="w-3 h-3 text-gothic-gold" /> Cores
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        timerAction(tm.id, { action: 'simulate_pix', amount_brl: 10 }, 'PIX de R$ 10 simulado no timer!')
+                      }
+                      className="px-2.5 py-1.5 rounded-lg bg-emerald-950/60 hover:bg-emerald-900/70 border border-emerald-500/50 text-emerald-200 text-[11px] font-semibold inline-flex items-center gap-1"
+                    >
+                      <Zap className="w-3 h-3" /> Simular
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => copyLink(`timer-${tm.id}`, `${origin}/overlay/timer/${tm.id}`, '480×220')}
+                      className="ml-auto px-2.5 py-1.5 rounded-lg bg-amber-950/50 border border-gothic-gold/50 text-gothic-gold text-[11px] font-semibold inline-flex items-center gap-1"
+                    >
+                      {copiedKey === `timer-${tm.id}` ? <Check className="w-3 h-3" /> : <Radio className="w-3 h-3" />}
+                      Copiar OBS
+                    </button>
+                  </div>
+                </div>
+              );
+            })}
+
+            {/* Cards: Widgets de Apoiadores */}
+            {widgets.map((w) => {
+              const t = mergeOverlayTheme(w.theme_config);
+              const dim = w.mode === 'ticker' ? '1200×80' : w.mode === 'last_pix' ? '480×180' : '460×340';
+              return (
+                <div
+                  key={w.id}
+                  className="rounded-2xl bg-zinc-950/90 border border-zinc-800 p-4 flex flex-col justify-between gap-4"
+                >
+                  <div className="space-y-3">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="inline-flex items-center gap-1.5 text-xs font-bold text-gothic-gold truncate">
+                        <Crown className="w-4 h-4 shrink-0" /> {w.title}
+                      </span>
+                      <span className="text-[10px] font-mono text-zinc-400 bg-zinc-900 px-2 py-0.5 rounded shrink-0">
+                        {dim}
+                      </span>
+                    </div>
+                    <div
+                      style={{
+                        backgroundColor: cardBgRgba(t),
+                        borderColor: `rgba(${hexToRgbString(t.primary_color)}, 0.65)`,
+                      }}
+                      className="rounded-xl border p-3 text-center"
+                    >
+                      <p style={{ color: t.text_primary }} className="font-serif text-sm font-bold">
+                        {w.mode === 'last_pix'
+                          ? 'Último Apoiador'
+                          : w.mode === 'ticker'
+                          ? 'Letreiro Contínuo'
+                          : `Top ${w.limit_items} Apoiadores`}
+                      </p>
+                      <p style={{ color: t.secondary_color }} className="text-[10px] mt-0.5">
+                        Período: {w.period}
+                      </p>
+                    </div>
+                  </div>
+                  <div className="flex flex-wrap gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setEditingWidgetId(w.id);
+                        setWidgetTitle(w.title);
+                        setWidgetMode(w.mode);
+                        setWidgetPeriod(w.period);
+                        setWidgetLimit(String(w.limit_items));
+                        setWidgetSpeed(String(w.ticker_speed));
+                        setWidgetTheme(mergeOverlayTheme(w.theme_config));
+                        setSubTab('supporters');
+                      }}
+                      className="px-2.5 py-1.5 rounded-lg bg-zinc-900 hover:bg-zinc-800 border border-zinc-700 text-zinc-200 text-[11px] font-semibold inline-flex items-center gap-1"
+                    >
+                      <Palette className="w-3 h-3 text-gothic-gold" /> Cores
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => copyLink(`wid-${w.id}`, `${origin}/overlay/apoiadores/${w.id}`, dim)}
+                      className="ml-auto px-2.5 py-1.5 rounded-lg bg-amber-950/50 border border-gothic-gold/50 text-gothic-gold text-[11px] font-semibold inline-flex items-center gap-1"
+                    >
+                      {copiedKey === `wid-${w.id}` ? <Check className="w-3 h-3" /> : <Radio className="w-3 h-3" />}
+                      Copiar OBS
+                    </button>
+                  </div>
+                </div>
+              );
+            })}
+
+            {/* Cards dos Overlays Existentes (Wheel of Fortune, Sorteios, Enquetes) */}
+            {wheels.map((wh) => (
+              <div
+                key={wh.id}
+                className="rounded-2xl bg-zinc-950/90 border border-zinc-800 p-4 flex flex-col justify-between gap-4"
+              >
+                <div className="space-y-2">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="inline-flex items-center gap-1.5 text-xs font-bold text-gothic-gold truncate">
+                      <Disc3 className="w-4 h-4 shrink-0" /> Wheel: {wh.title}
+                    </span>
+                    <span className="text-[10px] font-mono text-zinc-400 bg-zinc-900 px-2 py-0.5 rounded shrink-0">
+                      700×700
+                    </span>
+                  </div>
+                  <p className="text-xs text-zinc-400">{wh.slices.length} campos personalizados</p>
+                </div>
+                <div className="flex flex-wrap gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => onNavigateTab('wheels')}
+                    className="px-2.5 py-1.5 rounded-lg bg-zinc-900 hover:bg-zinc-800 border border-zinc-700 text-zinc-200 text-[11px] font-semibold"
+                  >
+                    Configurar
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => copyLink(`wh-${wh.id}`, `${origin}/overlay/roleta/${wh.id}?sound=1`, '700×700')}
+                    className="ml-auto px-2.5 py-1.5 rounded-lg bg-amber-950/50 border border-gothic-gold/50 text-gothic-gold text-[11px] font-semibold inline-flex items-center gap-1"
+                  >
+                    {copiedKey === `wh-${wh.id}` ? <Check className="w-3 h-3" /> : <Radio className="w-3 h-3" />}
+                    Copiar OBS
+                  </button>
+                </div>
+              </div>
+            ))}
+
+            {giveaways.map((gv) => (
+              <div
+                key={gv.id}
+                className="rounded-2xl bg-zinc-950/90 border border-zinc-800 p-4 flex flex-col justify-between gap-4"
+              >
+                <div className="space-y-2">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="inline-flex items-center gap-1.5 text-xs font-bold text-lycoris-400 truncate">
+                      <Gift className="w-4 h-4 shrink-0" /> Sorteio: {gv.title}
+                    </span>
+                    <span className="text-[10px] font-mono text-zinc-400 bg-zinc-900 px-2 py-0.5 rounded shrink-0">
+                      700×700
+                    </span>
+                  </div>
+                  <p className="text-xs text-zinc-400">{gv.eligible_count ?? 0} elegíveis</p>
+                </div>
+                <div className="flex flex-wrap gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => onNavigateTab('giveaways')}
+                    className="px-2.5 py-1.5 rounded-lg bg-zinc-900 hover:bg-zinc-800 border border-zinc-700 text-zinc-200 text-[11px] font-semibold"
+                  >
+                    Configurar
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => copyLink(`gv-${gv.id}`, `${origin}/overlay/sorteio/${gv.id}`, '700×700')}
+                    className="ml-auto px-2.5 py-1.5 rounded-lg bg-amber-950/50 border border-gothic-gold/50 text-gothic-gold text-[11px] font-semibold inline-flex items-center gap-1"
+                  >
+                    {copiedKey === `gv-${gv.id}` ? <Check className="w-3 h-3" /> : <Radio className="w-3 h-3" />}
+                    Copiar OBS
+                  </button>
+                </div>
+              </div>
+            ))}
+
+            {polls
+              .filter((p) => p.status !== 'draft')
+              .map((pl) => (
+                <div
+                  key={pl.id}
+                  className="rounded-2xl bg-zinc-950/90 border border-zinc-800 p-4 flex flex-col justify-between gap-4"
+                >
+                  <div className="space-y-2">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="inline-flex items-center gap-1.5 text-xs font-bold text-emerald-400 truncate">
+                        <BarChart3 className="w-4 h-4 shrink-0" /> Enquete: {pl.title}
+                      </span>
+                      <span className="text-[10px] font-mono text-zinc-400 bg-zinc-900 px-2 py-0.5 rounded shrink-0">
+                        480×600
+                      </span>
+                    </div>
+                    <p className="text-xs text-zinc-400">{pl.totalVotes ?? 0} votos registrados</p>
+                  </div>
+                  <div className="flex flex-wrap gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => onNavigateTab('polls')}
+                      className="px-2.5 py-1.5 rounded-lg bg-zinc-900 hover:bg-zinc-800 border border-zinc-700 text-zinc-200 text-[11px] font-semibold"
+                    >
+                      Configurar
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => copyLink(`pl-${pl.id}`, `${origin}/overlay/enquete/${pl.id}?qr=1`, '480×600')}
+                      className="ml-auto px-2.5 py-1.5 rounded-lg bg-amber-950/50 border border-gothic-gold/50 text-gothic-gold text-[11px] font-semibold inline-flex items-center gap-1"
+                    >
+                      {copiedKey === `pl-${pl.id}` ? <Check className="w-3 h-3" /> : <Radio className="w-3 h-3" />}
+                      Copiar OBS
+                    </button>
+                  </div>
+                </div>
+              ))}
+          </div>
+        </div>
+      )}
+
+      {/* ================= SUB-ABA 1: BARRAS DE META PIX ================= */}
+      {subTab === 'goals' && (
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
+          <form
+            onSubmit={saveGoal}
+            className="lg:col-span-6 rounded-2xl bg-zinc-950/90 border border-zinc-800 p-5 space-y-4 h-fit"
+          >
+            <div className="flex items-center justify-between">
+              <h3 className="font-serif text-base font-bold text-white flex items-center gap-2">
+                <Target className="w-4 h-4 text-lycoris-400" />
+                {editingGoalId ? 'Editando Barra de Meta PIX' : 'Nova Barra de Meta PIX'}
+              </h3>
+              {editingGoalId && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setEditingGoalId(null);
+                    setGoalTitle('');
+                  }}
+                  className="text-xs text-zinc-400 hover:text-white"
+                >
+                  Cancelar
+                </button>
+              )}
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+              <div className="sm:col-span-2">
+                <label className="block text-xs text-zinc-400 mb-1">Título da Meta *</label>
+                <input
+                  required
+                  placeholder="Ex: Novo Microfone para a Live"
+                  value={goalTitle}
+                  onChange={(e) => setGoalTitle(e.target.value)}
+                  className="w-full px-3 py-2 text-xs rounded-xl bg-zinc-900 border border-zinc-800 text-white"
+                />
+              </div>
+              <div>
+                <label className="block text-xs text-zinc-400 mb-1">Meta (R$) *</label>
+                <input
+                  required
+                  type="number"
+                  min="1"
+                  step="0.50"
+                  value={goalTarget}
+                  onChange={(e) => setGoalTarget(e.target.value)}
+                  className="w-full px-3 py-2 text-xs rounded-xl bg-zinc-900 border border-zinc-800 text-white"
+                />
+              </div>
+            </div>
+
+            <label className="flex items-center gap-2 text-xs text-zinc-300 cursor-pointer">
+              <input
+                type="checkbox"
+                checked={goalAutoSync}
+                onChange={(e) => setGoalAutoSync(e.target.checked)}
+                className="rounded border-zinc-700 bg-zinc-900 text-emerald-500"
+              />
+              <span>Somar automaticamente novos PIX recebidos via LivePix</span>
+            </label>
+
+            <OverlayThemeEditor value={goalTheme} onChange={setGoalTheme} />
+
+            {/* Prévia ao vivo */}
+            <div
+              style={{
+                backgroundColor: cardBgRgba(goalTheme),
+                borderColor: `rgba(${hexToRgbString(goalTheme.primary_color)}, 0.7)`,
+              }}
+              className="rounded-2xl border p-4 space-y-2"
+            >
+              <div className="flex justify-between text-xs font-bold">
+                <span style={{ color: goalTheme.text_primary }}>
+                  {goalTitle || 'Prévia da Barra de Meta'}
+                </span>
+                <span style={{ color: goalTheme.secondary_color }} className="font-mono">
+                  R$ 65,00 / R$ {Number(goalTarget || 100).toFixed(2).replace('.', ',')}
+                </span>
+              </div>
+              <div className="h-5 rounded-full bg-black/50 overflow-hidden">
+                <div
+                  style={{
+                    width: '65%',
+                    background: `linear-gradient(90deg, ${goalTheme.primary_color}, ${goalTheme.secondary_color})`,
+                  }}
+                  className="h-full rounded-full"
+                />
+              </div>
+            </div>
+
+            <button
+              type="submit"
+              className="w-full py-2.5 rounded-xl bg-lycoris-600 hover:bg-lycoris-500 text-white text-xs font-bold shadow-lycoris-glow"
+            >
+              {editingGoalId ? 'Salvar Alterações (Atualiza OBS ao Vivo)' : 'Criar Barra de Meta'}
+            </button>
+          </form>
+
+          <div className="lg:col-span-6 space-y-3">
+            {goals.length === 0 ? (
+              <div className="rounded-2xl bg-zinc-950/80 border border-zinc-800 p-8 text-center text-xs text-zinc-500">
+                Nenhuma Barra de Meta PIX criada ainda.
+              </div>
+            ) : (
+              goals.map((g) => {
+                const cur = Math.max(
+                  0,
+                  Number(g.current_amount || 0) + Number(g.manual_offset || 0)
+                );
+                const pct = Math.min(100, Math.round((cur / Math.max(1, Number(g.target_amount))) * 100));
+                return (
+                  <div
+                    key={g.id}
+                    className="rounded-2xl bg-zinc-950/90 border border-zinc-800 p-4 space-y-3"
+                  >
+                    <div className="flex items-start justify-between gap-2">
+                      <div>
+                        <h4 className="font-serif text-base font-bold text-white">{g.title}</h4>
+                        <p className="text-xs text-zinc-400 font-mono">
+                          R$ {cur.toFixed(2).replace('.', ',')} / R${' '}
+                          {Number(g.target_amount).toFixed(2).replace('.', ',')} ({pct}%)
+                        </p>
+                      </div>
+                      <div className="flex items-center gap-1">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setEditingGoalId(g.id);
+                            setGoalTitle(g.title);
+                            setGoalTarget(String(g.target_amount));
+                            setGoalAutoSync(g.auto_sync_livepix);
+                            setGoalTheme(mergeOverlayTheme(g.theme_config));
+                          }}
+                          className="p-1.5 rounded-lg bg-zinc-900 border border-zinc-800 text-zinc-400 hover:text-gothic-gold"
+                        >
+                          <Pencil className="w-3.5 h-3.5" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => deleteGoal(g.id)}
+                          className="p-1.5 rounded-lg bg-zinc-900 border border-zinc-800 text-zinc-500 hover:text-red-400"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
+                    </div>
+
+                    <div className="flex flex-wrap gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => goalAction(g.id, { action: 'adjust', delta: 10 }, '+R$ 10 adicionados!')}
+                        className="px-2.5 py-1 rounded-lg bg-zinc-900 border border-zinc-700 text-emerald-300 text-[11px] font-bold"
+                      >
+                        +R$ 10
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => goalAction(g.id, { action: 'adjust', delta: -10 }, '-R$ 10 removidos!')}
+                        className="px-2.5 py-1 rounded-lg bg-zinc-900 border border-zinc-700 text-red-300 text-[11px] font-bold"
+                      >
+                        -R$ 10
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => goalAction(g.id, { action: 'reset' }, 'Meta zerada!')}
+                        className="px-2.5 py-1 rounded-lg bg-zinc-900 border border-zinc-700 text-zinc-300 text-[11px] font-semibold inline-flex items-center gap-1"
+                      >
+                        <RotateCcw className="w-3 h-3" /> Zerar
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          goalAction(g.id, { action: 'simulate_pix', amount_brl: 20 }, 'PIX de R$ 20 simulado!')
+                        }
+                        className="px-2.5 py-1 rounded-lg bg-emerald-950/60 border border-emerald-500/50 text-emerald-200 text-[11px] font-semibold inline-flex items-center gap-1"
+                      >
+                        <Zap className="w-3 h-3" /> Simular PIX
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => copyLink(`g-${g.id}`, `${origin}/overlay/meta/${g.id}`, '600×160')}
+                        className="ml-auto px-2.5 py-1 rounded-lg bg-amber-950/50 border border-gothic-gold/50 text-gothic-gold text-[11px] font-semibold inline-flex items-center gap-1"
+                      >
+                        <Radio className="w-3 h-3" /> Copiar OBS
+                      </button>
+                      <a
+                        href={`/overlay/meta/${g.id}`}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="p-1.5 rounded-lg bg-zinc-900 border border-zinc-800 text-zinc-400 hover:text-white"
+                      >
+                        <ExternalLink className="w-3.5 h-3.5" />
+                      </a>
+                    </div>
+                  </div>
+                );
+              })
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* ================= SUB-ABA 2: TIMER PIXATHON ================= */}
+      {subTab === 'timers' && (
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
+          <form
+            onSubmit={saveTimer}
+            className="lg:col-span-6 rounded-2xl bg-zinc-950/90 border border-zinc-800 p-5 space-y-4 h-fit"
+          >
+            <div className="flex items-center justify-between">
+              <h3 className="font-serif text-base font-bold text-white flex items-center gap-2">
+                <Clock className="w-4 h-4 text-gothic-gold" />
+                {editingTimerId ? 'Editando Timer Pixathon' : 'Novo Timer Pixathon'}
+              </h3>
+              {editingTimerId && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setEditingTimerId(null);
+                    setTimerTitle('');
+                  }}
+                  className="text-xs text-zinc-400 hover:text-white"
+                >
+                  Cancelar
+                </button>
+              )}
+            </div>
+
+            <div>
+              <label className="block text-xs text-zinc-400 mb-1">Título do Timer *</label>
+              <input
+                required
+                placeholder="Ex: Pixathon Lycoris 12h"
+                value={timerTitle}
+                onChange={(e) => setTimerTitle(e.target.value)}
+                className="w-full px-3 py-2 text-xs rounded-xl bg-zinc-900 border border-zinc-800 text-white"
+              />
+            </div>
+
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+              {!editingTimerId && (
+                <div>
+                  <label className="block text-[11px] text-zinc-400 mb-1">Início (min)</label>
+                  <input
+                    type="number"
+                    min="1"
+                    value={timerInitMin}
+                    onChange={(e) => setTimerInitMin(e.target.value)}
+                    className="w-full px-2.5 py-2 text-xs rounded-xl bg-zinc-900 border border-zinc-800 text-white"
+                  />
+                </div>
+              )}
+              <div>
+                <label className="block text-[11px] text-zinc-400 mb-1">Seg. por R$ 1</label>
+                <input
+                  type="number"
+                  min="1"
+                  value={timerSecPerBrl}
+                  onChange={(e) => setTimerSecPerBrl(e.target.value)}
+                  className="w-full px-2.5 py-2 text-xs rounded-xl bg-zinc-900 border border-zinc-800 text-white"
+                />
+              </div>
+              <div>
+                <label className="block text-[11px] text-zinc-400 mb-1">PIX mín. (R$)</label>
+                <input
+                  type="number"
+                  min="0"
+                  step="0.50"
+                  value={timerMinPix}
+                  onChange={(e) => setTimerMinPix(e.target.value)}
+                  className="w-full px-2.5 py-2 text-xs rounded-xl bg-zinc-900 border border-zinc-800 text-white"
+                />
+              </div>
+              <div>
+                <label className="block text-[11px] text-zinc-400 mb-1">Teto (min, opc.)</label>
+                <input
+                  type="number"
+                  min="1"
+                  placeholder="Sem teto"
+                  value={timerCapMin}
+                  onChange={(e) => setTimerCapMin(e.target.value)}
+                  className="w-full px-2.5 py-2 text-xs rounded-xl bg-zinc-900 border border-zinc-800 text-white"
+                />
+              </div>
+            </div>
+
+            <OverlayThemeEditor value={timerTheme} onChange={setTimerTheme} />
+
+            <button
+              type="submit"
+              className="w-full py-2.5 rounded-xl bg-lycoris-600 hover:bg-lycoris-500 text-white text-xs font-bold shadow-lycoris-glow"
+            >
+              {editingTimerId ? 'Salvar Alterações' : 'Criar Timer Pixathon'}
+            </button>
+          </form>
+
+          <div className="lg:col-span-6 space-y-3">
+            {timers.length === 0 ? (
+              <div className="rounded-2xl bg-zinc-950/80 border border-zinc-800 p-8 text-center text-xs text-zinc-500">
+                Nenhum Timer Pixathon criado ainda.
+              </div>
+            ) : (
+              timers.map((tm) => (
+                <div
+                  key={tm.id}
+                  className="rounded-2xl bg-zinc-950/90 border border-zinc-800 p-4 space-y-3"
+                >
+                  <div className="flex items-start justify-between gap-2">
+                    <div>
+                      <h4 className="font-serif text-base font-bold text-white">{tm.title}</h4>
+                      <p className="font-mono text-lg font-black text-gothic-gold">
+                        {formatTimerPreview(tm.remaining_seconds)}{' '}
+                        <span className="text-[11px] font-sans text-zinc-400 uppercase">
+                          ({tm.status}) • R$1 = +{tm.seconds_per_brl}s
+                        </span>
+                      </p>
+                    </div>
+                    <div className="flex items-center gap-1">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setEditingTimerId(tm.id);
+                          setTimerTitle(tm.title);
+                          setTimerSecPerBrl(String(tm.seconds_per_brl));
+                          setTimerMinPix(String(tm.min_pix_amount));
+                          setTimerCapMin(tm.max_cap_seconds ? String(Math.round(tm.max_cap_seconds / 60)) : '');
+                          setTimerTheme(mergeOverlayTheme(tm.theme_config));
+                        }}
+                        className="p-1.5 rounded-lg bg-zinc-900 border border-zinc-800 text-zinc-400 hover:text-gothic-gold"
+                      >
+                        <Pencil className="w-3.5 h-3.5" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => deleteTimer(tm.id)}
+                        className="p-1.5 rounded-lg bg-zinc-900 border border-zinc-800 text-zinc-500 hover:text-red-400"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+                  </div>
+
+                  <div className="flex flex-wrap gap-1.5">
+                    {tm.status !== 'running' ? (
+                      <button
+                        type="button"
+                        onClick={() => timerAction(tm.id, { action: 'start' }, 'Timer iniciado!')}
+                        className="px-3 py-1 rounded-lg bg-emerald-600 text-white text-[11px] font-bold inline-flex items-center gap-1"
+                      >
+                        <Play className="w-3 h-3 fill-current" /> Iniciar
+                      </button>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() => timerAction(tm.id, { action: 'pause' }, 'Timer pausado!')}
+                        className="px-3 py-1 rounded-lg bg-amber-600 text-black text-[11px] font-bold inline-flex items-center gap-1"
+                      >
+                        <Pause className="w-3 h-3" /> Pausar
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => timerAction(tm.id, { action: 'adjust', delta_seconds: 60 }, '+1 min adicionado!')}
+                      className="px-2 py-1 rounded-lg bg-zinc-900 border border-zinc-700 text-emerald-300 text-[11px] font-bold"
+                    >
+                      +1 min
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => timerAction(tm.id, { action: 'adjust', delta_seconds: 300 }, '+5 min adicionados!')}
+                      className="px-2 py-1 rounded-lg bg-zinc-900 border border-zinc-700 text-emerald-300 text-[11px] font-bold"
+                    >
+                      +5 min
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => timerAction(tm.id, { action: 'adjust', delta_seconds: -60 }, '-1 min removido!')}
+                      className="px-2 py-1 rounded-lg bg-zinc-900 border border-zinc-700 text-red-300 text-[11px] font-bold"
+                    >
+                      -1 min
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => timerAction(tm.id, { action: 'reset', reset_minutes: 60 }, 'Timer resetado para 1h!')}
+                      className="px-2 py-1 rounded-lg bg-zinc-900 border border-zinc-700 text-zinc-300 text-[11px] inline-flex items-center gap-1"
+                    >
+                      <RotateCcw className="w-3 h-3" /> Reset
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        timerAction(tm.id, { action: 'simulate_pix', amount_brl: 10 }, 'PIX de R$ 10 simulado no timer!')
+                      }
+                      className="px-2.5 py-1 rounded-lg bg-emerald-950/60 border border-emerald-500/50 text-emerald-200 text-[11px] font-semibold inline-flex items-center gap-1"
+                    >
+                      <Zap className="w-3 h-3" /> Simular PIX
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => copyLink(`t-${tm.id}`, `${origin}/overlay/timer/${tm.id}`, '480×220')}
+                      className="ml-auto px-2.5 py-1 rounded-lg bg-amber-950/50 border border-gothic-gold/50 text-gothic-gold text-[11px] font-semibold inline-flex items-center gap-1"
+                    >
+                      <Radio className="w-3 h-3" /> Copiar OBS
+                    </button>
+                  </div>
+                </div>
+              ))
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* ================= SUB-ABA 3: ALERTAS POR FAIXA + TTS ================= */}
+      {subTab === 'alerts' && (
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
+          <form
+            onSubmit={saveRule}
+            className="lg:col-span-6 rounded-2xl bg-zinc-950/90 border border-zinc-800 p-5 space-y-4 h-fit"
+          >
+            <div className="flex items-center justify-between">
+              <h3 className="font-serif text-base font-bold text-white flex items-center gap-2">
+                <BellRing className="w-4 h-4 text-gothic-gold" />
+                {editingRuleId ? 'Editando Regra de Alerta' : 'Nova Regra por Faixa de PIX'}
+              </h3>
+              {editingRuleId && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setEditingRuleId(null);
+                    setRuleName('');
+                  }}
+                  className="text-xs text-zinc-400 hover:text-white"
+                >
+                  Cancelar
+                </button>
+              )}
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+              <div className="sm:col-span-3">
+                <label className="block text-xs text-zinc-400 mb-1">Nome da Regra *</label>
+                <input
+                  required
+                  placeholder="Ex: PIX Especial R$ 20+"
+                  value={ruleName}
+                  onChange={(e) => setRuleName(e.target.value)}
+                  className="w-full px-3 py-2 text-xs rounded-xl bg-zinc-900 border border-zinc-800 text-white"
+                />
+              </div>
+              <div>
+                <label className="block text-[11px] text-zinc-400 mb-1">Mínimo (R$)</label>
+                <input
+                  type="number"
+                  min="0"
+                  step="0.50"
+                  value={ruleMin}
+                  onChange={(e) => setRuleMin(e.target.value)}
+                  className="w-full px-2.5 py-2 text-xs rounded-xl bg-zinc-900 border border-zinc-800 text-white"
+                />
+              </div>
+              <div>
+                <label className="block text-[11px] text-zinc-400 mb-1">Máximo (R$, opc.)</label>
+                <input
+                  type="number"
+                  min="0"
+                  step="0.50"
+                  placeholder="Sem limite"
+                  value={ruleMax}
+                  onChange={(e) => setRuleMax(e.target.value)}
+                  className="w-full px-2.5 py-2 text-xs rounded-xl bg-zinc-900 border border-zinc-800 text-white"
+                />
+              </div>
+              <div>
+                <label className="block text-[11px] text-zinc-400 mb-1">Duração (seg)</label>
+                <input
+                  type="number"
+                  min="2"
+                  max="20"
+                  value={ruleDuration}
+                  onChange={(e) => setRuleDuration(e.target.value)}
+                  className="w-full px-2.5 py-2 text-xs rounded-xl bg-zinc-900 border border-zinc-800 text-white"
+                />
+              </div>
+            </div>
+
+            {/* Uploads: Som (.mp3/.wav/.ogg) + GIF/Imagem */}
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div className="space-y-1">
+                <label className="block text-[11px] text-zinc-400">Som do Alerta (.mp3/.wav/.ogg)</label>
+                <div className="flex gap-1.5">
+                  <input
+                    type="url"
+                    placeholder="URL ou envie áudio..."
+                    value={ruleSoundUrl}
+                    onChange={(e) => setRuleSoundUrl(e.target.value)}
+                    className="flex-1 px-2.5 py-1.5 text-xs rounded-lg bg-zinc-900 border border-zinc-800 text-white"
+                  />
+                  <label className="px-2.5 py-1.5 rounded-lg bg-zinc-900 border border-zinc-700 text-xs text-zinc-200 cursor-pointer inline-flex items-center gap-1 shrink-0">
+                    <Upload className="w-3 h-3 text-gothic-gold" />
+                    {uploadingAsset === 'sound' ? '...' : 'Áudio'}
+                    <input
+                      type="file"
+                      accept="audio/mpeg,audio/wav,audio/ogg,.mp3,.wav,.ogg"
+                      className="hidden"
+                      onChange={(e) => {
+                        const f = e.target.files?.[0];
+                        if (f) uploadAlertAsset(f, 'sound');
+                        e.target.value = '';
+                      }}
+                    />
+                  </label>
+                  {ruleSoundUrl && (
+                    <button
+                      type="button"
+                      onClick={() => new Audio(ruleSoundUrl).play().catch(() => {})}
+                      title="Ouvir som"
+                      className="p-1.5 rounded-lg bg-zinc-900 border border-zinc-700 text-emerald-400"
+                    >
+                      <Volume2 className="w-3.5 h-3.5" />
+                    </button>
+                  )}
+                </div>
+              </div>
+
+              <div className="space-y-1">
+                <label className="block text-[11px] text-zinc-400">Imagem ou GIF</label>
+                <div className="flex gap-1.5">
+                  <input
+                    type="url"
+                    placeholder="URL ou envie GIF/img..."
+                    value={ruleMediaUrl}
+                    onChange={(e) => setRuleMediaUrl(e.target.value)}
+                    className="flex-1 px-2.5 py-1.5 text-xs rounded-lg bg-zinc-900 border border-zinc-800 text-white"
+                  />
+                  <label className="px-2.5 py-1.5 rounded-lg bg-zinc-900 border border-zinc-700 text-xs text-zinc-200 cursor-pointer inline-flex items-center gap-1 shrink-0">
+                    <Upload className="w-3 h-3 text-lycoris-400" />
+                    {uploadingAsset === 'media' ? '...' : 'Mídia'}
+                    <input
+                      type="file"
+                      accept="image/*"
+                      className="hidden"
+                      onChange={(e) => {
+                        const f = e.target.files?.[0];
+                        if (f) uploadAlertAsset(f, 'media');
+                        e.target.value = '';
+                      }}
+                    />
+                  </label>
+                </div>
+              </div>
+            </div>
+
+            {/* Configuração TTS + Gatilho Wheel of Fortune */}
+            <div className="rounded-xl bg-zinc-900/60 border border-zinc-800 p-3.5 space-y-2.5">
+              <div className="flex items-center justify-between">
+                <span className="text-xs font-bold text-emerald-300 flex items-center gap-1.5">
+                  <Volume2 className="w-3.5 h-3.5" /> Voz TTS (Texto para Fala PT-BR)
+                </span>
+                <label className="inline-flex items-center gap-1.5 text-xs text-zinc-200 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={ruleTts}
+                    onChange={(e) => setRuleTts(e.target.checked)}
+                    className="rounded border-zinc-700 bg-zinc-950 text-emerald-500"
+                  />
+                  <span>Ativo</span>
+                </label>
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                <div>
+                  <label className="block text-[10px] text-zinc-400 mb-1">Mín. p/ Voz (R$)</label>
+                  <input
+                    type="number"
+                    min="0"
+                    step="0.50"
+                    value={ruleTtsMin}
+                    onChange={(e) => setRuleTtsMin(e.target.value)}
+                    className="w-full px-2.5 py-1.5 text-xs rounded-lg bg-zinc-950 border border-zinc-800 text-white"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[10px] text-zinc-400 mb-1">Voz PT-BR</label>
+                  <select
+                    value={ruleTtsVoice}
+                    onChange={(e) => setRuleTtsVoice(e.target.value)}
+                    className="w-full px-2 py-1.5 text-xs rounded-lg bg-zinc-950 border border-zinc-800 text-white"
+                  >
+                    <option value="">Padrão PT-BR</option>
+                    {ptVoices.map((v) => (
+                      <option key={v} value={v}>
+                        {v}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <div>
+                  <label className="block text-[10px] text-zinc-400 mb-1">
+                    Velocidade ({ruleTtsRate}x)
+                  </label>
+                  <input
+                    type="range"
+                    min="0.6"
+                    max="1.6"
+                    step="0.1"
+                    value={ruleTtsRate}
+                    onChange={(e) => setRuleTtsRate(e.target.value)}
+                    className="w-full accent-emerald-500 mt-1.5"
+                  />
+                </div>
+              </div>
+
+              {wheels.length > 0 && (
+                <div className="pt-2 border-t border-zinc-800">
+                  <label className="block text-[10px] text-zinc-400 mb-1">
+                    Disparar Wheel of Fortune ao cair nesta faixa (opcional)
+                  </label>
+                  <select
+                    value={ruleWheelId}
+                    onChange={(e) => setRuleWheelId(e.target.value)}
+                    className="w-full px-2.5 py-1.5 text-xs rounded-lg bg-zinc-950 border border-zinc-800 text-white"
+                  >
+                    <option value="">Não acionar roleta</option>
+                    {wheels.map((w) => (
+                      <option key={w.id} value={w.id}>
+                        {w.title}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              )}
+            </div>
+
+            <OverlayThemeEditor value={ruleTheme} onChange={setRuleTheme} />
+
+            <button
+              type="submit"
+              className="w-full py-2.5 rounded-xl bg-lycoris-600 hover:bg-lycoris-500 text-white text-xs font-bold shadow-lycoris-glow"
+            >
+              {editingRuleId ? 'Salvar Regra de Alerta' : 'Criar Regra de Alerta'}
+            </button>
+          </form>
+
+          <div className="lg:col-span-6 space-y-4">
+            <div className="rounded-2xl bg-zinc-950/90 border border-gothic-gold/45 p-4 flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <p className="text-xs font-bold text-gothic-gold">
+                  Link Unificado de Alertas + TTS no OBS (600×420)
+                </p>
+                <p className="text-[11px] text-zinc-400">
+                  Todas as faixas abaixo tocam em fila neste mesmo Browser Source.
+                </p>
+              </div>
+              <div className="flex gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => testAlert(undefined, 15)}
+                  className="px-3 py-1.5 rounded-lg bg-emerald-950/60 border border-emerald-500/50 text-emerald-200 text-xs font-semibold inline-flex items-center gap-1"
+                >
+                  <Zap className="w-3.5 h-3.5" /> Testar Alerta
+                </button>
+                <button
+                  type="button"
+                  onClick={() =>
+                    copyLink(
+                      'alerts-tab',
+                      `${origin}/overlay/alertas/${encodeURIComponent(alertOwnerId)}`,
+                      '600×420'
+                    )
+                  }
+                  className="px-3 py-1.5 rounded-lg bg-amber-950/50 border border-gothic-gold/50 text-gothic-gold text-xs font-semibold inline-flex items-center gap-1"
+                >
+                  <Radio className="w-3.5 h-3.5" /> Copiar Link OBS
+                </button>
+              </div>
+            </div>
+
+            {rules.length === 0 ? (
+              <div className="rounded-2xl bg-zinc-950/80 border border-zinc-800 p-8 text-center text-xs text-zinc-500">
+                Nenhuma regra de alerta cadastrada ainda. Crie a primeira ao lado!
+              </div>
+            ) : (
+              rules.map((r) => (
+                <div
+                  key={r.id}
+                  className="rounded-2xl bg-zinc-950/90 border border-zinc-800 p-4 flex flex-wrap items-center justify-between gap-3"
+                >
+                  <div className="space-y-0.5">
+                    <h4 className="font-serif text-sm font-bold text-white">{r.name}</h4>
+                    <p className="text-xs text-zinc-400">
+                      Faixa:{' '}
+                      <strong className="text-gothic-gold font-mono">
+                        R$ {Number(r.min_amount).toFixed(2).replace('.', ',')}
+                        {r.max_amount != null
+                          ? ` até R$ ${Number(r.max_amount).toFixed(2).replace('.', ',')}`
+                          : '+'}
+                      </strong>{' '}
+                      • {r.duration_seconds}s • TTS {r.enable_tts ? 'ON' : 'OFF'}
+                    </p>
+                  </div>
+                  <div className="flex items-center gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => testAlert(r.id, Math.max(5, Number(r.min_amount)))}
+                      className="px-2.5 py-1.5 rounded-lg bg-emerald-950/60 border border-emerald-500/50 text-emerald-200 text-[11px] font-semibold"
+                    >
+                      Testar
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setEditingRuleId(r.id);
+                        setRuleName(r.name);
+                        setRuleMin(String(r.min_amount));
+                        setRuleMax(r.max_amount != null ? String(r.max_amount) : '');
+                        setRuleSoundUrl(r.sound_url || '');
+                        setRuleMediaUrl(r.media_url || '');
+                        setRuleDuration(String(r.duration_seconds));
+                        setRuleTts(r.enable_tts);
+                        setRuleTtsMin(String(r.tts_min_amount));
+                        setRuleTtsVoice(r.tts_voice || '');
+                        setRuleTtsRate(String(r.tts_rate));
+                        setRuleWheelId(r.trigger_wheel_id || '');
+                        setRuleTheme(mergeOverlayTheme(r.theme_config));
+                      }}
+                      className="p-1.5 rounded-lg bg-zinc-900 border border-zinc-800 text-zinc-400 hover:text-gothic-gold"
+                    >
+                      <Pencil className="w-3.5 h-3.5" />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => deleteRule(r.id)}
+                      className="p-1.5 rounded-lg bg-zinc-900 border border-zinc-800 text-zinc-500 hover:text-red-400"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+                </div>
+              ))
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* ================= SUB-ABA 4: WIDGETS ÚLTIMO / TOP APOIADOR & LETREIRO ================= */}
+      {subTab === 'supporters' && (
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
+          <form
+            onSubmit={saveWidget}
+            className="lg:col-span-6 rounded-2xl bg-zinc-950/90 border border-zinc-800 p-5 space-y-4 h-fit"
+          >
+            <div className="flex items-center justify-between">
+              <h3 className="font-serif text-base font-bold text-white flex items-center gap-2">
+                <Crown className="w-4 h-4 text-gothic-gold" />
+                {editingWidgetId ? 'Editando Widget de Apoiadores' : 'Novo Widget de Apoiadores'}
+              </h3>
+              {editingWidgetId && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setEditingWidgetId(null);
+                    setWidgetTitle('');
+                  }}
+                  className="text-xs text-zinc-400 hover:text-white"
+                >
+                  Cancelar
+                </button>
+              )}
+            </div>
+
+            <div>
+              <label className="block text-xs text-zinc-400 mb-1">Título do Widget *</label>
+              <input
+                required
+                placeholder="Ex: Top Apoiadores do Mês"
+                value={widgetTitle}
+                onChange={(e) => setWidgetTitle(e.target.value)}
+                className="w-full px-3 py-2 text-xs rounded-xl bg-zinc-900 border border-zinc-800 text-white"
+              />
+            </div>
+
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+              <div className="col-span-2">
+                <label className="block text-[11px] text-zinc-400 mb-1">Modo</label>
+                <select
+                  value={widgetMode}
+                  onChange={(e) =>
+                    setWidgetMode(e.target.value as 'last_pix' | 'top_supporters' | 'ticker')
+                  }
+                  className="w-full px-2.5 py-2 text-xs rounded-xl bg-zinc-900 border border-zinc-800 text-white"
+                >
+                  <option value="last_pix">Último Apoiador</option>
+                  <option value="top_supporters">Top Apoiadores (Ranking)</option>
+                  <option value="ticker">Letreiro Horizontal (Ticker)</option>
+                </select>
+              </div>
+              <div>
+                <label className="block text-[11px] text-zinc-400 mb-1">Período</label>
+                <select
+                  value={widgetPeriod}
+                  onChange={(e) =>
+                    setWidgetPeriod(e.target.value as 'today' | '7d' | '30d' | 'all')
+                  }
+                  className="w-full px-2.5 py-2 text-xs rounded-xl bg-zinc-900 border border-zinc-800 text-white"
+                >
+                  <option value="today">Hoje</option>
+                  <option value="7d">7 dias</option>
+                  <option value="30d">30 dias</option>
+                  <option value="all">Geral</option>
+                </select>
+              </div>
+              <div>
+                <label className="block text-[11px] text-zinc-400 mb-1">
+                  {widgetMode === 'ticker' ? 'Veloc. (s)' : 'Limite'}
+                </label>
+                {widgetMode === 'ticker' ? (
+                  <input
+                    type="number"
+                    min="8"
+                    max="120"
+                    value={widgetSpeed}
+                    onChange={(e) => setWidgetSpeed(e.target.value)}
+                    className="w-full px-2.5 py-2 text-xs rounded-xl bg-zinc-900 border border-zinc-800 text-white"
+                  />
+                ) : (
+                  <input
+                    type="number"
+                    min="1"
+                    max="10"
+                    value={widgetLimit}
+                    onChange={(e) => setWidgetLimit(e.target.value)}
+                    className="w-full px-2.5 py-2 text-xs rounded-xl bg-zinc-900 border border-zinc-800 text-white"
+                  />
+                )}
+              </div>
+            </div>
+
+            <OverlayThemeEditor value={widgetTheme} onChange={setWidgetTheme} />
+
+            <button
+              type="submit"
+              className="w-full py-2.5 rounded-xl bg-lycoris-600 hover:bg-lycoris-500 text-white text-xs font-bold shadow-lycoris-glow"
+            >
+              {editingWidgetId ? 'Salvar Alterações' : 'Criar Widget'}
+            </button>
+          </form>
+
+          <div className="lg:col-span-6 space-y-3">
+            {widgets.length === 0 ? (
+              <div className="rounded-2xl bg-zinc-950/80 border border-zinc-800 p-8 text-center text-xs text-zinc-500">
+                Nenhum widget de apoiadores criado ainda.
+              </div>
+            ) : (
+              widgets.map((w) => {
+                const dim = w.mode === 'ticker' ? '1200×80' : w.mode === 'last_pix' ? '480×180' : '460×340';
+                return (
+                  <div
+                    key={w.id}
+                    className="rounded-2xl bg-zinc-950/90 border border-zinc-800 p-4 flex flex-wrap items-center justify-between gap-3"
+                  >
+                    <div>
+                      <h4 className="font-serif text-sm font-bold text-white">{w.title}</h4>
+                      <p className="text-xs text-zinc-400">
+                        Modo: <strong className="text-gothic-gold">{w.mode}</strong> • Período:{' '}
+                        {w.period} • OBS: {dim}
+                      </p>
+                    </div>
+                    <div className="flex items-center gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => copyLink(`sw-${w.id}`, `${origin}/overlay/apoiadores/${w.id}`, dim)}
+                        className="px-2.5 py-1.5 rounded-lg bg-amber-950/50 border border-gothic-gold/50 text-gothic-gold text-[11px] font-semibold inline-flex items-center gap-1"
+                      >
+                        <Radio className="w-3 h-3" /> Copiar OBS
+                      </button>
+                      <a
+                        href={`/overlay/apoiadores/${w.id}`}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="p-1.5 rounded-lg bg-zinc-900 border border-zinc-800 text-zinc-400 hover:text-white"
+                      >
+                        <ExternalLink className="w-3.5 h-3.5" />
+                      </a>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setEditingWidgetId(w.id);
+                          setWidgetTitle(w.title);
+                          setWidgetMode(w.mode);
+                          setWidgetPeriod(w.period);
+                          setWidgetLimit(String(w.limit_items));
+                          setWidgetSpeed(String(w.ticker_speed));
+                          setWidgetTheme(mergeOverlayTheme(w.theme_config));
+                        }}
+                        className="p-1.5 rounded-lg bg-zinc-900 border border-zinc-800 text-zinc-400 hover:text-gothic-gold"
+                      >
+                        <Pencil className="w-3.5 h-3.5" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => deleteWidget(w.id)}
+                        className="p-1.5 rounded-lg bg-zinc-900 border border-zinc-800 text-zinc-500 hover:text-red-400"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+                  </div>
+                );
+              })
+            )}
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}

@@ -26,6 +26,7 @@ import {
   Disc3,
   Zap,
   Settings,
+  Layers,
 } from 'lucide-react';
 import {
   VRChatEvent,
@@ -75,6 +76,7 @@ import PollsTab, { AdminPollItem } from '@/components/admin/PollsTab';
 import GiveawaysTab, { AdminGiveawayItem } from '@/components/admin/GiveawaysTab';
 import WheelTab, { AdminWheelItem } from '@/components/admin/WheelTab';
 import PixMessagesTab from '@/components/admin/PixMessagesTab';
+import OverlayGalleryTab from '@/components/admin/OverlayGalleryTab';
 import SettingsTab from '@/components/admin/SettingsTab';
 import DashboardTab from '@/components/admin/DashboardTab';
 import AdminSidebar, { SidebarNavGroup } from '@/components/admin/AdminSidebar';
@@ -88,6 +90,7 @@ const EMPTY_MODULES: Record<AdminModuleKey, boolean> = {
   giveaways: false,
   wheels: false,
   pix_messages: false,
+  overlays: false,
   supporters: false,
   stats: false,
   homepage: false,
@@ -566,6 +569,19 @@ export default function AdminPage() {
               },
             ]
           : []),
+        ...(canAccess('overlays')
+          ? [
+              {
+                id: 'overlays',
+                label: 'Galeria de Overlays',
+                count: null,
+                icon: Layers,
+                goldIcon: true,
+                isActive: activeTab === 'overlays',
+                onSelect: () => setActiveTab('overlays'),
+              },
+            ]
+          : []),
       ],
     },
     {
@@ -727,7 +743,10 @@ export default function AdminPage() {
       accentClass: 'text-emerald-400',
       dotClass: 'bg-emerald-400',
       items: [
-        ...(isMasterUnlocked || canAccess('wheels') || canAccess('pix_messages')
+        ...(isMasterUnlocked ||
+        canAccess('wheels') ||
+        canAccess('pix_messages') ||
+        canAccess('overlays')
           ? [
               {
                 id: 'settings',
@@ -909,8 +928,22 @@ export default function AdminPage() {
             />
           )}
 
+          {activeTab === 'overlays' && canAccess('overlays') && (
+            <OverlayGalleryTab
+              ownerId={currentAdmin.id || 'master'}
+              polls={polls}
+              giveaways={giveaways}
+              wheels={wheels}
+              onNavigateTab={(tab) => setActiveTab(tab)}
+              showToast={showToast}
+            />
+          )}
+
           {activeTab === 'settings' &&
-            (isMasterUnlocked || canAccess('wheels') || canAccess('pix_messages')) && (
+            (isMasterUnlocked ||
+              canAccess('wheels') ||
+              canAccess('pix_messages') ||
+              canAccess('overlays')) && (
               <SettingsTab
                 pixIntegration={pixIntegration}
                 setPixIntegration={setPixIntegration}

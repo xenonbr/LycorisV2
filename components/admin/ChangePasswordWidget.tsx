@@ -149,15 +149,15 @@ export default function ChangePasswordWidget({
             role="dialog"
             aria-modal="true"
             aria-label={needsPasswordChange ? 'Definir sua Nova Senha' : 'Alterar Minha Senha'}
-            style={{ backgroundColor: 'rgba(5, 5, 9, 0.86)' }}
-            className="lycoris-modal-backdrop fixed inset-0 z-[9999] bg-black/85 backdrop-blur-lg flex items-center justify-center p-4 overflow-hidden"
+            style={{ zIndex: 9999, isolation: 'isolate' }}
+            className="fixed inset-0 z-[9999] bg-black/80 backdrop-blur-md flex items-center justify-center p-4 overflow-hidden"
             onClick={(e) => {
               if (e.target === e.currentTarget) handleClose();
             }}
           >
             <div
-              style={{ backgroundColor: '#0d0d12' }}
-              className="lycoris-modal-panel relative w-full max-w-md rounded-2xl bg-[#0d0d12]/95 border border-gothic-gold/45 shadow-[0_24px_80px_-12px_rgba(0,0,0,0.95),0_0_50px_-10px_rgba(218,175,55,0.35)] overflow-hidden"
+              style={{ backgroundColor: '#0d0d12', zIndex: 10000 }}
+              className="relative w-full max-w-md rounded-2xl bg-[#0d0d12] border border-rose-500/30 shadow-[0_24px_80px_-12px_rgba(0,0,0,0.98),0_0_50px_-10px_rgba(225,29,72,0.35)] overflow-hidden"
             >
               <div className="p-5 bg-gradient-to-r from-amber-950/35 via-zinc-950 to-lycoris-950/35 border-b border-zinc-800/90 flex items-start justify-between gap-3">
                 <div className="space-y-1">

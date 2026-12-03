@@ -174,6 +174,7 @@ export default function AccessTab({
         giveaways: false,
         wheels: false,
         pix_messages: false,
+        overlays: false,
         supporters: false,
         stats: false,
         homepage: false,
