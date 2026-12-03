@@ -156,6 +156,12 @@ export async function POST(request: Request) {
     // Validação real de magic bytes para impedir upload de scripts/HTML/SVG disfarçados
     const ext = detectMediaFormat(buffer);
     const isAudio = ext === 'mp3' || ext === 'wav' || ext === 'ogg';
+    if (isAudio && buffer.length > 3 * 1024 * 1024) {
+      return NextResponse.json(
+        { error: 'O áudio excede o limite de 3MB para alertas. Use um trecho mais curto ou MP3/OGG.' },
+        { status: 400 }
+      );
+    }
     if (!ext || (isAudio && folder !== 'overlays')) {
       return NextResponse.json(
         {

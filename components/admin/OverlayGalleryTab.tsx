@@ -36,7 +36,7 @@ import {
 import { AdminPollItem } from './PollsTab';
 import { AdminGiveawayItem } from './GiveawaysTab';
 import { AdminWheelItem } from './WheelTab';
-import { AdminTabKey, api, compressImageFile } from './adminApi';
+import { AdminTabKey, api, compressAudioFile, compressImageFile } from './adminApi';
 import OverlayThemeEditor, {
   cardBgRgba,
   hexToRgbString,
@@ -190,14 +190,15 @@ export default function OverlayGalleryTab({
   const uploadGoalSound = async (file: File) => {
     setUploadingGoalSound(true);
     try {
+      const optimized = await compressAudioFile(file, 20);
       const fd = new FormData();
-      fd.append('file', file);
+      fd.append('file', optimized);
       fd.append('folder', 'overlays');
       const res = await api('/api/upload', { method: 'POST', body: fd });
       const data = await res.json().catch(() => ({}));
       if (res.ok && data?.url) {
         setGoalTheme((prev) => ({ ...prev, completion_sound_url: data.url }));
-        showToast('Áudio de conclusão da meta enviado!');
+        showToast('Áudio otimizado e salvo no Supabase!');
       } else {
         showToast(data?.error || 'Falha ao enviar áudio.');
       }
@@ -311,9 +312,11 @@ export default function OverlayGalleryTab({
     setUploadingAsset(kind);
     try {
       let toUpload = file;
-      // Comprime imagens estáticas para WebP; mantém GIF animado e áudio intactos
+      // Comprime imagens estáticas para WebP e áudios pesados (ex.: WAV) antes de subir
       if (kind === 'media' && file.type.startsWith('image/') && file.type !== 'image/gif') {
         toUpload = await compressImageFile(file, 800, 0.82);
+      } else if (kind === 'sound') {
+        toUpload = await compressAudioFile(file, 20);
       }
       const fd = new FormData();
       fd.append('file', toUpload);

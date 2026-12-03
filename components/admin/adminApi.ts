@@ -124,6 +124,74 @@ export async function compressImageFile(file: File, maxDim = 1920, quality = 0.8
   });
 }
 
+// Comprime arquivos de áudio pesados (especialmente .wav) no navegador via OfflineAudioContext:
+// converte para Mono 22.05kHz 16-bit (reduz 4x–8x em <200ms) e retorna o menor entre original e comprimido.
+export async function compressAudioFile(file: File, maxDurationSec = 20): Promise<File> {
+  if (typeof window === 'undefined') return file;
+  const isWav = file.type === 'audio/wav' || file.type === 'audio/x-wav' || /\.wav$/i.test(file.name);
+  // MP3/OGG pequenos já estão bem comprimidos
+  if (!isWav && file.size <= 350 * 1024) return file;
+
+  try {
+    const AudioCtx =
+      window.AudioContext ||
+      (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+    if (!AudioCtx) return file;
+
+    const arrayBuf = await file.arrayBuffer();
+    const decodeCtx = new AudioCtx();
+    const decoded = await decodeCtx.decodeAudioData(arrayBuf.slice(0));
+    await decodeCtx.close().catch(() => {});
+
+    const targetRate = 22050;
+    const duration = Math.min(decoded.duration, maxDurationSec);
+    const frameCount = Math.max(1, Math.floor(duration * targetRate));
+    const offline = new OfflineAudioContext(1, frameCount, targetRate);
+    const source = offline.createBufferSource();
+    source.buffer = decoded;
+    source.connect(offline.destination);
+    source.start(0);
+    const rendered = await offline.startRendering();
+
+    // Codifica PCM 16-bit Mono WAV
+    const channelData = rendered.getChannelData(0);
+    const dataBytes = channelData.length * 2;
+    const wavBuf = new ArrayBuffer(44 + dataBytes);
+    const view = new DataView(wavBuf);
+
+    const writeStr = (offset: number, s: string) => {
+      for (let i = 0; i < s.length; i++) view.setUint8(offset + i, s.charCodeAt(i));
+    };
+    writeStr(0, 'RIFF');
+    view.setUint32(4, 36 + dataBytes, true);
+    writeStr(8, 'WAVE');
+    writeStr(12, 'fmt ');
+    view.setUint32(16, 16, true);
+    view.setUint16(20, 1, true); // PCM
+    view.setUint16(22, 1, true); // Mono
+    view.setUint32(24, targetRate, true);
+    view.setUint32(28, targetRate * 2, true);
+    view.setUint16(32, 2, true);
+    view.setUint16(34, 16, true);
+    writeStr(36, 'data');
+    view.setUint32(40, dataBytes, true);
+
+    let pos = 44;
+    for (let i = 0; i < channelData.length; i++) {
+      const sample = Math.max(-1, Math.min(1, channelData[i]));
+      view.setInt16(pos, sample < 0 ? sample * 0x8000 : sample * 0x7fff, true);
+      pos += 2;
+    }
+
+    const baseName = file.name.replace(/\.[^.]+$/, '') || 'alert-sound';
+    const compressed = new File([wavBuf], `${baseName}.wav`, { type: 'audio/wav' });
+    // Só substitui se realmente ficou menor que o original
+    return compressed.size < file.size ? compressed : file;
+  } catch {
+    return file;
+  }
+}
+
 export function getSupporterCrystalStyle(s: Supporter): SupporterCrystalStyle {
   if (s.crystal_style && s.crystal_style !== 'none') return s.crystal_style;
   if (s.is_owner) return 'crimson';
