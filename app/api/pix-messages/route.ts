@@ -86,7 +86,10 @@ async function resolveOwnerLivePixCredentials(ownerId: string, isMaster: boolean
 
 export async function GET(request: Request) {
   const session = await resolveAdminSession(request);
-  if (!session || (!session.isMaster && !session.modules.pix_messages)) {
+  if (
+    !session ||
+    (!session.isMaster && !session.modules.pix_messages && !session.modules.wheels)
+  ) {
     return forbiddenMaster();
   }
   if (!isSupabaseConfigured || !supabaseAdmin) {
@@ -134,7 +137,10 @@ export async function GET(request: Request) {
 
 export async function POST(request: Request) {
   const session = await resolveAdminSession(request);
-  if (!session || (!session.isMaster && !session.modules.pix_messages)) {
+  if (
+    !session ||
+    (!session.isMaster && !session.modules.pix_messages && !session.modules.wheels)
+  ) {
     return forbiddenMaster();
   }
   if (!isSupabaseConfigured || !supabaseAdmin) {

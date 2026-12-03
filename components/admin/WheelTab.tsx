@@ -20,9 +20,9 @@ import {
   Sparkles,
   Scale,
   History,
-  KeyRound,
+  Settings,
 } from 'lucide-react';
-import { WheelConfig, WheelSlice, WheelSpinRecord } from '@/lib/types';
+import { PixIntegrationConfig, WheelConfig, WheelSlice, WheelSpinRecord } from '@/lib/types';
 import { supabase } from '@/lib/supabase';
 import { api, compressImageFile } from './adminApi';
 
@@ -33,6 +33,8 @@ export interface AdminWheelItem extends WheelConfig {
 interface WheelTabProps {
   wheels: AdminWheelItem[];
   setWheels: React.Dispatch<React.SetStateAction<AdminWheelItem[]>>;
+  pixIntegration?: PixIntegrationConfig | null;
+  onOpenSettings: () => void;
   onReload: () => Promise<void> | void;
   showToast: (msg: string) => void;
 }
@@ -49,6 +51,8 @@ const SLICE_COLOR_CYCLE = ['#E11D48', '#181822', '#DAAF37', '#4C0519', '#9333EA'
 export default function WheelTab({
   wheels,
   setWheels,
+  pixIntegration,
+  onOpenSettings,
   onReload,
   showToast,
 }: WheelTabProps) {
@@ -59,11 +63,12 @@ export default function WheelTab({
   const [livepixEnabled, setLivepixEnabled] = useState(true);
   const [livepixMinAmount, setLivepixMinAmount] = useState('5');
   const [livepixMultiSpin, setLivepixMultiSpin] = useState(false);
-  const [livepixClientId, setLivepixClientId] = useState('');
-  const [livepixClientSecret, setLivepixClientSecret] = useState('');
-  const [hasSavedSecret, setHasSavedSecret] = useState(false);
   const [uploadingSliceIdx, setUploadingSliceIdx] = useState<number | null>(null);
   const [submitting, setSubmitting] = useState(false);
+
+  const isLivePixConnected = Boolean(
+    pixIntegration?.livepix_client_id && pixIntegration?.livepix_has_secret
+  );
 
   const [selectedId, setSelectedId] = useState<string | null>(wheels[0]?.id || null);
   const [spinning, setSpinning] = useState(false);
@@ -137,9 +142,6 @@ export default function WheelTab({
     setLivepixEnabled(true);
     setLivepixMinAmount('5');
     setLivepixMultiSpin(false);
-    setLivepixClientId('');
-    setLivepixClientSecret('');
-    setHasSavedSecret(false);
   };
 
   const handleStartEdit = (w: AdminWheelItem) => {
@@ -154,9 +156,6 @@ export default function WheelTab({
     setLivepixEnabled(Boolean(w.livepix_enabled));
     setLivepixMinAmount(String(w.livepix_min_amount ?? 5));
     setLivepixMultiSpin(Boolean(w.livepix_multi_spin));
-    setLivepixClientId(w.livepix_client_id || '');
-    setLivepixClientSecret('');
-    setHasSavedSecret(Boolean(w.livepix_has_secret));
     if (typeof window !== 'undefined') {
       window.scrollTo({ top: 0, behavior: 'smooth' });
     }
@@ -244,10 +243,6 @@ export default function WheelTab({
           livepix_enabled: livepixEnabled,
           livepix_min_amount: Number(livepixMinAmount) || 0,
           livepix_multi_spin: livepixMultiSpin,
-          livepix_client_id: livepixClientId.trim(),
-          ...(livepixClientSecret.trim()
-            ? { livepix_client_secret: livepixClientSecret.trim() }
-            : {}),
         }),
       });
       const data = await res.json().catch(() => ({}));
@@ -597,37 +592,29 @@ export default function WheelTab({
             </label>
           </div>
 
-          <div className="pt-2 border-t border-zinc-800/80 space-y-2">
-            <p className="text-[11px] text-zinc-400 leading-relaxed flex items-start gap-1.5">
-              <KeyRound className="w-3.5 h-3.5 text-gothic-gold shrink-0 mt-0.5" />
-              <span>
-                <strong className="text-zinc-200">Opcional (API LivePix):</strong> sem preencher abaixo,
-                qualquer Pix recebido no Webhook já gira 1× na hora. Preenchendo{' '}
-                <strong className="text-zinc-200">Client ID</strong> e{' '}
-                <strong className="text-zinc-200">Client Secret</strong>, o site valida o valor mínimo e
-                mostra o nome + valor do apoiador no overlay.
-              </span>
-            </p>
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-              <input
-                type="text"
-                placeholder="LivePix Client ID (opcional)"
-                value={livepixClientId}
-                onChange={(e) => setLivepixClientId(e.target.value)}
-                className="px-3 py-1.5 text-xs rounded-lg bg-zinc-950 border border-zinc-800 text-white placeholder-zinc-600"
-              />
-              <input
-                type="password"
-                placeholder={
-                  hasSavedSecret
-                    ? 'Client Secret salvo (digite p/ trocar)'
-                    : 'LivePix Client Secret (opcional)'
-                }
-                value={livepixClientSecret}
-                onChange={(e) => setLivepixClientSecret(e.target.value)}
-                className="px-3 py-1.5 text-xs rounded-lg bg-zinc-950 border border-zinc-800 text-white placeholder-zinc-600"
-              />
-            </div>
+          <div className="pt-2 border-t border-zinc-800/80 flex flex-wrap items-center justify-between gap-2">
+            <span className="text-[11px] text-zinc-400">
+              {isLivePixConnected ? (
+                <>
+                  <strong className="text-emerald-300">API LivePix conectada</strong> via
+                  Configurações (valida valor mínimo e exibe nome do apoiador).
+                </>
+              ) : (
+                <>
+                  Conecte seu <strong>Client ID / Secret</strong> em{' '}
+                  <strong className="text-zinc-200">Configurações</strong> para validar valor mínimo
+                  e mostrar o apoiador.
+                </>
+              )}
+            </span>
+            <button
+              type="button"
+              onClick={onOpenSettings}
+              className="px-2.5 py-1 rounded-lg bg-zinc-950 hover:bg-zinc-900 border border-zinc-700 text-[11px] font-semibold text-gothic-gold inline-flex items-center gap-1 shrink-0"
+            >
+              <Settings className="w-3 h-3" />
+              {isLivePixConnected ? 'Gerenciar Conexão' : 'Configurar LivePix'}
+            </button>
           </div>
         </div>
 

@@ -25,6 +25,7 @@ import {
   Gift,
   Disc3,
   Zap,
+  Settings,
 } from 'lucide-react';
 import {
   VRChatEvent,
@@ -74,6 +75,7 @@ import PollsTab, { AdminPollItem } from '@/components/admin/PollsTab';
 import GiveawaysTab, { AdminGiveawayItem } from '@/components/admin/GiveawaysTab';
 import WheelTab, { AdminWheelItem } from '@/components/admin/WheelTab';
 import PixMessagesTab from '@/components/admin/PixMessagesTab';
+import SettingsTab from '@/components/admin/SettingsTab';
 import DashboardTab from '@/components/admin/DashboardTab';
 import AdminSidebar, { SidebarNavGroup } from '@/components/admin/AdminSidebar';
 import ChangePasswordWidget from '@/components/admin/ChangePasswordWidget';
@@ -355,7 +357,7 @@ export default function AdminPage() {
               isStoreEnabledInModules(nextMods, st.id)
             );
             const currentTabAllowed =
-              activeTab === 'dashboard'
+              activeTab === 'dashboard' || activeTab === 'settings'
                 ? true
                 : activeTab === 'sawvr'
                 ? Boolean(firstAllowedStore)
@@ -720,6 +722,29 @@ export default function AdminPage() {
           : []),
       ],
     },
+    {
+      category: 'Configurações',
+      accentClass: 'text-emerald-400',
+      dotClass: 'bg-emerald-400',
+      items: [
+        ...(isMasterUnlocked || canAccess('wheels') || canAccess('pix_messages')
+          ? [
+              {
+                id: 'settings',
+                label: 'Conexões Externas',
+                count:
+                  pixIntegration?.livepix_client_id && pixIntegration?.livepix_has_secret
+                    ? 'ON'
+                    : null,
+                icon: Settings,
+                goldIcon: true,
+                isActive: activeTab === 'settings',
+                onSelect: () => setActiveTab('settings'),
+              },
+            ]
+          : []),
+      ],
+    },
   ].filter((group) => group.items.length > 0);
 
   const activeNavItem = sidebarGroups
@@ -866,6 +891,8 @@ export default function AdminPage() {
             <WheelTab
               wheels={wheels}
               setWheels={setWheels}
+              pixIntegration={pixIntegration}
+              onOpenSettings={() => setActiveTab('settings')}
               onReload={fetchDashboardData}
               showToast={showToast}
             />
@@ -877,9 +904,20 @@ export default function AdminPage() {
               setMessages={setPixMessages}
               integration={pixIntegration}
               setIntegration={setPixIntegration}
+              onOpenSettings={() => setActiveTab('settings')}
               showToast={showToast}
             />
           )}
+
+          {activeTab === 'settings' &&
+            (isMasterUnlocked || canAccess('wheels') || canAccess('pix_messages')) && (
+              <SettingsTab
+                pixIntegration={pixIntegration}
+                setPixIntegration={setPixIntegration}
+                onReload={fetchDashboardData}
+                showToast={showToast}
+              />
+            )}
 
           {activeTab === 'supporters' && canAccess('supporters') && (
             <SupportersTab

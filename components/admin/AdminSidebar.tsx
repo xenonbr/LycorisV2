@@ -64,6 +64,7 @@ export default function AdminSidebar({
     Galeria: true,
     Lojas: true,
     ADM: true,
+    Configurações: true,
   });
   const [refreshing, setRefreshing] = useState(false);
   const [miniTooltip, setMiniTooltip] = useState<{

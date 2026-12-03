@@ -79,23 +79,36 @@ export async function POST(
         : Math.round(inlineAmount * 100) / 100;
   }
 
-  // Se o streamer configurou Client ID + Client Secret da LivePix, busca o valor real e nome na API v2
-  const hasOAuth =
-    typeof wheel.livepix_client_id === 'string' &&
-    wheel.livepix_client_id.trim().length > 0 &&
-    typeof wheel.livepix_client_secret === 'string' &&
-    wheel.livepix_client_secret.trim().length > 0;
+  // Busca credenciais LivePix unificadas em pix_integrations (aba Configurações),
+  // mantendo fallback para credenciais legadas salvas na própria roleta.
+  let lpClientId =
+    typeof wheel.livepix_client_id === 'string' ? wheel.livepix_client_id.trim() : '';
+  let lpClientSecret =
+    typeof wheel.livepix_client_secret === 'string' ? wheel.livepix_client_secret.trim() : '';
+
+  const wheelOwnerId = String(wheel.created_by_id || 'master');
+  const { data: centralIntegration } = await supabaseAdmin
+    .from('pix_integrations')
+    .select('livepix_client_id, livepix_client_secret')
+    .eq('owner_id', wheelOwnerId)
+    .maybeSingle();
+
+  if (
+    centralIntegration?.livepix_client_id?.trim() &&
+    centralIntegration?.livepix_client_secret?.trim()
+  ) {
+    lpClientId = centralIntegration.livepix_client_id.trim();
+    lpClientSecret = centralIntegration.livepix_client_secret.trim();
+  }
+
+  const hasOAuth = Boolean(lpClientId && lpClientSecret);
 
   let messageText = String(body.message || resourceObj?.message || '').trim().slice(0, 600);
   let flagged = false;
   let msgCreatedAt: string | undefined;
 
   if (hasOAuth && resourceId) {
-    const { messages } = await fetchLivePixMessages(
-      wheel.livepix_client_id.trim(),
-      wheel.livepix_client_secret.trim(),
-      20
-    );
+    const { messages } = await fetchLivePixMessages(lpClientId, lpClientSecret, 20);
     const match = messages.find((m) => m.id === resourceId) || messages[0];
     if (match) {
       if (match.username) donorName = match.username;

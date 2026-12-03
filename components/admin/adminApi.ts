@@ -19,7 +19,8 @@ export type AdminTabKey =
   | 'sawvr'
   | 'submissions'
   | 'users'
-  | 'access';
+  | 'access'
+  | 'settings';
 
 export type AdminCategoryName = 'Funcionalidades' | 'Galeria' | 'Lojas' | 'ADM';
 

@@ -7,16 +7,16 @@ import {
   Search,
   Trash2,
   Download,
-  Copy,
-  Check,
-  KeyRound,
   Settings,
-  ChevronDown,
   MessageSquareText,
   Users,
   Coins,
   Flag,
   Sparkles,
+  Filter,
+  ChevronLeft,
+  ChevronRight,
+  RotateCcw,
 } from 'lucide-react';
 import { PixIntegrationConfig, PixMessageRecord } from '@/lib/types';
 import { api } from './adminApi';
@@ -26,6 +26,7 @@ interface PixMessagesTabProps {
   setMessages: React.Dispatch<React.SetStateAction<PixMessageRecord[]>>;
   integration: PixIntegrationConfig | null;
   setIntegration: React.Dispatch<React.SetStateAction<PixIntegrationConfig | null>>;
+  onOpenSettings: () => void;
   showToast: (msg: string) => void;
 }
 
@@ -48,27 +49,34 @@ const SOURCE_LABELS: Record<string, { label: string; cls: string }> = {
   },
 };
 
+type SortMode = 'newest' | 'oldest' | 'highest' | 'lowest';
+type SourceFilter = 'all' | 'livepix' | 'wheel_webhook' | 'sync' | 'test';
+type TextFilter = 'all' | 'with_text' | 'without_text';
+type PeriodFilter = 'all' | 'today' | '7d' | '30d';
+
 export default function PixMessagesTab({
   messages,
   setMessages,
   integration,
   setIntegration,
+  onOpenSettings,
   showToast,
 }: PixMessagesTabProps) {
   const [search, setSearch] = useState('');
+  const [sortMode, setSortMode] = useState<SortMode>('newest');
+  const [sourceFilter, setSourceFilter] = useState<SourceFilter>('all');
+  const [textFilter, setTextFilter] = useState<TextFilter>('all');
+  const [periodFilter, setPeriodFilter] = useState<PeriodFilter>('all');
+  const [minAmount, setMinAmount] = useState('');
+  const [pageSize, setPageSize] = useState<number>(10);
+  const [currentPage, setCurrentPage] = useState<number>(1);
+
   const [syncing, setSyncing] = useState(false);
   const [testing, setTesting] = useState(false);
-  const [configOpen, setConfigOpen] = useState(false);
-  const [clientId, setClientId] = useState(integration?.livepix_client_id || '');
-  const [clientSecret, setClientSecret] = useState('');
-  const [savingConfig, setSavingConfig] = useState(false);
-  const [copiedWebhook, setCopiedWebhook] = useState(false);
 
-  useEffect(() => {
-    if (integration?.livepix_client_id && !clientId) {
-      setClientId(integration.livepix_client_id);
-    }
-  }, [integration?.livepix_client_id, clientId]);
+  const isLivePixConnected = Boolean(
+    integration?.livepix_client_id && integration?.livepix_has_secret
+  );
 
   const refreshMessages = useCallback(async () => {
     try {
@@ -83,11 +91,15 @@ export default function PixMessagesTab({
     }
   }, [setMessages, setIntegration]);
 
-  // Atualização automática a cada 5s enquanto a aba está aberta
   useEffect(() => {
     const interval = window.setInterval(refreshMessages, 5000);
     return () => window.clearInterval(interval);
   }, [refreshMessages]);
+
+  // Volta para página 1 sempre que qualquer filtro ou busca mudar
+  useEffect(() => {
+    setCurrentPage(1);
+  }, [search, sortMode, sourceFilter, textFilter, periodFilter, minAmount, pageSize]);
 
   const handleSync = async () => {
     setSyncing(true);
@@ -106,8 +118,7 @@ export default function PixMessagesTab({
         );
         await refreshMessages();
       } else {
-        showToast(data?.error || 'Não foi possível sincronizar com a LivePix.');
-        setConfigOpen(true);
+        showToast(data?.error || 'Conecte sua conta LivePix em Configurações primeiro.');
       }
     } catch {
       showToast('Erro de conexão ao sincronizar.');
@@ -132,34 +143,6 @@ export default function PixMessagesTab({
       showToast('Erro ao registrar teste.');
     } finally {
       setTesting(false);
-    }
-  };
-
-  const handleSaveConfig = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setSavingConfig(true);
-    try {
-      const res = await api('/api/pix-messages', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          action: 'save_config',
-          livepix_client_id: clientId.trim(),
-          ...(clientSecret.trim() ? { livepix_client_secret: clientSecret.trim() } : {}),
-        }),
-      });
-      if (res.ok) {
-        setClientSecret('');
-        showToast('Credenciais LivePix salvas!');
-        await refreshMessages();
-      } else {
-        const data = await res.json().catch(() => ({}));
-        showToast(data?.error || 'Erro ao salvar configuração.');
-      }
-    } catch {
-      showToast('Erro de conexão.');
-    } finally {
-      setSavingConfig(false);
     }
   };
 
@@ -190,9 +173,94 @@ export default function PixMessagesTab({
     }
   };
 
+  const handleResetFilters = () => {
+    setSearch('');
+    setSortMode('newest');
+    setSourceFilter('all');
+    setTextFilter('all');
+    setPeriodFilter('all');
+    setMinAmount('');
+    setCurrentPage(1);
+  };
+
+  const hasActiveFilters = Boolean(
+    search.trim() ||
+      sortMode !== 'newest' ||
+      sourceFilter !== 'all' ||
+      textFilter !== 'all' ||
+      periodFilter !== 'all' ||
+      minAmount.trim()
+  );
+
+  const filtered = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    const minVal = minAmount.trim() !== '' ? Number(minAmount) : null;
+    const now = Date.now();
+    const startOfToday = new Date();
+    startOfToday.setHours(0, 0, 0, 0);
+
+    const list = messages.filter((m) => {
+      if (q) {
+        const hitNick = m.sender_nick.toLowerCase().includes(q);
+        const hitMsg = m.message.toLowerCase().includes(q);
+        if (!hitNick && !hitMsg) return false;
+      }
+      if (sourceFilter !== 'all' && m.source !== sourceFilter) return false;
+      if (textFilter === 'with_text' && !m.message.trim()) return false;
+      if (textFilter === 'without_text' && m.message.trim().length > 0) return false;
+      if (minVal !== null && Number.isFinite(minVal) && minVal > 0) {
+        const amt = m.amount_brl != null ? Number(m.amount_brl) : 0;
+        if (amt < minVal) return false;
+      }
+      if (periodFilter !== 'all') {
+        const ts = Date.parse(m.created_at);
+        if (Number.isNaN(ts)) return false;
+        if (periodFilter === 'today' && ts < startOfToday.getTime()) return false;
+        if (periodFilter === '7d' && now - ts > 7 * 24 * 60 * 60 * 1000) return false;
+        if (periodFilter === '30d' && now - ts > 30 * 24 * 60 * 60 * 1000) return false;
+      }
+      return true;
+    });
+
+    return [...list].sort((a, b) => {
+      if (sortMode === 'oldest') {
+        return Date.parse(a.created_at) - Date.parse(b.created_at);
+      }
+      if (sortMode === 'highest') {
+        return Number(b.amount_brl ?? 0) - Number(a.amount_brl ?? 0);
+      }
+      if (sortMode === 'lowest') {
+        return Number(a.amount_brl ?? 0) - Number(b.amount_brl ?? 0);
+      }
+      return Date.parse(b.created_at) - Date.parse(a.created_at);
+    });
+  }, [messages, search, sortMode, sourceFilter, textFilter, periodFilter, minAmount]);
+
+  const totalPages = Math.max(1, Math.ceil(filtered.length / pageSize));
+  const safePage = Math.min(currentPage, totalPages);
+  const startIdx = (safePage - 1) * pageSize;
+  const paginated = filtered.slice(startIdx, startIdx + pageSize);
+
+  // Números de página visíveis (com elipse quando houver muitas páginas)
+  const pageNumbers = useMemo(() => {
+    const pages: (number | 'ellipsis')[] = [];
+    if (totalPages <= 7) {
+      for (let i = 1; i <= totalPages; i++) pages.push(i);
+    } else {
+      pages.push(1);
+      if (safePage > 3) pages.push('ellipsis');
+      const from = Math.max(2, safePage - 1);
+      const to = Math.min(totalPages - 1, safePage + 1);
+      for (let i = from; i <= to; i++) pages.push(i);
+      if (safePage < totalPages - 2) pages.push('ellipsis');
+      pages.push(totalPages);
+    }
+    return pages;
+  }, [totalPages, safePage]);
+
   const handleExportCsv = () => {
     const header = 'Nickname,ValorBRL,Mensagem,Origem,DataHora\n';
-    const rows = messages
+    const rows = filtered
       .map((m) => {
         const nick = `"${String(m.sender_nick || '').replace(/"/g, '""')}"`;
         const val = m.amount_brl != null ? Number(m.amount_brl).toFixed(2) : '';
@@ -212,59 +280,27 @@ export default function PixMessagesTab({
     showToast('CSV exportado!');
   };
 
-  const origin = typeof window !== 'undefined' ? window.location.origin : '';
-  const webhookUrl = integration?.webhook_token
-    ? `${origin}/api/pix-messages/webhook?owner=${encodeURIComponent(integration.owner_id)}&token=${integration.webhook_token}`
-    : '';
-
-  const handleCopyWebhook = async () => {
-    if (!webhookUrl) return;
-    try {
-      await navigator.clipboard.writeText(webhookUrl);
-    } catch {
-      const ta = document.createElement('textarea');
-      ta.value = webhookUrl;
-      document.body.appendChild(ta);
-      ta.select();
-      document.execCommand('copy');
-      document.body.removeChild(ta);
-    }
-    setCopiedWebhook(true);
-    showToast('URL Webhook de Mensagens PIX copiada!');
-    setTimeout(() => setCopiedWebhook(false), 2400);
-  };
-
-  const filtered = useMemo(() => {
-    const q = search.trim().toLowerCase();
-    if (!q) return messages;
-    return messages.filter(
-      (m) =>
-        m.sender_nick.toLowerCase().includes(q) ||
-        m.message.toLowerCase().includes(q)
-    );
-  }, [messages, search]);
-
   const stats = useMemo(() => {
-    const totalAmount = messages.reduce(
+    const totalAmount = filtered.reduce(
       (sum, m) => sum + (m.amount_brl != null ? Number(m.amount_brl) : 0),
       0
     );
     const uniqueSenders = new Set(
-      messages.map((m) => m.sender_nick.trim().toLowerCase()).filter(Boolean)
+      filtered.map((m) => m.sender_nick.trim().toLowerCase()).filter(Boolean)
     ).size;
     return { totalAmount, uniqueSenders };
-  }, [messages]);
+  }, [filtered]);
 
   return (
     <div className="space-y-6">
-      {/* Estatísticas Rápidas */}
+      {/* Estatísticas Rápidas (refletem o filtro ativo) */}
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
         <div className="rounded-2xl bg-zinc-950/90 border border-zinc-800 p-4 flex items-center justify-between">
           <div>
             <span className="text-[11px] font-bold uppercase tracking-wider text-zinc-400">
-              Mensagens Registradas
+              {hasActiveFilters ? 'Mensagens Filtradas' : 'Mensagens Registradas'}
             </span>
-            <p className="font-serif text-2xl font-bold text-white mt-1">{messages.length}</p>
+            <p className="font-serif text-2xl font-bold text-white mt-1">{filtered.length}</p>
           </div>
           <div className="w-10 h-10 rounded-xl bg-emerald-950/60 border border-emerald-500/40 flex items-center justify-center text-emerald-400">
             <MessageSquareText className="w-5 h-5" />
@@ -298,7 +334,7 @@ export default function PixMessagesTab({
         </div>
       </div>
 
-      {/* Barra de Ações + Configuração LivePix */}
+      {/* Barra de Ações + Filtros */}
       <div className="rounded-2xl bg-zinc-950/90 border border-zinc-800 p-5 space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="flex flex-wrap items-center gap-2">
@@ -325,7 +361,7 @@ export default function PixMessagesTab({
             <button
               type="button"
               onClick={handleExportCsv}
-              disabled={messages.length === 0}
+              disabled={filtered.length === 0}
               className="px-3.5 py-2 rounded-xl bg-zinc-900 hover:bg-zinc-800 disabled:opacity-40 border border-zinc-700 text-zinc-200 text-xs font-semibold inline-flex items-center gap-1.5"
             >
               <Download className="w-3.5 h-3.5 text-gothic-gold" />
@@ -335,103 +371,17 @@ export default function PixMessagesTab({
 
           <button
             type="button"
-            onClick={() => setConfigOpen((o) => !o)}
-            className="px-3.5 py-2 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-zinc-800 text-zinc-300 text-xs font-semibold inline-flex items-center gap-1.5"
+            onClick={onOpenSettings}
+            className={`px-3.5 py-2 rounded-xl border text-xs font-semibold inline-flex items-center gap-1.5 transition-colors ${
+              isLivePixConnected
+                ? 'bg-emerald-950/40 border-emerald-700/50 text-emerald-300 hover:bg-emerald-950/70'
+                : 'bg-amber-950/50 border-gothic-gold/50 text-gothic-gold hover:bg-amber-900/60'
+            }`}
           >
-            <Settings className="w-3.5 h-3.5 text-emerald-400" />
-            Conexão LivePix
-            <ChevronDown
-              className={`w-3.5 h-3.5 transition-transform ${configOpen ? 'rotate-180' : ''}`}
-            />
+            <Settings className="w-3.5 h-3.5" />
+            {isLivePixConnected ? 'LivePix Conectado' : 'Conectar LivePix'}
           </button>
         </div>
-
-        {integration?.inherited_from_wheel && (
-          <div className="px-3.5 py-2 rounded-xl bg-emerald-950/35 border border-emerald-700/40 text-xs text-emerald-200 flex items-center gap-2">
-            <Zap className="w-4 h-4 text-emerald-400 shrink-0" />
-            <span>
-              Credenciais LivePix detectadas automaticamente da sua <strong>Wheel of Fortune</strong>!
-              Todo Pix recebido na roleta também fica salvo aqui automaticamente.
-            </span>
-          </div>
-        )}
-
-        {configOpen && (
-          <form
-            onSubmit={handleSaveConfig}
-            className="rounded-xl bg-zinc-900/70 border border-zinc-800 p-4 space-y-3.5 lycoris-expand-panel"
-          >
-            <div className="space-y-1.5">
-              <label className="block text-xs font-bold text-emerald-300 flex items-center gap-1.5">
-                <Zap className="w-3.5 h-3.5" />
-                URL Webhook dedicada (opcional se você já usa o webhook da Wheel of Fortune)
-              </label>
-              <div className="flex items-center gap-2">
-                <input
-                  readOnly
-                  value={webhookUrl}
-                  className="flex-1 px-3 py-1.5 text-[11px] font-mono rounded-lg bg-black/60 border border-zinc-800 text-zinc-300 truncate"
-                />
-                <button
-                  type="button"
-                  onClick={handleCopyWebhook}
-                  className="px-3 py-1.5 rounded-lg bg-emerald-950/60 hover:bg-emerald-900/70 border border-emerald-600/60 text-emerald-200 text-xs font-semibold inline-flex items-center gap-1.5 shrink-0"
-                >
-                  {copiedWebhook ? (
-                    <>
-                      <Check className="w-3.5 h-3.5" /> Copiado!
-                    </>
-                  ) : (
-                    <>
-                      <Copy className="w-3.5 h-3.5" /> Copiar
-                    </>
-                  )}
-                </button>
-              </div>
-            </div>
-
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-2 border-t border-zinc-800">
-              <div>
-                <label className="block text-[11px] text-zinc-400 mb-1 flex items-center gap-1">
-                  <KeyRound className="w-3 h-3 text-gothic-gold" /> LivePix Client ID
-                </label>
-                <input
-                  type="text"
-                  placeholder="ID do cliente da LivePix"
-                  value={clientId}
-                  onChange={(e) => setClientId(e.target.value)}
-                  className="w-full px-3 py-2 text-xs rounded-lg bg-zinc-950 border border-zinc-800 text-white placeholder-zinc-600"
-                />
-              </div>
-              <div>
-                <label className="block text-[11px] text-zinc-400 mb-1">
-                  LivePix Client Secret
-                </label>
-                <input
-                  type="password"
-                  placeholder={
-                    integration?.livepix_has_secret
-                      ? 'Segredo salvo (digite para substituir)'
-                      : 'Segredo do cliente da LivePix'
-                  }
-                  value={clientSecret}
-                  onChange={(e) => setClientSecret(e.target.value)}
-                  className="w-full px-3 py-2 text-xs rounded-lg bg-zinc-950 border border-zinc-800 text-white placeholder-zinc-600"
-                />
-              </div>
-            </div>
-
-            <div className="flex justify-end">
-              <button
-                type="submit"
-                disabled={savingConfig}
-                className="px-4 py-2 rounded-lg bg-lycoris-600 hover:bg-lycoris-500 disabled:opacity-50 text-white text-xs font-bold"
-              >
-                {savingConfig ? 'Salvando...' : 'Salvar Credenciais LivePix'}
-              </button>
-            </div>
-          </form>
-        )}
 
         {/* Busca + Limpar */}
         <div className="flex flex-wrap items-center gap-2">
@@ -455,25 +405,101 @@ export default function PixMessagesTab({
             </button>
           )}
         </div>
+
+        {/* Grade de Filtros */}
+        <div className="pt-3 border-t border-zinc-800/80 space-y-2.5">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <span className="text-[11px] font-bold uppercase tracking-wider text-zinc-400 inline-flex items-center gap-1.5">
+              <Filter className="w-3.5 h-3.5 text-gothic-gold" />
+              Filtros e Ordenação
+            </span>
+            {hasActiveFilters && (
+              <button
+                type="button"
+                onClick={handleResetFilters}
+                className="text-[11px] font-semibold text-lycoris-400 hover:text-lycoris-300 inline-flex items-center gap-1"
+              >
+                <RotateCcw className="w-3 h-3" /> Limpar filtros
+              </button>
+            )}
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-2.5">
+            <select
+              value={sortMode}
+              onChange={(e) => setSortMode(e.target.value as SortMode)}
+              className="px-3 py-2 text-xs rounded-xl bg-zinc-900 border border-zinc-800 text-zinc-200 focus:outline-none focus:border-lycoris-500"
+            >
+              <option value="newest">Mais recentes primeiro</option>
+              <option value="oldest">Mais antigas primeiro</option>
+              <option value="highest">Maior valor (R$)</option>
+              <option value="lowest">Menor valor (R$)</option>
+            </select>
+
+            <select
+              value={periodFilter}
+              onChange={(e) => setPeriodFilter(e.target.value as PeriodFilter)}
+              className="px-3 py-2 text-xs rounded-xl bg-zinc-900 border border-zinc-800 text-zinc-200 focus:outline-none focus:border-lycoris-500"
+            >
+              <option value="all">Todo o período</option>
+              <option value="today">Somente hoje</option>
+              <option value="7d">Últimos 7 dias</option>
+              <option value="30d">Últimos 30 dias</option>
+            </select>
+
+            <select
+              value={textFilter}
+              onChange={(e) => setTextFilter(e.target.value as TextFilter)}
+              className="px-3 py-2 text-xs rounded-xl bg-zinc-900 border border-zinc-800 text-zinc-200 focus:outline-none focus:border-lycoris-500"
+            >
+              <option value="all">Com ou sem texto</option>
+              <option value="with_text">Apenas com mensagem</option>
+              <option value="without_text">Apenas sem texto</option>
+            </select>
+
+            <select
+              value={sourceFilter}
+              onChange={(e) => setSourceFilter(e.target.value as SourceFilter)}
+              className="px-3 py-2 text-xs rounded-xl bg-zinc-900 border border-zinc-800 text-zinc-200 focus:outline-none focus:border-lycoris-500"
+            >
+              <option value="all">Todas as origens</option>
+              <option value="livepix">LivePix (Webhook)</option>
+              <option value="wheel_webhook">LivePix • Roleta</option>
+              <option value="sync">Sincronizado</option>
+              <option value="test">Teste</option>
+            </select>
+
+            <input
+              type="number"
+              min="0"
+              step="1"
+              placeholder="Valor mín. (R$)"
+              value={minAmount}
+              onChange={(e) => setMinAmount(e.target.value)}
+              className="px-3 py-2 text-xs rounded-xl bg-zinc-900 border border-zinc-800 text-white placeholder-zinc-500 focus:outline-none focus:border-gothic-gold"
+            />
+          </div>
+        </div>
       </div>
 
-      {/* Feed de Mensagens PIX */}
+      {/* Feed de Mensagens PIX Paginado */}
       <div className="space-y-3">
-        {filtered.length === 0 ? (
+        {paginated.length === 0 ? (
           <div className="rounded-2xl bg-zinc-950/80 border border-zinc-800 p-10 text-center space-y-2">
             <Zap className="w-9 h-9 text-emerald-500/50 mx-auto" />
             <p className="font-serif text-base font-bold text-zinc-300">
-              {search
-                ? 'Nenhuma mensagem encontrada para esta busca'
+              {hasActiveFilters
+                ? 'Nenhuma mensagem corresponde aos filtros selecionados'
                 : 'Nenhuma Mensagem PIX registrada ainda'}
             </p>
             <p className="text-xs text-zinc-500 max-w-md mx-auto">
-              Clique em <strong>Sincronizar LivePix Agora</strong> para importar suas mensagens
-              recentes da LivePix ou envie um Pix conectado pelo Webhook.
+              {hasActiveFilters
+                ? 'Tente ajustar ou limpar os filtros acima.'
+                : 'Conecte sua conta LivePix em Configurações e clique em Sincronizar LivePix Agora.'}
             </p>
           </div>
         ) : (
-          filtered.map((item) => {
+          paginated.map((item) => {
             const badge = SOURCE_LABELS[item.source] || SOURCE_LABELS.livepix;
             return (
               <div
@@ -531,6 +557,75 @@ export default function PixMessagesTab({
           })
         )}
       </div>
+
+      {/* Barra de Paginação Numerada */}
+      {filtered.length > 0 && (
+        <div className="rounded-2xl bg-zinc-950/90 border border-zinc-800 px-4 py-3 flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-center gap-3 text-xs text-zinc-400">
+            <span>
+              Exibindo{' '}
+              <strong className="text-zinc-200">
+                {startIdx + 1}–{Math.min(startIdx + pageSize, filtered.length)}
+              </strong>{' '}
+              de <strong className="text-zinc-200">{filtered.length}</strong>
+            </span>
+            <select
+              value={pageSize}
+              onChange={(e) => setPageSize(Number(e.target.value))}
+              className="px-2 py-1 text-xs rounded-lg bg-zinc-900 border border-zinc-800 text-zinc-200"
+            >
+              <option value={10}>10 / página</option>
+              <option value={20}>20 / página</option>
+              <option value={50}>50 / página</option>
+            </select>
+          </div>
+
+          {totalPages > 1 && (
+            <div className="flex items-center gap-1.5">
+              <button
+                type="button"
+                disabled={safePage <= 1}
+                onClick={() => setCurrentPage((p) => Math.max(1, p - 1))}
+                className="px-2.5 py-1.5 rounded-lg bg-zinc-900 hover:bg-zinc-800 disabled:opacity-40 border border-zinc-800 text-zinc-300 text-xs font-semibold inline-flex items-center gap-1"
+              >
+                <ChevronLeft className="w-3.5 h-3.5" />
+                <span className="hidden sm:inline">Anterior</span>
+              </button>
+
+              {pageNumbers.map((item, idx) =>
+                item === 'ellipsis' ? (
+                  <span key={`e-${idx}`} className="px-1.5 text-xs text-zinc-500">
+                    …
+                  </span>
+                ) : (
+                  <button
+                    key={item}
+                    type="button"
+                    onClick={() => setCurrentPage(item)}
+                    className={`min-w-[32px] h-8 px-2 rounded-lg text-xs font-bold border transition-all ${
+                      item === safePage
+                        ? 'bg-lycoris-600/25 border-lycoris-500 text-white shadow-lycoris-glow'
+                        : 'bg-zinc-900 hover:bg-zinc-800 border-zinc-800 text-zinc-400 hover:text-white'
+                    }`}
+                  >
+                    {item}
+                  </button>
+                )
+              )}
+
+              <button
+                type="button"
+                disabled={safePage >= totalPages}
+                onClick={() => setCurrentPage((p) => Math.min(totalPages, p + 1))}
+                className="px-2.5 py-1.5 rounded-lg bg-zinc-900 hover:bg-zinc-800 disabled:opacity-40 border border-zinc-800 text-zinc-300 text-xs font-semibold inline-flex items-center gap-1"
+              >
+                <span className="hidden sm:inline">Próxima</span>
+                <ChevronRight className="w-3.5 h-3.5" />
+              </button>
+            </div>
+          )}
+        </div>
+      )}
     </div>
   );
 }
