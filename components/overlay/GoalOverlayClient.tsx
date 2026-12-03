@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Sparkles, Trophy, Target, CheckCircle2 } from 'lucide-react';
+import { Sparkles, Trophy, Target, CheckCircle2, Flame } from 'lucide-react';
 import { supabase } from '@/lib/supabase';
 import { PixGoal } from '@/lib/types';
 import {
@@ -156,6 +156,20 @@ export default function GoalOverlayClient({ goalId }: { goalId: string }) {
     []
   );
 
+  // Bolhinhas efervescentes dentro da barra quando estiver quase batendo a meta (85%–99%)
+  const fizzBubbles = useMemo(
+    () =>
+      Array.from({ length: 22 }, (_, i) => ({
+        id: i,
+        left: `${3 + ((i * 37) % 94)}%`,
+        size: 3 + (i % 4) * 2,
+        delay: `${((i * 0.19) % 1.4).toFixed(2)}s`,
+        duration: `${0.75 + (i % 5) * 0.18}s`,
+        drift: i % 2 === 0 ? 4 : -4,
+      })),
+    []
+  );
+
   if (notFound || !goal) {
     return <div className="w-full h-full bg-transparent" />;
   }
@@ -172,6 +186,7 @@ export default function GoalOverlayClient({ goalId }: { goalId: string }) {
   const rawPct = (totalCurrent / target) * 100;
   const barPct = Math.min(100, Math.max(0, rawPct));
   const isCompleted = rawPct >= 100;
+  const isAlmostThere = !isCompleted && rawPct >= 85;
 
   return (
     <div className="w-full h-full flex items-center justify-center p-3 bg-transparent">
@@ -189,6 +204,16 @@ export default function GoalOverlayClient({ goalId }: { goalId: string }) {
           0% { transform: scale(0.95); }
           45% { transform: scale(1.035); }
           100% { transform: scale(1); }
+        }
+        @keyframes lycoris-fizz-rise {
+          0% { transform: translate3d(0, 10px, 0) scale(0.45); opacity: 0; }
+          25% { opacity: 0.9; }
+          80% { opacity: 0.85; }
+          100% { transform: translate3d(var(--fizz-drift, 3px), -26px, 0) scale(1.25); opacity: 0; }
+        }
+        @keyframes lycoris-fizz-pulse {
+          0%, 100% { filter: brightness(1); }
+          50% { filter: brightness(1.22); }
         }
       `}</style>
 
@@ -230,6 +255,11 @@ export default function GoalOverlayClient({ goalId }: { goalId: string }) {
             {isCompleted ? (
               <Trophy
                 className="w-5 h-5 shrink-0 animate-bounce"
+                style={{ color: theme.secondary_color }}
+              />
+            ) : isAlmostThere ? (
+              <Flame
+                className="w-5 h-5 shrink-0 animate-pulse"
                 style={{ color: theme.secondary_color }}
               />
             ) : (
@@ -286,11 +316,43 @@ export default function GoalOverlayClient({ goalId }: { goalId: string }) {
               width: `${barPct}%`,
               background: isCompleted
                 ? `linear-gradient(90deg, ${theme.primary_color}, ${theme.secondary_color})`
-                : `linear-gradient(90deg, ${theme.primary_color}, rgba(${secondaryRgb}, 0.9))`,
-              boxShadow: `0 0 20px rgba(${primaryRgb}, 0.65)`,
+                : `linear-gradient(90deg, ${theme.primary_color}, rgba(${secondaryRgb}, 0.92))`,
+              boxShadow: isAlmostThere
+                ? `0 0 26px rgba(${secondaryRgb}, 0.78), 0 0 14px rgba(${primaryRgb}, 0.85)`
+                : `0 0 20px rgba(${primaryRgb}, 0.65)`,
+              animation: isAlmostThere ? 'lycoris-fizz-pulse 1.1s ease-in-out infinite' : undefined,
             }}
             className="absolute inset-y-0 left-0 rounded-full transition-[width] duration-700 ease-out overflow-hidden"
           >
+            {/* Efeito efervescente / borbulhante quando falta pouco (85%–99%) */}
+            {isAlmostThere && (
+              <>
+                {fizzBubbles.map((b) => (
+                  <span
+                    key={b.id}
+                    style={{
+                      left: b.left,
+                      bottom: '-2px',
+                      width: b.size,
+                      height: b.size,
+                      background: 'radial-gradient(circle at 30% 30%, rgba(255,255,255,0.95), rgba(255,255,255,0.25))',
+                      ['--fizz-drift' as string]: `${b.drift}px`,
+                      animation: `lycoris-fizz-rise ${b.duration} ease-in ${b.delay} infinite`,
+                    }}
+                    className="pointer-events-none absolute rounded-full"
+                  />
+                ))}
+                {/* Ponta luminosa pulsante na borda de avanço */}
+                <span
+                  style={{
+                    background:
+                      'radial-gradient(circle, rgba(255,255,255,0.95) 0%, rgba(255,255,255,0) 70%)',
+                  }}
+                  className="pointer-events-none absolute right-0 inset-y-0 w-6 animate-pulse"
+                />
+              </>
+            )}
+
             {isCompleted && (
               <div
                 style={{
