@@ -6,6 +6,9 @@ import { Sparkles, Zap, Trophy } from 'lucide-react';
 import { supabase } from '@/lib/supabase';
 import { WheelConfig, WheelSlice, WheelSpinRecord } from '@/lib/types';
 
+const PRE_SPIN_HOLD_MS = 350;
+const WINDUP_DURATION_MS = 750;
+const WINDUP_ANGLE_RAD = 0.28; // ~16° para trás (efeito de puxada / ameaça antes de girar)
 const SPIN_DURATION_MS = 6000;
 const REVEAL_HOLD_MS = 4500;
 
@@ -343,24 +346,48 @@ export default function WheelOverlayClient({ wheelId }: { wheelId: string }) {
 
     const twoPi = Math.PI * 2;
     const sliceAngle = twoPi / count;
-    const startAngle = rotationRef.current;
-    const startMod = ((startAngle % twoPi) + twoPi) % twoPi;
+    const baseStart = rotationRef.current;
+    const launchAngle = baseStart - WINDUP_ANGLE_RAD;
+    const launchMod = ((launchAngle % twoPi) + twoPi) % twoPi;
     const targetMod =
       (((-Math.PI / 2 - (targetIdx + 0.5) * sliceAngle) % twoPi) + twoPi) % twoPi;
-    let delta = targetMod - startMod;
+    let delta = targetMod - launchMod;
     if (delta <= 0) delta += twoPi;
 
     const fullTurns = deterministicTurns(next.id);
-    const finalAngle = startAngle + fullTurns * twoPi + delta;
+    const finalAngle = launchAngle + fullTurns * twoPi + delta;
 
+    const totalLeadMs = PRE_SPIN_HOLD_MS + WINDUP_DURATION_MS;
     const startTime = performance.now();
     let lastSlice = -1;
 
     const step = (now: number) => {
       const elapsed = now - startTime;
-      const progress = Math.min(1, Math.max(0, elapsed / SPIN_DURATION_MS));
+
+      // Fase 1: pequena pausa inicial (350ms) para a roleta aparecer/chamar atenção
+      if (elapsed < PRE_SPIN_HOLD_MS) {
+        rotationRef.current = baseStart;
+        drawWheel(baseStart);
+        animFrameRef.current = requestAnimationFrame(step);
+        return;
+      }
+
+      // Fase 2: "ameaça começar" — puxa levemente para trás com desaceleração suave (750ms)
+      if (elapsed < totalLeadMs) {
+        const w = (elapsed - PRE_SPIN_HOLD_MS) / WINDUP_DURATION_MS;
+        const easedW = w < 0.5 ? 2 * w * w : 1 - Math.pow(-2 * w + 2, 2) / 2;
+        const currentAngle = baseStart - WINDUP_ANGLE_RAD * easedW;
+        rotationRef.current = currentAngle;
+        drawWheel(currentAngle);
+        animFrameRef.current = requestAnimationFrame(step);
+        return;
+      }
+
+      // Fase 3: giro completo de 5–7 voltas parando exatamente no centro da fatia sorteada
+      const spinElapsed = elapsed - totalLeadMs;
+      const progress = Math.min(1, Math.max(0, spinElapsed / SPIN_DURATION_MS));
       const eased = easeOutQuint(progress);
-      const currentAngle = startAngle + (finalAngle - startAngle) * eased;
+      const currentAngle = launchAngle + (finalAngle - launchAngle) * eased;
 
       rotationRef.current = currentAngle;
       drawWheel(currentAngle);
