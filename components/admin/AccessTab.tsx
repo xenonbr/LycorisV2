@@ -462,7 +462,7 @@ export default function AccessTab({
                   >
                     <div className="overflow-hidden">
                       <div className="p-4 sm:p-5 space-y-4">
-                        {(['Eventos', 'Galeria', 'Lojas', 'ADM'] as const).map((cat) => {
+                        {(['Funcionalidades', 'Galeria', 'Lojas', 'ADM'] as const).map((cat) => {
                           const catDefs = allPermissionDefs.filter((d) => d.category === cat);
                           return (
                             <div key={cat} className="space-y-2">

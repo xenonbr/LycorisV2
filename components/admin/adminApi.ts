@@ -20,7 +20,7 @@ export type AdminTabKey =
   | 'users'
   | 'access';
 
-export type AdminCategoryName = 'Eventos' | 'Galeria' | 'Lojas' | 'ADM';
+export type AdminCategoryName = 'Funcionalidades' | 'Galeria' | 'Lojas' | 'ADM';
 
 export const ACCESS_MODULE_DEFS: {
   key: AdminModuleKey;
@@ -28,12 +28,12 @@ export const ACCESS_MODULE_DEFS: {
   desc: string;
   category: AdminCategoryName;
 }[] = [
-  // Divisão 1: Eventos
-  { key: 'events', title: 'Eventos', desc: 'Criar, editar e remover eventos do calendário.', category: 'Eventos' },
-  { key: 'registrations', title: 'Inscrições', desc: 'Ver inscritos por evento e baixar CSV.', category: 'Eventos' },
-  { key: 'polls', title: 'Enquete / Votação', desc: 'Criar, ativar/ocultar enquetes na página inicial e ver votos por IP.', category: 'Eventos' },
-  { key: 'giveaways', title: 'Sorteios', desc: 'Criar sorteios, gerenciar participantes e girar a roleta ao vivo no OBS.', category: 'Eventos' },
-  { key: 'wheels', title: 'Wheel of Fortune', desc: 'Roleta personalizada com probabilidades, fundos por fatia e integração LivePix.', category: 'Eventos' },
+  // Divisão 1: Funcionalidades
+  { key: 'events', title: 'Eventos', desc: 'Criar, editar e remover eventos do calendário.', category: 'Funcionalidades' },
+  { key: 'registrations', title: 'Inscrições', desc: 'Ver inscritos por evento e baixar CSV.', category: 'Funcionalidades' },
+  { key: 'polls', title: 'Enquete / Votação', desc: 'Criar, ativar/ocultar enquetes na página inicial e ver votos por IP.', category: 'Funcionalidades' },
+  { key: 'giveaways', title: 'Sorteios', desc: 'Criar sorteios, gerenciar participantes e girar a roleta ao vivo no OBS.', category: 'Funcionalidades' },
+  { key: 'wheels', title: 'Wheel of Fortune', desc: 'Roleta personalizada com probabilidades, fundos por fatia e integração LivePix.', category: 'Funcionalidades' },
   // Divisão 2: Galeria
   { key: 'gallery', title: 'Galeria de Fotos', desc: 'Publicar fotos, reordenar e ocultar imagens.', category: 'Galeria' },
   { key: 'submissions', title: 'Aprovar Fotos', desc: 'Aprovar ou recusar fotos enviadas pela comunidade.', category: 'Galeria' },

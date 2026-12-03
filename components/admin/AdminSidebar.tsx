@@ -60,7 +60,7 @@ export default function AdminSidebar({
   onLogout,
 }: AdminSidebarProps) {
   const [openGroups, setOpenGroups] = useState<Record<string, boolean>>({
-    Eventos: true,
+    Funcionalidades: true,
     Galeria: true,
     Lojas: true,
     ADM: true,

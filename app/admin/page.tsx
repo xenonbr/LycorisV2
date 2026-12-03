@@ -467,7 +467,7 @@ export default function AdminPage() {
   // Monta as seções da sidebar lateral (apenas com itens permitidos à conta logada)
   const sidebarGroups: SidebarNavGroup[] = [
     {
-      category: 'Eventos',
+      category: 'Funcionalidades',
       accentClass: 'text-lycoris-400',
       dotClass: 'bg-lycoris-500',
       items: [

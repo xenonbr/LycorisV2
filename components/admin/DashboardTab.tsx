@@ -288,7 +288,7 @@ export default function DashboardTab({
               </div>
 
               <div className="relative z-10 pt-3 border-t border-zinc-800/70 flex items-center justify-between">
-                <span className="text-[11px] text-zinc-500">Eventos &rsaquo; Enquete / Votação</span>
+                <span className="text-[11px] text-zinc-500">Funcionalidades &rsaquo; Enquete / Votação</span>
                 <button
                   type="button"
                   onClick={() => onNavigateTab('polls')}
@@ -339,7 +339,7 @@ export default function DashboardTab({
               </div>
 
               <div className="relative z-10 pt-3 border-t border-zinc-800/70 flex items-center justify-between">
-                <span className="text-[11px] text-zinc-500">Eventos &rsaquo; Sorteios</span>
+                <span className="text-[11px] text-zinc-500">Funcionalidades &rsaquo; Sorteios</span>
                 <button
                   type="button"
                   onClick={() => onNavigateTab('giveaways')}
