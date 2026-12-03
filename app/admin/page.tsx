@@ -781,6 +781,7 @@ export default function AdminPage() {
               allComments={allComments}
               polls={polls}
               giveaways={giveaways}
+              wheels={wheels}
               canAccess={canAccess}
               onNavigateTab={(tab) => setActiveTab(tab)}
             />

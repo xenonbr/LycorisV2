@@ -15,6 +15,7 @@ import {
   Globe,
   Sparkles,
   Gift,
+  Disc3,
 } from 'lucide-react';
 import {
   AdminModuleKey,
@@ -25,6 +26,7 @@ import {
 import { getEventWindowStatus } from '@/lib/eventStatus';
 import { AdminPollItem } from './PollsTab';
 import { AdminGiveawayItem } from './GiveawaysTab';
+import { AdminWheelItem } from './WheelTab';
 import { AdminTabKey } from './adminApi';
 
 interface DashboardTabProps {
@@ -33,6 +35,7 @@ interface DashboardTabProps {
   allComments: CommentItem[];
   polls: AdminPollItem[];
   giveaways?: AdminGiveawayItem[];
+  wheels?: AdminWheelItem[];
   canAccess: (mod: AdminModuleKey) => boolean;
   onNavigateTab: (tab: AdminTabKey) => void;
 }
@@ -43,6 +46,7 @@ export default function DashboardTab({
   allComments,
   polls,
   giveaways = [],
+  wheels = [],
   canAccess,
   onNavigateTab,
 }: DashboardTabProps) {
@@ -53,6 +57,7 @@ export default function DashboardTab({
   const canEvents = canAccess('events');
   const canPolls = canAccess('polls');
   const canGiveaways = canAccess('giveaways');
+  const canWheels = canAccess('wheels');
   const canGallery = canAccess('gallery');
 
   // Próximo evento (prioriza ao vivo, depois próximo futuro; fallback para o mais recente)
@@ -90,9 +95,10 @@ export default function DashboardTab({
     ? giveaways.filter((g) => g.status === 'open')
     : [];
   const latestGiveaway = openGiveaways[0] || giveaways[0] || null;
+  const latestWheel = canWheels ? wheels[0] || null : null;
 
   const hasAnyCard =
-    canSubmissions || canComments || canEvents || canPolls || canGiveaways;
+    canSubmissions || canComments || canEvents || canPolls || canGiveaways || canWheels;
 
   return (
     <div className="space-y-6">
@@ -351,6 +357,58 @@ export default function DashboardTab({
               </div>
             </div>
           )}
+
+          {/* 6. Wheel of Fortune */}
+          {canWheels && (
+            <div className="relative overflow-hidden rounded-2xl bg-zinc-950/85 border border-zinc-800/90 hover:border-gothic-gold/50 p-5 backdrop-blur-md flex flex-col justify-between gap-4 transition-all">
+              <div className="relative z-10 flex items-start justify-between gap-3">
+                <div className="space-y-1.5 min-w-0 flex-1">
+                  <div className="flex items-center gap-2 flex-wrap">
+                    <span className="text-[11px] font-bold uppercase tracking-wider text-zinc-400">
+                      Wheel of Fortune
+                    </span>
+                    {latestWheel?.livepix_enabled && (
+                      <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-950/80 border border-emerald-500/40 text-emerald-300 text-[10px] font-bold uppercase">
+                        LivePix ON
+                      </span>
+                    )}
+                  </div>
+                  {latestWheel ? (
+                    <>
+                      <h3 className="font-serif text-lg font-bold text-white truncate">
+                        {latestWheel.title}
+                      </h3>
+                      <p className="text-xs text-zinc-400">
+                        {latestWheel.slices.length} campos configurados • {wheels.length}{' '}
+                        {wheels.length === 1 ? 'roleta criada' : 'roletas criadas'}
+                      </p>
+                    </>
+                  ) : (
+                    <p className="text-sm text-zinc-500 pt-1">
+                      Nenhuma Wheel of Fortune criada ainda.
+                    </p>
+                  )}
+                </div>
+                <div className="w-10 h-10 rounded-xl bg-amber-950/60 border border-gothic-gold/45 flex items-center justify-center text-gothic-gold shrink-0">
+                  <Disc3 className="w-5 h-5" />
+                </div>
+              </div>
+
+              <div className="relative z-10 pt-3 border-t border-zinc-800/70 flex items-center justify-between">
+                <span className="text-[11px] text-zinc-500">
+                  Funcionalidades &rsaquo; Wheel of Fortune
+                </span>
+                <button
+                  type="button"
+                  onClick={() => onNavigateTab('wheels')}
+                  className="inline-flex items-center gap-1.5 text-xs font-semibold text-gothic-gold hover:text-amber-300 transition-colors"
+                >
+                  <span>Gerenciar roletas</span>
+                  <ArrowRight className="w-3.5 h-3.5" />
+                </button>
+              </div>
+            </div>
+          )}
         </div>
       )}
 
@@ -390,6 +448,16 @@ export default function DashboardTab({
             >
               <Gift className="w-3.5 h-3.5" />
               Novo Sorteio
+            </button>
+          )}
+          {canWheels && (
+            <button
+              type="button"
+              onClick={() => onNavigateTab('wheels')}
+              className="px-4 py-2.5 rounded-xl bg-lycoris-950/50 hover:bg-lycoris-900/60 border border-lycoris-500/50 text-lycoris-200 text-xs font-semibold inline-flex items-center gap-2 transition-all"
+            >
+              <Disc3 className="w-3.5 h-3.5 text-gothic-gold" />
+              Nova Wheel of Fortune
             </button>
           )}
           {canGallery && (
