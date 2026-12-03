@@ -2,77 +2,10 @@ import { NextResponse } from 'next/server';
 import { supabaseAdmin, isSupabaseConfigured } from '@/lib/supabase';
 import { safeEqual } from '@/lib/auth';
 import { pickWeightedSliceIndex } from '@/lib/wheelMath';
+import { fetchLivePixMessages, recordPixMessage } from '@/lib/livepix';
 import { WheelSlice } from '@/lib/types';
 
 export const dynamic = 'force-dynamic';
-
-interface LivePixMessageDetails {
-  donorName: string | null;
-  amountBrl: number | null;
-}
-
-// Consulta opcional à API v2 da LivePix (OAuth2 client_credentials) quando o streamer
-// informou Client ID e Client Secret para validar valor mínimo e mostrar o nome do apoiador.
-async function fetchLivePixMessageDetails(
-  clientId: string,
-  clientSecret: string,
-  resourceId: string
-): Promise<LivePixMessageDetails | null> {
-  try {
-    const tokenBody = new URLSearchParams({
-      grant_type: 'client_credentials',
-      client_id: clientId,
-      client_secret: clientSecret,
-      scope: 'messages:read',
-    });
-
-    const tokenRes = await fetch('https://oauth.livepix.gg/oauth2/token', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-      body: tokenBody.toString(),
-      cache: 'no-store',
-    });
-    if (!tokenRes.ok) return null;
-    const tokenData = await tokenRes.json();
-    const accessToken = String(tokenData?.access_token || '').trim();
-    if (!accessToken) return null;
-
-    const msgRes = await fetch('https://api.livepix.gg/v2/messages?limit=20', {
-      headers: {
-        Authorization: `Bearer ${accessToken}`,
-        Accept: 'application/json',
-      },
-      cache: 'no-store',
-    });
-    if (!msgRes.ok) return null;
-    const msgJson = await msgRes.json();
-    const list: Record<string, unknown>[] = Array.isArray(msgJson?.data)
-      ? msgJson.data
-      : Array.isArray(msgJson)
-      ? msgJson
-      : [];
-
-    const match = list.find((m) => String(m?.id || '') === resourceId) || list[0];
-    if (!match) return null;
-
-    const rawName = String(match.username || match.author || match.name || '').trim();
-    const rawAmount = Number(match.amount);
-    // API v2 da LivePix costuma retornar `amount` em centavos (inteiro >= 100 para R$ 1,00)
-    let amountBrl: number | null = null;
-    if (Number.isFinite(rawAmount) && rawAmount > 0) {
-      amountBrl = Number.isInteger(rawAmount) && rawAmount >= 100
-        ? Math.round(rawAmount) / 100
-        : Math.round(rawAmount * 100) / 100;
-    }
-
-    return {
-      donorName: rawName ? rawName.slice(0, 60) : null,
-      amountBrl,
-    };
-  } catch {
-    return null;
-  }
-}
 
 export async function GET() {
   return NextResponse.json({ ok: true, service: 'lycoris-wheel-livepix-webhook' });
@@ -153,17 +86,37 @@ export async function POST(
     typeof wheel.livepix_client_secret === 'string' &&
     wheel.livepix_client_secret.trim().length > 0;
 
+  let messageText = String(body.message || resourceObj?.message || '').trim().slice(0, 600);
+  let flagged = false;
+  let msgCreatedAt: string | undefined;
+
   if (hasOAuth && resourceId) {
-    const details = await fetchLivePixMessageDetails(
+    const { messages } = await fetchLivePixMessages(
       wheel.livepix_client_id.trim(),
       wheel.livepix_client_secret.trim(),
-      resourceId
+      20
     );
-    if (details) {
-      if (details.donorName) donorName = details.donorName;
-      if (details.amountBrl !== null) amountBrl = details.amountBrl;
+    const match = messages.find((m) => m.id === resourceId) || messages[0];
+    if (match) {
+      if (match.username) donorName = match.username;
+      if (match.amountBrl !== null) amountBrl = match.amountBrl;
+      messageText = match.message;
+      flagged = match.flagged;
+      msgCreatedAt = match.createdAt;
     }
   }
+
+  // Registra automaticamente na tabela "Mensagens PIX" (mesmo que o valor seja menor que o mínimo da roleta)
+  await recordPixMessage({
+    ownerId: String(wheel.created_by_id || 'master'),
+    externalId: resourceId,
+    senderNick: donorName || 'Apoio LivePix',
+    message: messageText,
+    amountBrl,
+    source: 'wheel_webhook',
+    flagged,
+    createdAt: msgCreatedAt,
+  });
 
   const minAmount = Number(wheel.livepix_min_amount ?? 0);
   if (amountBrl !== null && minAmount > 0 && amountBrl < minAmount) {

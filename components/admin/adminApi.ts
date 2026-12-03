@@ -10,6 +10,7 @@ export type AdminTabKey =
   | 'polls'
   | 'giveaways'
   | 'wheels'
+  | 'pix_messages'
   | 'supporters'
   | 'gallery'
   | 'comments'
@@ -34,6 +35,7 @@ export const ACCESS_MODULE_DEFS: {
   { key: 'polls', title: 'Enquete / Votação', desc: 'Criar, ativar/ocultar enquetes na página inicial e ver votos por IP.', category: 'Funcionalidades' },
   { key: 'giveaways', title: 'Sorteios', desc: 'Criar sorteios, gerenciar participantes e girar a roleta ao vivo no OBS.', category: 'Funcionalidades' },
   { key: 'wheels', title: 'Wheel of Fortune', desc: 'Roleta personalizada com probabilidades, fundos por fatia e integração LivePix.', category: 'Funcionalidades' },
+  { key: 'pix_messages', title: 'Mensagens PIX', desc: 'Visualizar nickname, valor e mensagens recentes enviadas via LivePix.', category: 'Funcionalidades' },
   // Divisão 2: Galeria
   { key: 'gallery', title: 'Galeria de Fotos', desc: 'Publicar fotos, reordenar e ocultar imagens.', category: 'Galeria' },
   { key: 'submissions', title: 'Aprovar Fotos', desc: 'Aprovar ou recusar fotos enviadas pela comunidade.', category: 'Galeria' },

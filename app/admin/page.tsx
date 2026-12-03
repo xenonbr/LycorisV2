@@ -24,6 +24,7 @@ import {
   BarChart3,
   Gift,
   Disc3,
+  Zap,
 } from 'lucide-react';
 import {
   VRChatEvent,
@@ -40,6 +41,8 @@ import {
   AdminModuleKey,
   AdminAccount,
   CommentIdentityBinding,
+  PixIntegrationConfig,
+  PixMessageRecord,
 } from '@/lib/types';
 import {
   INITIAL_EVENTS,
@@ -70,6 +73,7 @@ import AccessTab from '@/components/admin/AccessTab';
 import PollsTab, { AdminPollItem } from '@/components/admin/PollsTab';
 import GiveawaysTab, { AdminGiveawayItem } from '@/components/admin/GiveawaysTab';
 import WheelTab, { AdminWheelItem } from '@/components/admin/WheelTab';
+import PixMessagesTab from '@/components/admin/PixMessagesTab';
 import DashboardTab from '@/components/admin/DashboardTab';
 import AdminSidebar, { SidebarNavGroup } from '@/components/admin/AdminSidebar';
 import ChangePasswordWidget from '@/components/admin/ChangePasswordWidget';
@@ -81,6 +85,7 @@ const EMPTY_MODULES: Record<AdminModuleKey, boolean> = {
   polls: false,
   giveaways: false,
   wheels: false,
+  pix_messages: false,
   supporters: false,
   stats: false,
   homepage: false,
@@ -132,6 +137,8 @@ export default function AdminPage() {
   const [polls, setPolls] = useState<AdminPollItem[]>([]);
   const [giveaways, setGiveaways] = useState<AdminGiveawayItem[]>([]);
   const [wheels, setWheels] = useState<AdminWheelItem[]>([]);
+  const [pixMessages, setPixMessages] = useState<PixMessageRecord[]>([]);
+  const [pixIntegration, setPixIntegration] = useState<PixIntegrationConfig | null>(null);
   const [notification, setNotification] = useState<string | null>(null);
 
   const canAccess = (mod: AdminModuleKey) =>
@@ -198,6 +205,8 @@ export default function AdminPage() {
         setPolls([]);
         setGiveaways([]);
         setWheels([]);
+        setPixMessages([]);
+        setPixIntegration(null);
         setIsCreatingStore(false);
         setShowLoginPassword(false);
         setActiveTab('dashboard');
@@ -233,6 +242,8 @@ export default function AdminPage() {
     setPolls([]);
     setGiveaways([]);
     setWheels([]);
+    setPixMessages([]);
+    setPixIntegration(null);
     setIsCreatingStore(false);
     setNeedsPasswordChange(false);
     setShowLoginPassword(false);
@@ -260,6 +271,7 @@ export default function AdminPage() {
         resPolls,
         resGiveaways,
         resWheels,
+        resPixMessages,
       ] = await Promise.all([
         api('/api/events?includeDrafts=1'),
         api('/api/gallery?includeHidden=true'),
@@ -277,6 +289,7 @@ export default function AdminPage() {
         api('/api/polls?admin=1'),
         api('/api/giveaways?admin=1'),
         api('/api/wheels?admin=1'),
+        api('/api/pix-messages'),
       ]);
 
       if (resAcc.status === 401) {
@@ -386,6 +399,11 @@ export default function AdminPage() {
       if (resWheels.ok) {
         const wData = await resWheels.json();
         if (Array.isArray(wData?.wheels)) setWheels(wData.wheels);
+      }
+      if (resPixMessages.ok) {
+        const pxData = await resPixMessages.json();
+        if (Array.isArray(pxData?.messages)) setPixMessages(pxData.messages);
+        if (pxData?.integration) setPixIntegration(pxData.integration);
       }
     } catch (err) {
       console.warn('Erro ao atualizar dados do painel:', err);
@@ -530,6 +548,19 @@ export default function AdminPage() {
                 goldIcon: true,
                 isActive: activeTab === 'wheels',
                 onSelect: () => setActiveTab('wheels'),
+              },
+            ]
+          : []),
+        ...(canAccess('pix_messages')
+          ? [
+              {
+                id: 'pix_messages',
+                label: 'Mensagens PIX',
+                count: pixMessages.length,
+                icon: Zap,
+                goldIcon: true,
+                isActive: activeTab === 'pix_messages',
+                onSelect: () => setActiveTab('pix_messages'),
               },
             ]
           : []),
@@ -782,6 +813,7 @@ export default function AdminPage() {
               polls={polls}
               giveaways={giveaways}
               wheels={wheels}
+              pixMessages={pixMessages}
               canAccess={canAccess}
               onNavigateTab={(tab) => setActiveTab(tab)}
             />
@@ -835,6 +867,16 @@ export default function AdminPage() {
               wheels={wheels}
               setWheels={setWheels}
               onReload={fetchDashboardData}
+              showToast={showToast}
+            />
+          )}
+
+          {activeTab === 'pix_messages' && canAccess('pix_messages') && (
+            <PixMessagesTab
+              messages={pixMessages}
+              setMessages={setPixMessages}
+              integration={pixIntegration}
+              setIntegration={setPixIntegration}
               showToast={showToast}
             />
           )}

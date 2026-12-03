@@ -198,6 +198,7 @@ export type AdminModuleKey =
   | 'polls'
   | 'giveaways'
   | 'wheels'
+  | 'pix_messages'
   | 'supporters'
   | 'stats'
   | 'homepage'
@@ -244,6 +245,26 @@ export interface WheelSpinRecord {
   external_event_id?: string | null;
   status: 'queued' | 'completed' | 'cancelled';
   created_at: string;
+}
+
+export interface PixMessageRecord {
+  id: string;
+  owner_id: string;
+  external_id?: string | null;
+  sender_nick: string;
+  message: string;
+  amount_brl?: number | null;
+  source: 'livepix' | 'wheel_webhook' | 'sync' | 'test';
+  flagged?: boolean;
+  created_at: string;
+}
+
+export interface PixIntegrationConfig {
+  owner_id: string;
+  webhook_token: string;
+  livepix_client_id: string;
+  livepix_has_secret: boolean;
+  inherited_from_wheel?: boolean;
 }
 
 export type GiveawayStatus = 'draft' | 'open' | 'closed' | 'finished';

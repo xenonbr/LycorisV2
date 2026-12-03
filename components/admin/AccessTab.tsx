@@ -173,6 +173,7 @@ export default function AccessTab({
         polls: false,
         giveaways: false,
         wheels: false,
+        pix_messages: false,
         supporters: false,
         stats: false,
         homepage: false,
