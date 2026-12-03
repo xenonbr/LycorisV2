@@ -578,7 +578,7 @@ export default function AdminPage() {
           ? [
               {
                 id: 'store-tab:new',
-                label: '+ Nova Loja',
+                label: 'Nova Loja',
                 count: null,
                 icon: Plus,
                 goldIcon: true,
@@ -755,6 +755,7 @@ export default function AdminPage() {
               pendingPosts={pendingPosts}
               allComments={allComments}
               polls={polls}
+              giveaways={giveaways}
               canAccess={canAccess}
               onNavigateTab={(tab) => setActiveTab(tab)}
             />

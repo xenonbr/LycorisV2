@@ -25,6 +25,8 @@ import {
   Globe,
   Radio,
   QrCode,
+  PauseCircle,
+  PlayCircle,
 } from 'lucide-react';
 import { PublishStatus } from '@/lib/types';
 import { api, compressImageFile } from './adminApi';
@@ -62,6 +64,7 @@ export interface AdminPollItem {
   description?: string;
   options: AdminPollOption[];
   active: boolean;
+  show_on_home?: boolean;
   status?: PublishStatus;
   effectivelyActive?: boolean;
   show_results_before_vote?: boolean;
@@ -99,6 +102,7 @@ export default function PollsTab({
     { label: '' },
   ]);
   const [activeOnCreate, setActiveOnCreate] = useState(true);
+  const [showOnHome, setShowOnHome] = useState(true);
   const [showResultsBeforeVote, setShowResultsBeforeVote] = useState(true);
   const [closesAt, setClosesAt] = useState('');
   const [bannerUrl, setBannerUrl] = useState('');
@@ -150,6 +154,7 @@ export default function PollsTab({
     setLogoUrl('');
     setAccentColor('#e11d48');
     setActiveOnCreate(true);
+    setShowOnHome(true);
     setShowResultsBeforeVote(true);
   };
 
@@ -167,6 +172,7 @@ export default function PollsTab({
     setLogoUrl(poll.logo_url || '');
     setAccentColor(poll.accent_color || '#e11d48');
     setActiveOnCreate(Boolean(poll.active));
+    setShowOnHome(poll.show_on_home !== false);
     setShowResultsBeforeVote(poll.show_results_before_vote !== false);
     if (typeof window !== 'undefined') {
       window.scrollTo({ top: 0, behavior: 'smooth' });
@@ -297,6 +303,7 @@ export default function PollsTab({
           options: cleanOptions,
           status: targetStatus,
           active: targetStatus === 'draft' ? false : activeOnCreate,
+          show_on_home: showOnHome,
           show_results_before_vote: showResultsBeforeVote,
           closes_at: closesAt || null,
           banner_url: bannerUrl.trim(),
@@ -360,24 +367,55 @@ export default function PollsTab({
 
   const handleToggleActive = async (poll: AdminPollItem) => {
     try {
+      const nextActive = !poll.active;
       const res = await api('/api/polls', {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ id: poll.id, active: !poll.active }),
+        body: JSON.stringify({ id: poll.id, active: nextActive }),
       });
       const data = await res.json().catch(() => ({}));
       if (res.ok) {
         setPolls((prev) =>
           prev.map((p) =>
             p.id === poll.id
-              ? { ...p, active: !poll.active, effectivelyActive: !poll.active }
+              ? { ...p, active: nextActive, effectivelyActive: nextActive }
               : p
           )
         );
-        showToast(!poll.active ? 'Enquete ativada na página inicial!' : 'Enquete ocultada!');
+        showToast(nextActive ? 'Votação retomada!' : 'Votação pausada!');
         await onReload();
       } else {
-        showToast(data.error || 'Não foi possível alterar o status.');
+        showToast(data.error || 'Não foi possível alterar o status da votação.');
+      }
+    } catch {
+      showToast('Erro de conexão.');
+    }
+  };
+
+  const handleToggleShowOnHome = async (poll: AdminPollItem) => {
+    try {
+      const currentlyShown = poll.show_on_home !== false;
+      const nextShowOnHome = !currentlyShown;
+      const res = await api('/api/polls', {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ id: poll.id, show_on_home: nextShowOnHome }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (res.ok) {
+        setPolls((prev) =>
+          prev.map((p) =>
+            p.id === poll.id ? { ...p, show_on_home: nextShowOnHome } : p
+          )
+        );
+        showToast(
+          nextShowOnHome
+            ? 'Enquete visível na página inicial!'
+            : 'Enquete ocultada da página inicial (continua aberta via link e OBS).'
+        );
+        await onReload();
+      } else {
+        showToast(data.error || 'Não foi possível alterar a visibilidade na Home.');
       }
     } catch {
       showToast('Erro de conexão.');
@@ -720,11 +758,11 @@ export default function PollsTab({
           <label className="flex items-center gap-2.5 text-xs text-zinc-300 cursor-pointer">
             <input
               type="checkbox"
-              checked={activeOnCreate}
-              onChange={(e) => setActiveOnCreate(e.target.checked)}
+              checked={showOnHome}
+              onChange={(e) => setShowOnHome(e.target.checked)}
               className="rounded border-zinc-700 bg-zinc-900 text-lycoris-500 focus:ring-lycoris-500"
             />
-            <span>Ativar imediatamente na página inicial</span>
+            <span>Exibir na página inicial (Home)</span>
           </label>
 
           <label className="flex items-center gap-2.5 text-xs text-zinc-300 cursor-pointer">
@@ -823,14 +861,20 @@ export default function PollsTab({
                           <FileEdit className="w-3 h-3" />
                           Rascunho
                         </span>
-                      ) : isEffectivelyActive ? (
+                      ) : !isEffectivelyActive ? (
+                        <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-zinc-900 border border-zinc-700 text-zinc-400 text-[10px] font-bold uppercase tracking-wider">
+                          <PauseCircle className="w-3 h-3 text-amber-400" />
+                          Pausada / Encerrada
+                        </span>
+                      ) : poll.show_on_home === false ? (
+                        <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-indigo-950/80 border border-indigo-500/50 text-indigo-200 text-[10px] font-bold uppercase tracking-wider">
+                          <EyeOff className="w-3 h-3" />
+                          Ativa (Oculta da Home)
+                        </span>
+                      ) : (
                         <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-emerald-950/80 border border-emerald-500/40 text-emerald-300 text-[10px] font-bold uppercase tracking-wider">
                           <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" />
                           Ativa na Home
-                        </span>
-                      ) : (
-                        <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-zinc-900 border border-zinc-700 text-zinc-400 text-[10px] font-bold uppercase tracking-wider">
-                          Oculta / Encerrada
                         </span>
                       )}
                       {poll.created_by_label && (
@@ -934,20 +978,49 @@ export default function PollsTab({
                         </button>
                         <button
                           type="button"
-                          onClick={() => handleToggleActive(poll)}
+                          onClick={() => handleToggleShowOnHome(poll)}
+                          title={
+                            poll.show_on_home !== false
+                              ? 'Ocultar apenas da página inicial (mantém link direto e OBS ativos)'
+                              : 'Mostrar novamente na página inicial'
+                          }
                           className={`px-3 py-1.5 rounded-lg text-xs font-semibold border transition-all flex items-center gap-1.5 ${
-                            poll.active
-                              ? 'bg-zinc-900 border-zinc-700 text-zinc-300 hover:border-amber-500/50 hover:text-amber-300'
-                              : 'bg-emerald-950/60 border-emerald-700/60 text-emerald-300 hover:bg-emerald-900/60'
+                            poll.show_on_home !== false
+                              ? 'bg-zinc-900 border-zinc-700 text-zinc-300 hover:border-indigo-400/60 hover:text-indigo-200'
+                              : 'bg-indigo-950/60 border-indigo-500/60 text-indigo-200 hover:bg-indigo-900/60'
                           }`}
                         >
-                          {poll.active ? (
+                          {poll.show_on_home !== false ? (
                             <>
                               <EyeOff className="w-3.5 h-3.5" /> Ocultar
                             </>
                           ) : (
                             <>
-                              <Eye className="w-3.5 h-3.5" /> Ativar
+                              <Eye className="w-3.5 h-3.5" /> Mostrar na Home
+                            </>
+                          )}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => handleToggleActive(poll)}
+                          title={
+                            poll.active
+                              ? 'Pausar votação (encerra novos votos no site e no overlay)'
+                              : 'Retomar votação'
+                          }
+                          className={`px-3 py-1.5 rounded-lg text-xs font-semibold border transition-all flex items-center gap-1.5 ${
+                            poll.active
+                              ? 'bg-zinc-900 border-zinc-700 text-zinc-300 hover:border-amber-500/60 hover:text-amber-300'
+                              : 'bg-emerald-950/60 border-emerald-700/60 text-emerald-300 hover:bg-emerald-900/60'
+                          }`}
+                        >
+                          {poll.active ? (
+                            <>
+                              <PauseCircle className="w-3.5 h-3.5" /> Pausar
+                            </>
+                          ) : (
+                            <>
+                              <PlayCircle className="w-3.5 h-3.5" /> Retomar
                             </>
                           )}
                         </button>
@@ -1024,7 +1097,7 @@ export default function PollsTab({
                           className="rounded border-zinc-700 bg-zinc-900 text-gothic-gold focus:ring-gothic-gold"
                         />
                         <QrCode className="w-3 h-3 text-gothic-gold" />
-                        <span>Incluir ?qr=1</span>
+                        <span>Incluir QR Code</span>
                       </label>
 
                       <button

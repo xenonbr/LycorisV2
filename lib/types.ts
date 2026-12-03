@@ -261,6 +261,7 @@ export interface CommunityPoll {
   description?: string;
   options: PollOption[];
   active: boolean;
+  show_on_home?: boolean;
   status?: PublishStatus;
   show_results_before_vote?: boolean;
   banner_url?: string;

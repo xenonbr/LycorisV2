@@ -187,7 +187,7 @@ export async function GET(request: Request) {
   }
 
   const activePolls = store.polls
-    .filter((p) => isPollEffectivelyActive(p, nowMs))
+    .filter((p) => isPollEffectivelyActive(p, nowMs) && p.show_on_home !== false)
     .sort((a, b) => Date.parse(b.created_at) - Date.parse(a.created_at))
     .map(serializePublicPoll);
 
@@ -252,6 +252,7 @@ export async function POST(request: Request) {
       description,
       options: cleanOptions,
       active: nextStatus === 'draft' ? false : body.active !== false,
+      show_on_home: body.show_on_home !== false,
       status: nextStatus,
       show_results_before_vote: body.show_results_before_vote !== false,
       banner_url: sanitizeImageUrl(body.banner_url),
@@ -371,6 +372,9 @@ export async function PATCH(request: Request) {
         ? { active: nextStatus === 'draft' ? false : body.active }
         : nextStatus === 'draft'
         ? { active: false }
+        : {}),
+      ...(typeof body.show_on_home === 'boolean'
+        ? { show_on_home: body.show_on_home }
         : {}),
       ...(typeof body.show_results_before_vote === 'boolean'
         ? { show_results_before_vote: body.show_results_before_vote }
