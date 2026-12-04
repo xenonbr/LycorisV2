@@ -18,12 +18,15 @@ import {
   Disc3,
   Zap,
   Layers,
+  Coins,
 } from 'lucide-react';
 import {
   AdminModuleKey,
   CommentItem,
   PendingGalleryPost,
   PixMessageRecord,
+  PointsConfig,
+  SupporterPointsRecord,
   VRChatEvent,
 } from '@/lib/types';
 import { getEventWindowStatus } from '@/lib/eventStatus';
@@ -40,6 +43,8 @@ interface DashboardTabProps {
   giveaways?: AdminGiveawayItem[];
   wheels?: AdminWheelItem[];
   pixMessages?: PixMessageRecord[];
+  supporterPoints?: SupporterPointsRecord[];
+  pointsConfig?: PointsConfig | null;
   canAccess: (mod: AdminModuleKey) => boolean;
   onNavigateTab: (tab: AdminTabKey) => void;
 }
@@ -52,6 +57,8 @@ export default function DashboardTab({
   giveaways = [],
   wheels = [],
   pixMessages = [],
+  supporterPoints = [],
+  pointsConfig = null,
   canAccess,
   onNavigateTab,
 }: DashboardTabProps) {
@@ -64,6 +71,7 @@ export default function DashboardTab({
   const canGiveaways = canAccess('giveaways');
   const canWheels = canAccess('wheels');
   const canPixMessages = canAccess('pix_messages');
+  const canPoints = canAccess('points');
   const canOverlays = canAccess('overlays');
   const canGallery = canAccess('gallery');
 
@@ -113,7 +121,14 @@ export default function DashboardTab({
     canGiveaways ||
     canWheels ||
     canPixMessages ||
+    canPoints ||
     canOverlays;
+
+  const totalPointsInCirculation = supporterPoints.reduce(
+    (acc, s) => acc + (Number(s.balance) || 0),
+    0
+  );
+  const topPointHolder = canPoints ? supporterPoints[0] || null : null;
 
   return (
     <div className="space-y-6">
@@ -477,7 +492,55 @@ export default function DashboardTab({
             </div>
           )}
 
-          {/* 8. Galeria de Overlays OBS */}
+          {/* 8. Sistema de Pontos */}
+          {canPoints && (
+            <div className="relative overflow-hidden rounded-2xl bg-zinc-950/85 border border-zinc-800/90 hover:border-gothic-gold/50 p-5 backdrop-blur-md flex flex-col justify-between gap-4 transition-all">
+              <div className="relative z-10 flex items-start justify-between gap-3">
+                <div className="space-y-1.5 min-w-0 flex-1">
+                  <div className="flex items-center gap-2 flex-wrap">
+                    <span className="text-[11px] font-bold uppercase tracking-wider text-zinc-400">
+                      Sistema de Pontos
+                    </span>
+                    <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-amber-950/80 border border-gothic-gold/40 text-gothic-gold text-[10px] font-bold uppercase">
+                      {supporterPoints.length}{' '}
+                      {supporterPoints.length === 1 ? 'carteira' : 'carteiras'}
+                    </span>
+                  </div>
+                  <h3 className="font-serif text-lg font-bold text-gothic-gold truncate">
+                    {pointsConfig?.currency_symbol || '🌸'}{' '}
+                    {totalPointsInCirculation.toLocaleString('pt-BR')}{' '}
+                    {pointsConfig?.currency_name || 'Pétalas'}
+                  </h3>
+                  <p className="text-xs text-zinc-400 truncate">
+                    {topPointHolder
+                      ? `Líder: ${topPointHolder.display_nick} (${Number(
+                          topPointHolder.balance
+                        ).toLocaleString('pt-BR')})`
+                      : 'Converta PIX em pontos para sua futura Loja de Pontos.'}
+                  </p>
+                </div>
+                <div className="w-10 h-10 rounded-xl bg-amber-950/60 border border-gothic-gold/40 flex items-center justify-center text-gothic-gold shrink-0">
+                  <Coins className="w-5 h-5" />
+                </div>
+              </div>
+
+              <div className="relative z-10 pt-3 border-t border-zinc-800/70 flex items-center justify-between">
+                <span className="text-[11px] text-zinc-500">
+                  Funcionalidades &rsaquo; Sistema de Pontos
+                </span>
+                <button
+                  type="button"
+                  onClick={() => onNavigateTab('points')}
+                  className="inline-flex items-center gap-1.5 text-xs font-semibold text-gothic-gold hover:text-amber-300 transition-colors"
+                >
+                  <span>Gerenciar pontos</span>
+                  <ArrowRight className="w-3.5 h-3.5" />
+                </button>
+              </div>
+            </div>
+          )}
+
+          {/* 9. Galeria de Overlays OBS */}
           {canOverlays && (
             <div className="relative overflow-hidden rounded-2xl bg-zinc-950/85 border border-zinc-800/90 hover:border-lycoris-500/50 p-5 backdrop-blur-md flex flex-col justify-between gap-4 transition-all">
               <div className="relative z-10 flex items-start justify-between gap-3">

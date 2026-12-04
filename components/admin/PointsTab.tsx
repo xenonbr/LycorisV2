@@ -1,0 +1,932 @@
+"use client";
+
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import {
+  Coins,
+  RefreshCw,
+  Settings2,
+  Plus,
+  Minus,
+  Search,
+  Download,
+  History,
+  Trophy,
+  Sparkles,
+  Trash2,
+  ArrowUpDown,
+  ShoppingBag,
+  Check,
+  Database,
+} from 'lucide-react';
+import {
+  PointsConfig,
+  PointsLedgerEntry,
+  SupporterPointsRecord,
+} from '@/lib/types';
+import { supabase } from '@/lib/supabase';
+import { api } from './adminApi';
+
+interface PointsTabProps {
+  onStatus?: (type: 'success' | 'error', text: string) => void;
+  onDataChange?: (summary: {
+    supporters: SupporterPointsRecord[];
+    config: PointsConfig | null;
+  }) => void;
+}
+
+const PAGE_SIZE = 12;
+
+const REASON_LABELS: Record<PointsLedgerEntry['reason'], { label: string; tone: string }> = {
+  pix: {
+    label: 'PIX LivePix',
+    tone: 'bg-emerald-950/70 border-emerald-500/40 text-emerald-300',
+  },
+  backfill: {
+    label: 'Histórico PIX',
+    tone: 'bg-sky-950/70 border-sky-500/40 text-sky-300',
+  },
+  manual_add: {
+    label: 'Crédito Manual',
+    tone: 'bg-amber-950/70 border-gothic-gold/50 text-gothic-gold',
+  },
+  manual_remove: {
+    label: 'Desconto Manual',
+    tone: 'bg-rose-950/70 border-rose-500/40 text-rose-300',
+  },
+  shop_redeem: {
+    label: 'Resgate Loja',
+    tone: 'bg-purple-950/70 border-purple-500/40 text-purple-300',
+  },
+  reset: {
+    label: 'Reset',
+    tone: 'bg-zinc-900 border-zinc-700 text-zinc-400',
+  },
+};
+
+export default function PointsTab({ onStatus, onDataChange }: PointsTabProps) {
+  const [loading, setLoading] = useState(true);
+  const [config, setConfig] = useState<PointsConfig>({
+    owner_id: 'master',
+    currency_name: 'Pétalas',
+    currency_symbol: '🌸',
+    points_per_brl: 10,
+    min_pix_amount: 0,
+    bonus_multiplier: 1,
+    auto_award_enabled: true,
+  });
+  const [supporters, setSupporters] = useState<SupporterPointsRecord[]>([]);
+  const [ledger, setLedger] = useState<PointsLedgerEntry[]>([]);
+
+  // Sub-aba: carteiras vs extrato
+  const [viewMode, setViewMode] = useState<'wallets' | 'ledger'>('wallets');
+  const [showConfig, setShowConfig] = useState(false);
+  const [savingConfig, setSavingConfig] = useState(false);
+  const [syncing, setSyncing] = useState(false);
+  const [backfilling, setBackfilling] = useState(false);
+
+  // Formulário de ajuste manual
+  const [showAdjust, setShowAdjust] = useState(false);
+  const [adjustNick, setAdjustNick] = useState('');
+  const [adjustAmount, setAdjustAmount] = useState('100');
+  const [adjustType, setAdjustType] = useState<'add' | 'remove'>('add');
+  const [adjustNote, setAdjustNote] = useState('');
+  const [adjusting, setAdjusting] = useState(false);
+
+  // Filtros e paginação
+  const [search, setSearch] = useState('');
+  const [sortBy, setSortBy] = useState<'balance' | 'total_earned' | 'total_brl' | 'recent'>('balance');
+  const [page, setPage] = useState(1);
+
+  const loadPoints = useCallback(async (silent = false) => {
+    if (!silent) setLoading(true);
+    try {
+      const res = await api('/api/points');
+      const data = await res.json();
+      if (!res.ok) {
+        if (!silent) onStatus?.('error', data.error || 'Erro ao carregar sistema de pontos.');
+        return;
+      }
+      if (data.config) setConfig(data.config);
+      const supList: SupporterPointsRecord[] = Array.isArray(data.supporters)
+        ? data.supporters
+        : [];
+      setSupporters(supList);
+      setLedger(Array.isArray(data.ledger) ? data.ledger : []);
+      onDataChange?.({ supporters: supList, config: data.config || null });
+    } catch {
+      if (!silent) onStatus?.('error', 'Erro de conexão ao carregar sistema de pontos.');
+    } finally {
+      if (!silent) setLoading(false);
+    }
+  }, [onStatus, onDataChange]);
+
+  useEffect(() => {
+    loadPoints();
+  }, [loadPoints]);
+
+  // Atualização em tempo real via Supabase Realtime + polling leve
+  useEffect(() => {
+    const interval = window.setInterval(() => {
+      loadPoints(true);
+    }, 10000);
+
+    let channel: ReturnType<NonNullable<typeof supabase>['channel']> | null = null;
+    if (supabase) {
+      channel = supabase
+        .channel('admin-points-realtime')
+        .on(
+          'postgres_changes',
+          { event: '*', schema: 'public', table: 'supporter_points' },
+          () => loadPoints(true)
+        )
+        .on(
+          'postgres_changes',
+          { event: 'INSERT', schema: 'public', table: 'points_ledger' },
+          () => loadPoints(true)
+        )
+        .subscribe();
+    }
+
+    return () => {
+      window.clearInterval(interval);
+      if (supabase && channel) supabase.removeChannel(channel);
+    };
+  }, [loadPoints]);
+
+  const handleSaveConfig = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setSavingConfig(true);
+    try {
+      const res = await api('/api/points', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          action: 'update_config',
+          currency_name: config.currency_name,
+          currency_symbol: config.currency_symbol,
+          points_per_brl: Number(config.points_per_brl),
+          min_pix_amount: Number(config.min_pix_amount),
+          bonus_multiplier: Number(config.bonus_multiplier),
+          auto_award_enabled: config.auto_award_enabled,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        onStatus?.('error', data.error || 'Falha ao salvar configuração.');
+        return;
+      }
+      if (data.config) setConfig(data.config);
+      onStatus?.('success', 'Regras do sistema de pontos salvas!');
+      setShowConfig(false);
+    } catch {
+      onStatus?.('error', 'Erro ao salvar configuração de pontos.');
+    } finally {
+      setSavingConfig(false);
+    }
+  };
+
+  const handleBackfill = async () => {
+    setBackfilling(true);
+    try {
+      const res = await api('/api/points', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action: 'backfill' }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        onStatus?.('error', data.error || 'Erro ao importar histórico PIX.');
+        return;
+      }
+      if (data.creditedCount > 0) {
+        onStatus?.(
+          'success',
+          `${data.creditedCount} PIX importados! +${Number(data.totalPointsAwarded).toLocaleString('pt-BR')} ${config.currency_name} creditados.`
+        );
+      } else {
+        onStatus?.('success', 'Todos os PIX já estavam contabilizados nos pontos!');
+      }
+      await loadPoints(true);
+    } catch {
+      onStatus?.('error', 'Erro de conexão ao importar histórico PIX.');
+    } finally {
+      setBackfilling(false);
+    }
+  };
+
+  const handleSyncLivePix = async () => {
+    setSyncing(true);
+    try {
+      const res = await api('/api/points', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action: 'sync' }),
+      });
+      const data = await res.json();
+      if (!res.ok || data.error) {
+        onStatus?.('error', data.error || 'Falha ao sincronizar LivePix.');
+      } else {
+        onStatus?.(
+          'success',
+          data.imported > 0
+            ? `${data.imported} novo(s) PIX sincronizado(s) e convertidos em ${config.currency_name}!`
+            : 'LivePix sincronizado — nenhum PIX novo pendente.'
+        );
+      }
+      await loadPoints(true);
+    } catch {
+      onStatus?.('error', 'Erro ao sincronizar LivePix.');
+    } finally {
+      setSyncing(false);
+    }
+  };
+
+  const handleAdjustSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const rawQty = Math.abs(Math.trunc(Number(adjustAmount) || 0));
+    if (!adjustNick.trim() || rawQty <= 0) {
+      onStatus?.('error', 'Informe o nickname e uma quantidade válida de pontos.');
+      return;
+    }
+    const delta = adjustType === 'add' ? rawQty : -rawQty;
+    setAdjusting(true);
+    try {
+      const res = await api('/api/points', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          action: 'adjust',
+          display_nick: adjustNick.trim(),
+          delta,
+          note: adjustNote.trim(),
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        onStatus?.('error', data.error || 'Erro ao ajustar pontos.');
+        return;
+      }
+      onStatus?.(
+        'success',
+        `${delta > 0 ? '+' : ''}${delta.toLocaleString('pt-BR')} ${config.currency_name} para ${adjustNick.trim()}!`
+      );
+      setAdjustNote('');
+      setShowAdjust(false);
+      await loadPoints(true);
+    } catch {
+      onStatus?.('error', 'Erro de conexão ao ajustar pontos.');
+    } finally {
+      setAdjusting(false);
+    }
+  };
+
+  const handleQuickAdjust = (nick: string, type: 'add' | 'remove') => {
+    setAdjustNick(nick);
+    setAdjustType(type);
+    setAdjustAmount('50');
+    setShowAdjust(true);
+  };
+
+  const handleDeleteWallet = async (wallet: SupporterPointsRecord) => {
+    if (!confirm(`Remover a carteira de pontos de "${wallet.display_nick}"?`)) return;
+    try {
+      const res = await api(`/api/points?id=${encodeURIComponent(wallet.id)}`, {
+        method: 'DELETE',
+      });
+      if (!res.ok) {
+        onStatus?.('error', 'Erro ao remover carteira.');
+        return;
+      }
+      onStatus?.('success', `Carteira de ${wallet.display_nick} removida.`);
+      await loadPoints(true);
+    } catch {
+      onStatus?.('error', 'Erro ao remover carteira.');
+    }
+  };
+
+  const handleExportCsv = () => {
+    const header = ['Posição', 'Apoiador', 'Saldo Atual', 'Total Ganho', 'Total Gasto', 'Total PIX (R$)', 'Qtd PIX'];
+    const rows = filteredSupporters.map((s, idx) => [
+      String(idx + 1),
+      `"${s.display_nick.replace(/"/g, '""')}"`,
+      String(s.balance),
+      String(s.total_earned),
+      String(s.total_spent),
+      Number(s.total_brl || 0).toFixed(2).replace('.', ','),
+      String(s.pix_count),
+    ]);
+    const csv = [header.join(';'), ...rows.map((r) => r.join(';'))].join('\n');
+    const blob = new Blob(['\uFEFF' + csv], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `lycoris-pontos-${new Date().toISOString().slice(0, 10)}.csv`;
+    a.click();
+    URL.revokeObjectURL(url);
+  };
+
+  const filteredSupporters = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    const list = q
+      ? supporters.filter(
+          (s) =>
+            s.display_nick.toLowerCase().includes(q) ||
+            s.nick_normalized.includes(q)
+        )
+      : [...supporters];
+
+    list.sort((a, b) => {
+      if (sortBy === 'total_earned') return b.total_earned - a.total_earned;
+      if (sortBy === 'total_brl') return Number(b.total_brl) - Number(a.total_brl);
+      if (sortBy === 'recent') {
+        return Date.parse(b.last_activity_at) - Date.parse(a.last_activity_at);
+      }
+      return b.balance - a.balance || b.total_earned - a.total_earned;
+    });
+    return list;
+  }, [supporters, search, sortBy]);
+
+  const filteredLedger = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    if (!q) return ledger;
+    return ledger.filter(
+      (l) =>
+        l.display_nick.toLowerCase().includes(q) ||
+        (l.note || '').toLowerCase().includes(q)
+    );
+  }, [ledger, search]);
+
+  useEffect(() => {
+    setPage(1);
+  }, [search, sortBy, viewMode]);
+
+  const activeItems = viewMode === 'wallets' ? filteredSupporters : filteredLedger;
+  const totalPages = Math.max(1, Math.ceil(activeItems.length / PAGE_SIZE));
+  const safePage = Math.min(page, totalPages);
+  const pageStart = (safePage - 1) * PAGE_SIZE;
+
+  const totalBalance = useMemo(
+    () => supporters.reduce((acc, s) => acc + (Number(s.balance) || 0), 0),
+    [supporters]
+  );
+  const totalSpent = useMemo(
+    () => supporters.reduce((acc, s) => acc + (Number(s.total_spent) || 0), 0),
+    [supporters]
+  );
+  const effectiveRate =
+    Math.round(Number(config.points_per_brl || 0) * Number(config.bonus_multiplier || 1) * 100) /
+    100;
+
+  return (
+    <div className="space-y-6">
+      {/* 3 Cards de Resumo */}
+      <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+        <div className="rounded-2xl bg-zinc-950/85 border border-zinc-800/90 p-5 flex items-center justify-between gap-3">
+          <div>
+            <p className="text-[11px] font-bold uppercase tracking-wider text-zinc-400">
+              {config.currency_name} em Circulação
+            </p>
+            <p className="font-serif text-3xl font-bold text-gothic-gold mt-1">
+              {config.currency_symbol} {totalBalance.toLocaleString('pt-BR')}
+            </p>
+            {totalSpent > 0 && (
+              <p className="text-[11px] text-zinc-500 mt-0.5">
+                {totalSpent.toLocaleString('pt-BR')} já resgatados
+              </p>
+            )}
+          </div>
+          <div className="w-11 h-11 rounded-xl bg-amber-950/60 border border-gothic-gold/40 flex items-center justify-center text-gothic-gold shrink-0">
+            <Coins className="w-5 h-5" />
+          </div>
+        </div>
+
+        <div className="rounded-2xl bg-zinc-950/85 border border-zinc-800/90 p-5 flex items-center justify-between gap-3">
+          <div>
+            <p className="text-[11px] font-bold uppercase tracking-wider text-zinc-400">
+              Apoiadores com Carteira
+            </p>
+            <p className="font-serif text-3xl font-bold text-white mt-1">
+              {supporters.length}
+            </p>
+            <p className="text-[11px] text-zinc-500 mt-0.5">
+              agrupados automaticamente por nick
+            </p>
+          </div>
+          <div className="w-11 h-11 rounded-xl bg-lycoris-950/70 border border-lycoris-600/40 flex items-center justify-center text-lycoris-400 shrink-0">
+            <Trophy className="w-5 h-5" />
+          </div>
+        </div>
+
+        <div className="rounded-2xl bg-zinc-950/85 border border-zinc-800/90 p-5 flex items-center justify-between gap-3">
+          <div>
+            <p className="text-[11px] font-bold uppercase tracking-wider text-zinc-400">
+              Taxa de Conversão PIX
+            </p>
+            <div className="flex items-center gap-2 mt-1">
+              <p className="font-serif text-2xl font-bold text-emerald-400">
+                R$ 1 = {effectiveRate} {config.currency_symbol}
+              </p>
+              {config.bonus_multiplier > 1 && (
+                <span className="px-2 py-0.5 rounded-full bg-amber-950/80 border border-gothic-gold/60 text-gothic-gold text-[10px] font-bold">
+                  {config.bonus_multiplier}x BÔNUS
+                </span>
+              )}
+            </div>
+            <p className="text-[11px] text-zinc-500 mt-0.5">
+              {config.auto_award_enabled ? 'Crédito automático ativo' : 'Crédito automático pausado'}
+            </p>
+          </div>
+          <div className="w-11 h-11 rounded-xl bg-emerald-950/60 border border-emerald-500/40 flex items-center justify-center text-emerald-400 shrink-0">
+            <Sparkles className="w-5 h-5" />
+          </div>
+        </div>
+      </div>
+
+      {/* Barra de Ações */}
+      <div className="rounded-2xl bg-zinc-950/85 border border-zinc-800/90 p-4 space-y-3">
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            onClick={handleSyncLivePix}
+            disabled={syncing}
+            className="px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 disabled:opacity-60 text-white text-xs font-bold inline-flex items-center gap-1.5 transition-colors"
+          >
+            <RefreshCw className={`w-3.5 h-3.5 ${syncing ? 'animate-spin' : ''}`} />
+            {syncing ? 'Sincronizando...' : 'Sincronizar LivePix'}
+          </button>
+
+          <button
+            type="button"
+            onClick={handleBackfill}
+            disabled={backfilling}
+            title="Importa todos os PIX já registrados em Mensagens PIX que ainda não geraram pontos (nunca duplica)"
+            className="px-3.5 py-2 rounded-xl bg-sky-950/80 hover:bg-sky-900/80 border border-sky-500/50 text-sky-200 text-xs font-semibold inline-flex items-center gap-1.5 transition-colors"
+          >
+            <Database className="w-3.5 h-3.5" />
+            {backfilling ? 'Importando...' : 'Importar Histórico PIX'}
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setShowAdjust((v) => !v)}
+            className="px-3.5 py-2 rounded-xl bg-amber-950/70 hover:bg-amber-900/70 border border-gothic-gold/50 text-gothic-gold text-xs font-semibold inline-flex items-center gap-1.5 transition-colors"
+          >
+            <Plus className="w-3.5 h-3.5" />
+            Ajustar Pontos
+          </button>
+
+          <button
+            type="button"
+            onClick={handleExportCsv}
+            disabled={supporters.length === 0}
+            className="px-3 py-2 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-zinc-700 text-zinc-200 text-xs font-semibold inline-flex items-center gap-1.5 disabled:opacity-50 transition-colors"
+          >
+            <Download className="w-3.5 h-3.5" />
+            Exportar CSV
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setShowConfig((v) => !v)}
+            className={`ml-auto px-3 py-2 rounded-xl border text-xs font-semibold inline-flex items-center gap-1.5 transition-colors ${
+              showConfig
+                ? 'bg-lycoris-950/80 border-lycoris-500 text-lycoris-200'
+                : 'bg-zinc-900 hover:bg-zinc-800 border-zinc-700 text-zinc-200'
+            }`}
+          >
+            <Settings2 className="w-3.5 h-3.5" />
+            Regras & Moeda
+          </button>
+        </div>
+
+        {/* Painel de Configuração da Moeda e Taxas */}
+        {showConfig && (
+          <form
+            onSubmit={handleSaveConfig}
+            className="pt-3 mt-1 border-t border-zinc-800 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-6 gap-3 items-end"
+          >
+            <div className="lg:col-span-2">
+              <label className="block text-[11px] font-semibold text-zinc-400 mb-1">
+                Nome da Moeda
+              </label>
+              <input
+                type="text"
+                maxLength={32}
+                value={config.currency_name}
+                onChange={(e) => setConfig({ ...config, currency_name: e.target.value })}
+                placeholder="Ex: Pétalas, Lycoris Coins"
+                className="w-full px-3 py-2 rounded-xl bg-zinc-900 border border-zinc-700 text-xs text-white focus:outline-none focus:border-lycoris-500"
+              />
+            </div>
+
+            <div>
+              <label className="block text-[11px] font-semibold text-zinc-400 mb-1">
+                Símbolo / Emoji
+              </label>
+              <input
+                type="text"
+                maxLength={8}
+                value={config.currency_symbol}
+                onChange={(e) => setConfig({ ...config, currency_symbol: e.target.value })}
+                placeholder="🌸"
+                className="w-full px-3 py-2 rounded-xl bg-zinc-900 border border-zinc-700 text-xs text-white text-center focus:outline-none focus:border-lycoris-500"
+              />
+            </div>
+
+            <div>
+              <label className="block text-[11px] font-semibold text-zinc-400 mb-1">
+                Pontos por R$ 1,00
+              </label>
+              <input
+                type="number"
+                step="0.5"
+                min="0"
+                max="100000"
+                value={config.points_per_brl}
+                onChange={(e) =>
+                  setConfig({ ...config, points_per_brl: Number(e.target.value) || 0 })
+                }
+                className="w-full px-3 py-2 rounded-xl bg-zinc-900 border border-zinc-700 text-xs font-mono text-gothic-gold focus:outline-none focus:border-gothic-gold"
+              />
+            </div>
+
+            <div>
+              <label className="block text-[11px] font-semibold text-zinc-400 mb-1">
+                Multiplicador Bônus
+              </label>
+              <select
+                value={config.bonus_multiplier}
+                onChange={(e) =>
+                  setConfig({ ...config, bonus_multiplier: Number(e.target.value) || 1 })
+                }
+                className="w-full px-3 py-2 rounded-xl bg-zinc-900 border border-zinc-700 text-xs text-white focus:outline-none focus:border-gothic-gold"
+              >
+                <option value={1}>1x (Normal)</option>
+                <option value={1.5}>1.5x (Bônus)</option>
+                <option value={2}>2x (Pontos em Dobro)</option>
+                <option value={3}>3x (Super Evento)</option>
+                <option value={5}>5x (Mega Evento)</option>
+              </select>
+            </div>
+
+            <div>
+              <label className="block text-[11px] font-semibold text-zinc-400 mb-1">
+                PIX Mínimo (R$)
+              </label>
+              <input
+                type="number"
+                step="0.5"
+                min="0"
+                value={config.min_pix_amount}
+                onChange={(e) =>
+                  setConfig({ ...config, min_pix_amount: Number(e.target.value) || 0 })
+                }
+                className="w-full px-3 py-2 rounded-xl bg-zinc-900 border border-zinc-700 text-xs font-mono text-white focus:outline-none focus:border-lycoris-500"
+              />
+            </div>
+
+            <div className="sm:col-span-2 lg:col-span-6 flex flex-wrap items-center justify-between gap-3 pt-1">
+              <label className="inline-flex items-center gap-2 text-xs text-zinc-300 cursor-pointer select-none">
+                <input
+                  type="checkbox"
+                  checked={config.auto_award_enabled}
+                  onChange={(e) =>
+                    setConfig({ ...config, auto_award_enabled: e.target.checked })
+                  }
+                  className="w-4 h-4 accent-rose-500 rounded"
+                />
+                Creditar {config.currency_name} automaticamente sempre que um novo PIX LivePix chegar
+              </label>
+
+              <button
+                type="submit"
+                disabled={savingConfig}
+                className="px-4 py-2 rounded-xl bg-lycoris-600 hover:bg-lycoris-500 disabled:opacity-60 text-white text-xs font-bold inline-flex items-center gap-1.5"
+              >
+                <Check className="w-3.5 h-3.5" />
+                {savingConfig ? 'Salvando...' : 'Salvar Regras'}
+              </button>
+            </div>
+          </form>
+        )}
+
+        {/* Painel de Ajuste Manual (+ / -) */}
+        {showAdjust && (
+          <form
+            onSubmit={handleAdjustSubmit}
+            className="pt-3 mt-1 border-t border-zinc-800 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3 items-end"
+          >
+            <div>
+              <label className="block text-[11px] font-semibold text-zinc-400 mb-1">
+                Nickname do Apoiador
+              </label>
+              <input
+                type="text"
+                required
+                value={adjustNick}
+                onChange={(e) => setAdjustNick(e.target.value)}
+                placeholder="Ex: Tales"
+                className="w-full px-3 py-2 rounded-xl bg-zinc-900 border border-zinc-700 text-xs text-white focus:outline-none focus:border-gothic-gold"
+              />
+            </div>
+
+            <div>
+              <label className="block text-[11px] font-semibold text-zinc-400 mb-1">
+                Operação
+              </label>
+              <div className="grid grid-cols-2 gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => setAdjustType('add')}
+                  className={`py-2 rounded-xl text-xs font-bold border inline-flex items-center justify-center gap-1 ${
+                    adjustType === 'add'
+                      ? 'bg-emerald-950/80 border-emerald-500 text-emerald-300'
+                      : 'bg-zinc-900 border-zinc-700 text-zinc-400'
+                  }`}
+                >
+                  <Plus className="w-3 h-3" /> Dar
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setAdjustType('remove')}
+                  className={`py-2 rounded-xl text-xs font-bold border inline-flex items-center justify-center gap-1 ${
+                    adjustType === 'remove'
+                      ? 'bg-rose-950/80 border-rose-500 text-rose-300'
+                      : 'bg-zinc-900 border-zinc-700 text-zinc-400'
+                  }`}
+                >
+                  <Minus className="w-3 h-3" /> Tirar
+                </button>
+              </div>
+            </div>
+
+            <div>
+              <label className="block text-[11px] font-semibold text-zinc-400 mb-1">
+                Quantidade ({config.currency_name})
+              </label>
+              <input
+                type="number"
+                min="1"
+                required
+                value={adjustAmount}
+                onChange={(e) => setAdjustAmount(e.target.value)}
+                className="w-full px-3 py-2 rounded-xl bg-zinc-900 border border-zinc-700 text-xs font-mono text-gothic-gold focus:outline-none focus:border-gothic-gold"
+              />
+            </div>
+
+            <div>
+              <label className="block text-[11px] font-semibold text-zinc-400 mb-1">
+                Motivo (opcional)
+              </label>
+              <input
+                type="text"
+                maxLength={120}
+                value={adjustNote}
+                onChange={(e) => setAdjustNote(e.target.value)}
+                placeholder="Ex: Bônus da live / Resgate"
+                className="w-full px-3 py-2 rounded-xl bg-zinc-900 border border-zinc-700 text-xs text-white focus:outline-none focus:border-lycoris-500"
+              />
+            </div>
+
+            <button
+              type="submit"
+              disabled={adjusting}
+              className="px-4 py-2 rounded-xl bg-gothic-gold hover:bg-amber-400 disabled:opacity-60 text-zinc-950 text-xs font-black transition-colors"
+            >
+              {adjusting ? 'Aplicando...' : 'Aplicar Ajuste'}
+            </button>
+          </form>
+        )}
+
+        {/* Sub-abas + Busca + Ordenação */}
+        <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-zinc-800/80">
+          <div className="inline-flex rounded-xl bg-zinc-900 border border-zinc-800 p-1">
+            <button
+              type="button"
+              onClick={() => setViewMode('wallets')}
+              className={`px-3 py-1.5 rounded-lg text-xs font-bold inline-flex items-center gap-1.5 transition-colors ${
+                viewMode === 'wallets'
+                  ? 'bg-lycoris-600 text-white'
+                  : 'text-zinc-400 hover:text-white'
+              }`}
+            >
+              <Trophy className="w-3.5 h-3.5" />
+              Carteiras & Ranking ({supporters.length})
+            </button>
+            <button
+              type="button"
+              onClick={() => setViewMode('ledger')}
+              className={`px-3 py-1.5 rounded-lg text-xs font-bold inline-flex items-center gap-1.5 transition-colors ${
+                viewMode === 'ledger'
+                  ? 'bg-lycoris-600 text-white'
+                  : 'text-zinc-400 hover:text-white'
+              }`}
+            >
+              <History className="w-3.5 h-3.5" />
+              Extrato ({ledger.length})
+            </button>
+          </div>
+
+          <div className="relative flex-1 min-w-[200px]">
+            <Search className="w-3.5 h-3.5 text-zinc-500 absolute left-3 top-1/2 -translate-y-1/2" />
+            <input
+              type="text"
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              placeholder={
+                viewMode === 'wallets'
+                  ? 'Buscar apoiador por nickname...'
+                  : 'Buscar no extrato por nick ou motivo...'
+              }
+              className="w-full pl-9 pr-3 py-2 rounded-xl bg-zinc-900 border border-zinc-800 text-xs text-white placeholder-zinc-500 focus:outline-none focus:border-lycoris-500"
+            />
+          </div>
+
+          {viewMode === 'wallets' && (
+            <div className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl bg-zinc-900 border border-zinc-800 text-xs text-zinc-300">
+              <ArrowUpDown className="w-3.5 h-3.5 text-zinc-500" />
+              <select
+                value={sortBy}
+                onChange={(e) => setSortBy(e.target.value as typeof sortBy)}
+                className="bg-transparent text-xs text-zinc-200 focus:outline-none cursor-pointer"
+              >
+                <option value="balance" className="bg-zinc-950">Maior Saldo</option>
+                <option value="total_earned" className="bg-zinc-950">Mais Pontos Ganhos</option>
+                <option value="total_brl" className="bg-zinc-950">Maior Valor em R$</option>
+                <option value="recent" className="bg-zinc-950">Atividade Recente</option>
+              </select>
+            </div>
+          )}
+        </div>
+      </div>
+
+      {/* Lista Principal */}
+      {loading ? (
+        <div className="rounded-2xl bg-zinc-950/75 border border-zinc-800 p-10 text-center text-xs text-zinc-400">
+          Carregando sistema de pontos...
+        </div>
+      ) : viewMode === 'wallets' ? (
+        filteredSupporters.length === 0 ? (
+          <div className="rounded-2xl bg-zinc-950/75 border border-zinc-800 p-10 text-center space-y-3">
+            <Coins className="w-10 h-10 text-gothic-gold/60 mx-auto" />
+            <p className="text-sm font-semibold text-white">
+              Nenhum apoiador com pontos registrados ainda
+            </p>
+            <p className="text-xs text-zinc-400 max-w-md mx-auto">
+              Clique em <strong>Importar Histórico PIX</strong> acima para converter todos os PIX já
+              recebidos na sua conta em {config.currency_name}, ou aguarde novos PIX via LivePix.
+            </p>
+          </div>
+        ) : (
+          <div className="space-y-2.5">
+            {filteredSupporters.slice(pageStart, pageStart + PAGE_SIZE).map((wallet, idx) => {
+              const rank = pageStart + idx + 1;
+              return (
+                <div
+                  key={wallet.id}
+                  className="rounded-2xl bg-zinc-950/85 border border-zinc-800/90 hover:border-zinc-700 px-4 py-3.5 flex flex-wrap items-center justify-between gap-3 transition-colors"
+                >
+                  <div className="flex items-center gap-3 min-w-[200px]">
+                    <div
+                      className={`w-8 h-8 rounded-xl flex items-center justify-center text-xs font-black shrink-0 border ${
+                        rank === 1
+                          ? 'bg-amber-950/80 border-gothic-gold text-gothic-gold'
+                          : rank === 2
+                          ? 'bg-zinc-800 border-zinc-500 text-zinc-200'
+                          : rank === 3
+                          ? 'bg-orange-950/70 border-orange-500/60 text-orange-300'
+                          : 'bg-zinc-900 border-zinc-800 text-zinc-500'
+                      }`}
+                    >
+                      #{rank}
+                    </div>
+                    <div>
+                      <p className="font-serif text-sm font-bold text-white">
+                        {wallet.display_nick}
+                      </p>
+                      <p className="text-[11px] text-zinc-500">
+                        {wallet.pix_count} PIX • R${' '}
+                        {Number(wallet.total_brl || 0).toFixed(2).replace('.', ',')} • Ganho total:{' '}
+                        {Number(wallet.total_earned || 0).toLocaleString('pt-BR')}
+                        {wallet.total_spent > 0
+                          ? ` • Gasto: ${Number(wallet.total_spent).toLocaleString('pt-BR')}`
+                          : ''}
+                      </p>
+                    </div>
+                  </div>
+
+                  <div className="flex items-center gap-2 ml-auto">
+                    <div className="px-3 py-1.5 rounded-xl bg-amber-950/50 border border-gothic-gold/40 text-gothic-gold font-mono text-sm font-bold">
+                      {config.currency_symbol} {Number(wallet.balance || 0).toLocaleString('pt-BR')}
+                    </div>
+
+                    <button
+                      type="button"
+                      onClick={() => handleQuickAdjust(wallet.display_nick, 'add')}
+                      title="Adicionar pontos"
+                      className="p-2 rounded-xl bg-emerald-950/60 hover:bg-emerald-900/70 border border-emerald-500/40 text-emerald-300 transition-colors"
+                    >
+                      <Plus className="w-3.5 h-3.5" />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleQuickAdjust(wallet.display_nick, 'remove')}
+                      title="Descontar pontos"
+                      className="p-2 rounded-xl bg-rose-950/60 hover:bg-rose-900/70 border border-rose-500/40 text-rose-300 transition-colors"
+                    >
+                      <Minus className="w-3.5 h-3.5" />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleDeleteWallet(wallet)}
+                      title="Remover carteira"
+                      className="p-2 rounded-xl bg-zinc-900 hover:bg-red-950/70 border border-zinc-800 hover:border-red-500/40 text-zinc-500 hover:text-red-400 transition-colors"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        )
+      ) : filteredLedger.length === 0 ? (
+        <div className="rounded-2xl bg-zinc-950/75 border border-zinc-800 p-10 text-center text-xs text-zinc-400">
+          Nenhuma movimentação encontrada no extrato.
+        </div>
+      ) : (
+        <div className="space-y-2">
+          {filteredLedger.slice(pageStart, pageStart + PAGE_SIZE).map((entry) => {
+            const badge = REASON_LABELS[entry.reason] || REASON_LABELS.pix;
+            const isPositive = entry.delta >= 0;
+            return (
+              <div
+                key={entry.id}
+                className="rounded-xl bg-zinc-950/85 border border-zinc-800/90 px-4 py-3 flex flex-wrap items-center justify-between gap-2 text-xs"
+              >
+                <div className="flex items-center gap-2.5 flex-wrap">
+                  <span className="font-serif font-bold text-white">{entry.display_nick}</span>
+                  <span
+                    className={`px-2 py-0.5 rounded-full border text-[10px] font-bold ${badge.tone}`}
+                  >
+                    {badge.label}
+                  </span>
+                  {entry.note && <span className="text-zinc-400">{entry.note}</span>}
+                </div>
+
+                <div className="flex items-center gap-3 ml-auto">
+                  <span
+                    className={`font-mono font-bold ${
+                      isPositive ? 'text-emerald-400' : 'text-rose-400'
+                    }`}
+                  >
+                    {isPositive ? '+' : ''}
+                    {Number(entry.delta).toLocaleString('pt-BR')} {config.currency_symbol}
+                  </span>
+                  <span className="text-[11px] font-mono text-zinc-500">
+                    {new Date(entry.created_at).toLocaleString('pt-BR')}
+                  </span>
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      )}
+
+      {/* Paginação Numerada */}
+      {totalPages > 1 && (
+        <div className="flex flex-wrap items-center justify-center gap-1.5 pt-2">
+          {Array.from({ length: totalPages }, (_, i) => i + 1).map((p) => (
+            <button
+              key={p}
+              type="button"
+              onClick={() => setPage(p)}
+              className={`min-w-[34px] h-8 px-2.5 rounded-lg text-xs font-bold border transition-colors ${
+                safePage === p
+                  ? 'bg-lycoris-600 border-lycoris-500 text-white'
+                  : 'bg-zinc-950 border-zinc-800 text-zinc-400 hover:text-white hover:border-zinc-700'
+              }`}
+            >
+              {p}
+            </button>
+          ))}
+        </div>
+      )}
+
+      {/* Aviso de prontidão para a futura Loja de Pontos */}
+      <div className="rounded-2xl bg-gradient-to-r from-amber-950/30 via-zinc-950/90 to-lycoris-950/30 border border-gothic-gold/30 p-4 flex items-center gap-3">
+        <div className="w-10 h-10 rounded-xl bg-amber-950/70 border border-gothic-gold/40 flex items-center justify-center text-gothic-gold shrink-0">
+          <ShoppingBag className="w-5 h-5" />
+        </div>
+        <div className="text-xs text-zinc-300">
+          <p className="font-bold text-gothic-gold">Base pronta para a futura Loja de Pontos</p>
+          <p className="text-zinc-400 mt-0.5">
+            Cada carteira já controla <strong>saldo disponível</strong>, <strong>total ganho</strong>,{' '}
+            <strong>total gasto</strong> e <strong>extrato auditável</strong> — quando criarmos a
+            Loja de Pontos, os apoiadores poderão resgatar recompensas usando este saldo diretamente.
+          </p>
+        </div>
+      </div>
+    </div>
+  );
+}

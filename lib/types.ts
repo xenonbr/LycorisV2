@@ -199,6 +199,7 @@ export type AdminModuleKey =
   | 'giveaways'
   | 'wheels'
   | 'pix_messages'
+  | 'points'
   | 'overlays'
   | 'supporters'
   | 'stats'
@@ -273,6 +274,44 @@ export interface PixIntegrationConfig {
   livepix_client_id: string;
   livepix_has_secret: boolean;
   inherited_from_wheel?: boolean;
+}
+
+export interface PointsConfig {
+  owner_id: string;
+  currency_name: string;
+  currency_symbol: string;
+  points_per_brl: number;
+  min_pix_amount: number;
+  bonus_multiplier: number;
+  auto_award_enabled: boolean;
+  updated_at?: string;
+}
+
+export interface SupporterPointsRecord {
+  id: string;
+  owner_id: string;
+  nick_normalized: string;
+  display_nick: string;
+  balance: number;
+  total_earned: number;
+  total_spent: number;
+  total_brl: number;
+  pix_count: number;
+  last_activity_at: string;
+  created_at: string;
+}
+
+export interface PointsLedgerEntry {
+  id: string;
+  owner_id: string;
+  supporter_id: string;
+  display_nick: string;
+  delta: number;
+  reason: 'pix' | 'manual_add' | 'manual_remove' | 'shop_redeem' | 'backfill' | 'reset';
+  note: string;
+  amount_brl?: number | null;
+  external_event_id?: string | null;
+  created_at: string;
 }
 
 export interface OverlayThemeConfig {

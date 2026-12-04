@@ -1,4 +1,5 @@
 import { supabaseAdmin, isSupabaseConfigured } from '@/lib/supabase';
+import { awardPointsForPix } from '@/lib/points';
 
 export interface ParsedLivePixMessage {
   id: string;
@@ -115,20 +116,49 @@ export async function recordPixMessage(params: {
 }): Promise<boolean> {
   if (!isSupabaseConfigured || !supabaseAdmin) return false;
 
-  const { error } = await supabaseAdmin.from('pix_messages').insert({
-    owner_id: params.ownerId || 'master',
-    external_id: params.externalId || null,
-    sender_nick: (params.senderNick || 'Apoio LivePix').trim().slice(0, 80),
-    message: (params.message || '').trim().slice(0, 600),
-    amount_brl: params.amountBrl ?? null,
-    source: params.source,
-    flagged: Boolean(params.flagged),
-    ...(params.createdAt ? { created_at: params.createdAt } : {}),
-  });
+  const ownerId = params.ownerId || 'master';
+  const senderNick = (params.senderNick || 'Apoio LivePix').trim().slice(0, 80);
+
+  const { data, error } = await supabaseAdmin
+    .from('pix_messages')
+    .insert({
+      owner_id: ownerId,
+      external_id: params.externalId || null,
+      sender_nick: senderNick,
+      message: (params.message || '').trim().slice(0, 600),
+      amount_brl: params.amountBrl ?? null,
+      source: params.source,
+      flagged: Boolean(params.flagged),
+      ...(params.createdAt ? { created_at: params.createdAt } : {}),
+    })
+    .select('id')
+    .maybeSingle();
 
   // Ignora silenciosamente duplicidade de external_id (23505)
   if (error && error.code !== '23505') {
     return false;
   }
+
+  // Credita automaticamente pontos para PIX reais (deduplicado por external_event_id)
+  if (!error && params.source !== 'test' && params.amountBrl && params.amountBrl > 0) {
+    const eventKey = params.externalId
+      ? `pix_ext:${params.externalId}`
+      : data?.id
+      ? `pix_msg:${data.id}`
+      : null;
+    try {
+      await awardPointsForPix({
+        ownerId,
+        senderNick,
+        amountBrl: params.amountBrl,
+        externalEventId: eventKey,
+        reason: 'pix',
+        createdAt: params.createdAt,
+      });
+    } catch {
+      // Não interrompe o fluxo principal de mensagens PIX
+    }
+  }
+
   return !error;
 }

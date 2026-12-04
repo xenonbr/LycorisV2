@@ -27,6 +27,7 @@ import {
   Zap,
   Settings,
   Layers,
+  Coins,
 } from 'lucide-react';
 import {
   VRChatEvent,
@@ -45,6 +46,8 @@ import {
   CommentIdentityBinding,
   PixIntegrationConfig,
   PixMessageRecord,
+  PointsConfig,
+  SupporterPointsRecord,
 } from '@/lib/types';
 import {
   INITIAL_EVENTS,
@@ -76,6 +79,7 @@ import PollsTab, { AdminPollItem } from '@/components/admin/PollsTab';
 import GiveawaysTab, { AdminGiveawayItem } from '@/components/admin/GiveawaysTab';
 import WheelTab, { AdminWheelItem } from '@/components/admin/WheelTab';
 import PixMessagesTab from '@/components/admin/PixMessagesTab';
+import PointsTab from '@/components/admin/PointsTab';
 import OverlayGalleryTab from '@/components/admin/OverlayGalleryTab';
 import SettingsTab from '@/components/admin/SettingsTab';
 import DashboardTab from '@/components/admin/DashboardTab';
@@ -90,6 +94,7 @@ const EMPTY_MODULES: Record<AdminModuleKey, boolean> = {
   giveaways: false,
   wheels: false,
   pix_messages: false,
+  points: false,
   overlays: false,
   supporters: false,
   stats: false,
@@ -144,6 +149,8 @@ export default function AdminPage() {
   const [wheels, setWheels] = useState<AdminWheelItem[]>([]);
   const [pixMessages, setPixMessages] = useState<PixMessageRecord[]>([]);
   const [pixIntegration, setPixIntegration] = useState<PixIntegrationConfig | null>(null);
+  const [supporterPoints, setSupporterPoints] = useState<SupporterPointsRecord[]>([]);
+  const [pointsConfig, setPointsConfig] = useState<PointsConfig | null>(null);
   const [notification, setNotification] = useState<string | null>(null);
 
   const canAccess = (mod: AdminModuleKey) =>
@@ -212,6 +219,8 @@ export default function AdminPage() {
         setWheels([]);
         setPixMessages([]);
         setPixIntegration(null);
+        setSupporterPoints([]);
+        setPointsConfig(null);
         setIsCreatingStore(false);
         setShowLoginPassword(false);
         setActiveTab('dashboard');
@@ -277,6 +286,7 @@ export default function AdminPage() {
         resGiveaways,
         resWheels,
         resPixMessages,
+        resPoints,
       ] = await Promise.all([
         api('/api/events?includeDrafts=1'),
         api('/api/gallery?includeHidden=true'),
@@ -295,6 +305,7 @@ export default function AdminPage() {
         api('/api/giveaways?admin=1'),
         api('/api/wheels?admin=1'),
         api('/api/pix-messages'),
+        api('/api/points'),
       ]);
 
       if (resAcc.status === 401) {
@@ -409,6 +420,11 @@ export default function AdminPage() {
         const pxData = await resPixMessages.json();
         if (Array.isArray(pxData?.messages)) setPixMessages(pxData.messages);
         if (pxData?.integration) setPixIntegration(pxData.integration);
+      }
+      if (resPoints.ok) {
+        const ptData = await resPoints.json();
+        if (Array.isArray(ptData?.supporters)) setSupporterPoints(ptData.supporters);
+        if (ptData?.config) setPointsConfig(ptData.config);
       }
     } catch (err) {
       console.warn('Erro ao atualizar dados do painel:', err);
@@ -566,6 +582,19 @@ export default function AdminPage() {
                 goldIcon: true,
                 isActive: activeTab === 'pix_messages',
                 onSelect: () => setActiveTab('pix_messages'),
+              },
+            ]
+          : []),
+        ...(canAccess('points')
+          ? [
+              {
+                id: 'points',
+                label: 'Sistema de Pontos',
+                count: supporterPoints.length,
+                icon: Coins,
+                goldIcon: true,
+                isActive: activeTab === 'points',
+                onSelect: () => setActiveTab('points'),
               },
             ]
           : []),
@@ -746,6 +775,7 @@ export default function AdminPage() {
         ...(isMasterUnlocked ||
         canAccess('wheels') ||
         canAccess('pix_messages') ||
+        canAccess('points') ||
         canAccess('overlays')
           ? [
               {
@@ -858,6 +888,8 @@ export default function AdminPage() {
               giveaways={giveaways}
               wheels={wheels}
               pixMessages={pixMessages}
+              supporterPoints={supporterPoints}
+              pointsConfig={pointsConfig}
               canAccess={canAccess}
               onNavigateTab={(tab) => setActiveTab(tab)}
             />
@@ -925,6 +957,16 @@ export default function AdminPage() {
               setIntegration={setPixIntegration}
               onOpenSettings={() => setActiveTab('settings')}
               showToast={showToast}
+            />
+          )}
+
+          {activeTab === 'points' && canAccess('points') && (
+            <PointsTab
+              onStatus={(_type, text) => showToast(text)}
+              onDataChange={({ supporters: sup, config: cfg }) => {
+                setSupporterPoints(sup);
+                if (cfg) setPointsConfig(cfg);
+              }}
             />
           )}
 
