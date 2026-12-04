@@ -221,6 +221,7 @@ export interface WheelSlice {
   bg_image_offset_x?: number; // -120 a 120
   bg_image_offset_y?: number; // -120 a 120
   text_color?: string;
+  is_grand_prize?: boolean;
 }
 
 export interface WheelConfig {

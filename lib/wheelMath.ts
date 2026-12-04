@@ -57,6 +57,7 @@ export function sanitizeSlices(raw: unknown): WheelSlice[] {
     const bg_image_offset_y = Number.isFinite(rawOffY)
       ? Math.min(120, Math.max(-120, Math.round(rawOffY)))
       : 0;
+    const is_grand_prize = Boolean(item.is_grand_prize);
 
     out.push({
       id:
@@ -67,6 +68,7 @@ export function sanitizeSlices(raw: unknown): WheelSlice[] {
       weight,
       bg_color,
       text_color,
+      ...(is_grand_prize ? { is_grand_prize: true } : {}),
       ...(bg_image_url
         ? {
             bg_image_url,

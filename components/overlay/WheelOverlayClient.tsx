@@ -2,7 +2,7 @@
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useSearchParams } from 'next/navigation';
-import { Sparkles, Zap, Trophy } from 'lucide-react';
+import { Sparkles, Zap, Trophy, Crown } from 'lucide-react';
 import { supabase } from '@/lib/supabase';
 import { WheelConfig, WheelSlice, WheelSpinRecord } from '@/lib/types';
 import { drawSliceImageInWedge } from '@/lib/wheelMath';
@@ -12,6 +12,7 @@ const WINDUP_DURATION_MS = 750;
 const WINDUP_ANGLE_RAD = 0.28; // ~16° para trás (efeito de puxada / ameaça antes de girar)
 const SPIN_DURATION_MS = 6000;
 const REVEAL_HOLD_MS = 4500;
+const GRAND_PRIZE_HOLD_MS = 7500;
 
 function hexToRgb(hex: string): string {
   const clean = hex.replace('#', '');
@@ -91,6 +92,40 @@ class WheelSoundEngine {
         gain.connect(ctx.destination);
         osc.start(start);
         osc.stop(start + 0.58);
+      });
+    } catch {
+      // ignora bloqueio de autoplay
+    }
+  }
+
+  grandWin() {
+    try {
+      const ctx = this.ensureCtx();
+      if (!ctx) return;
+      // Fanfarra triunfante de Grande Ganho (acorde ascendente + brilho agudo)
+      const fanfare: Array<{ freq: number; delay: number; dur: number; type: OscillatorType; vol: number }> = [
+        { freq: 523.25, delay: 0.0, dur: 0.25, type: 'triangle', vol: 0.11 },
+        { freq: 659.25, delay: 0.1, dur: 0.25, type: 'triangle', vol: 0.11 },
+        { freq: 783.99, delay: 0.2, dur: 0.28, type: 'triangle', vol: 0.12 },
+        { freq: 1046.5, delay: 0.32, dur: 0.75, type: 'triangle', vol: 0.13 },
+        { freq: 523.25, delay: 0.32, dur: 0.75, type: 'sine', vol: 0.08 },
+        { freq: 783.99, delay: 0.32, dur: 0.75, type: 'sine', vol: 0.08 },
+        { freq: 1318.5, delay: 0.48, dur: 0.85, type: 'sine', vol: 0.09 },
+        { freq: 1567.98, delay: 0.62, dur: 0.95, type: 'sine', vol: 0.08 },
+      ];
+      fanfare.forEach((n) => {
+        const osc = ctx.createOscillator();
+        const gain = ctx.createGain();
+        const start = ctx.currentTime + n.delay;
+        osc.type = n.type;
+        osc.frequency.setValueAtTime(n.freq, start);
+        gain.gain.setValueAtTime(0.001, start);
+        gain.gain.linearRampToValueAtTime(n.vol, start + 0.03);
+        gain.gain.exponentialRampToValueAtTime(0.001, start + n.dur);
+        osc.connect(gain);
+        gain.connect(ctx.destination);
+        osc.start(start);
+        osc.stop(start + n.dur + 0.04);
       });
     } catch {
       // ignora bloqueio de autoplay
@@ -398,15 +433,21 @@ export default function WheelOverlayClient({ wheelId }: { wheelId: string }) {
         rotationRef.current = finalAngle;
         drawWheel(finalAngle);
         setRevealedSpin(next);
+        const winningSlice = (wheelRef.current?.slices || [])[targetIdx];
+        const isGrand = Boolean(winningSlice?.is_grand_prize);
         if (soundEnabled && soundRef.current) {
-          soundRef.current.win();
+          if (isGrand) {
+            soundRef.current.grandWin();
+          } else {
+            soundRef.current.win();
+          }
         }
 
         revealTimerRef.current = window.setTimeout(() => {
           setRevealedSpin(null);
           isBusyRef.current = false;
           processNextInQueue();
-        }, REVEAL_HOLD_MS);
+        }, isGrand ? GRAND_PRIZE_HOLD_MS : REVEAL_HOLD_MS);
       }
     };
 
@@ -524,6 +565,30 @@ export default function WheelOverlayClient({ wheelId }: { wheelId: string }) {
     []
   );
 
+  // Explosão de confetes em tela inteira para a animação de Grande Ganho
+  const grandConfetti = useMemo(() => {
+    const palette = ['#DAAF37', '#FDE047', '#E11D48', '#FB7185', '#FFFFFF', '#F59E0B', '#A855F7', '#34D399'];
+    return Array.from({ length: 56 }, (_, i) => {
+      const seed = (i * 37 + 13) % 100;
+      const isBurst = i < 24;
+      const side = i % 2 === 0 ? -1 : 1;
+      return {
+        id: i,
+        isBurst,
+        left: isBurst ? (side < 0 ? `${4 + (i % 12)}%` : `${84 + (i % 12)}%`) : `${(i * 19 + 5) % 94}%`,
+        dx: isBurst ? `${side * (90 + ((i * 29) % 210))}px` : `${((i % 7) - 3) * 28}px`,
+        dy: isBurst ? `${-(180 + ((i * 31) % 230))}px` : '0px',
+        rot: `${((i * 73) % 540) - 270}deg`,
+        delay: isBurst ? `${(i % 6) * 0.06}s` : `${(i % 10) * 0.24}s`,
+        duration: isBurst ? `${1.8 + (i % 4) * 0.35}s` : `${2.4 + (i % 5) * 0.45}s`,
+        color: palette[i % palette.length],
+        width: 7 + (i % 4) * 3,
+        height: i % 3 === 0 ? 7 + (i % 4) * 3 : 12 + (i % 4) * 4,
+        isRound: i % 4 === 0,
+      };
+    });
+  }, []);
+
   if (notFound) {
     return (
       <div className="w-full h-full flex items-center justify-center p-4 bg-transparent">
@@ -540,6 +605,9 @@ export default function WheelOverlayClient({ wheelId }: { wheelId: string }) {
 
   const isRunningOrRevealing = Boolean(activeSpin || revealedSpin);
   const shouldHide = hideIdle && !isRunningOrRevealing;
+  const revealedSlice = revealedSpin ? wheel.slices[revealedSpin.slice_index] : undefined;
+  const isGrandPrizeReveal = Boolean(revealedSpin && revealedSlice?.is_grand_prize);
+  const revealedImageUrl = revealedSlice?.bg_image_url?.trim() || '';
 
   return (
     <div
@@ -553,7 +621,58 @@ export default function WheelOverlayClient({ wheelId }: { wheelId: string }) {
           15% { opacity: 1; }
           100% { transform: translateY(340px) rotate(320deg) scale(1); opacity: 0; }
         }
+        @keyframes lycoris-grand-confetti-fall {
+          0% { transform: translate3d(0, -30px, 0) rotate(0deg) scale(0.85); opacity: 0; }
+          12% { opacity: 1; }
+          85% { opacity: 0.95; }
+          100% { transform: translate3d(var(--dx), 105vh, 0) rotate(var(--rot)) scale(1); opacity: 0; }
+        }
+        @keyframes lycoris-grand-confetti-burst {
+          0% { transform: translate3d(0, 0, 0) rotate(0deg) scale(0.5); opacity: 0; }
+          12% { opacity: 1; }
+          55% { transform: translate3d(var(--dx), var(--dy), 0) rotate(calc(var(--rot) * 0.5)) scale(1.1); opacity: 1; }
+          100% { transform: translate3d(calc(var(--dx) * 1.25), 140px, 0) rotate(var(--rot)) scale(0.9); opacity: 0; }
+        }
+        @keyframes lycoris-grand-sunburst {
+          0% { transform: rotate(0deg) scale(0.96); }
+          50% { transform: rotate(180deg) scale(1.06); }
+          100% { transform: rotate(360deg) scale(0.96); }
+        }
+        @keyframes lycoris-grand-shimmer {
+          0% { background-position: 0% 50%; }
+          50% { background-position: 100% 50%; }
+          100% { background-position: 0% 50%; }
+        }
       `}</style>
+
+      {/* Confetes em tela inteira quando cair em um item marcado como Grande Ganho */}
+      {isGrandPrizeReveal && (
+        <div className="pointer-events-none fixed inset-0 z-40 overflow-hidden">
+          {grandConfetti.map((c) => (
+            <span
+              key={c.id}
+              style={
+                {
+                  left: c.left,
+                  top: c.isBurst ? '78%' : '-20px',
+                  width: c.width,
+                  height: c.height,
+                  backgroundColor: c.color,
+                  borderRadius: c.isRound ? '9999px' : '2px',
+                  boxShadow: `0 0 8px ${c.color}88`,
+                  '--dx': c.dx,
+                  '--dy': c.dy,
+                  '--rot': c.rot,
+                  animation: `${
+                    c.isBurst ? 'lycoris-grand-confetti-burst' : 'lycoris-grand-confetti-fall'
+                  } ${c.duration} cubic-bezier(0.22, 1, 0.36, 1) ${c.delay} infinite`,
+                } as React.CSSProperties
+              }
+              className="absolute"
+            />
+          ))}
+        </div>
+      )}
 
       {/* Cabeçalho compacto acima da roleta */}
       <div
@@ -605,7 +724,7 @@ export default function WheelOverlayClient({ wheelId }: { wheelId: string }) {
         <canvas ref={canvasRef} className="w-full h-full object-contain" />
 
         {/* Card Comemorativo Central */}
-        {revealedSpin && (
+        {revealedSpin && !isGrandPrizeReveal && (
           <div className="absolute inset-0 z-30 flex items-center justify-center p-6">
             <div
               style={{
@@ -651,6 +770,78 @@ export default function WheelOverlayClient({ wheelId }: { wheelId: string }) {
                   {revealedSpin.slice_label}
                 </h2>
               </div>
+            </div>
+          </div>
+        )}
+
+        {/* Animação Especial de GRANDE GANHO */}
+        {revealedSpin && isGrandPrizeReveal && (
+          <div className="absolute inset-0 z-50 flex items-center justify-center p-4">
+            {/* Aura dourada giratória atrás do card */}
+            <div
+              className="pointer-events-none absolute w-[460px] h-[460px] rounded-full opacity-50 blur-2xl"
+              style={{
+                background:
+                  'conic-gradient(from 0deg, rgba(218,175,55,0.65), rgba(225,29,72,0.55), rgba(253,224,71,0.75), rgba(225,29,72,0.45), rgba(218,175,55,0.65))',
+                animation: 'lycoris-grand-sunburst 9s linear infinite',
+              }}
+            />
+
+            <div
+              style={{
+                borderColor: '#DAAF37',
+                boxShadow:
+                  '0 0 70px -4px rgba(218, 175, 55, 0.85), 0 0 110px -12px rgba(225, 29, 72, 0.7)',
+              }}
+              className="relative w-full max-w-[460px] overflow-hidden rounded-3xl bg-[#09090d]/96 backdrop-blur-2xl border-2 p-6 text-center space-y-3 lycoris-podium-pop"
+            >
+              {/* Faixa superior dourada cintilante */}
+              <div
+                style={{
+                  backgroundImage:
+                    'linear-gradient(90deg, #B45309, #FDE047, #DAAF37, #E11D48, #FDE047, #B45309)',
+                  backgroundSize: '240% 240%',
+                  animation: 'lycoris-grand-shimmer 3s ease infinite',
+                }}
+                className="inline-flex items-center gap-2 px-4 py-1 rounded-full text-zinc-950 font-black text-xs uppercase tracking-[0.2em] shadow-[0_0_24px_rgba(253,224,71,0.65)]"
+              >
+                <Crown className="w-4 h-4" />
+                Grande Ganho!
+                <Crown className="w-4 h-4" />
+              </div>
+
+              <p className="text-xs font-bold uppercase tracking-[0.18em] text-amber-200">
+                {revealedSpin.donor_name
+                  ? `${revealedSpin.donor_name} ganhou o grande prêmio!`
+                  : 'Ganhou o grande prêmio!'}
+              </p>
+
+              {/* Destaque da imagem de fundo da fatia, caso possua */}
+              {revealedImageUrl ? (
+                <div className="relative mx-auto w-full max-w-[340px] rounded-2xl overflow-hidden border-2 border-gothic-gold/80 bg-black/60 shadow-[0_0_32px_rgba(218,175,55,0.45)] p-1.5">
+                  <img
+                    src={revealedImageUrl}
+                    alt={revealedSpin.slice_label}
+                    className="w-full max-h-[210px] object-contain rounded-xl mx-auto"
+                  />
+                </div>
+              ) : (
+                <div className="w-16 h-16 rounded-2xl bg-gradient-to-br from-amber-500/30 to-lycoris-600/30 border-2 border-gothic-gold mx-auto flex items-center justify-center shadow-[0_0_30px_rgba(218,175,55,0.6)]">
+                  <Trophy className="w-9 h-9 text-gothic-gold animate-bounce" />
+                </div>
+              )}
+
+              {revealedSpin.donor_name && revealedSpin.amount_brl && (
+                <div className="inline-flex items-center gap-1.5 px-3 py-0.5 rounded-full bg-emerald-950/85 border border-emerald-500/50 text-[11px] font-bold text-emerald-300">
+                  <Zap className="w-3 h-3" />
+                  {revealedSpin.donor_name} • R${' '}
+                  {Number(revealedSpin.amount_brl).toFixed(2).replace('.', ',')}
+                </div>
+              )}
+
+              <h2 className="font-serif text-3xl sm:text-4xl font-black text-transparent bg-clip-text bg-gradient-to-r from-amber-200 via-yellow-400 to-amber-200 drop-shadow-[0_2px_18px_rgba(218,175,55,0.7)] break-words">
+                {revealedSpin.slice_label}
+              </h2>
             </div>
           </div>
         )}

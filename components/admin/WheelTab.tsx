@@ -25,6 +25,7 @@ import {
   RotateCw,
   Maximize2,
   Minimize2,
+  Trophy,
 } from 'lucide-react';
 import { PixIntegrationConfig, WheelConfig, WheelSlice, WheelSpinRecord } from '@/lib/types';
 import { supabase } from '@/lib/supabase';
@@ -551,7 +552,11 @@ export default function WheelTab({
               return (
                 <div
                   key={slice.id}
-                  className="rounded-xl bg-zinc-900/75 border border-zinc-800 p-3 space-y-2.5"
+                  className={`rounded-xl border p-3 space-y-2.5 transition-colors ${
+                    slice.is_grand_prize
+                      ? 'bg-amber-950/15 border-gothic-gold/60'
+                      : 'bg-zinc-900/75 border-zinc-800'
+                  }`}
                 >
                   <div className="flex items-center gap-2">
                     <span className="text-[10px] font-mono text-zinc-500 w-5 shrink-0">
@@ -662,6 +667,26 @@ export default function WheelTab({
                         </button>
                       )}
                     </div>
+
+                    <label
+                      title="Ativar animação especial de Grande Ganho (confetes, aviso de grande prêmio e destaque da imagem) quando cair neste item"
+                      className={`inline-flex items-center gap-1.5 px-2 py-1 rounded-lg border cursor-pointer shrink-0 select-none transition-colors ${
+                        slice.is_grand_prize
+                          ? 'bg-amber-950/75 border-gothic-gold text-gothic-gold font-semibold'
+                          : 'bg-zinc-950 border-zinc-800 text-zinc-400 hover:border-gothic-gold/50 hover:text-zinc-200'
+                      }`}
+                    >
+                      <input
+                        type="checkbox"
+                        checked={Boolean(slice.is_grand_prize)}
+                        onChange={(e) =>
+                          handleUpdateSlice(idx, { is_grand_prize: e.target.checked })
+                        }
+                        className="w-3.5 h-3.5 accent-amber-400 rounded cursor-pointer"
+                      />
+                      <Trophy className="w-3 h-3" />
+                      <span>Grande Ganho</span>
+                    </label>
 
                     <span className="text-[10px] font-mono text-zinc-500 ml-auto shrink-0 whitespace-nowrap">
                       Real: {realPct}%
