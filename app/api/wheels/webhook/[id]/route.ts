@@ -3,6 +3,7 @@ import { supabaseAdmin, isSupabaseConfigured } from '@/lib/supabase';
 import { safeEqual } from '@/lib/auth';
 import { pickWeightedSliceIndex } from '@/lib/wheelMath';
 import { fetchLivePixMessages, recordPixMessage } from '@/lib/livepix';
+import { applyWheelPointsForSpin } from '@/lib/points';
 import { WheelSlice } from '@/lib/types';
 
 export const dynamic = 'force-dynamic';
@@ -178,7 +179,19 @@ export async function POST(
       }
       continue;
     }
-    if (spin) insertedSpins.push(spin);
+    if (spin) {
+      insertedSpins.push(spin);
+      if (chosen.points_delta) {
+        await applyWheelPointsForSpin({
+          ownerId: wheelOwnerId,
+          donorName: donorName || 'Apoio LivePix',
+          pointsDelta: chosen.points_delta,
+          spinId: spin.id,
+          wheelTitle: wheel.title,
+          sliceLabel: chosen.label,
+        });
+      }
+    }
   }
 
   return NextResponse.json(

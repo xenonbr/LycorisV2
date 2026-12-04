@@ -2,7 +2,7 @@
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useSearchParams } from 'next/navigation';
-import { Sparkles, Zap, Trophy, Crown, Gem } from 'lucide-react';
+import { Sparkles, Zap, Trophy, Crown, Gem, Coins } from 'lucide-react';
 import { supabase } from '@/lib/supabase';
 import { WheelConfig, WheelSlice, WheelSpinRecord } from '@/lib/types';
 import { drawSliceImageInWedge } from '@/lib/wheelMath';
@@ -679,6 +679,7 @@ export default function WheelOverlayClient({ wheelId }: { wheelId: string }) {
     revealedSpin && !isDiamondPrizeReveal && revealedSlice?.is_grand_prize
   );
   const revealedImageUrl = revealedSlice?.bg_image_url?.trim() || '';
+  const revealedPointsDelta = Number(revealedSlice?.points_delta || 0);
 
   return (
     <div
@@ -912,6 +913,22 @@ export default function WheelOverlayClient({ wheelId }: { wheelId: string }) {
                 <h2 className="font-serif text-3xl sm:text-4xl font-black text-white gold-glow break-words">
                   {revealedSpin.slice_label}
                 </h2>
+
+                {revealedPointsDelta !== 0 && revealedSpin.donor_name && (
+                  <div
+                    className={`inline-flex items-center gap-1.5 px-3.5 py-1 rounded-full border text-xs font-black tracking-wide ${
+                      revealedPointsDelta > 0
+                        ? 'bg-emerald-950/85 border-emerald-400/70 text-emerald-300 shadow-[0_0_18px_rgba(52,211,153,0.4)]'
+                        : 'bg-rose-950/85 border-rose-500/70 text-rose-300 shadow-[0_0_18px_rgba(244,63,94,0.4)]'
+                    }`}
+                  >
+                    <Coins className="w-3.5 h-3.5" />
+                    <span>
+                      {revealedPointsDelta > 0 ? '+' : ''}
+                      {revealedPointsDelta.toLocaleString('pt-BR')} pontos
+                    </span>
+                  </div>
+                )}
               </div>
             </div>
           </div>
@@ -985,6 +1002,22 @@ export default function WheelOverlayClient({ wheelId }: { wheelId: string }) {
               <h2 className="font-serif text-3xl sm:text-4xl font-black text-transparent bg-clip-text bg-gradient-to-r from-amber-200 via-yellow-400 to-amber-200 drop-shadow-[0_2px_18px_rgba(218,175,55,0.7)] break-words">
                 {revealedSpin.slice_label}
               </h2>
+
+              {revealedPointsDelta !== 0 && revealedSpin.donor_name && (
+                <div
+                  className={`inline-flex items-center gap-1.5 px-3.5 py-1 rounded-full border text-xs font-black tracking-wide ${
+                    revealedPointsDelta > 0
+                      ? 'bg-emerald-950/85 border-emerald-400/70 text-emerald-300'
+                      : 'bg-rose-950/85 border-rose-500/70 text-rose-300'
+                  }`}
+                >
+                  <Coins className="w-3.5 h-3.5" />
+                  <span>
+                    {revealedPointsDelta > 0 ? '+' : ''}
+                    {revealedPointsDelta.toLocaleString('pt-BR')} pontos
+                  </span>
+                </div>
+              )}
             </div>
           </div>
         )}
@@ -1094,6 +1127,22 @@ export default function WheelOverlayClient({ wheelId }: { wheelId: string }) {
               <h2 className="relative z-10 font-serif text-3xl sm:text-4xl font-black text-transparent bg-clip-text bg-gradient-to-r from-cyan-100 via-white to-violet-200 drop-shadow-[0_2px_20px_rgba(103,232,249,0.85)] break-words">
                 {revealedSpin.slice_label}
               </h2>
+
+              {revealedPointsDelta !== 0 && revealedSpin.donor_name && (
+                <div
+                  className={`relative z-10 inline-flex items-center gap-1.5 px-3.5 py-1 rounded-full border text-xs font-black tracking-wide ${
+                    revealedPointsDelta > 0
+                      ? 'bg-emerald-950/85 border-emerald-400/70 text-emerald-300'
+                      : 'bg-rose-950/85 border-rose-500/70 text-rose-300'
+                  }`}
+                >
+                  <Coins className="w-3.5 h-3.5" />
+                  <span>
+                    {revealedPointsDelta > 0 ? '+' : ''}
+                    {revealedPointsDelta.toLocaleString('pt-BR')} pontos
+                  </span>
+                </div>
+              )}
             </div>
           </div>
         )}

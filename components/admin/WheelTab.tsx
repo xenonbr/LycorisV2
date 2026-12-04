@@ -27,6 +27,7 @@ import {
   Minimize2,
   Trophy,
   Gem,
+  Coins,
 } from 'lucide-react';
 import { PixIntegrationConfig, WheelConfig, WheelSlice, WheelSpinRecord } from '@/lib/types';
 import { supabase } from '@/lib/supabase';
@@ -715,6 +716,32 @@ export default function WheelTab({
                       />
                       <Gem className="w-3 h-3" />
                       <span>Ganho Diamond</span>
+                    </label>
+
+                    <label
+                      title="Pontos ganhos (+) ou perdidos (-) na carteira do apoiador quando girar via LivePix e cair nesta fatia (use 0 para nenhum efeito)"
+                      className={`inline-flex items-center gap-1.5 px-2 py-1 rounded-lg border shrink-0 transition-colors ${
+                        (slice.points_delta || 0) > 0
+                          ? 'bg-emerald-950/70 border-emerald-500/60 text-emerald-300'
+                          : (slice.points_delta || 0) < 0
+                          ? 'bg-rose-950/70 border-rose-500/60 text-rose-300'
+                          : 'bg-zinc-950 border-zinc-800 text-zinc-400'
+                      }`}
+                    >
+                      <Coins className="w-3 h-3 shrink-0" />
+                      <span className="text-[10px] font-semibold">Pts</span>
+                      <input
+                        type="number"
+                        step="10"
+                        min="-1000000"
+                        max="1000000"
+                        value={slice.points_delta ?? 0}
+                        onChange={(e) => {
+                          const v = Math.trunc(Number(e.target.value) || 0);
+                          handleUpdateSlice(idx, { points_delta: v === 0 ? undefined : v });
+                        }}
+                        className="w-16 bg-transparent font-mono text-[11px] font-bold text-right focus:outline-none"
+                      />
                     </label>
 
                     <span className="text-[10px] font-mono text-zinc-500 ml-auto shrink-0 whitespace-nowrap">

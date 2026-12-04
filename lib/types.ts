@@ -224,6 +224,7 @@ export interface WheelSlice {
   text_color?: string;
   is_grand_prize?: boolean;
   is_diamond_prize?: boolean;
+  points_delta?: number; // pontos ganhos (+) ou perdidos (-) quando cair via PIX
 }
 
 export interface WheelConfig {
@@ -308,7 +309,15 @@ export interface PointsLedgerEntry {
   supporter_id: string;
   display_nick: string;
   delta: number;
-  reason: 'pix' | 'manual_add' | 'manual_remove' | 'shop_redeem' | 'backfill' | 'reset';
+  reason:
+    | 'pix'
+    | 'manual_add'
+    | 'manual_remove'
+    | 'shop_redeem'
+    | 'backfill'
+    | 'reset'
+    | 'wheel_win'
+    | 'wheel_loss';
   note: string;
   amount_brl?: number | null;
   external_event_id?: string | null;

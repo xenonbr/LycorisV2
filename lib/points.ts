@@ -342,3 +342,103 @@ export async function backfillPointsFromPixHistory(
 
   return { processed: list.length, creditedCount, totalPointsAwarded };
 }
+
+// Aplica ganho (+) ou perda (-) de pontos quando um apoiador gira a Wheel of Fortune via PIX
+// Isolado por ownerId e 100% deduplicado por external_event_id = "wheel_spin:<spinId>"
+export async function applyWheelPointsForSpin(params: {
+  ownerId: string;
+  donorName: string | null | undefined;
+  pointsDelta: number | null | undefined;
+  spinId: string;
+  wheelTitle?: string;
+  sliceLabel?: string;
+}): Promise<{ applied: number; skipped?: string }> {
+  if (!isSupabaseConfigured || !supabaseAdmin) return { applied: 0, skipped: 'unconfigured' };
+
+  const deltaInt = Math.trunc(Number(params.pointsDelta || 0));
+  if (!Number.isFinite(deltaInt) || deltaInt === 0) return { applied: 0, skipped: 'zero' };
+
+  const rawNick = String(params.donorName || '').trim();
+  const normalized = normalizeSupporterNick(rawNick);
+  if (!rawNick || !normalized || normalized === 'apoio livepix' || normalized === 'anonimo') {
+    return { applied: 0, skipped: 'anonymous' };
+  }
+
+  const cleanOwner = (params.ownerId || 'master').trim();
+  const extKey = `wheel_spin:${params.spinId}`;
+
+  // Deduplicação absoluta por giro
+  const { data: already } = await supabaseAdmin
+    .from('points_ledger')
+    .select('id')
+    .eq('owner_id', cleanOwner)
+    .eq('external_event_id', extKey)
+    .maybeSingle();
+  if (already) return { applied: 0, skipped: 'duplicate' };
+
+  const display = cleanDisplayNick(rawNick);
+  let wallet: SupporterPointsRecord | null = null;
+
+  if (deltaInt > 0) {
+    wallet = await getOrCreateSupporterWallet(cleanOwner, display);
+  } else {
+    // Em caso de perda, só desconta se o usuário já existir e tiver saldo > 0
+    const { data: existing } = await supabaseAdmin
+      .from('supporter_points')
+      .select('*')
+      .eq('owner_id', cleanOwner)
+      .eq('nick_normalized', normalized)
+      .maybeSingle();
+    wallet = (existing as SupporterPointsRecord) || null;
+  }
+
+  if (!wallet) return { applied: 0, skipped: 'no_wallet' };
+
+  const currentBalance = Number(wallet.balance || 0);
+  const effectiveDelta =
+    deltaInt < 0 ? -Math.min(currentBalance, Math.abs(deltaInt)) : deltaInt;
+  if (effectiveDelta === 0) return { applied: 0, skipped: 'zero_balance' };
+
+  const nowIso = new Date().toISOString();
+  const wheelTag = params.wheelTitle ? `"${params.wheelTitle}"` : 'Wheel of Fortune';
+  const note = `Roleta ${wheelTag}: ${params.sliceLabel || 'Prêmio'}`.slice(0, 200);
+
+  const { error: ledgerErr } = await supabaseAdmin.from('points_ledger').insert({
+    owner_id: cleanOwner,
+    supporter_id: wallet.id,
+    display_nick: display,
+    delta: effectiveDelta,
+    reason: effectiveDelta > 0 ? 'wheel_win' : 'wheel_loss',
+    note,
+    external_event_id: extKey,
+    created_at: nowIso,
+  });
+
+  if (ledgerErr) {
+    return { applied: 0, skipped: ledgerErr.code === '23505' ? 'duplicate' : 'ledger_error' };
+  }
+
+  const nextBalance = currentBalance + effectiveDelta;
+  const nextEarned =
+    effectiveDelta > 0
+      ? Number(wallet.total_earned || 0) + effectiveDelta
+      : Number(wallet.total_earned || 0);
+  const nextSpent =
+    effectiveDelta < 0
+      ? Number(wallet.total_spent || 0) + Math.abs(effectiveDelta)
+      : Number(wallet.total_spent || 0);
+
+  await supabaseAdmin
+    .from('supporter_points')
+    .update({
+      display_nick: display,
+      balance: nextBalance,
+      total_earned: nextEarned,
+      total_spent: nextSpent,
+      last_activity_at: nowIso,
+    })
+    .eq('id', wallet.id)
+    .eq('owner_id', cleanOwner);
+
+  return { applied: effectiveDelta };
+}

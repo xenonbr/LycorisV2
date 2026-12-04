@@ -59,6 +59,11 @@ export function sanitizeSlices(raw: unknown): WheelSlice[] {
       : 0;
     const is_diamond_prize = Boolean(item.is_diamond_prize);
     const is_grand_prize = !is_diamond_prize && Boolean(item.is_grand_prize);
+    const rawPtsDelta = Number(item.points_delta);
+    const points_delta =
+      Number.isFinite(rawPtsDelta) && Math.trunc(rawPtsDelta) !== 0
+        ? Math.max(-1000000, Math.min(1000000, Math.trunc(rawPtsDelta)))
+        : 0;
 
     out.push({
       id:
@@ -71,6 +76,7 @@ export function sanitizeSlices(raw: unknown): WheelSlice[] {
       text_color,
       ...(is_diamond_prize ? { is_diamond_prize: true } : {}),
       ...(is_grand_prize ? { is_grand_prize: true } : {}),
+      ...(points_delta !== 0 ? { points_delta } : {}),
       ...(bg_image_url
         ? {
             bg_image_url,

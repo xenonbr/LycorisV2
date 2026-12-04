@@ -3,6 +3,7 @@ import { supabaseAdmin, isSupabaseConfigured } from '@/lib/supabase';
 import { safeEqual } from '@/lib/auth';
 import { fetchLivePixMessages, recordPixMessage } from '@/lib/livepix';
 import { dispatchLivePixToOverlays } from '@/lib/livepixDispatch';
+import { applyWheelPointsForSpin } from '@/lib/points';
 import { pickWeightedSliceIndex } from '@/lib/wheelMath';
 import { WheelSlice } from '@/lib/types';
 
@@ -121,7 +122,7 @@ export async function POST(request: Request) {
   // Dispara automaticamente todas as Wheel of Fortune ativas (livepix_enabled = true) desta conta
   const { data: activeWheels } = await supabaseAdmin
     .from('wheel_configs')
-    .select('id, slices, livepix_min_amount, livepix_multi_spin')
+    .select('id, title, slices, livepix_min_amount, livepix_multi_spin')
     .eq('created_by_id', ownerId)
     .eq('livepix_enabled', true);
 
@@ -149,19 +150,35 @@ export async function POST(request: Request) {
           : resourceId
         : null;
 
-      const { error } = await supabaseAdmin.from('wheel_spins').insert({
-        wheel_id: w.id,
-        slice_index: sliceIndex,
-        slice_label: chosen.label,
-        slice_color: chosen.bg_color || '#E11D48',
-        trigger_source: 'livepix',
-        donor_name: senderNick || 'Apoio LivePix',
-        amount_brl: amountBrl,
-        external_event_id: extId,
-        status: 'queued',
-      });
+      const { data: insertedSpin, error } = await supabaseAdmin
+        .from('wheel_spins')
+        .insert({
+          wheel_id: w.id,
+          slice_index: sliceIndex,
+          slice_label: chosen.label,
+          slice_color: chosen.bg_color || '#E11D48',
+          trigger_source: 'livepix',
+          donor_name: senderNick || 'Apoio LivePix',
+          amount_brl: amountBrl,
+          external_event_id: extId,
+          status: 'queued',
+        })
+        .select('id')
+        .maybeSingle();
 
-      if (!error) totalQueued++;
+      if (!error) {
+        totalQueued++;
+        if (insertedSpin?.id && chosen.points_delta) {
+          await applyWheelPointsForSpin({
+            ownerId,
+            donorName: senderNick,
+            pointsDelta: chosen.points_delta,
+            spinId: insertedSpin.id,
+            wheelTitle: w.title,
+            sliceLabel: chosen.label,
+          });
+        }
+      }
     }
   }
 

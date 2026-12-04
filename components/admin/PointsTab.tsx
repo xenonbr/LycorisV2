@@ -87,6 +87,14 @@ const REASON_LABELS: Record<PointsLedgerEntry['reason'], { label: string; tone: 
     label: 'Reset',
     tone: 'bg-zinc-900 border-zinc-700 text-zinc-400',
   },
+  wheel_win: {
+    label: 'Roleta (+)',
+    tone: 'bg-emerald-950/80 border-emerald-400/50 text-emerald-300',
+  },
+  wheel_loss: {
+    label: 'Roleta (-)',
+    tone: 'bg-rose-950/80 border-rose-500/50 text-rose-300',
+  },
 };
 
 export default function PointsTab({

@@ -1,6 +1,7 @@
 import { supabaseAdmin, isSupabaseConfigured } from '@/lib/supabase';
 import { ParsedLivePixMessage, recordPixMessage } from '@/lib/livepix';
 import { dispatchLivePixToOverlays } from '@/lib/livepixDispatch';
+import { applyWheelPointsForSpin } from '@/lib/points';
 import { pickWeightedSliceIndex } from '@/lib/wheelMath';
 import { WheelSlice } from '@/lib/types';
 
@@ -233,7 +234,7 @@ async function dispatchWheelSpinsForPix(params: {
 
   const { data: activeWheels } = await supabaseAdmin
     .from('wheel_configs')
-    .select('id, slices, livepix_min_amount, livepix_multi_spin')
+    .select('id, title, slices, livepix_min_amount, livepix_multi_spin')
     .eq('created_by_id', params.ownerId)
     .eq('livepix_enabled', true);
 
@@ -256,19 +257,35 @@ async function dispatchWheelSpinsForPix(params: {
       const extId =
         spinsToQueue > 1 ? `${params.externalId}#${seq + 1}` : params.externalId;
 
-      const { error } = await supabaseAdmin.from('wheel_spins').insert({
-        wheel_id: w.id,
-        slice_index: sliceIndex,
-        slice_label: chosen.label,
-        slice_color: chosen.bg_color || '#E11D48',
-        trigger_source: 'livepix',
-        donor_name: params.senderNick || 'Apoio LivePix',
-        amount_brl: params.amountBrl,
-        external_event_id: extId,
-        status: 'queued',
-      });
+      const { data: insertedSpin, error } = await supabaseAdmin
+        .from('wheel_spins')
+        .insert({
+          wheel_id: w.id,
+          slice_index: sliceIndex,
+          slice_label: chosen.label,
+          slice_color: chosen.bg_color || '#E11D48',
+          trigger_source: 'livepix',
+          donor_name: params.senderNick || 'Apoio LivePix',
+          amount_brl: params.amountBrl,
+          external_event_id: extId,
+          status: 'queued',
+        })
+        .select('id')
+        .maybeSingle();
 
-      if (!error) queued++;
+      if (!error) {
+        queued++;
+        if (insertedSpin?.id && chosen.points_delta) {
+          await applyWheelPointsForSpin({
+            ownerId: params.ownerId,
+            donorName: params.senderNick,
+            pointsDelta: chosen.points_delta,
+            spinId: insertedSpin.id,
+            wheelTitle: w.title,
+            sliceLabel: chosen.label,
+          });
+        }
+      }
     }
   }
   return queued;
