@@ -26,6 +26,7 @@ import {
   Maximize2,
   Minimize2,
   Trophy,
+  Gem,
 } from 'lucide-react';
 import { PixIntegrationConfig, WheelConfig, WheelSlice, WheelSpinRecord } from '@/lib/types';
 import { supabase } from '@/lib/supabase';
@@ -553,9 +554,11 @@ export default function WheelTab({
                 <div
                   key={slice.id}
                   className={`rounded-xl border p-3 space-y-2.5 transition-colors ${
-                    slice.is_grand_prize
-                      ? 'bg-amber-950/15 border-gothic-gold/60'
-                      : 'bg-zinc-900/75 border-zinc-800'
+                    slice.is_diamond_prize
+                      ? 'bg-cyan-950/20 border-cyan-400/70 shadow-[0_0_20px_-8px_rgba(34,211,238,0.45)]'
+                      : slice.is_grand_prize
+                        ? 'bg-amber-950/15 border-gothic-gold/60'
+                        : 'bg-zinc-900/75 border-zinc-800'
                   }`}
                 >
                   <div className="flex items-center gap-2">
@@ -671,21 +674,47 @@ export default function WheelTab({
                     <label
                       title="Ativar animação especial de Grande Ganho (confetes, aviso de grande prêmio e destaque da imagem) quando cair neste item"
                       className={`inline-flex items-center gap-1.5 px-2 py-1 rounded-lg border cursor-pointer shrink-0 select-none transition-colors ${
-                        slice.is_grand_prize
+                        slice.is_grand_prize && !slice.is_diamond_prize
                           ? 'bg-amber-950/75 border-gothic-gold text-gothic-gold font-semibold'
                           : 'bg-zinc-950 border-zinc-800 text-zinc-400 hover:border-gothic-gold/50 hover:text-zinc-200'
                       }`}
                     >
                       <input
                         type="checkbox"
-                        checked={Boolean(slice.is_grand_prize)}
+                        checked={Boolean(slice.is_grand_prize && !slice.is_diamond_prize)}
                         onChange={(e) =>
-                          handleUpdateSlice(idx, { is_grand_prize: e.target.checked })
+                          handleUpdateSlice(idx, {
+                            is_grand_prize: e.target.checked,
+                            ...(e.target.checked ? { is_diamond_prize: false } : {}),
+                          })
                         }
                         className="w-3.5 h-3.5 accent-amber-400 rounded cursor-pointer"
                       />
                       <Trophy className="w-3 h-3" />
                       <span>Grande Ganho</span>
+                    </label>
+
+                    <label
+                      title="Ativar animação suprema de Ganho Diamond (chuva de diamantes, visual de joias, fanfarra cristalina e destaque da imagem)"
+                      className={`inline-flex items-center gap-1.5 px-2 py-1 rounded-lg border cursor-pointer shrink-0 select-none transition-colors ${
+                        slice.is_diamond_prize
+                          ? 'bg-cyan-950/80 border-cyan-300 text-cyan-200 font-semibold shadow-[0_0_12px_rgba(34,211,238,0.35)]'
+                          : 'bg-zinc-950 border-zinc-800 text-zinc-400 hover:border-cyan-400/60 hover:text-cyan-100'
+                      }`}
+                    >
+                      <input
+                        type="checkbox"
+                        checked={Boolean(slice.is_diamond_prize)}
+                        onChange={(e) =>
+                          handleUpdateSlice(idx, {
+                            is_diamond_prize: e.target.checked,
+                            ...(e.target.checked ? { is_grand_prize: false } : {}),
+                          })
+                        }
+                        className="w-3.5 h-3.5 accent-cyan-400 rounded cursor-pointer"
+                      />
+                      <Gem className="w-3 h-3" />
+                      <span>Ganho Diamond</span>
                     </label>
 
                     <span className="text-[10px] font-mono text-zinc-500 ml-auto shrink-0 whitespace-nowrap">

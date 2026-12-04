@@ -2,7 +2,7 @@
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useSearchParams } from 'next/navigation';
-import { Sparkles, Zap, Trophy, Crown } from 'lucide-react';
+import { Sparkles, Zap, Trophy, Crown, Gem } from 'lucide-react';
 import { supabase } from '@/lib/supabase';
 import { WheelConfig, WheelSlice, WheelSpinRecord } from '@/lib/types';
 import { drawSliceImageInWedge } from '@/lib/wheelMath';
@@ -13,6 +13,7 @@ const WINDUP_ANGLE_RAD = 0.28; // ~16° para trás (efeito de puxada / ameaça a
 const SPIN_DURATION_MS = 6000;
 const REVEAL_HOLD_MS = 4500;
 const GRAND_PRIZE_HOLD_MS = 7500;
+const DIAMOND_PRIZE_HOLD_MS = 9000;
 
 function hexToRgb(hex: string): string {
   const clean = hex.replace('#', '');
@@ -126,6 +127,45 @@ class WheelSoundEngine {
         gain.connect(ctx.destination);
         osc.start(start);
         osc.stop(start + n.dur + 0.04);
+      });
+    } catch {
+      // ignora bloqueio de autoplay
+    }
+  }
+
+  diamondWin() {
+    try {
+      const ctx = this.ensureCtx();
+      if (!ctx) return;
+      // Arpejo cristalino de joias + acorde majestoso + sinos brilhantes
+      const crystalNotes: Array<{ freq: number; delay: number; dur: number; type: OscillatorType; vol: number }> = [
+        { freq: 587.33, delay: 0.0, dur: 0.35, type: 'sine', vol: 0.09 },
+        { freq: 739.99, delay: 0.07, dur: 0.35, type: 'sine', vol: 0.09 },
+        { freq: 880.0, delay: 0.14, dur: 0.4, type: 'sine', vol: 0.1 },
+        { freq: 1174.66, delay: 0.21, dur: 0.55, type: 'triangle', vol: 0.11 },
+        { freq: 1479.98, delay: 0.29, dur: 0.7, type: 'sine', vol: 0.1 },
+        { freq: 1760.0, delay: 0.37, dur: 0.9, type: 'sine', vol: 0.09 },
+        { freq: 2349.32, delay: 0.46, dur: 1.15, type: 'sine', vol: 0.08 },
+        // Acorde grave brilhante de sustentação
+        { freq: 293.66, delay: 0.36, dur: 1.1, type: 'triangle', vol: 0.08 },
+        { freq: 440.0, delay: 0.36, dur: 1.1, type: 'sine', vol: 0.07 },
+        // Cintilações agudas finais
+        { freq: 2959.96, delay: 0.65, dur: 0.6, type: 'sine', vol: 0.05 },
+        { freq: 3520.0, delay: 0.82, dur: 0.75, type: 'sine', vol: 0.045 },
+      ];
+      crystalNotes.forEach((n) => {
+        const osc = ctx.createOscillator();
+        const gain = ctx.createGain();
+        const start = ctx.currentTime + n.delay;
+        osc.type = n.type;
+        osc.frequency.setValueAtTime(n.freq, start);
+        gain.gain.setValueAtTime(0.001, start);
+        gain.gain.linearRampToValueAtTime(n.vol, start + 0.02);
+        gain.gain.exponentialRampToValueAtTime(0.001, start + n.dur);
+        osc.connect(gain);
+        gain.connect(ctx.destination);
+        osc.start(start);
+        osc.stop(start + n.dur + 0.05);
       });
     } catch {
       // ignora bloqueio de autoplay
@@ -434,9 +474,12 @@ export default function WheelOverlayClient({ wheelId }: { wheelId: string }) {
         drawWheel(finalAngle);
         setRevealedSpin(next);
         const winningSlice = (wheelRef.current?.slices || [])[targetIdx];
-        const isGrand = Boolean(winningSlice?.is_grand_prize);
+        const isDiamond = Boolean(winningSlice?.is_diamond_prize);
+        const isGrand = !isDiamond && Boolean(winningSlice?.is_grand_prize);
         if (soundEnabled && soundRef.current) {
-          if (isGrand) {
+          if (isDiamond) {
+            soundRef.current.diamondWin();
+          } else if (isGrand) {
             soundRef.current.grandWin();
           } else {
             soundRef.current.win();
@@ -447,7 +490,7 @@ export default function WheelOverlayClient({ wheelId }: { wheelId: string }) {
           setRevealedSpin(null);
           isBusyRef.current = false;
           processNextInQueue();
-        }, isGrand ? GRAND_PRIZE_HOLD_MS : REVEAL_HOLD_MS);
+        }, isDiamond ? DIAMOND_PRIZE_HOLD_MS : isGrand ? GRAND_PRIZE_HOLD_MS : REVEAL_HOLD_MS);
       }
     };
 
@@ -589,6 +632,31 @@ export default function WheelOverlayClient({ wheelId }: { wheelId: string }) {
     });
   }, []);
 
+  // Chuva de diamantes facetados + brilhos de joias para a animação de Ganho Diamond
+  const diamondRain = useMemo(() => {
+    const gemThemes = [
+      { top: '#E0F2FE', left: '#38BDF8', right: '#0284C7', glow: 'rgba(56, 189, 248, 0.85)' }, // Diamante Azul
+      { top: '#FFFFFF', left: '#A5F3FC', right: '#22D3EE', glow: 'rgba(165, 243, 252, 0.9)' }, // Diamante Cristal
+      { top: '#F5F3FF', left: '#C084FC', right: '#7C3AED', glow: 'rgba(192, 132, 252, 0.85)' }, // Ametista
+      { top: '#FDF2F8', left: '#F472B6', right: '#DB2777', glow: 'rgba(244, 114, 182, 0.8)' }, // Quartzo Rosa
+      { top: '#ECFEFF', left: '#67E8F9', right: '#0891B2', glow: 'rgba(103, 232, 249, 0.9)' }, // Água-Marinha
+    ];
+    return Array.from({ length: 34 }, (_, i) => {
+      const theme = gemThemes[i % gemThemes.length];
+      return {
+        id: i,
+        left: `${3 + ((i * 29 + 7) % 94)}%`,
+        dx: `${((i % 7) - 3) * 24}px`,
+        rot: `${((i * 47) % 240) - 120}deg`,
+        delay: `${(i % 11) * 0.28}s`,
+        duration: `${2.8 + (i % 5) * 0.55}s`,
+        size: i % 3 === 0 ? 30 + (i % 3) * 6 : 20 + (i % 4) * 4,
+        isSparkle: i % 4 === 3,
+        theme,
+      };
+    });
+  }, []);
+
   if (notFound) {
     return (
       <div className="w-full h-full flex items-center justify-center p-4 bg-transparent">
@@ -606,7 +674,10 @@ export default function WheelOverlayClient({ wheelId }: { wheelId: string }) {
   const isRunningOrRevealing = Boolean(activeSpin || revealedSpin);
   const shouldHide = hideIdle && !isRunningOrRevealing;
   const revealedSlice = revealedSpin ? wheel.slices[revealedSpin.slice_index] : undefined;
-  const isGrandPrizeReveal = Boolean(revealedSpin && revealedSlice?.is_grand_prize);
+  const isDiamondPrizeReveal = Boolean(revealedSpin && revealedSlice?.is_diamond_prize);
+  const isGrandPrizeReveal = Boolean(
+    revealedSpin && !isDiamondPrizeReveal && revealedSlice?.is_grand_prize
+  );
   const revealedImageUrl = revealedSlice?.bg_image_url?.trim() || '';
 
   return (
@@ -643,7 +714,79 @@ export default function WheelOverlayClient({ wheelId }: { wheelId: string }) {
           50% { background-position: 100% 50%; }
           100% { background-position: 0% 50%; }
         }
+        @keyframes lycoris-diamond-fall {
+          0% { transform: translate3d(0, -50px, 0) rotate(0deg) scale(0.75); opacity: 0; }
+          12% { opacity: 1; }
+          82% { opacity: 0.95; }
+          100% { transform: translate3d(var(--dx), 106vh, 0) rotate(var(--rot)) scale(1.05); opacity: 0; }
+        }
+        @keyframes lycoris-diamond-sweep {
+          0% { transform: translateX(-140%) skewX(-24deg); }
+          55%, 100% { transform: translateX(240%) skewX(-24deg); }
+        }
+        @keyframes lycoris-diamond-float {
+          0%, 100% { transform: translateY(0px) scale(1); }
+          50% { transform: translateY(-7px) scale(1.06); }
+        }
+        @keyframes lycoris-diamond-twinkle {
+          0%, 100% { opacity: 0.35; transform: scale(0.75) rotate(0deg); }
+          50% { opacity: 1; transform: scale(1.25) rotate(45deg); }
+        }
       `}</style>
+
+      {/* Chuva de diamantes facetados e brilhos cristalinos para Ganho Diamond */}
+      {isDiamondPrizeReveal && (
+        <div className="pointer-events-none fixed inset-0 z-40 overflow-hidden">
+          {diamondRain.map((d) => (
+            <div
+              key={d.id}
+              style={
+                {
+                  left: d.left,
+                  top: '-48px',
+                  width: d.size,
+                  height: d.size,
+                  '--dx': d.dx,
+                  '--rot': d.rot,
+                  filter: `drop-shadow(0 0 10px ${d.theme.glow})`,
+                  animation: `lycoris-diamond-fall ${d.duration} ease-in ${d.delay} infinite`,
+                } as React.CSSProperties
+              }
+              className="absolute"
+            >
+              {d.isSparkle ? (
+                <svg viewBox="0 0 32 32" className="w-full h-full">
+                  <path
+                    d="M16 1 L19.5 12.5 L31 16 L19.5 19.5 L16 31 L12.5 19.5 L1 16 L12.5 12.5 Z"
+                    fill={d.theme.top}
+                    stroke={d.theme.left}
+                    strokeWidth="1"
+                  />
+                </svg>
+              ) : (
+                <svg viewBox="0 0 40 36" className="w-full h-full">
+                  {/* Coroa superior do diamante */}
+                  <polygon points="10,2 30,2 38,12 2,12" fill={d.theme.top} />
+                  <polygon points="10,2 20,12 2,12" fill={d.theme.left} opacity="0.65" />
+                  <polygon points="30,2 38,12 20,12" fill={d.theme.left} opacity="0.85" />
+                  {/* Pavilhão inferior facetado */}
+                  <polygon points="2,12 20,12 20,34" fill={d.theme.left} />
+                  <polygon points="38,12 20,12 20,34" fill={d.theme.right} />
+                  <polygon points="12,12 28,12 20,34" fill={d.theme.top} opacity="0.55" />
+                  {/* Brilho de contorno */}
+                  <polygon
+                    points="10,2 30,2 38,12 20,34 2,12"
+                    fill="none"
+                    stroke="#FFFFFF"
+                    strokeWidth="1.2"
+                    strokeOpacity="0.85"
+                  />
+                </svg>
+              )}
+            </div>
+          ))}
+        </div>
+      )}
 
       {/* Confetes em tela inteira quando cair em um item marcado como Grande Ganho */}
       {isGrandPrizeReveal && (
@@ -724,7 +867,7 @@ export default function WheelOverlayClient({ wheelId }: { wheelId: string }) {
         <canvas ref={canvasRef} className="w-full h-full object-contain" />
 
         {/* Card Comemorativo Central */}
-        {revealedSpin && !isGrandPrizeReveal && (
+        {revealedSpin && !isGrandPrizeReveal && !isDiamondPrizeReveal && (
           <div className="absolute inset-0 z-30 flex items-center justify-center p-6">
             <div
               style={{
@@ -840,6 +983,115 @@ export default function WheelOverlayClient({ wheelId }: { wheelId: string }) {
               )}
 
               <h2 className="font-serif text-3xl sm:text-4xl font-black text-transparent bg-clip-text bg-gradient-to-r from-amber-200 via-yellow-400 to-amber-200 drop-shadow-[0_2px_18px_rgba(218,175,55,0.7)] break-words">
+                {revealedSpin.slice_label}
+              </h2>
+            </div>
+          </div>
+        )}
+
+        {/* Animação Suprema de GANHO DIAMOND (Tema Joias & Diamantes) */}
+        {revealedSpin && isDiamondPrizeReveal && (
+          <div className="absolute inset-0 z-50 flex items-center justify-center p-4">
+            {/* Aura prismática de diamante giratória atrás do card */}
+            <div
+              className="pointer-events-none absolute w-[500px] h-[500px] rounded-full opacity-60 blur-2xl"
+              style={{
+                background:
+                  'conic-gradient(from 0deg, rgba(103,232,249,0.8), rgba(192,132,252,0.7), rgba(240,249,255,0.9), rgba(56,189,248,0.75), rgba(244,114,182,0.55), rgba(103,232,249,0.8))',
+                animation: 'lycoris-grand-sunburst 7s linear infinite',
+              }}
+            />
+
+            <div
+              style={{
+                borderColor: '#67E8F9',
+                boxShadow:
+                  '0 0 80px -4px rgba(103, 232, 249, 0.85), 0 0 120px -10px rgba(168, 85, 247, 0.7), inset 0 0 36px rgba(224, 242, 254, 0.16)',
+                background:
+                  'linear-gradient(145deg, rgba(8, 16, 30, 0.96), rgba(16, 12, 34, 0.97), rgba(7, 22, 34, 0.96))',
+              }}
+              className="relative w-full max-w-[470px] overflow-hidden rounded-3xl backdrop-blur-2xl border-2 p-6 text-center space-y-3 lycoris-podium-pop"
+            >
+              {/* Feixe de luz cristalino varrendo o card */}
+              <div
+                className="pointer-events-none absolute inset-y-0 -left-1/3 w-1/3 bg-gradient-to-r from-transparent via-white/25 to-transparent"
+                style={{ animation: 'lycoris-diamond-sweep 2.8s ease-in-out infinite' }}
+              />
+
+              {/* Estrelas cintilantes nos cantos do card */}
+              <Sparkles
+                className="pointer-events-none absolute top-4 left-4 w-5 h-5 text-cyan-200"
+                style={{ animation: 'lycoris-diamond-twinkle 1.8s ease-in-out infinite' }}
+              />
+              <Sparkles
+                className="pointer-events-none absolute top-4 right-4 w-5 h-5 text-violet-200"
+                style={{ animation: 'lycoris-diamond-twinkle 1.8s ease-in-out 0.6s infinite' }}
+              />
+              <Sparkles
+                className="pointer-events-none absolute bottom-4 left-5 w-4 h-4 text-sky-300"
+                style={{ animation: 'lycoris-diamond-twinkle 2.1s ease-in-out 0.3s infinite' }}
+              />
+              <Sparkles
+                className="pointer-events-none absolute bottom-4 right-5 w-4 h-4 text-pink-200"
+                style={{ animation: 'lycoris-diamond-twinkle 2.1s ease-in-out 0.9s infinite' }}
+              />
+
+              {/* Faixa superior prismática de joia */}
+              <div
+                style={{
+                  backgroundImage:
+                    'linear-gradient(90deg, #06B6D4, #E0F2FE, #67E8F9, #C084FC, #FFFFFF, #38BDF8, #06B6D4)',
+                  backgroundSize: '260% 260%',
+                  animation: 'lycoris-grand-shimmer 2.6s ease infinite',
+                }}
+                className="relative z-10 inline-flex items-center gap-2 px-5 py-1.5 rounded-full text-slate-950 font-black text-xs uppercase tracking-[0.22em] shadow-[0_0_28px_rgba(103,232,249,0.85)]"
+              >
+                <Gem className="w-4 h-4" />
+                Ganho Diamond!
+                <Gem className="w-4 h-4" />
+              </div>
+
+              <p className="relative z-10 text-xs font-bold uppercase tracking-[0.18em] text-cyan-200">
+                {revealedSpin.donor_name
+                  ? `${revealedSpin.donor_name} conquistou o prêmio Diamond!`
+                  : 'Conquistou o prêmio Diamond!'}
+              </p>
+
+              {/* Destaque da imagem de fundo da fatia em moldura de joia, ou diamante 3D SVG */}
+              {revealedImageUrl ? (
+                <div className="relative z-10 mx-auto w-full max-w-[350px] rounded-2xl overflow-hidden border-2 border-cyan-300/90 bg-slate-950/75 shadow-[0_0_40px_rgba(56,189,248,0.55),inset_0_0_18px_rgba(255,255,255,0.2)] p-1.5">
+                  <img
+                    src={revealedImageUrl}
+                    alt={revealedSpin.slice_label}
+                    className="w-full max-h-[215px] object-contain rounded-xl mx-auto"
+                  />
+                </div>
+              ) : (
+                <div
+                  className="relative z-10 w-24 h-24 mx-auto flex items-center justify-center rounded-3xl border-2 border-cyan-300/80 bg-gradient-to-br from-cyan-400/25 via-white/15 to-violet-500/25 shadow-[0_0_40px_rgba(103,232,249,0.75)]"
+                  style={{ animation: 'lycoris-diamond-float 2.2s ease-in-out infinite' }}
+                >
+                  <svg viewBox="0 0 40 36" className="w-14 h-14 drop-shadow-[0_0_14px_rgba(165,243,252,0.95)]">
+                    <polygon points="10,2 30,2 38,12 2,12" fill="#E0F2FE" />
+                    <polygon points="10,2 20,12 2,12" fill="#67E8F9" />
+                    <polygon points="30,2 38,12 20,12" fill="#C084FC" opacity="0.85" />
+                    <polygon points="2,12 20,12 20,34" fill="#38BDF8" />
+                    <polygon points="38,12 20,12 20,34" fill="#0284C7" />
+                    <polygon points="12,12 28,12 20,34" fill="#FFFFFF" opacity="0.65" />
+                    <polygon points="10,2 30,2 38,12 20,34 2,12" fill="none" stroke="#FFFFFF" strokeWidth="1.5" />
+                  </svg>
+                </div>
+              )}
+
+              {revealedSpin.donor_name && revealedSpin.amount_brl && (
+                <div className="relative z-10 inline-flex items-center gap-1.5 px-3 py-0.5 rounded-full bg-cyan-950/85 border border-cyan-400/60 text-[11px] font-bold text-cyan-200">
+                  <Zap className="w-3 h-3 text-cyan-300" />
+                  {revealedSpin.donor_name} • R${' '}
+                  {Number(revealedSpin.amount_brl).toFixed(2).replace('.', ',')}
+                </div>
+              )}
+
+              <h2 className="relative z-10 font-serif text-3xl sm:text-4xl font-black text-transparent bg-clip-text bg-gradient-to-r from-cyan-100 via-white to-violet-200 drop-shadow-[0_2px_20px_rgba(103,232,249,0.85)] break-words">
                 {revealedSpin.slice_label}
               </h2>
             </div>
