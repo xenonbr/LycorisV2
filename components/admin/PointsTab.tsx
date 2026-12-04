@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Coins,
   RefreshCw,
@@ -97,13 +97,18 @@ export default function PointsTab({ onStatus, onDataChange }: PointsTabProps) {
   const [sortBy, setSortBy] = useState<'balance' | 'total_earned' | 'total_brl' | 'recent'>('balance');
   const [page, setPage] = useState(1);
 
+  const onStatusRef = useRef(onStatus);
+  const onDataChangeRef = useRef(onDataChange);
+  onStatusRef.current = onStatus;
+  onDataChangeRef.current = onDataChange;
+
   const loadPoints = useCallback(async (silent = false) => {
     if (!silent) setLoading(true);
     try {
       const res = await api('/api/points');
       const data = await res.json();
       if (!res.ok) {
-        if (!silent) onStatus?.('error', data.error || 'Erro ao carregar sistema de pontos.');
+        if (!silent) onStatusRef.current?.('error', data.error || 'Erro ao carregar sistema de pontos.');
         return;
       }
       if (data.config) setConfig(data.config);
@@ -112,13 +117,13 @@ export default function PointsTab({ onStatus, onDataChange }: PointsTabProps) {
         : [];
       setSupporters(supList);
       setLedger(Array.isArray(data.ledger) ? data.ledger : []);
-      onDataChange?.({ supporters: supList, config: data.config || null });
+      onDataChangeRef.current?.({ supporters: supList, config: data.config || null });
     } catch {
-      if (!silent) onStatus?.('error', 'Erro de conexão ao carregar sistema de pontos.');
+      if (!silent) onStatusRef.current?.('error', 'Erro de conexão ao carregar sistema de pontos.');
     } finally {
       if (!silent) setLoading(false);
     }
-  }, [onStatus, onDataChange]);
+  }, []);
 
   useEffect(() => {
     loadPoints();
