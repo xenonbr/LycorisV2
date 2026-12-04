@@ -49,6 +49,18 @@ import OverlayThemeEditor, {
 
 type SubTab = 'gallery' | 'goals' | 'timers' | 'alerts' | 'supporters' | 'points_rank';
 
+interface GalleryCacheEntry {
+  goals: PixGoal[];
+  timers: PixathonTimer[];
+  rules: PixAlertRule[];
+  widgets: SupporterWidget[];
+  pointsRankWidgets: PointsRankWidget[];
+  alertOwnerId: string;
+}
+
+// Cache em memória por conta para troca de aba instantânea (sem piscar 0)
+const galleryCacheByOwner = new Map<string, GalleryCacheEntry>();
+
 interface OverlayGalleryTabProps {
   ownerId: string;
   polls: AdminPollItem[];
@@ -66,13 +78,20 @@ export default function OverlayGalleryTab({
   onNavigateTab,
   showToast,
 }: OverlayGalleryTabProps) {
+  const cacheKey = ownerId || 'master';
+  const cached = galleryCacheByOwner.get(cacheKey);
+
   const [subTab, setSubTab] = useState<SubTab>('gallery');
-  const [goals, setGoals] = useState<PixGoal[]>([]);
-  const [timers, setTimers] = useState<PixathonTimer[]>([]);
-  const [rules, setRules] = useState<PixAlertRule[]>([]);
-  const [widgets, setWidgets] = useState<SupporterWidget[]>([]);
-  const [pointsRankWidgets, setPointsRankWidgets] = useState<PointsRankWidget[]>([]);
-  const [alertOwnerId, setAlertOwnerId] = useState<string>(ownerId || 'master');
+  const [goals, setGoals] = useState<PixGoal[]>(cached?.goals || []);
+  const [timers, setTimers] = useState<PixathonTimer[]>(cached?.timers || []);
+  const [rules, setRules] = useState<PixAlertRule[]>(cached?.rules || []);
+  const [widgets, setWidgets] = useState<SupporterWidget[]>(cached?.widgets || []);
+  const [pointsRankWidgets, setPointsRankWidgets] = useState<PointsRankWidget[]>(
+    cached?.pointsRankWidgets || []
+  );
+  const [alertOwnerId, setAlertOwnerId] = useState<string>(
+    cached?.alertOwnerId || ownerId || 'master'
+  );
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
   const [ptVoices, setPtVoices] = useState<string[]>([]);
 
@@ -131,43 +150,58 @@ export default function OverlayGalleryTab({
     ...DEFAULT_OVERLAY_THEME,
   });
 
-  const loadAll = useCallback(async () => {
-    try {
-      const [rGoals, rTimers, rAlerts, rWidgets, rPointsRank] = await Promise.all([
-        api('/api/overlays/goals?admin=1'),
-        api('/api/overlays/timers?admin=1'),
-        api('/api/overlays/alerts?admin=1'),
-        api('/api/overlays/supporters?admin=1'),
-        api('/api/overlays/points-rank?admin=1'),
-      ]);
-      if (rGoals.ok) {
-        const d = await rGoals.json();
+  // Atualiza cache em memória sempre que algum estado da galeria mudar
+  useEffect(() => {
+    galleryCacheByOwner.set(cacheKey, {
+      goals,
+      timers,
+      rules,
+      widgets,
+      pointsRankWidgets,
+      alertOwnerId,
+    });
+  }, [cacheKey, goals, timers, rules, widgets, pointsRankWidgets, alertOwnerId]);
+
+  const loadAll = useCallback(async (withBackgroundSync = false) => {
+    const fetchOne = async <T,>(url: string, apply: (data: T) => void) => {
+      try {
+        const res = await api(url);
+        if (res.ok) apply(await res.json());
+      } catch {
+        // ignora falha temporária individual
+      }
+    };
+
+    // Carregamento progressivo: cada overlay aparece assim que sua própria rota responder
+    await Promise.allSettled([
+      fetchOne<{ goals?: PixGoal[] }>('/api/overlays/goals?admin=1&nosync=1', (d) => {
         if (Array.isArray(d?.goals)) setGoals(d.goals);
-      }
-      if (rTimers.ok) {
-        const d = await rTimers.json();
+      }),
+      fetchOne<{ timers?: PixathonTimer[] }>('/api/overlays/timers?admin=1', (d) => {
         if (Array.isArray(d?.timers)) setTimers(d.timers);
-      }
-      if (rAlerts.ok) {
-        const d = await rAlerts.json();
+      }),
+      fetchOne<{ rules?: PixAlertRule[]; ownerId?: string }>('/api/overlays/alerts?admin=1', (d) => {
         if (Array.isArray(d?.rules)) setRules(d.rules);
         if (d?.ownerId) setAlertOwnerId(d.ownerId);
-      }
-      if (rWidgets.ok) {
-        const d = await rWidgets.json();
+      }),
+      fetchOne<{ widgets?: SupporterWidget[] }>('/api/overlays/supporters?admin=1', (d) => {
         if (Array.isArray(d?.widgets)) setWidgets(d.widgets);
-      }
-      if (rPointsRank.ok) {
-        const d = await rPointsRank.json();
+      }),
+      fetchOne<{ widgets?: PointsRankWidget[] }>('/api/overlays/points-rank?admin=1', (d) => {
         if (Array.isArray(d?.widgets)) setPointsRankWidgets(d.widgets);
-      }
-    } catch {
-      // ignora falha temporária
+      }),
+    ]);
+
+    // Sync LivePix silencioso em background para manter Metas atualizadas sem travar a abertura da aba
+    if (withBackgroundSync) {
+      fetchOne<{ goals?: PixGoal[] }>('/api/overlays/goals?admin=1', (d) => {
+        if (Array.isArray(d?.goals)) setGoals(d.goals);
+      });
     }
   }, []);
 
   useEffect(() => {
-    loadAll();
+    loadAll(true);
   }, [loadAll]);
 
   // Lista vozes PT-BR disponíveis no navegador para o seletor de TTS
@@ -1071,116 +1105,250 @@ export default function OverlayGalleryTab({
               );
             })}
 
-            {/* Cards dos Overlays Existentes (Wheel of Fortune, Sorteios, Enquetes) */}
-            {wheels.map((wh) => (
-              <div
-                key={wh.id}
-                className="rounded-2xl bg-zinc-950/90 border border-zinc-800 p-4 flex flex-col justify-between gap-4"
-              >
-                <div className="space-y-2">
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="inline-flex items-center gap-1.5 text-xs font-bold text-gothic-gold truncate">
-                      <Disc3 className="w-4 h-4 shrink-0" /> Wheel: {wh.title}
-                    </span>
-                    <span className="text-[10px] font-mono text-zinc-400 bg-zinc-900 px-2 py-0.5 rounded shrink-0">
-                      700×700
-                    </span>
-                  </div>
-                  <p className="text-xs text-zinc-400">{wh.slices.length} campos personalizados</p>
-                </div>
-                <div className="flex flex-wrap gap-1.5">
-                  <button
-                    type="button"
-                    onClick={() => onNavigateTab('wheels')}
-                    className="px-2.5 py-1.5 rounded-lg bg-zinc-900 hover:bg-zinc-800 border border-zinc-700 text-zinc-200 text-[11px] font-semibold"
-                  >
-                    Configurar
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => copyLink(`wh-${wh.id}`, `${origin}/overlay/roleta/${wh.id}?sound=1`, '700×700')}
-                    className="ml-auto px-2.5 py-1.5 rounded-lg bg-amber-950/50 border border-gothic-gold/50 text-gothic-gold text-[11px] font-semibold inline-flex items-center gap-1"
-                  >
-                    {copiedKey === `wh-${wh.id}` ? <Check className="w-3 h-3" /> : <Radio className="w-3 h-3" />}
-                    Copiar OBS
-                  </button>
-                </div>
-              </div>
-            ))}
+            {/* Cards dos Overlays Existentes (Wheel of Fortune, Sorteios, Enquetes) com Prévia Visual */}
+            {wheels.map((wh) => {
+              const slices = Array.isArray(wh.slices) ? wh.slices : [];
+              const accentRgb = hexToRgbString(wh.accent_color || '#E11D48');
+              const conicStops =
+                slices.length > 0
+                  ? slices
+                      .map((s, idx) => {
+                        const start = (idx / slices.length) * 360;
+                        const end = ((idx + 1) / slices.length) * 360;
+                        return `${s.bg_color || '#E11D48'} ${start.toFixed(1)}deg ${end.toFixed(1)}deg`;
+                      })
+                      .join(', ')
+                  : '#E11D48 0deg 180deg, #181822 180deg 360deg';
 
-            {giveaways.map((gv) => (
-              <div
-                key={gv.id}
-                className="rounded-2xl bg-zinc-950/90 border border-zinc-800 p-4 flex flex-col justify-between gap-4"
-              >
-                <div className="space-y-2">
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="inline-flex items-center gap-1.5 text-xs font-bold text-lycoris-400 truncate">
-                      <Gift className="w-4 h-4 shrink-0" /> Sorteio: {gv.title}
-                    </span>
-                    <span className="text-[10px] font-mono text-zinc-400 bg-zinc-900 px-2 py-0.5 rounded shrink-0">
-                      700×700
-                    </span>
-                  </div>
-                  <p className="text-xs text-zinc-400">{gv.eligible_count ?? 0} elegíveis</p>
-                </div>
-                <div className="flex flex-wrap gap-1.5">
-                  <button
-                    type="button"
-                    onClick={() => onNavigateTab('giveaways')}
-                    className="px-2.5 py-1.5 rounded-lg bg-zinc-900 hover:bg-zinc-800 border border-zinc-700 text-zinc-200 text-[11px] font-semibold"
-                  >
-                    Configurar
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => copyLink(`gv-${gv.id}`, `${origin}/overlay/sorteio/${gv.id}`, '700×700')}
-                    className="ml-auto px-2.5 py-1.5 rounded-lg bg-amber-950/50 border border-gothic-gold/50 text-gothic-gold text-[11px] font-semibold inline-flex items-center gap-1"
-                  >
-                    {copiedKey === `gv-${gv.id}` ? <Check className="w-3 h-3" /> : <Radio className="w-3 h-3" />}
-                    Copiar OBS
-                  </button>
-                </div>
-              </div>
-            ))}
-
-            {polls
-              .filter((p) => p.status !== 'draft')
-              .map((pl) => (
+              return (
                 <div
-                  key={pl.id}
+                  key={wh.id}
                   className="rounded-2xl bg-zinc-950/90 border border-zinc-800 p-4 flex flex-col justify-between gap-4"
                 >
-                  <div className="space-y-2">
+                  <div className="space-y-3">
                     <div className="flex items-center justify-between gap-2">
-                      <span className="inline-flex items-center gap-1.5 text-xs font-bold text-emerald-400 truncate">
-                        <BarChart3 className="w-4 h-4 shrink-0" /> Enquete: {pl.title}
+                      <span className="inline-flex items-center gap-1.5 text-xs font-bold text-gothic-gold truncate">
+                        <Disc3 className="w-4 h-4 shrink-0" /> Wheel: {wh.title}
                       </span>
                       <span className="text-[10px] font-mono text-zinc-400 bg-zinc-900 px-2 py-0.5 rounded shrink-0">
-                        480×600
+                        700×700
                       </span>
                     </div>
-                    <p className="text-xs text-zinc-400">{pl.totalVotes ?? 0} votos registrados</p>
+
+                    {/* Prévia visual da Wheel of Fortune */}
+                    <div
+                      style={{ borderColor: `rgba(${accentRgb}, 0.55)` }}
+                      className="rounded-xl bg-[#09090d] border p-3 flex items-center gap-3.5"
+                    >
+                      <div className="relative w-14 h-14 shrink-0 flex items-center justify-center">
+                        <div className="absolute -top-1 left-1/2 -translate-x-1/2 z-10 w-0 h-0 border-l-[4px] border-r-[4px] border-t-[7px] border-l-transparent border-r-transparent border-t-gothic-gold" />
+                        <div
+                          style={{
+                            background: `conic-gradient(${conicStops})`,
+                            boxShadow: `0 0 18px -4px rgba(${accentRgb}, 0.8)`,
+                          }}
+                          className="w-12 h-12 rounded-full border-2 border-gothic-gold/90 flex items-center justify-center"
+                        >
+                          <div className="w-4 h-4 rounded-full bg-zinc-950 border border-gothic-gold" />
+                        </div>
+                      </div>
+                      <div className="min-w-0 flex-1 space-y-1">
+                        <p className="font-serif text-xs font-bold text-white truncate">
+                          {wh.title}
+                        </p>
+                        <p className="text-[11px] text-zinc-400">
+                          {slices.length} campos personalizados
+                        </p>
+                        <span
+                          className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[9px] font-bold border ${
+                            wh.livepix_enabled
+                              ? 'bg-emerald-950/75 border-emerald-500/50 text-emerald-300'
+                              : 'bg-zinc-900 border-zinc-700 text-zinc-400'
+                          }`}
+                        >
+                          <Zap className="w-2.5 h-2.5" />
+                          {wh.livepix_enabled
+                            ? `LivePix ON (mín. R$ ${Number(wh.livepix_min_amount || 0).toFixed(0)})`
+                            : 'Giro Manual'}
+                        </span>
+                      </div>
+                    </div>
                   </div>
                   <div className="flex flex-wrap gap-1.5">
                     <button
                       type="button"
-                      onClick={() => onNavigateTab('polls')}
-                      className="px-2.5 py-1.5 rounded-lg bg-zinc-900 hover:bg-zinc-800 border border-zinc-700 text-zinc-200 text-[11px] font-semibold"
+                      onClick={() => onNavigateTab('wheels')}
+                      className="px-2.5 py-1.5 rounded-lg bg-zinc-900 hover:bg-zinc-800 border border-zinc-700 text-zinc-200 text-[11px] font-semibold inline-flex items-center gap-1"
                     >
-                      Configurar
+                      <Settings2 className="w-3 h-3 text-gothic-gold" /> Configurar
                     </button>
                     <button
                       type="button"
-                      onClick={() => copyLink(`pl-${pl.id}`, `${origin}/overlay/enquete/${pl.id}?qr=1`, '480×600')}
+                      onClick={() => copyLink(`wh-${wh.id}`, `${origin}/overlay/roleta/${wh.id}?sound=1`, '700×700')}
                       className="ml-auto px-2.5 py-1.5 rounded-lg bg-amber-950/50 border border-gothic-gold/50 text-gothic-gold text-[11px] font-semibold inline-flex items-center gap-1"
                     >
-                      {copiedKey === `pl-${pl.id}` ? <Check className="w-3 h-3" /> : <Radio className="w-3 h-3" />}
+                      {copiedKey === `wh-${wh.id}` ? <Check className="w-3 h-3" /> : <Radio className="w-3 h-3" />}
                       Copiar OBS
                     </button>
                   </div>
                 </div>
-              ))}
+              );
+            })}
+
+            {giveaways.map((gv) => {
+              const accentRgb = hexToRgbString(gv.accent_color || '#E11D48');
+              const statusLabel =
+                gv.status === 'open'
+                  ? 'Aberto'
+                  : gv.status === 'finished'
+                  ? 'Finalizado'
+                  : gv.status === 'closed'
+                  ? 'Encerrado'
+                  : 'Rascunho';
+              return (
+                <div
+                  key={gv.id}
+                  className="rounded-2xl bg-zinc-950/90 border border-zinc-800 p-4 flex flex-col justify-between gap-4"
+                >
+                  <div className="space-y-3">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="inline-flex items-center gap-1.5 text-xs font-bold text-lycoris-400 truncate">
+                        <Gift className="w-4 h-4 shrink-0" /> Sorteio: {gv.title}
+                      </span>
+                      <span className="text-[10px] font-mono text-zinc-400 bg-zinc-900 px-2 py-0.5 rounded shrink-0">
+                        700×700
+                      </span>
+                    </div>
+
+                    {/* Prévia visual do Sorteio */}
+                    <div
+                      style={{ borderColor: `rgba(${accentRgb}, 0.55)` }}
+                      className="rounded-xl bg-[#09090d] border p-3 flex items-center gap-3.5"
+                    >
+                      <div
+                        style={{
+                          borderColor: `rgba(${accentRgb}, 0.8)`,
+                          boxShadow: `0 0 18px -5px rgba(${accentRgb}, 0.75)`,
+                        }}
+                        className="w-12 h-12 rounded-full bg-gradient-to-br from-lycoris-950 via-zinc-900 to-amber-950/70 border-2 flex items-center justify-center shrink-0"
+                      >
+                        <Gift className="w-5 h-5 text-gothic-gold" />
+                      </div>
+                      <div className="min-w-0 flex-1 space-y-1">
+                        <div className="flex items-center gap-1.5">
+                          <span className="font-serif text-xs font-bold text-white truncate">
+                            {gv.title}
+                          </span>
+                          <span
+                            className={`px-1.5 py-0.5 rounded text-[9px] font-bold uppercase shrink-0 ${
+                              gv.status === 'open'
+                                ? 'bg-emerald-950/80 text-emerald-300'
+                                : 'bg-zinc-800 text-zinc-400'
+                            }`}
+                          >
+                            {statusLabel}
+                          </span>
+                        </div>
+                        <p className="text-[11px] text-zinc-400 truncate">
+                          {gv.winner_nick
+                            ? `Vencedor: ${gv.winner_nick}`
+                            : `${gv.eligible_count ?? 0} participantes elegíveis`}
+                        </p>
+                      </div>
+                    </div>
+                  </div>
+                  <div className="flex flex-wrap gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => onNavigateTab('giveaways')}
+                      className="px-2.5 py-1.5 rounded-lg bg-zinc-900 hover:bg-zinc-800 border border-zinc-700 text-zinc-200 text-[11px] font-semibold inline-flex items-center gap-1"
+                    >
+                      <Settings2 className="w-3 h-3 text-gothic-gold" /> Configurar
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => copyLink(`gv-${gv.id}`, `${origin}/overlay/sorteio/${gv.id}`, '700×700')}
+                      className="ml-auto px-2.5 py-1.5 rounded-lg bg-amber-950/50 border border-gothic-gold/50 text-gothic-gold text-[11px] font-semibold inline-flex items-center gap-1"
+                    >
+                      {copiedKey === `gv-${gv.id}` ? <Check className="w-3 h-3" /> : <Radio className="w-3 h-3" />}
+                      Copiar OBS
+                    </button>
+                  </div>
+                </div>
+              );
+            })}
+
+            {polls
+              .filter((p) => p.status !== 'draft')
+              .map((pl) => {
+                const totalVotes = Number(pl.totalVotes ?? 0);
+                const previewOptions = (pl.options || []).slice(0, 2);
+                return (
+                  <div
+                    key={pl.id}
+                    className="rounded-2xl bg-zinc-950/90 border border-zinc-800 p-4 flex flex-col justify-between gap-4"
+                  >
+                    <div className="space-y-3">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="inline-flex items-center gap-1.5 text-xs font-bold text-emerald-400 truncate">
+                          <BarChart3 className="w-4 h-4 shrink-0" /> Enquete: {pl.title}
+                        </span>
+                        <span className="text-[10px] font-mono text-zinc-400 bg-zinc-900 px-2 py-0.5 rounded shrink-0">
+                          480×600
+                        </span>
+                      </div>
+
+                      {/* Prévia visual da Enquete */}
+                      <div className="rounded-xl bg-[#09090d] border border-emerald-500/35 p-3 space-y-1.5">
+                        {previewOptions.length > 0 ? (
+                          previewOptions.map((opt) => {
+                            const v = Number(opt.votes ?? 0);
+                            const pct = totalVotes > 0 ? Math.round((v / totalVotes) * 100) : 0;
+                            return (
+                              <div key={opt.id} className="space-y-0.5">
+                                <div className="flex justify-between text-[10px] gap-2">
+                                  <span className="text-zinc-200 truncate">{opt.label}</span>
+                                  <span className="font-mono text-gothic-gold shrink-0">{pct}%</span>
+                                </div>
+                                <div className="h-1.5 rounded-full bg-zinc-800 overflow-hidden">
+                                  <div
+                                    style={{ width: `${Math.max(pct, 4)}%` }}
+                                    className="h-full rounded-full bg-gradient-to-r from-lycoris-500 to-gothic-gold"
+                                  />
+                                </div>
+                              </div>
+                            );
+                          })
+                        ) : (
+                          <p className="text-[11px] text-zinc-400 text-center py-1">
+                            Enquete pronta para votação
+                          </p>
+                        )}
+                        <p className="text-[10px] text-zinc-500 pt-0.5">
+                          {totalVotes} {totalVotes === 1 ? 'voto registrado' : 'votos registrados'}
+                        </p>
+                      </div>
+                    </div>
+                    <div className="flex flex-wrap gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => onNavigateTab('polls')}
+                        className="px-2.5 py-1.5 rounded-lg bg-zinc-900 hover:bg-zinc-800 border border-zinc-700 text-zinc-200 text-[11px] font-semibold inline-flex items-center gap-1"
+                      >
+                        <Settings2 className="w-3 h-3 text-gothic-gold" /> Configurar
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => copyLink(`pl-${pl.id}`, `${origin}/overlay/enquete/${pl.id}?qr=1`, '480×600')}
+                        className="ml-auto px-2.5 py-1.5 rounded-lg bg-amber-950/50 border border-gothic-gold/50 text-gothic-gold text-[11px] font-semibold inline-flex items-center gap-1"
+                      >
+                        {copiedKey === `pl-${pl.id}` ? <Check className="w-3 h-3" /> : <Radio className="w-3 h-3" />}
+                        Copiar OBS
+                      </button>
+                    </div>
+                  </div>
+                );
+              })}
           </div>
         </div>
       )}

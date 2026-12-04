@@ -44,8 +44,11 @@ export async function GET(request: Request) {
       return forbiddenMaster();
     }
     const ownerId = session.accountId || 'master';
-    await syncLivePixForOwner(ownerId);
-    await recalculateActiveGoalsForOwner(ownerId);
+    const skipSync = url.searchParams.get('nosync') === '1';
+    if (!skipSync) {
+      await syncLivePixForOwner(ownerId);
+      await recalculateActiveGoalsForOwner(ownerId);
+    }
 
     const { data, error } = await supabaseAdmin
       .from('pix_goals')
