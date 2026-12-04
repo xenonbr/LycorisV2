@@ -20,8 +20,11 @@ export async function GET(request: Request) {
   }
 
   const ownerId = session.accountId || 'master';
+  const skipSync = new URL(request.url).searchParams.get('nosync') === '1';
   // Mantém saldos atualizados com novos PIX da LivePix (throttle de 6s)
-  await syncLivePixForOwner(ownerId);
+  if (!skipSync) {
+    await syncLivePixForOwner(ownerId);
+  }
 
   const config = await getOrCreatePointsConfig(ownerId);
 

@@ -266,165 +266,174 @@ export default function AdminPage() {
   };
 
   const fetchDashboardData = async () => {
+    const safeFetchJson = async <T,>(url: string, onData: (data: T) => void) => {
+      try {
+        const res = await api(url);
+        if (res.ok) {
+          onData(await res.json());
+        }
+      } catch {
+        // ignora oscilação pontual sem travar o restante do painel
+      }
+    };
+
     try {
       const hasMaster = Boolean(sessionStorage.getItem(MASTER_TOKEN_KEY));
-      const [
-        resEv,
-        resGal,
-        resComm,
-        resReg,
-        resSup,
-        resStats,
-        resHome,
-        resMod,
-        resSaw,
-        resStores,
-        resSub,
-        resAcc,
-        resApps,
-        resPolls,
-        resGiveaways,
-        resWheels,
-        resPixMessages,
-        resPoints,
-      ] = await Promise.all([
-        api('/api/events?includeDrafts=1'),
-        api('/api/gallery?includeHidden=true'),
-        api('/api/comments'),
-        api('/api/registrations'),
-        api('/api/supporters'),
-        api('/api/stats'),
-        api('/api/homepage'),
-        api('/api/moderation'),
-        api('/api/sawvr'),
-        api('/api/stores?includeDrafts=1'),
-        api('/api/gallery/submissions'),
+
+      // 1. Permissões + Lojas (prioridade máxima para validar sessão e liberar abas imediatamente)
+      const accessPromise = Promise.all([
         api('/api/access'),
-        hasMaster ? api('/api/supporters/applications') : Promise.resolve(null),
-        api('/api/polls?admin=1'),
-        api('/api/giveaways?admin=1'),
-        api('/api/wheels?admin=1'),
-        api('/api/pix-messages'),
-        api('/api/points'),
-      ]);
-
-      if (resAcc.status === 401) {
-        handleLogout();
-        return;
-      }
-      if (resReg.ok) setRegistrations(await resReg.json());
-      if (resSup.ok) setSupporters(await resSup.json());
-      if (resApps && resApps.ok) {
-        const apps = await resApps.json();
-        if (Array.isArray(apps)) setSupporterApplications(apps);
-      }
-      if (resStats.ok) {
-        const s = await resStats.json();
-        if (Array.isArray(s) && s.length > 0) setHeroStats(s);
-      }
-      if (resHome.ok) {
-        const h = await resHome.json();
-        if (h && typeof h === 'object' && h.aboutBadge) {
-          setHomeContent((prev) => ({ ...prev, ...h }));
+        api('/api/stores?includeDrafts=1'),
+      ]).then(async ([resAcc, resStores]) => {
+        if (resAcc.status === 401) {
+          handleLogout();
+          return false;
         }
-      }
-      if (resMod.ok) {
-        const m = await resMod.json();
-        if (Array.isArray(m.words)) setCustomBlockedWords(m.words);
-        if (Array.isArray(m.identities)) setCommentIdentities(m.identities);
-      }
-      if (resSaw.ok) {
-        const saw = await resSaw.json();
-        if (Array.isArray(saw)) setSawCatalog(saw);
-      }
-      let loadedStores: PartnerStore[] = partnerStores;
-      if (resStores.ok) {
-        const st = await resStores.json();
-        if (Array.isArray(st) && st.length > 0) {
-          loadedStores = st;
-          setPartnerStores(st);
-          const currentActive = st.find((s: PartnerStore) => s.id === selectedStoreId) || st[0];
-          setSelectedStoreId(currentActive.id);
+        let loadedStores: PartnerStore[] = partnerStores;
+        if (resStores.ok) {
+          const st = await resStores.json();
+          if (Array.isArray(st) && st.length > 0) {
+            loadedStores = st;
+            setPartnerStores(st);
+            const currentActive = st.find((s: PartnerStore) => s.id === selectedStoreId) || st[0];
+            setSelectedStoreId(currentActive.id);
+          }
         }
-      }
-      if (resSub.ok) {
-        const sub = await resSub.json();
-        if (Array.isArray(sub)) setPendingPosts(sub);
-      }
-      if (resAcc.ok) {
-        const acc = await resAcc.json();
-        setCurrentAdmin({
-          id: acc.accountId || (acc.isMaster ? 'master' : ''),
-          label: acc.label || (acc.isMaster ? 'Administrador Principal' : 'Administrador'),
-          isMaster: Boolean(acc.isMaster),
-        });
-        setNeedsPasswordChange(!acc.isMaster && Boolean(acc.needsPasswordChange));
-        if (acc.myModules) {
-          // Substitui totalmente as permissões anteriores pelas permissões reais desta conta
-          const nextMods: Record<AdminModuleKey, boolean> = {
-            ...EMPTY_MODULES,
-            ...acc.myModules,
-          };
-          setLevel1Modules(nextMods);
-          if (!sessionStorage.getItem(MASTER_TOKEN_KEY)) {
-            const firstAllowedStore = loadedStores.find((st) =>
-              isStoreEnabledInModules(nextMods, st.id)
-            );
-            const currentTabAllowed =
-              activeTab === 'dashboard' || activeTab === 'settings'
-                ? true
-                : activeTab === 'sawvr'
-                ? Boolean(firstAllowedStore)
-                : Boolean(nextMods[activeTab as AdminModuleKey]);
-
-            if (!currentTabAllowed) {
-              const firstFixed = ACCESS_MODULE_DEFS.map((d) => d.key).find((k) =>
-                Boolean(nextMods[k])
+        if (resAcc.ok) {
+          const acc = await resAcc.json();
+          setCurrentAdmin({
+            id: acc.accountId || (acc.isMaster ? 'master' : ''),
+            label: acc.label || (acc.isMaster ? 'Administrador Principal' : 'Administrador'),
+            isMaster: Boolean(acc.isMaster),
+          });
+          setNeedsPasswordChange(!acc.isMaster && Boolean(acc.needsPasswordChange));
+          if (acc.myModules) {
+            const nextMods: Record<AdminModuleKey, boolean> = {
+              ...EMPTY_MODULES,
+              ...acc.myModules,
+            };
+            setLevel1Modules(nextMods);
+            if (!sessionStorage.getItem(MASTER_TOKEN_KEY)) {
+              const firstAllowedStore = loadedStores.find((st) =>
+                isStoreEnabledInModules(nextMods, st.id)
               );
-              if (firstFixed) {
-                setActiveTab(firstFixed as AdminTabKey);
-              } else if (firstAllowedStore) {
-                setActiveTab('sawvr');
+              const currentTabAllowed =
+                activeTab === 'dashboard' || activeTab === 'settings'
+                  ? true
+                  : activeTab === 'sawvr'
+                  ? Boolean(firstAllowedStore)
+                  : Boolean(nextMods[activeTab as AdminModuleKey]);
+
+              if (!currentTabAllowed) {
+                const firstFixed = ACCESS_MODULE_DEFS.map((d) => d.key).find((k) =>
+                  Boolean(nextMods[k])
+                );
+                if (firstFixed) {
+                  setActiveTab(firstFixed as AdminTabKey);
+                } else if (firstAllowedStore) {
+                  setActiveTab('sawvr');
+                  setSelectedStoreId(firstAllowedStore.id);
+                  setIsCreatingStore(false);
+                }
+              } else if (
+                activeTab === 'sawvr' &&
+                firstAllowedStore &&
+                !isStoreEnabledInModules(nextMods, selectedStoreId)
+              ) {
                 setSelectedStoreId(firstAllowedStore.id);
                 setIsCreatingStore(false);
               }
-            } else if (
-              activeTab === 'sawvr' &&
-              firstAllowedStore &&
-              !isStoreEnabledInModules(nextMods, selectedStoreId)
-            ) {
-              setSelectedStoreId(firstAllowedStore.id);
-              setIsCreatingStore(false);
             }
           }
+          if (typeof acc.level2Password === 'string') setLevel2PasswordEdit(acc.level2Password);
+          if (Array.isArray(acc.accounts)) setAccounts(acc.accounts);
         }
-        if (typeof acc.level2Password === 'string') setLevel2PasswordEdit(acc.level2Password);
-        if (Array.isArray(acc.accounts)) setAccounts(acc.accounts);
+        return true;
+      });
+
+      // 2. Carregamento progressivo em paralelo: cada card atualiza assim que sua própria API responde
+      // (PIX e Pontos usam ?nosync=1 primeiro para ler direto do Supabase em ~150ms sem esperar LivePix externa)
+      const progressiveTasks: Promise<unknown>[] = [
+        accessPromise,
+        safeFetchJson<VRChatEvent[]>('/api/events?includeDrafts=1', (d) => setEvents(d)),
+        safeFetchJson<GalleryImage[]>('/api/gallery?includeHidden=true', (d) => setGallery(d)),
+        safeFetchJson<CommentItem[]>('/api/comments', (d) => setAllComments(d)),
+        safeFetchJson<EventRegistration[]>('/api/registrations', (d) => setRegistrations(d)),
+        safeFetchJson<Supporter[]>('/api/supporters', (d) => setSupporters(d)),
+        safeFetchJson<HeroStat[]>('/api/stats', (s) => {
+          if (Array.isArray(s) && s.length > 0) setHeroStats(s);
+        }),
+        safeFetchJson<HomePageContent>('/api/homepage', (h) => {
+          if (h && typeof h === 'object' && h.aboutBadge) {
+            setHomeContent((prev) => ({ ...prev, ...h }));
+          }
+        }),
+        safeFetchJson<{ words?: string[]; identities?: CommentIdentityBinding[] }>(
+          '/api/moderation',
+          (m) => {
+            if (Array.isArray(m.words)) setCustomBlockedWords(m.words);
+            if (Array.isArray(m.identities)) setCommentIdentities(m.identities);
+          }
+        ),
+        safeFetchJson<SawCatalogItem[]>('/api/sawvr', (saw) => {
+          if (Array.isArray(saw)) setSawCatalog(saw);
+        }),
+        safeFetchJson<PendingGalleryPost[]>('/api/gallery/submissions', (sub) => {
+          if (Array.isArray(sub)) setPendingPosts(sub);
+        }),
+        safeFetchJson<{ polls?: AdminPollItem[] }>('/api/polls?admin=1', (pData) => {
+          if (Array.isArray(pData?.polls)) setPolls(pData.polls);
+        }),
+        safeFetchJson<{ giveaways?: AdminGiveawayItem[] }>('/api/giveaways?admin=1', (gData) => {
+          if (Array.isArray(gData?.giveaways)) setGiveaways(gData.giveaways);
+        }),
+        safeFetchJson<{ wheels?: AdminWheelItem[] }>('/api/wheels?admin=1', (wData) => {
+          if (Array.isArray(wData?.wheels)) setWheels(wData.wheels);
+        }),
+        safeFetchJson<{ messages?: PixMessageRecord[]; integration?: PixIntegrationConfig }>(
+          '/api/pix-messages?nosync=1',
+          (pxData) => {
+            if (Array.isArray(pxData?.messages)) setPixMessages(pxData.messages);
+            if (pxData?.integration) setPixIntegration(pxData.integration);
+          }
+        ),
+        safeFetchJson<{ supporters?: SupporterPointsRecord[]; config?: PointsConfig }>(
+          '/api/points?nosync=1',
+          (ptData) => {
+            if (Array.isArray(ptData?.supporters)) setSupporterPoints(ptData.supporters);
+            if (ptData?.config) setPointsConfig(ptData.config);
+          }
+        ),
+      ];
+
+      if (hasMaster) {
+        progressiveTasks.push(
+          safeFetchJson<SupporterApplication[]>('/api/supporters/applications', (apps) => {
+            if (Array.isArray(apps)) setSupporterApplications(apps);
+          })
+        );
       }
-      if (resEv.ok) setEvents(await resEv.json());
-      if (resGal.ok) setGallery(await resGal.json());
-      if (resComm.ok) setAllComments(await resComm.json());
-      if (resPolls.ok) {
-        const pData = await resPolls.json();
-        if (Array.isArray(pData?.polls)) setPolls(pData.polls);
-      }
-      if (resGiveaways.ok) {
-        const gData = await resGiveaways.json();
-        if (Array.isArray(gData?.giveaways)) setGiveaways(gData.giveaways);
-      }
-      if (resWheels.ok) {
-        const wData = await resWheels.json();
-        if (Array.isArray(wData?.wheels)) setWheels(wData.wheels);
-      }
-      if (resPixMessages.ok) {
-        const pxData = await resPixMessages.json();
-        if (Array.isArray(pxData?.messages)) setPixMessages(pxData.messages);
-        if (pxData?.integration) setPixIntegration(pxData.integration);
-      }
-      if (resPoints.ok) {
-        const ptData = await resPoints.json();
-        if (Array.isArray(ptData?.supporters)) setSupporterPoints(ptData.supporters);
-        if (ptData?.config) setPointsConfig(ptData.config);
+
+      await Promise.allSettled(progressiveTasks);
+
+      // 3. Sincronização LivePix em segundo plano (não bloqueia a pintura inicial da tela)
+      const authed = await accessPromise;
+      if (authed) {
+        safeFetchJson<{ messages?: PixMessageRecord[]; integration?: PixIntegrationConfig }>(
+          '/api/pix-messages',
+          (pxData) => {
+            if (Array.isArray(pxData?.messages)) setPixMessages(pxData.messages);
+            if (pxData?.integration) setPixIntegration(pxData.integration);
+            // Atualiza também saldos de pontos caso algum PIX novo tenha chegado no sync
+            safeFetchJson<{ supporters?: SupporterPointsRecord[]; config?: PointsConfig }>(
+              '/api/points?nosync=1',
+              (ptData) => {
+                if (Array.isArray(ptData?.supporters)) setSupporterPoints(ptData.supporters);
+                if (ptData?.config) setPointsConfig(ptData.config);
+              }
+            );
+          }
+        );
       }
     } catch (err) {
       console.warn('Erro ao atualizar dados do painel:', err);

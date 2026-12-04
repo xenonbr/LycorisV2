@@ -98,8 +98,11 @@ export async function GET(request: Request) {
   }
 
   const ownerId = session.accountId || 'master';
+  const skipSync = new URL(request.url).searchParams.get('nosync') === '1';
   // Sincroniza automaticamente novos PIX da LivePix desta conta (com throttle de 6s)
-  await syncLivePixForOwner(ownerId);
+  if (!skipSync) {
+    await syncLivePixForOwner(ownerId);
+  }
 
   const integration = await getOrCreateIntegration(ownerId);
   const creds = await resolveOwnerLivePixCredentials(ownerId);
