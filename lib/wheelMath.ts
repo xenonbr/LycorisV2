@@ -42,6 +42,21 @@ export function sanitizeSlices(raw: unknown): WheelSlice[] {
     );
     const text_color = sanitizeHexColor(item.text_color, '#FFFFFF');
     const bg_image_url = sanitizeImageUrl(item.bg_image_url);
+    const bg_image_fit = item.bg_image_fit === 'contain' ? 'contain' : 'cover';
+    const rawRot = Number(item.bg_image_rotate);
+    const bg_image_rotate = Number.isFinite(rawRot) ? ((Math.round(rawRot) % 360) + 360) % 360 : 0;
+    const rawZoom = Number(item.bg_image_zoom);
+    const bg_image_zoom = Number.isFinite(rawZoom)
+      ? Math.min(250, Math.max(50, Math.round(rawZoom)))
+      : 100;
+    const rawOffX = Number(item.bg_image_offset_x);
+    const bg_image_offset_x = Number.isFinite(rawOffX)
+      ? Math.min(120, Math.max(-120, Math.round(rawOffX)))
+      : 0;
+    const rawOffY = Number(item.bg_image_offset_y);
+    const bg_image_offset_y = Number.isFinite(rawOffY)
+      ? Math.min(120, Math.max(-120, Math.round(rawOffY)))
+      : 0;
 
     out.push({
       id:
@@ -52,7 +67,16 @@ export function sanitizeSlices(raw: unknown): WheelSlice[] {
       weight,
       bg_color,
       text_color,
-      ...(bg_image_url ? { bg_image_url } : {}),
+      ...(bg_image_url
+        ? {
+            bg_image_url,
+            bg_image_fit,
+            bg_image_rotate,
+            bg_image_zoom,
+            bg_image_offset_x,
+            bg_image_offset_y,
+          }
+        : {}),
     });
   }
   return out;
@@ -84,4 +108,61 @@ export function pickWeightedSliceIndex(slices: WheelSlice[]): number {
     r -= w;
   }
   return slices.length - 1;
+}
+
+// Renderiza a imagem personalizada dentro da cunha (fatia) já recortada no Canvas,
+// respeitando Preencher (cover), Ajustar para caber (contain), Rotação, Zoom e Posição X/Y.
+export function drawSliceImageInWedge(
+  ctx: CanvasRenderingContext2D,
+  img: HTMLImageElement,
+  slice: WheelSlice,
+  cx: number,
+  cy: number,
+  radius: number,
+  midA: number,
+  sliceAngle: number
+) {
+  if (!img.complete || img.naturalWidth <= 0 || img.naturalHeight <= 0) return;
+
+  const fit = slice.bg_image_fit === 'contain' ? 'contain' : 'cover';
+  const zoom = Math.min(2.5, Math.max(0.5, (Number(slice.bg_image_zoom) || 100) / 100));
+  const rotRad = ((Number(slice.bg_image_rotate) || 0) * Math.PI) / 180;
+  const offX = (Number(slice.bg_image_offset_x) || 0) * (radius / 250);
+  const offY = (Number(slice.bg_image_offset_y) || 0) * (radius / 250);
+
+  const boxW = radius * 0.92;
+  const chordH = 2 * radius * Math.sin(Math.min(Math.PI / 2, sliceAngle / 2));
+  const boxH = Math.max(radius * 0.42, chordH);
+
+  const baseScale =
+    fit === 'contain'
+      ? Math.min((boxW * 0.78) / img.naturalWidth, (boxH * 0.85) / img.naturalHeight)
+      : Math.max(boxW / img.naturalWidth, boxH / img.naturalHeight);
+
+  const drawW = img.naturalWidth * baseScale * zoom;
+  const drawH = img.naturalHeight * baseScale * zoom;
+
+  ctx.save();
+  ctx.translate(cx, cy);
+  ctx.rotate(midA);
+
+  // Centro visual da fatia (entre o medalhão central e a borda externa)
+  const anchorX = radius * 0.56 + offX;
+  const anchorY = offY;
+
+  ctx.save();
+  ctx.translate(anchorX, anchorY);
+  ctx.rotate(rotRad);
+  ctx.drawImage(img, -drawW / 2, -drawH / 2, drawW, drawH);
+  ctx.restore();
+
+  // Véu escuro suave para manter o texto da fatia sempre legível
+  const grad = ctx.createLinearGradient(0, 0, radius, 0);
+  grad.addColorStop(0, 'rgba(8, 8, 12, 0.65)');
+  grad.addColorStop(0.55, 'rgba(8, 8, 12, 0.28)');
+  grad.addColorStop(1, 'rgba(8, 8, 12, 0.52)');
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, -radius, radius, radius * 2);
+
+  ctx.restore();
 }

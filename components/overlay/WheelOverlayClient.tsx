@@ -5,6 +5,7 @@ import { useSearchParams } from 'next/navigation';
 import { Sparkles, Zap, Trophy } from 'lucide-react';
 import { supabase } from '@/lib/supabase';
 import { WheelConfig, WheelSlice, WheelSpinRecord } from '@/lib/types';
+import { drawSliceImageInWedge } from '@/lib/wheelMath';
 
 const PRE_SPIN_HOLD_MS = 350;
 const WINDUP_DURATION_MS = 750;
@@ -215,24 +216,12 @@ export default function WheelOverlayClient({ wheelId }: { wheelId: string }) {
           ctx.fillStyle = slice.bg_color || '#E11D48';
           ctx.fill();
 
-          // Imagem de fundo personalizada recortada na fatia (se configurada)
+          // Imagem de fundo personalizada recortada na fatia (respeitando fit, rotação, zoom e posição)
           const imgUrl = slice.bg_image_url?.trim();
           const loadedImg = imgUrl ? imageCacheRef.current.get(imgUrl) : undefined;
           if (loadedImg && loadedImg.complete && loadedImg.naturalWidth > 0) {
             ctx.clip();
-            ctx.save();
-            ctx.translate(cx, cy);
-            ctx.rotate(midA);
-            const imgSize = radius * 1.15;
-            ctx.drawImage(loadedImg, 0, -imgSize / 2, radius, imgSize);
-            // Véu escuro suave para manter o texto sempre legível sobre a imagem
-            const grad = ctx.createLinearGradient(0, 0, radius, 0);
-            grad.addColorStop(0, 'rgba(8, 8, 12, 0.72)');
-            grad.addColorStop(0.55, 'rgba(8, 8, 12, 0.38)');
-            grad.addColorStop(1, 'rgba(8, 8, 12, 0.58)');
-            ctx.fillStyle = grad;
-            ctx.fillRect(0, -radius, radius, radius * 2);
-            ctx.restore();
+            drawSliceImageInWedge(ctx, loadedImg, slice, cx, cy, radius, midA, sliceAngle);
           }
 
           ctx.restore();

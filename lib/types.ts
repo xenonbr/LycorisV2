@@ -215,6 +215,11 @@ export interface WheelSlice {
   weight: number; // % de chance configurada pelo usuário (> 0)
   bg_color: string;
   bg_image_url?: string;
+  bg_image_fit?: 'cover' | 'contain';
+  bg_image_rotate?: number; // graus (0–360)
+  bg_image_zoom?: number; // porcentagem (50–250, padrão 100)
+  bg_image_offset_x?: number; // -120 a 120
+  bg_image_offset_y?: number; // -120 a 120
   text_color?: string;
 }
 

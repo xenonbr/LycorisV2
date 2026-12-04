@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Disc3,
   Plus,
@@ -20,10 +20,109 @@ import {
   Scale,
   History,
   Settings,
+  SlidersHorizontal,
+  RotateCcw,
+  RotateCw,
+  Maximize2,
+  Minimize2,
 } from 'lucide-react';
 import { PixIntegrationConfig, WheelConfig, WheelSlice, WheelSpinRecord } from '@/lib/types';
 import { supabase } from '@/lib/supabase';
+import { drawSliceImageInWedge } from '@/lib/wheelMath';
 import { api, compressImageFile } from './adminApi';
+
+// Mini-prévia ao vivo da fatia recortada em Canvas (idêntica ao overlay OBS)
+function SliceWedgePreview({
+  slice,
+  totalSlices,
+}: {
+  slice: WheelSlice;
+  totalSlices: number;
+}) {
+  const canvasRef = useRef<HTMLCanvasElement | null>(null);
+
+  useEffect(() => {
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return;
+
+    const w = 220;
+    const h = 130;
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    if (canvas.width !== w * dpr || canvas.height !== h * dpr) {
+      canvas.width = w * dpr;
+      canvas.height = h * dpr;
+    }
+
+    const render = (img?: HTMLImageElement) => {
+      ctx.save();
+      ctx.scale(dpr, dpr);
+      ctx.clearRect(0, 0, w, h);
+
+      const cx = 18;
+      const cy = h / 2;
+      const radius = 190;
+      const sliceAngle = (Math.PI * 2) / Math.max(2, totalSlices);
+      const startA = -sliceAngle / 2;
+      const endA = sliceAngle / 2;
+
+      ctx.save();
+      ctx.beginPath();
+      ctx.moveTo(cx, cy);
+      ctx.arc(cx, cy, radius, startA, endA);
+      ctx.closePath();
+      ctx.fillStyle = slice.bg_color || '#E11D48';
+      ctx.fill();
+
+      if (img && img.complete && img.naturalWidth > 0) {
+        ctx.clip();
+        drawSliceImageInWedge(ctx, img, slice, cx, cy, radius, 0, sliceAngle);
+      }
+      ctx.restore();
+
+      ctx.beginPath();
+      ctx.moveTo(cx, cy);
+      ctx.arc(cx, cy, radius, startA, endA);
+      ctx.closePath();
+      ctx.strokeStyle = 'rgba(218, 175, 55, 0.75)';
+      ctx.lineWidth = 1.5;
+      ctx.stroke();
+
+      // Texto de exemplo na fatia
+      ctx.save();
+      ctx.translate(cx, cy);
+      ctx.textAlign = 'right';
+      ctx.textBaseline = 'middle';
+      ctx.font = '700 11px Inter, system-ui, sans-serif';
+      ctx.fillStyle = slice.text_color || '#FFFFFF';
+      ctx.shadowColor = 'rgba(0,0,0,0.9)';
+      ctx.shadowBlur = 4;
+      const label = slice.label.length > 18 ? `${slice.label.slice(0, 17)}…` : slice.label;
+      ctx.fillText(label || 'Fatia', radius - 10, 0);
+      ctx.restore();
+
+      ctx.restore();
+    };
+
+    if (slice.bg_image_url?.trim()) {
+      const img = new Image();
+      img.onload = () => render(img);
+      img.onerror = () => render();
+      img.src = slice.bg_image_url.trim();
+    } else {
+      render();
+    }
+  }, [slice, totalSlices]);
+
+  return (
+    <canvas
+      ref={canvasRef}
+      style={{ width: 220, height: 130 }}
+      className="rounded-xl bg-black/70 border border-zinc-800 shrink-0"
+    />
+  );
+}
 
 export interface AdminWheelItem extends WheelConfig {
   spins?: WheelSpinRecord[];
@@ -63,6 +162,7 @@ export default function WheelTab({
   const [livepixMinAmount, setLivepixMinAmount] = useState('5');
   const [livepixMultiSpin, setLivepixMultiSpin] = useState(false);
   const [uploadingSliceIdx, setUploadingSliceIdx] = useState<number | null>(null);
+  const [expandedImageIdx, setExpandedImageIdx] = useState<number | null>(null);
   const [submitting, setSubmitting] = useState(false);
 
   const isLivePixConnected = Boolean(
@@ -204,8 +304,16 @@ export default function WheelTab({
       const res = await api('/api/upload', { method: 'POST', body: fd });
       const data = await res.json().catch(() => ({}));
       if (res.ok && data?.url) {
-        handleUpdateSlice(idx, { bg_image_url: data.url });
-        showToast('Imagem da fatia enviada!');
+        handleUpdateSlice(idx, {
+          bg_image_url: data.url,
+          bg_image_fit: slices[idx]?.bg_image_fit || 'cover',
+          bg_image_rotate: slices[idx]?.bg_image_rotate ?? 0,
+          bg_image_zoom: slices[idx]?.bg_image_zoom ?? 100,
+          bg_image_offset_x: slices[idx]?.bg_image_offset_x ?? 0,
+          bg_image_offset_y: slices[idx]?.bg_image_offset_y ?? 0,
+        });
+        setExpandedImageIdx(idx);
+        showToast('Imagem enviada! Ajuste o enquadramento abaixo.');
       } else {
         showToast(data?.error || 'Falha ao enviar imagem.');
       }
@@ -536,12 +644,178 @@ export default function WheelTab({
                           }}
                         />
                       </label>
+                      {slice.bg_image_url?.trim() && (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setExpandedImageIdx((curr) => (curr === idx ? null : idx))
+                          }
+                          title="Ajustar enquadramento, rotação e zoom da foto"
+                          className={`px-2 py-1 rounded-lg border inline-flex items-center gap-1 shrink-0 transition-colors ${
+                            expandedImageIdx === idx
+                              ? 'bg-amber-950/70 border-gothic-gold text-gothic-gold'
+                              : 'bg-zinc-950 border-zinc-700 text-zinc-300 hover:border-gothic-gold hover:text-gothic-gold'
+                          }`}
+                        >
+                          <SlidersHorizontal className="w-3 h-3" />
+                          <span>Ajustar</span>
+                        </button>
+                      )}
                     </div>
 
                     <span className="text-[10px] font-mono text-zinc-500 ml-auto">
                       Real: {realPct}%
                     </span>
                   </div>
+
+                  {/* Painel visual de ajuste da foto na fatia */}
+                  {slice.bg_image_url?.trim() && expandedImageIdx === idx && (
+                    <div className="pt-2.5 mt-1 border-t border-zinc-800/90 flex flex-col sm:flex-row gap-3 items-start lycoris-expand-panel">
+                      <SliceWedgePreview slice={slice} totalSlices={slices.length} />
+
+                      <div className="flex-1 w-full space-y-2.5 text-[11px]">
+                        {/* Modo: Preencher vs Ajustar para caber + Girar 90° */}
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() => handleUpdateSlice(idx, { bg_image_fit: 'cover' })}
+                            className={`px-2 py-1 rounded-lg border inline-flex items-center gap-1 font-semibold ${
+                              (slice.bg_image_fit || 'cover') === 'cover'
+                                ? 'bg-lycoris-600/25 border-lycoris-500 text-white'
+                                : 'bg-zinc-950 border-zinc-800 text-zinc-400 hover:text-white'
+                            }`}
+                          >
+                            <Maximize2 className="w-3 h-3" /> Preencher
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => handleUpdateSlice(idx, { bg_image_fit: 'contain' })}
+                            className={`px-2 py-1 rounded-lg border inline-flex items-center gap-1 font-semibold ${
+                              slice.bg_image_fit === 'contain'
+                                ? 'bg-lycoris-600/25 border-lycoris-500 text-white'
+                                : 'bg-zinc-950 border-zinc-800 text-zinc-400 hover:text-white'
+                            }`}
+                          >
+                            <Minimize2 className="w-3 h-3" /> Caber
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              handleUpdateSlice(idx, {
+                                bg_image_rotate: (((slice.bg_image_rotate ?? 0) - 90) % 360 + 360) % 360,
+                              })
+                            }
+                            title="Girar -90°"
+                            className="p-1.5 rounded-lg bg-zinc-950 border border-zinc-800 text-zinc-300 hover:text-gothic-gold"
+                          >
+                            <RotateCcw className="w-3 h-3" />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              handleUpdateSlice(idx, {
+                                bg_image_rotate: ((slice.bg_image_rotate ?? 0) + 90) % 360,
+                              })
+                            }
+                            title="Girar +90°"
+                            className="p-1.5 rounded-lg bg-zinc-950 border border-zinc-800 text-zinc-300 hover:text-gothic-gold"
+                          >
+                            <RotateCw className="w-3 h-3" />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              handleUpdateSlice(idx, {
+                                bg_image_fit: 'cover',
+                                bg_image_rotate: 0,
+                                bg_image_zoom: 100,
+                                bg_image_offset_x: 0,
+                                bg_image_offset_y: 0,
+                              })
+                            }
+                            className="ml-auto text-[10px] text-zinc-400 hover:text-white underline"
+                          >
+                            Resetar
+                          </button>
+                        </div>
+
+                        {/* Sliders: Rotação, Zoom, Posição X e Posição Y */}
+                        <div className="grid grid-cols-2 gap-x-3 gap-y-1.5">
+                          <label className="space-y-0.5">
+                            <span className="flex justify-between text-[10px] text-zinc-400">
+                              <span>Girar</span>
+                              <span className="font-mono text-zinc-200">{slice.bg_image_rotate ?? 0}°</span>
+                            </span>
+                            <input
+                              type="range"
+                              min={0}
+                              max={360}
+                              step={5}
+                              value={slice.bg_image_rotate ?? 0}
+                              onChange={(e) =>
+                                handleUpdateSlice(idx, { bg_image_rotate: Number(e.target.value) })
+                              }
+                              className="w-full accent-gothic-gold"
+                            />
+                          </label>
+
+                          <label className="space-y-0.5">
+                            <span className="flex justify-between text-[10px] text-zinc-400">
+                              <span>Zoom</span>
+                              <span className="font-mono text-zinc-200">{slice.bg_image_zoom ?? 100}%</span>
+                            </span>
+                            <input
+                              type="range"
+                              min={50}
+                              max={250}
+                              step={5}
+                              value={slice.bg_image_zoom ?? 100}
+                              onChange={(e) =>
+                                handleUpdateSlice(idx, { bg_image_zoom: Number(e.target.value) })
+                              }
+                              className="w-full accent-lycoris-500"
+                            />
+                          </label>
+
+                          <label className="space-y-0.5">
+                            <span className="flex justify-between text-[10px] text-zinc-400">
+                              <span>Posição X</span>
+                              <span className="font-mono text-zinc-200">{slice.bg_image_offset_x ?? 0}</span>
+                            </span>
+                            <input
+                              type="range"
+                              min={-100}
+                              max={100}
+                              step={2}
+                              value={slice.bg_image_offset_x ?? 0}
+                              onChange={(e) =>
+                                handleUpdateSlice(idx, { bg_image_offset_x: Number(e.target.value) })
+                              }
+                              className="w-full accent-lycoris-500"
+                            />
+                          </label>
+
+                          <label className="space-y-0.5">
+                            <span className="flex justify-between text-[10px] text-zinc-400">
+                              <span>Posição Y</span>
+                              <span className="font-mono text-zinc-200">{slice.bg_image_offset_y ?? 0}</span>
+                            </span>
+                            <input
+                              type="range"
+                              min={-100}
+                              max={100}
+                              step={2}
+                              value={slice.bg_image_offset_y ?? 0}
+                              onChange={(e) =>
+                                handleUpdateSlice(idx, { bg_image_offset_y: Number(e.target.value) })
+                              }
+                              className="w-full accent-lycoris-500"
+                            />
+                          </label>
+                        </div>
+                      </div>
+                    </div>
+                  )}
                 </div>
               );
             })}
