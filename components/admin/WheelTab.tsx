@@ -131,6 +131,293 @@ function SliceWedgePreview({
   );
 }
 
+function previewHexToRgb(hex: string): string {
+  const clean = (hex || '#E11D48').replace('#', '');
+  if (clean.length !== 6) return '225, 29, 72';
+  const r = parseInt(clean.slice(0, 2), 16);
+  const g = parseInt(clean.slice(2, 4), 16);
+  const b = parseInt(clean.slice(4, 6), 16);
+  if ([r, g, b].some((n) => Number.isNaN(n))) return '225, 29, 72';
+  return `${r}, ${g}, ${b}`;
+}
+
+// Pré-visualização completa e fiel em tempo real da Wheel of Fortune (idêntica ao overlay OBS)
+function LiveWheelPreview({
+  title,
+  accentColor,
+  slices,
+  isEditing,
+}: {
+  title: string;
+  accentColor: string;
+  slices: WheelSlice[];
+  isEditing: boolean;
+}) {
+  const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const imageCacheRef = useRef<Map<string, HTMLImageElement>>(new Map());
+  const rotationRef = useRef(0);
+  const animRef = useRef<number | null>(null);
+  const [imagesVer, setImagesVer] = useState(0);
+  const [previewSpinning, setPreviewSpinning] = useState(false);
+
+  useEffect(() => {
+    for (const slice of slices) {
+      const url = slice.bg_image_url?.trim();
+      if (!url || imageCacheRef.current.has(url)) continue;
+      const img = new Image();
+      img.onload = () => {
+        imageCacheRef.current.set(url, img);
+        setImagesVer((v) => v + 1);
+      };
+      img.src = url;
+    }
+  }, [slices]);
+
+  const draw = useCallback(
+    (angleRad: number) => {
+      const canvas = canvasRef.current;
+      if (!canvas) return;
+      const ctx = canvas.getContext('2d');
+      if (!ctx) return;
+
+      const dpr = Math.min(window.devicePixelRatio || 1, 2);
+      const cssSize = 310;
+      if (canvas.width !== cssSize * dpr || canvas.height !== cssSize * dpr) {
+        canvas.width = cssSize * dpr;
+        canvas.height = cssSize * dpr;
+      }
+
+      const accentRgb = previewHexToRgb(accentColor);
+      ctx.save();
+      ctx.scale(dpr, dpr);
+      ctx.clearRect(0, 0, cssSize, cssSize);
+
+      const cx = cssSize / 2;
+      const cy = cssSize / 2;
+      const radius = cssSize / 2 - 14;
+      const count = slices.length;
+
+      // Halo externo
+      ctx.save();
+      ctx.beginPath();
+      ctx.arc(cx, cy, radius + 5, 0, Math.PI * 2);
+      ctx.strokeStyle = `rgba(${accentRgb}, 0.65)`;
+      ctx.lineWidth = 4;
+      ctx.shadowColor = `rgba(${accentRgb}, 0.75)`;
+      ctx.shadowBlur = 16;
+      ctx.stroke();
+      ctx.restore();
+
+      // Aro dourado
+      ctx.beginPath();
+      ctx.arc(cx, cy, radius + 1.5, 0, Math.PI * 2);
+      ctx.strokeStyle = 'rgba(218, 175, 55, 0.85)';
+      ctx.lineWidth = 2;
+      ctx.stroke();
+
+      if (count === 0) {
+        ctx.beginPath();
+        ctx.arc(cx, cy, radius, 0, Math.PI * 2);
+        ctx.fillStyle = '#0c0c12';
+        ctx.fill();
+      } else {
+        const sliceAngle = (Math.PI * 2) / count;
+        for (let i = 0; i < count; i++) {
+          const slice = slices[i];
+          const startA = angleRad + i * sliceAngle;
+          const endA = startA + sliceAngle;
+          const midA = startA + sliceAngle / 2;
+
+          ctx.save();
+          ctx.beginPath();
+          ctx.moveTo(cx, cy);
+          ctx.arc(cx, cy, radius, startA, endA);
+          ctx.closePath();
+          ctx.fillStyle = slice.bg_color || '#E11D48';
+          ctx.fill();
+
+          const imgUrl = slice.bg_image_url?.trim();
+          const loadedImg = imgUrl ? imageCacheRef.current.get(imgUrl) : undefined;
+          if (loadedImg && loadedImg.complete && loadedImg.naturalWidth > 0) {
+            ctx.clip();
+            drawSliceImageInWedge(ctx, loadedImg, slice, cx, cy, radius, midA, sliceAngle);
+          }
+          ctx.restore();
+
+          // Divisória
+          ctx.beginPath();
+          ctx.moveTo(cx, cy);
+          ctx.arc(cx, cy, radius, startA, endA);
+          ctx.closePath();
+          ctx.strokeStyle = 'rgba(255, 255, 255, 0.22)';
+          ctx.lineWidth = count > 16 ? 0.9 : 1.4;
+          ctx.stroke();
+
+          // Texto do campo
+          const fontSize = count <= 6 ? 11 : count <= 10 ? 10 : count <= 16 ? 8.5 : 7.5;
+          const maxChars = count <= 8 ? 16 : count <= 14 ? 13 : 10;
+          const rawLabel = (slice.label || `#${i + 1}`).trim();
+          const label =
+            rawLabel.length > maxChars ? `${rawLabel.slice(0, maxChars - 1)}…` : rawLabel;
+
+          ctx.save();
+          ctx.translate(cx, cy);
+          ctx.rotate(midA);
+          ctx.textAlign = 'right';
+          ctx.textBaseline = 'middle';
+          ctx.font = `700 ${fontSize}px Inter, system-ui, sans-serif`;
+          ctx.fillStyle = slice.text_color || '#FFFFFF';
+          ctx.shadowColor = 'rgba(0, 0, 0, 0.92)';
+          ctx.shadowBlur = 4;
+          ctx.fillText(label, radius - 10, 0);
+          ctx.restore();
+        }
+
+        // Pinos dourados
+        for (let i = 0; i < count; i++) {
+          const a = angleRad + i * sliceAngle;
+          ctx.beginPath();
+          ctx.arc(
+            cx + Math.cos(a) * (radius - 3),
+            cy + Math.sin(a) * (radius - 3),
+            2.2,
+            0,
+            Math.PI * 2
+          );
+          ctx.fillStyle = '#DAAF37';
+          ctx.fill();
+        }
+      }
+
+      // Medalhão central
+      ctx.save();
+      ctx.beginPath();
+      ctx.arc(cx, cy, 26, 0, Math.PI * 2);
+      ctx.fillStyle = '#09090d';
+      ctx.fill();
+      ctx.lineWidth = 2.2;
+      ctx.strokeStyle = '#DAAF37';
+      ctx.shadowColor = 'rgba(218, 175, 55, 0.65)';
+      ctx.shadowBlur = 10;
+      ctx.stroke();
+
+      ctx.beginPath();
+      ctx.arc(cx, cy, 20, 0, Math.PI * 2);
+      ctx.strokeStyle = `rgba(${accentRgb}, 0.75)`;
+      ctx.lineWidth = 1.2;
+      ctx.stroke();
+
+      ctx.fillStyle = '#DAAF37';
+      ctx.font = '700 6.5px Cinzel, Georgia, serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText('WHEEL OF', cx, cy - 4);
+      ctx.fillStyle = '#FFFFFF';
+      ctx.fillText('FORTUNE', cx, cy + 4.5);
+      ctx.restore();
+
+      ctx.restore();
+    },
+    [accentColor, slices]
+  );
+
+  useEffect(() => {
+    draw(rotationRef.current);
+  }, [draw, imagesVer]);
+
+  useEffect(() => {
+    return () => {
+      if (animRef.current) cancelAnimationFrame(animRef.current);
+    };
+  }, []);
+
+  const handleTestSpinPreview = () => {
+    if (previewSpinning || slices.length < 2) return;
+    setPreviewSpinning(true);
+    const startAngle = rotationRef.current;
+    const extraTurns = (3 + Math.random() * 2) * Math.PI * 2;
+    const duration = 2600;
+    const startTime = performance.now();
+
+    const step = (now: number) => {
+      const t = Math.min(1, (now - startTime) / duration);
+      const eased = 1 - Math.pow(1 - t, 4);
+      const curr = startAngle + extraTurns * eased;
+      rotationRef.current = curr;
+      draw(curr);
+      if (t < 1) {
+        animRef.current = requestAnimationFrame(step);
+      } else {
+        animRef.current = null;
+        setPreviewSpinning(false);
+      }
+    };
+    animRef.current = requestAnimationFrame(step);
+  };
+
+  return (
+    <div className="rounded-2xl bg-zinc-950/90 border border-zinc-800 p-5 space-y-3">
+      <div className="flex items-center justify-between gap-2">
+        <div className="min-w-0">
+          <div className="flex items-center gap-2">
+            <h3 className="font-serif text-sm font-bold text-white truncate">
+              Pré-visualização ao Vivo
+            </h3>
+            <span
+              className={`px-2 py-0.5 rounded-full text-[10px] font-bold border shrink-0 ${
+                isEditing
+                  ? 'bg-amber-950/70 border-gothic-gold/60 text-gothic-gold'
+                  : 'bg-lycoris-950/70 border-lycoris-500/50 text-lycoris-300'
+              }`}
+            >
+              {isEditing ? 'Editando' : 'Nova Roleta'}
+            </span>
+          </div>
+          <p className="text-[11px] text-zinc-400 truncate mt-0.5">
+            {title.trim() || 'Sem título ainda'} • {slices.length} campos
+          </p>
+        </div>
+        <button
+          type="button"
+          disabled={previewSpinning || slices.length < 2}
+          onClick={handleTestSpinPreview}
+          className="px-2.5 py-1.5 rounded-lg bg-zinc-900 hover:bg-zinc-800 disabled:opacity-50 border border-zinc-700 text-[11px] font-semibold text-zinc-200 inline-flex items-center gap-1 shrink-0"
+        >
+          <Play className="w-3 h-3 text-gothic-gold" />
+          {previewSpinning ? 'Girando...' : 'Testar giro'}
+        </button>
+      </div>
+
+      <div className="relative mx-auto flex items-center justify-center w-[310px] h-[310px] max-w-full">
+        {/* Ponteiro fixo no topo (12h) */}
+        <div className="pointer-events-none absolute -top-1 left-1/2 -translate-x-1/2 z-10">
+          <svg
+            width="28"
+            height="30"
+            viewBox="0 0 38 42"
+            className="drop-shadow-[0_3px_10px_rgba(225,29,72,0.8)]"
+          >
+            <polygon
+              points="19,40 3,6 19,12 35,6"
+              fill="#DAAF37"
+              stroke="#09090d"
+              strokeWidth="2.5"
+              strokeLinejoin="round"
+            />
+            <circle cx="19" cy="12" r="4" fill={accentColor || '#E11D48'} />
+          </svg>
+        </div>
+
+        <canvas
+          ref={canvasRef}
+          style={{ width: 310, height: 310 }}
+          className="max-w-full h-auto"
+        />
+      </div>
+    </div>
+  );
+}
+
 export interface AdminWheelItem extends WheelConfig {
   spins?: WheelSpinRecord[];
 }
@@ -1096,8 +1383,15 @@ export default function WheelTab({
         </button>
       </form>
 
-      {/* Coluna Direita: Lista, Controles de Live, Webhook LivePix e Histórico */}
+      {/* Coluna Direita: Pré-visualização ao Vivo, Lista, Controles de Live e Histórico */}
       <div className="lg:col-span-6 space-y-5">
+        <LiveWheelPreview
+          title={title}
+          accentColor={accentColor}
+          slices={slices}
+          isEditing={Boolean(editingId)}
+        />
+
         {/* Lista de Roletas Criadas */}
         <div className="rounded-2xl bg-zinc-950/90 border border-zinc-800 p-5 space-y-3">
           <h3 className="font-serif text-base font-bold text-white flex items-center gap-2">
