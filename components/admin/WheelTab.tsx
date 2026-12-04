@@ -28,6 +28,10 @@ import {
   Trophy,
   Gem,
   Coins,
+  GripVertical,
+  ArrowUp,
+  ArrowDown,
+  Shuffle,
 } from 'lucide-react';
 import { PixIntegrationConfig, WheelConfig, WheelSlice, WheelSpinRecord } from '@/lib/types';
 import { supabase } from '@/lib/supabase';
@@ -177,6 +181,8 @@ export default function WheelTab({
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
   const [obsSound, setObsSound] = useState(true);
   const [obsHideIdle, setObsHideIdle] = useState(false);
+  const [draggedIdx, setDraggedIdx] = useState<number | null>(null);
+  const [dragOverIdx, setDragOverIdx] = useState<number | null>(null);
 
   useEffect(() => {
     if (!selectedId && wheels.length > 0) {
@@ -233,6 +239,43 @@ export default function WheelTab({
     () => slices.reduce((sum, s) => sum + (Number.isFinite(s.weight) && s.weight > 0 ? s.weight : 0), 0),
     [slices]
   );
+
+  const handleMoveSlice = (fromIdx: number, toIdx: number) => {
+    if (
+      fromIdx === toIdx ||
+      fromIdx < 0 ||
+      toIdx < 0 ||
+      fromIdx >= slices.length ||
+      toIdx >= slices.length
+    ) {
+      return;
+    }
+    setSlices((prev) => {
+      const next = [...prev];
+      const [moved] = next.splice(fromIdx, 1);
+      next.splice(toIdx, 0, moved);
+      return next;
+    });
+    setExpandedImageIdx((curr) => {
+      if (curr === null) return null;
+      if (curr === fromIdx) return toIdx;
+      if (fromIdx < curr && toIdx >= curr) return curr - 1;
+      if (fromIdx > curr && toIdx <= curr) return curr + 1;
+      return curr;
+    });
+  };
+
+  const handleShuffleSlices = () => {
+    setSlices((prev) => {
+      const next = [...prev];
+      for (let i = next.length - 1; i > 0; i--) {
+        const j = Math.floor(Math.random() * (i + 1));
+        [next[i], next[j]] = [next[j], next[i]];
+      }
+      return next;
+    });
+    setExpandedImageIdx(null);
+  };
 
   const resetForm = () => {
     setEditingId(null);
@@ -529,7 +572,15 @@ export default function WheelTab({
                 Soma: {totalWeight.toFixed(1)}%
               </span>
             </div>
-            <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                onClick={handleShuffleSlices}
+                title="Misturar a ordem dos campos aleatoriamente"
+                className="px-2.5 py-1 rounded-lg bg-zinc-900 hover:bg-zinc-800 border border-zinc-700 text-[11px] text-zinc-300 inline-flex items-center gap-1"
+              >
+                <Shuffle className="w-3 h-3 text-lycoris-400" /> Embaralhar
+              </button>
               <button
                 type="button"
                 onClick={handleEqualizeWeights}
@@ -551,18 +602,74 @@ export default function WheelTab({
             {slices.map((slice, idx) => {
               const realPct =
                 totalWeight > 0 ? ((slice.weight / totalWeight) * 100).toFixed(1) : '0.0';
+              const isDragTarget =
+                dragOverIdx === idx && draggedIdx !== null && draggedIdx !== idx;
               return (
                 <div
                   key={slice.id}
-                  className={`rounded-xl border p-3 space-y-2.5 transition-colors ${
-                    slice.is_diamond_prize
-                      ? 'bg-cyan-950/20 border-cyan-400/70 shadow-[0_0_20px_-8px_rgba(34,211,238,0.45)]'
-                      : slice.is_grand_prize
-                        ? 'bg-amber-950/15 border-gothic-gold/60'
-                        : 'bg-zinc-900/75 border-zinc-800'
+                  draggable
+                  onDragStart={(e) => {
+                    setDraggedIdx(idx);
+                    e.dataTransfer.effectAllowed = 'move';
+                  }}
+                  onDragOver={(e) => {
+                    e.preventDefault();
+                    if (dragOverIdx !== idx) setDragOverIdx(idx);
+                  }}
+                  onDragLeave={() => {
+                    if (dragOverIdx === idx) setDragOverIdx(null);
+                  }}
+                  onDrop={(e) => {
+                    e.preventDefault();
+                    if (draggedIdx !== null && draggedIdx !== idx) {
+                      handleMoveSlice(draggedIdx, idx);
+                    }
+                    setDraggedIdx(null);
+                    setDragOverIdx(null);
+                  }}
+                  onDragEnd={() => {
+                    setDraggedIdx(null);
+                    setDragOverIdx(null);
+                  }}
+                  className={`rounded-xl border p-3 space-y-2.5 transition-all ${
+                    draggedIdx === idx ? 'opacity-50 scale-[0.99]' : ''
+                  } ${
+                    isDragTarget
+                      ? 'border-gothic-gold ring-1 ring-gothic-gold/60 bg-amber-950/25'
+                      : slice.is_diamond_prize
+                        ? 'bg-cyan-950/20 border-cyan-400/70 shadow-[0_0_20px_-8px_rgba(34,211,238,0.45)]'
+                        : slice.is_grand_prize
+                          ? 'bg-amber-950/15 border-gothic-gold/60'
+                          : 'bg-zinc-900/75 border-zinc-800'
                   }`}
                 >
-                  <div className="flex items-center gap-2">
+                  <div className="flex items-center gap-1.5">
+                    <span
+                      title="Arraste para reordenar"
+                      className="text-zinc-600 hover:text-zinc-300 cursor-grab active:cursor-grabbing shrink-0"
+                    >
+                      <GripVertical className="w-3.5 h-3.5" />
+                    </span>
+                    <div className="flex flex-col shrink-0">
+                      <button
+                        type="button"
+                        disabled={idx === 0}
+                        onClick={() => handleMoveSlice(idx, idx - 1)}
+                        title="Mover para cima"
+                        className="text-zinc-500 hover:text-gothic-gold disabled:opacity-25 leading-none"
+                      >
+                        <ArrowUp className="w-3 h-3" />
+                      </button>
+                      <button
+                        type="button"
+                        disabled={idx === slices.length - 1}
+                        onClick={() => handleMoveSlice(idx, idx + 1)}
+                        title="Mover para baixo"
+                        className="text-zinc-500 hover:text-gothic-gold disabled:opacity-25 leading-none"
+                      >
+                        <ArrowDown className="w-3 h-3" />
+                      </button>
+                    </div>
                     <span className="text-[10px] font-mono text-zinc-500 w-5 shrink-0">
                       #{idx + 1}
                     </span>
