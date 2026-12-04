@@ -43,16 +43,12 @@ export async function GET(request: Request) {
       return forbiddenMaster();
     }
 
-    let query = supabaseAdmin
+    const ownerId = session.accountId || 'master';
+    const { data: wheels, error } = await supabaseAdmin
       .from('wheel_configs')
       .select('*')
+      .eq('created_by_id', ownerId)
       .order('created_at', { ascending: false });
-
-    if (!session.isMaster) {
-      query = query.eq('created_by_id', session.accountId);
-    }
-
-    const { data: wheels, error } = await query;
     if (error) {
       return NextResponse.json(
         { error: 'Erro ao carregar roletas.', details: error.message },
@@ -179,7 +175,7 @@ export async function POST(request: Request) {
         livepix_client_id: clientId,
         livepix_client_secret: clientSecret,
         created_by: session.label || 'Administrador Principal',
-        created_by_id: session.accountId || null,
+        created_by_id: session.accountId || 'master',
       })
       .select('*')
       .single();
@@ -223,13 +219,10 @@ export async function PATCH(request: Request) {
       return NextResponse.json({ error: 'Roleta não encontrada.' }, { status: 404 });
     }
 
-    if (
-      !session.isMaster &&
-      existing.created_by_id &&
-      existing.created_by_id !== session.accountId
-    ) {
+    const ownerId = session.accountId || 'master';
+    if ((existing.created_by_id || 'master') !== ownerId) {
       return NextResponse.json(
-        { error: 'Apenas o criador desta roleta ou o Administrador Principal pode alterá-la.' },
+        { error: 'Apenas o criador desta roleta pode alterá-la.' },
         { status: 403 }
       );
     }
@@ -328,13 +321,10 @@ export async function DELETE(request: Request) {
     return NextResponse.json({ error: 'Roleta não encontrada.' }, { status: 404 });
   }
 
-  if (
-    !session.isMaster &&
-    existing.created_by_id &&
-    existing.created_by_id !== session.accountId
-  ) {
+  const ownerId = session.accountId || 'master';
+  if ((existing.created_by_id || 'master') !== ownerId) {
     return NextResponse.json(
-      { error: 'Apenas o criador desta roleta ou o Administrador Principal pode removê-la.' },
+      { error: 'Apenas o criador desta roleta pode removê-la.' },
       { status: 403 }
     );
   }

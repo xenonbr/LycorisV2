@@ -49,12 +49,12 @@ export async function GET(request: Request) {
   if (isAdmin) {
     const session = await resolveAdminSession(request);
     if (!session || (!session.isMaster && !session.modules.overlays)) return forbiddenMaster();
-    let q = supabaseAdmin
+    const ownerId = session.accountId || 'master';
+    const { data, error } = await supabaseAdmin
       .from('supporter_widgets')
       .select('*')
+      .eq('owner_id', ownerId)
       .order('created_at', { ascending: false });
-    if (!session.isMaster) q = q.eq('owner_id', session.accountId);
-    const { data, error } = await q;
     if (error) return NextResponse.json({ error: error.message }, { status: 500 });
     return NextResponse.json({ widgets: data || [] });
   }
@@ -71,16 +71,14 @@ export async function GET(request: Request) {
   // Auto-sync LivePix (throttle 6s) para atualizar Último / Top Apoiador e Letreiro sozinho
   await syncLivePixForOwner(widget.owner_id || 'master');
 
-  // Consome diretamente a tabela existente pix_messages filtrada por dono e período
+  // Consome diretamente a tabela existente pix_messages filtrada ESTRITAMENTE pelo dono do widget
+  const widgetOwnerId = widget.owner_id || 'master';
   let msgQuery = supabaseAdmin
     .from('pix_messages')
     .select('id, sender_nick, message, amount_brl, created_at')
+    .eq('owner_id', widgetOwnerId)
     .order('created_at', { ascending: false })
     .limit(200);
-
-  if (widget.owner_id && widget.owner_id !== 'master') {
-    msgQuery = msgQuery.eq('owner_id', widget.owner_id);
-  }
 
   const startIso = getPeriodStartIso(widget.period || '30d');
   if (startIso) {
@@ -174,8 +172,9 @@ export async function PATCH(request: Request) {
       .eq('id', id)
       .maybeSingle();
 
+    const ownerId = session.accountId || 'master';
     if (!existing) return NextResponse.json({ error: 'Widget não encontrado.' }, { status: 404 });
-    if (!session.isMaster && existing.owner_id !== session.accountId) return forbiddenMaster();
+    if (existing.owner_id !== ownerId) return forbiddenMaster();
 
     const patch: Record<string, unknown> = {};
     if (typeof body.title === 'string' && body.title.trim().length >= 2) {
@@ -215,9 +214,12 @@ export async function DELETE(request: Request) {
   const id = String(new URL(request.url).searchParams.get('id') || '').trim();
   if (!id) return NextResponse.json({ error: 'ID obrigatório.' }, { status: 400 });
 
-  let q = supabaseAdmin.from('supporter_widgets').delete().eq('id', id);
-  if (!session.isMaster) q = q.eq('owner_id', session.accountId);
-  const { error } = await q;
+  const ownerId = session.accountId || 'master';
+  const { error } = await supabaseAdmin
+    .from('supporter_widgets')
+    .delete()
+    .eq('id', id)
+    .eq('owner_id', ownerId);
   if (error) return NextResponse.json({ error: error.message }, { status: 500 });
   return NextResponse.json({ deletedId: id });
 }

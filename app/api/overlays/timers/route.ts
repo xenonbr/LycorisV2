@@ -34,12 +34,12 @@ export async function GET(request: Request) {
   if (isAdmin) {
     const session = await resolveAdminSession(request);
     if (!session || (!session.isMaster && !session.modules.overlays)) return forbiddenMaster();
-    let q = supabaseAdmin
+    const ownerId = session.accountId || 'master';
+    const { data, error } = await supabaseAdmin
       .from('pixathon_timers')
       .select('*')
+      .eq('owner_id', ownerId)
       .order('created_at', { ascending: false });
-    if (!session.isMaster) q = q.eq('owner_id', session.accountId);
-    const { data, error } = await q;
     if (error) return NextResponse.json({ error: error.message }, { status: 500 });
     return NextResponse.json({ timers: data || [], server_now: new Date().toISOString() });
   }
@@ -128,8 +128,9 @@ export async function PATCH(request: Request) {
       .eq('id', id)
       .maybeSingle();
 
+    const ownerId = session.accountId || 'master';
     if (!existing) return NextResponse.json({ error: 'Timer não encontrado.' }, { status: 404 });
-    if (!session.isMaster && existing.owner_id !== session.accountId) return forbiddenMaster();
+    if (existing.owner_id !== ownerId) return forbiddenMaster();
 
     if (body.action === 'simulate_pix') {
       const amount = Math.max(1, Number(body.amount_brl || 10));
@@ -232,9 +233,12 @@ export async function DELETE(request: Request) {
   const id = String(new URL(request.url).searchParams.get('id') || '').trim();
   if (!id) return NextResponse.json({ error: 'ID obrigatório.' }, { status: 400 });
 
-  let q = supabaseAdmin.from('pixathon_timers').delete().eq('id', id);
-  if (!session.isMaster) q = q.eq('owner_id', session.accountId);
-  const { error } = await q;
+  const ownerId = session.accountId || 'master';
+  const { error } = await supabaseAdmin
+    .from('pixathon_timers')
+    .delete()
+    .eq('id', id)
+    .eq('owner_id', ownerId);
   if (error) return NextResponse.json({ error: error.message }, { status: 500 });
   return NextResponse.json({ deletedId: id });
 }

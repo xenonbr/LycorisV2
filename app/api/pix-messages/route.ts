@@ -30,8 +30,8 @@ async function getOrCreateIntegration(ownerId: string) {
   return created || null;
 }
 
-// Busca credenciais LivePix da conta (ou herda automaticamente da Wheel of Fortune se já configurada)
-async function resolveOwnerLivePixCredentials(ownerId: string, isMaster: boolean) {
+// Busca credenciais LivePix da conta (ou herda automaticamente da Wheel of Fortune do MESMO dono)
+async function resolveOwnerLivePixCredentials(ownerId: string) {
   if (!supabaseAdmin) return null;
 
   const { data: integration } = await supabaseAdmin
@@ -53,19 +53,15 @@ async function resolveOwnerLivePixCredentials(ownerId: string, isMaster: boolean
     };
   }
 
-  let wheelQuery = supabaseAdmin
+  const { data: wheels } = await supabaseAdmin
     .from('wheel_configs')
     .select('livepix_client_id, livepix_client_secret, created_by_id')
+    .eq('created_by_id', ownerId)
     .not('livepix_client_id', 'is', null)
     .not('livepix_client_secret', 'is', null)
     .order('created_at', { ascending: false })
-    .limit(5);
+    .limit(1);
 
-  if (!isMaster) {
-    wheelQuery = wheelQuery.eq('created_by_id', ownerId);
-  }
-
-  const { data: wheels } = await wheelQuery;
   const match = (wheels || []).find(
     (w) =>
       typeof w.livepix_client_id === 'string' &&
@@ -89,7 +85,11 @@ export async function GET(request: Request) {
   const session = await resolveAdminSession(request);
   if (
     !session ||
-    (!session.isMaster && !session.modules.pix_messages && !session.modules.wheels)
+    (!session.isMaster &&
+      !session.modules.pix_messages &&
+      !session.modules.wheels &&
+      !session.modules.overlays &&
+      !session.modules.points)
   ) {
     return forbiddenMaster();
   }
@@ -98,23 +98,19 @@ export async function GET(request: Request) {
   }
 
   const ownerId = session.accountId || 'master';
-  // Sincroniza automaticamente novos PIX da LivePix (com throttle de 6s)
+  // Sincroniza automaticamente novos PIX da LivePix desta conta (com throttle de 6s)
   await syncLivePixForOwner(ownerId);
 
   const integration = await getOrCreateIntegration(ownerId);
-  const creds = await resolveOwnerLivePixCredentials(ownerId, session.isMaster);
+  const creds = await resolveOwnerLivePixCredentials(ownerId);
 
-  let msgQuery = supabaseAdmin
+  // Isolamento estrito por conta: cada usuário (inclusive Master) vê apenas seus próprios PIX
+  const { data: messages, error } = await supabaseAdmin
     .from('pix_messages')
     .select('*')
+    .eq('owner_id', ownerId)
     .order('created_at', { ascending: false })
     .limit(120);
-
-  if (!session.isMaster) {
-    msgQuery = msgQuery.eq('owner_id', ownerId);
-  }
-
-  const { data: messages, error } = await msgQuery;
   if (error) {
     return NextResponse.json(
       { error: 'Erro ao carregar mensagens PIX.', details: error.message },
@@ -143,7 +139,11 @@ export async function POST(request: Request) {
   const session = await resolveAdminSession(request);
   if (
     !session ||
-    (!session.isMaster && !session.modules.pix_messages && !session.modules.wheels)
+    (!session.isMaster &&
+      !session.modules.pix_messages &&
+      !session.modules.wheels &&
+      !session.modules.overlays &&
+      !session.modules.points)
   ) {
     return forbiddenMaster();
   }
@@ -245,13 +245,7 @@ export async function DELETE(request: Request) {
   const ownerId = session.accountId || 'master';
 
   if (clearAll) {
-    let q = supabaseAdmin.from('pix_messages').delete();
-    if (!session.isMaster) {
-      q = q.eq('owner_id', ownerId);
-    } else {
-      q = q.neq('id', '00000000-0000-0000-0000-000000000000');
-    }
-    await q;
+    await supabaseAdmin.from('pix_messages').delete().eq('owner_id', ownerId);
     return NextResponse.json({ cleared: true });
   }
 
@@ -259,11 +253,11 @@ export async function DELETE(request: Request) {
     return NextResponse.json({ error: 'ID da mensagem é obrigatório.' }, { status: 400 });
   }
 
-  let q = supabaseAdmin.from('pix_messages').delete().eq('id', id);
-  if (!session.isMaster) {
-    q = q.eq('owner_id', ownerId);
-  }
-  const { error } = await q;
+  const { error } = await supabaseAdmin
+    .from('pix_messages')
+    .delete()
+    .eq('id', id)
+    .eq('owner_id', ownerId);
   if (error) {
     return NextResponse.json({ error: 'Erro ao excluir mensagem.' }, { status: 500 });
   }

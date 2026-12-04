@@ -151,24 +151,35 @@ export default function PointsTab({ onStatus, onDataChange }: PointsTabProps) {
     loadPoints();
   }, [loadPoints]);
 
-  // Atualização em tempo real via Supabase Realtime + polling leve
+  // Atualização em tempo real via Supabase Realtime (isolada por owner_id) + polling leve
+  const ownerIdForRealtime = config.owner_id;
   useEffect(() => {
     const interval = window.setInterval(() => {
       loadPoints(true);
     }, 10000);
 
     let channel: ReturnType<NonNullable<typeof supabase>['channel']> | null = null;
-    if (supabase) {
+    if (supabase && ownerIdForRealtime) {
       channel = supabase
-        .channel('admin-points-realtime')
+        .channel(`admin-points-realtime-${ownerIdForRealtime}`)
         .on(
           'postgres_changes',
-          { event: '*', schema: 'public', table: 'supporter_points' },
+          {
+            event: '*',
+            schema: 'public',
+            table: 'supporter_points',
+            filter: `owner_id=eq.${ownerIdForRealtime}`,
+          },
           () => loadPoints(true)
         )
         .on(
           'postgres_changes',
-          { event: 'INSERT', schema: 'public', table: 'points_ledger' },
+          {
+            event: 'INSERT',
+            schema: 'public',
+            table: 'points_ledger',
+            filter: `owner_id=eq.${ownerIdForRealtime}`,
+          },
           () => loadPoints(true)
         )
         .subscribe();
@@ -178,7 +189,7 @@ export default function PointsTab({ onStatus, onDataChange }: PointsTabProps) {
       window.clearInterval(interval);
       if (supabase && channel) supabase.removeChannel(channel);
     };
-  }, [loadPoints]);
+  }, [loadPoints, ownerIdForRealtime]);
 
   const handleUploadCurrencyIcon = async (file: File) => {
     setUploadingIcon(true);

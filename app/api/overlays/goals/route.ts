@@ -46,9 +46,11 @@ export async function GET(request: Request) {
     await syncLivePixForOwner(ownerId);
     await recalculateActiveGoalsForOwner(ownerId);
 
-    let q = supabaseAdmin.from('pix_goals').select('*').order('created_at', { ascending: false });
-    if (!session.isMaster) q = q.eq('owner_id', session.accountId);
-    const { data, error } = await q;
+    const { data, error } = await supabaseAdmin
+      .from('pix_goals')
+      .select('*')
+      .eq('owner_id', ownerId)
+      .order('created_at', { ascending: false });
     if (error) return NextResponse.json({ error: error.message }, { status: 500 });
     return NextResponse.json({ goals: data || [] });
   }
@@ -133,8 +135,9 @@ export async function PATCH(request: Request) {
       .eq('id', id)
       .maybeSingle();
 
+    const ownerId = session.accountId || 'master';
     if (!existing) return NextResponse.json({ error: 'Meta não encontrada.' }, { status: 404 });
-    if (!session.isMaster && existing.owner_id !== session.accountId) return forbiddenMaster();
+    if (existing.owner_id !== ownerId) return forbiddenMaster();
 
     if (body.action === 'simulate_pix') {
       const amount = Math.max(1, Number(body.amount_brl || 15));
@@ -207,9 +210,12 @@ export async function DELETE(request: Request) {
   const id = String(new URL(request.url).searchParams.get('id') || '').trim();
   if (!id) return NextResponse.json({ error: 'ID obrigatório.' }, { status: 400 });
 
-  let q = supabaseAdmin.from('pix_goals').delete().eq('id', id);
-  if (!session.isMaster) q = q.eq('owner_id', session.accountId);
-  const { error } = await q;
+  const ownerId = session.accountId || 'master';
+  const { error } = await supabaseAdmin
+    .from('pix_goals')
+    .delete()
+    .eq('id', id)
+    .eq('owner_id', ownerId);
   if (error) return NextResponse.json({ error: error.message }, { status: 500 });
   return NextResponse.json({ deletedId: id });
 }

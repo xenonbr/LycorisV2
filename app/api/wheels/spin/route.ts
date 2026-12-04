@@ -34,13 +34,10 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: 'Roleta não encontrada.' }, { status: 404 });
     }
 
-    if (
-      !session.isMaster &&
-      wheel.created_by_id &&
-      wheel.created_by_id !== session.accountId
-    ) {
+    const ownerId = session.accountId || 'master';
+    if ((wheel.created_by_id || 'master') !== ownerId) {
       return NextResponse.json(
-        { error: 'Apenas o criador desta roleta ou o Administrador Principal pode girá-la.' },
+        { error: 'Apenas o criador desta roleta pode girá-la.' },
         { status: 403 }
       );
     }
