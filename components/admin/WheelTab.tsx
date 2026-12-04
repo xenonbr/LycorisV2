@@ -595,7 +595,7 @@ export default function WheelTab({
 
                   {/* Personalização visual do campo: Cor de Fundo, Cor do Texto e Imagem de Fundo */}
                   <div className="flex flex-wrap items-center gap-2 text-[11px]">
-                    <label className="inline-flex items-center gap-1.5 px-2 py-1 rounded-lg bg-zinc-950 border border-zinc-800 text-zinc-400 cursor-pointer">
+                    <label className="inline-flex items-center gap-1.5 px-2 py-1 rounded-lg bg-zinc-950 border border-zinc-800 text-zinc-400 cursor-pointer shrink-0">
                       <input
                         type="color"
                         value={slice.bg_color || '#E11D48'}
@@ -607,7 +607,7 @@ export default function WheelTab({
                       <span>Fundo</span>
                     </label>
 
-                    <label className="inline-flex items-center gap-1.5 px-2 py-1 rounded-lg bg-zinc-950 border border-zinc-800 text-zinc-400 cursor-pointer">
+                    <label className="inline-flex items-center gap-1.5 px-2 py-1 rounded-lg bg-zinc-950 border border-zinc-800 text-zinc-400 cursor-pointer shrink-0">
                       <input
                         type="color"
                         value={slice.text_color || '#FFFFFF'}
@@ -619,7 +619,7 @@ export default function WheelTab({
                       <span>Texto</span>
                     </label>
 
-                    <div className="flex-1 min-w-[140px] flex items-center gap-1.5">
+                    <div className="flex-1 min-w-[200px] flex items-center gap-1.5 overflow-hidden">
                       <input
                         type="url"
                         placeholder="Imagem de fundo (URL opcional)"
@@ -627,7 +627,7 @@ export default function WheelTab({
                         onChange={(e) =>
                           handleUpdateSlice(idx, { bg_image_url: e.target.value })
                         }
-                        className="flex-1 px-2 py-1 text-[11px] rounded-lg bg-zinc-950 border border-zinc-800 text-zinc-200 placeholder-zinc-600 focus:outline-none focus:border-lycoris-500"
+                        className="flex-1 min-w-0 px-2 py-1 text-[11px] rounded-lg bg-zinc-950 border border-zinc-800 text-zinc-200 placeholder-zinc-600 focus:outline-none focus:border-lycoris-500"
                       />
                       <label className="px-2 py-1 rounded-lg bg-zinc-950 border border-zinc-700 hover:border-lycoris-500 text-zinc-300 cursor-pointer inline-flex items-center gap-1 shrink-0">
                         <Upload className="w-3 h-3 text-lycoris-400" />
@@ -663,7 +663,7 @@ export default function WheelTab({
                       )}
                     </div>
 
-                    <span className="text-[10px] font-mono text-zinc-500 ml-auto">
+                    <span className="text-[10px] font-mono text-zinc-500 ml-auto shrink-0 whitespace-nowrap">
                       Real: {realPct}%
                     </span>
                   </div>
