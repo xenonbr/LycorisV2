@@ -3,6 +3,7 @@ import { supabaseAdmin, isSupabaseConfigured } from '@/lib/supabase';
 import { resolveAdminSession, forbiddenMaster } from '@/lib/auth';
 import { DEFAULT_OVERLAY_THEME, OverlayThemeConfig } from '@/lib/types';
 import { computeLiveTimerRemaining, dispatchLivePixToOverlays } from '@/lib/livepixDispatch';
+import { syncLivePixForOwner } from '@/lib/livepixSync';
 
 export const dynamic = 'force-dynamic';
 
@@ -51,6 +52,18 @@ export async function GET(request: Request) {
     .maybeSingle();
 
   if (!timer) return NextResponse.json({ timer: null }, { status: 404 });
+
+  // Auto-sync LivePix (throttle 6s) para somar tempo automaticamente em novos PIX
+  const syncRes = await syncLivePixForOwner(timer.owner_id || 'master');
+  if (syncRes.imported > 0) {
+    const { data: refreshed } = await supabaseAdmin
+      .from('pixathon_timers')
+      .select('*')
+      .eq('id', singleId)
+      .maybeSingle();
+    if (refreshed) return NextResponse.json({ timer: refreshed, server_now: new Date().toISOString() });
+  }
+
   return NextResponse.json({ timer, server_now: new Date().toISOString() });
 }
 

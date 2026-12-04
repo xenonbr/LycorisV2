@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import { supabaseAdmin, isSupabaseConfigured } from '@/lib/supabase';
 import { resolveAdminSession, forbiddenMaster } from '@/lib/auth';
 import { DEFAULT_OVERLAY_THEME, OverlayThemeConfig } from '@/lib/types';
+import { syncLivePixForOwner } from '@/lib/livepixSync';
 
 export const dynamic = 'force-dynamic';
 
@@ -66,6 +67,9 @@ export async function GET(request: Request) {
     .maybeSingle();
 
   if (!widget) return NextResponse.json({ widget: null }, { status: 404 });
+
+  // Auto-sync LivePix (throttle 6s) para atualizar Último / Top Apoiador e Letreiro sozinho
+  await syncLivePixForOwner(widget.owner_id || 'master');
 
   // Consome diretamente a tabela existente pix_messages filtrada por dono e período
   let msgQuery = supabaseAdmin

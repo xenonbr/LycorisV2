@@ -2,7 +2,8 @@ import { randomBytes } from 'crypto';
 import { NextResponse } from 'next/server';
 import { supabaseAdmin, isSupabaseConfigured } from '@/lib/supabase';
 import { resolveAdminSession, forbiddenMaster } from '@/lib/auth';
-import { fetchLivePixMessages, recordPixMessage } from '@/lib/livepix';
+import { recordPixMessage } from '@/lib/livepix';
+import { syncLivePixForOwner } from '@/lib/livepixSync';
 
 export const dynamic = 'force-dynamic';
 
@@ -97,6 +98,9 @@ export async function GET(request: Request) {
   }
 
   const ownerId = session.accountId || 'master';
+  // Sincroniza automaticamente novos PIX da LivePix (com throttle de 6s)
+  await syncLivePixForOwner(ownerId);
+
   const integration = await getOrCreateIntegration(ownerId);
   const creds = await resolveOwnerLivePixCredentials(ownerId, session.isMaster);
 
@@ -208,45 +212,15 @@ export async function POST(request: Request) {
     }
 
     if (action === 'sync') {
-      const creds = await resolveOwnerLivePixCredentials(ownerId, session.isMaster);
-      if (!creds) {
-        return NextResponse.json(
-          {
-            error:
-              'Configure seu LivePix Client ID e Client Secret (aqui ou na Wheel of Fortune) para sincronizar mensagens recentes.',
-          },
-          { status: 400 }
-        );
+      const result = await syncLivePixForOwner(ownerId, { force: true, limit: 40 });
+      if (result.error) {
+        return NextResponse.json({ error: result.error }, { status: 400 });
       }
-
-      const { messages, error } = await fetchLivePixMessages(
-        creds.clientId,
-        creds.clientSecret,
-        40
-      );
-      if (error) {
-        return NextResponse.json({ error }, { status: 400 });
-      }
-
-      let imported = 0;
-      for (const m of messages) {
-        const inserted = await recordPixMessage({
-          ownerId,
-          externalId: m.id,
-          senderNick: m.username,
-          message: m.message,
-          amountBrl: m.amountBrl,
-          source: 'sync',
-          flagged: m.flagged,
-          createdAt: m.createdAt,
-        });
-        if (inserted) imported++;
-      }
-
       return NextResponse.json({
         synced: true,
-        fetched: messages.length,
-        imported,
+        fetched: result.fetched,
+        imported: result.imported,
+        queuedWheels: result.queuedWheels,
       });
     }
 

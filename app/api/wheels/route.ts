@@ -3,6 +3,7 @@ import { NextResponse } from 'next/server';
 import { supabaseAdmin, isSupabaseConfigured } from '@/lib/supabase';
 import { resolveAdminSession, forbiddenMaster } from '@/lib/auth';
 import { sanitizeHexColor, sanitizeSlices } from '@/lib/wheelMath';
+import { syncLivePixForOwner } from '@/lib/livepixSync';
 
 export const dynamic = 'force-dynamic';
 
@@ -89,12 +90,19 @@ export async function GET(request: Request) {
 
   const { data: wheel, error } = await supabaseAdmin
     .from('wheel_configs')
-    .select('id, title, accent_color, slices, livepix_enabled, livepix_min_amount, created_at')
+    .select(
+      'id, title, accent_color, slices, livepix_enabled, livepix_min_amount, created_by_id, created_at'
+    )
     .eq('id', singleId)
     .maybeSingle();
 
   if (error || !wheel) {
     return NextResponse.json({ wheel: null }, { status: 404 });
+  }
+
+  // Se LivePix estiver ativo nesta roleta, sincroniza novos PIX automaticamente (throttle 6s)
+  if (wheel.livepix_enabled) {
+    await syncLivePixForOwner(String(wheel.created_by_id || 'master'));
   }
 
   const { data: recentSpins } = await supabaseAdmin

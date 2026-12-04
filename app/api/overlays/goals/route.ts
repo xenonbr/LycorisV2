@@ -3,6 +3,7 @@ import { supabaseAdmin, isSupabaseConfigured } from '@/lib/supabase';
 import { resolveAdminSession, forbiddenMaster } from '@/lib/auth';
 import { DEFAULT_OVERLAY_THEME, OverlayThemeConfig } from '@/lib/types';
 import { dispatchLivePixToOverlays } from '@/lib/livepixDispatch';
+import { recalculateActiveGoalsForOwner, syncLivePixForOwner } from '@/lib/livepixSync';
 
 export const dynamic = 'force-dynamic';
 
@@ -41,6 +42,10 @@ export async function GET(request: Request) {
     if (!session || (!session.isMaster && !session.modules.overlays)) {
       return forbiddenMaster();
     }
+    const ownerId = session.accountId || 'master';
+    await syncLivePixForOwner(ownerId);
+    await recalculateActiveGoalsForOwner(ownerId);
+
     let q = supabaseAdmin.from('pix_goals').select('*').order('created_at', { ascending: false });
     if (!session.isMaster) q = q.eq('owner_id', session.accountId);
     const { data, error } = await q;
@@ -56,6 +61,19 @@ export async function GET(request: Request) {
     .maybeSingle();
 
   if (!goal) return NextResponse.json({ goal: null }, { status: 404 });
+
+  // Auto-sync LivePix (throttle 6s) + recálculo exato da barra de meta
+  if (goal.auto_sync_livepix && goal.status === 'active') {
+    await syncLivePixForOwner(goal.owner_id || 'master');
+    await recalculateActiveGoalsForOwner(goal.owner_id || 'master');
+    const { data: refreshed } = await supabaseAdmin
+      .from('pix_goals')
+      .select('*')
+      .eq('id', singleId)
+      .maybeSingle();
+    if (refreshed) return NextResponse.json({ goal: refreshed });
+  }
+
   return NextResponse.json({ goal });
 }
 

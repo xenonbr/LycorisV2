@@ -3,6 +3,7 @@ import { supabaseAdmin, isSupabaseConfigured } from '@/lib/supabase';
 import { resolveAdminSession, forbiddenMaster } from '@/lib/auth';
 import { DEFAULT_OVERLAY_THEME, OverlayThemeConfig } from '@/lib/types';
 import { dispatchLivePixToOverlays } from '@/lib/livepixDispatch';
+import { syncLivePixForOwner } from '@/lib/livepixSync';
 
 export const dynamic = 'force-dynamic';
 
@@ -54,10 +55,12 @@ export async function GET(request: Request) {
     return NextResponse.json({ rules: data || [], ownerId });
   }
 
-  // Modo público: usado por /overlay/alertas/:ownerId como fallback de polling
+  // Modo público: usado por /overlay/alertas/:ownerId como fallback de polling + auto-sync LivePix
   if (!ownerIdParam) {
     return NextResponse.json({ error: 'ownerId obrigatório.' }, { status: 400 });
   }
+
+  await syncLivePixForOwner(ownerIdParam);
 
   const { data: events } = await supabaseAdmin
     .from('pix_alert_events')
