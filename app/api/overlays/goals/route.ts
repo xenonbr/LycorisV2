@@ -26,6 +26,7 @@ function sanitizeTheme(raw: unknown): OverlayThemeConfig {
     text_secondary: hex(obj.text_secondary, DEFAULT_OVERLAY_THEME.text_secondary),
     ...(completion_sound_url ? { completion_sound_url } : {}),
     ...(obj.is_enabled === false ? { is_enabled: false } : { is_enabled: true }),
+    ...(obj.show_donor_name === false ? { show_donor_name: false } : { show_donor_name: true }),
   };
 }
 
@@ -69,6 +70,7 @@ export async function GET(request: Request) {
   if (!goal) return NextResponse.json({ goal: null }, { status: 404 });
 
   // Auto-sync LivePix (throttle 6s) + recálculo exato da barra de meta
+  let finalGoal = goal;
   if (goal.auto_sync_livepix && goal.status === 'active') {
     await syncLivePixForOwner(goal.owner_id || 'master');
     await recalculateActiveGoalsForOwner(goal.owner_id || 'master');
@@ -77,10 +79,34 @@ export async function GET(request: Request) {
       .select('*')
       .eq('id', singleId)
       .maybeSingle();
-    if (refreshed) return NextResponse.json({ goal: refreshed });
+    if (refreshed) finalGoal = refreshed;
   }
 
-  return NextResponse.json({ goal });
+  // Busca o último PIX recebido dentro da janela desta meta (para animação "+R$ X (Nick)")
+  let latestPix: { id: string; sender_nick: string; amount_brl: number; created_at: string } | null =
+    null;
+  if (finalGoal.auto_sync_livepix) {
+    const { data: lastMsg } = await supabaseAdmin
+      .from('pix_messages')
+      .select('id, sender_nick, amount_brl, created_at')
+      .eq('owner_id', finalGoal.owner_id || 'master')
+      .neq('source', 'test')
+      .gt('amount_brl', 0)
+      .gte('created_at', finalGoal.started_at || finalGoal.created_at)
+      .order('created_at', { ascending: false })
+      .limit(1)
+      .maybeSingle();
+    if (lastMsg) {
+      latestPix = {
+        id: lastMsg.id,
+        sender_nick: String(lastMsg.sender_nick || '').trim(),
+        amount_brl: Number(lastMsg.amount_brl || 0),
+        created_at: lastMsg.created_at,
+      };
+    }
+  }
+
+  return NextResponse.json({ goal: finalGoal, latestPix });
 }
 
 export async function POST(request: Request) {

@@ -1414,6 +1414,21 @@ export default function OverlayGalleryTab({
               <span>Somar automaticamente novos PIX recebidos via LivePix</span>
             </label>
 
+            <label className="flex items-center gap-2 text-xs text-zinc-300 cursor-pointer">
+              <input
+                type="checkbox"
+                checked={goalTheme.show_donor_name !== false}
+                onChange={(e) =>
+                  setGoalTheme((prev) => ({
+                    ...prev,
+                    show_donor_name: e.target.checked,
+                  }))
+                }
+                className="rounded border-zinc-700 bg-zinc-900 text-gothic-gold"
+              />
+              <span>Exibir nome do doador na animação ao entrar PIX (ex: +R$ 3 (Nick))</span>
+            </label>
+
             {/* Áudio ao bater 100% da meta */}
             <div className="space-y-1">
               <label className="block text-[11px] text-zinc-400">

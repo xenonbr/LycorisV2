@@ -333,6 +333,7 @@ export interface OverlayThemeConfig {
   text_secondary: string;
   completion_sound_url?: string;
   is_enabled?: boolean;
+  show_donor_name?: boolean;
 }
 
 export const DEFAULT_OVERLAY_THEME: OverlayThemeConfig = {

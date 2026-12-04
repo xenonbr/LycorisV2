@@ -41,15 +41,38 @@ function playDefaultGoalFanfare() {
   }
 }
 
+interface LatestGoalPix {
+  id: string;
+  sender_nick: string;
+  amount_brl: number;
+  created_at: string;
+}
+
+function formatCompactBrl(value: number): string {
+  const rounded = Math.round(value * 100) / 100;
+  return Number.isInteger(rounded)
+    ? `R$${rounded}`
+    : `R$${rounded.toFixed(2).replace('.', ',')}`;
+}
+
 export default function GoalOverlayClient({ goalId }: { goalId: string }) {
   const [goal, setGoal] = useState<PixGoal | null>(null);
+  const [latestPix, setLatestPix] = useState<LatestGoalPix | null>(null);
   const [notFound, setNotFound] = useState(false);
   const [celebrating, setCelebrating] = useState(false);
+  const [incomingPop, setIncomingPop] = useState<{
+    key: number;
+    amount: number;
+    donor?: string;
+  } | null>(null);
 
   const initializedRef = useRef(false);
   const wasCompletedRef = useRef(false);
+  const prevTotalRef = useRef<number | null>(null);
+  const seenPixIdRef = useRef<string | null>(null);
   const audioRef = useRef<HTMLAudioElement | null>(null);
   const celebTimerRef = useRef<number | null>(null);
+  const popTimerRef = useRef<number | null>(null);
 
   const fetchGoal = useCallback(async () => {
     try {
@@ -62,6 +85,9 @@ export default function GoalOverlayClient({ goalId }: { goalId: string }) {
       }
       if (!res.ok) return;
       const data = await res.json();
+      if (data?.latestPix) {
+        setLatestPix(data.latestPix);
+      }
       if (data?.goal) {
         setGoal(data.goal);
         setNotFound(false);
@@ -94,10 +120,49 @@ export default function GoalOverlayClient({ goalId }: { goalId: string }) {
     return () => {
       window.clearInterval(interval);
       if (celebTimerRef.current) window.clearTimeout(celebTimerRef.current);
+      if (popTimerRef.current) window.clearTimeout(popTimerRef.current);
       if (audioRef.current) audioRef.current.pause();
       if (supabase && channel) supabase.removeChannel(channel);
     };
   }, [goalId, fetchGoal]);
+
+  // Detecta entrada de novo valor na meta (PIX real, simulado ou ajuste +R$) e dispara animação "+R$ X (Nick)" entrando na barra
+  useEffect(() => {
+    if (!goal) return;
+    const totalCurrent = Math.max(
+      0,
+      Number(goal.current_amount || 0) + Number(goal.manual_offset || 0)
+    );
+
+    if (prevTotalRef.current === null) {
+      prevTotalRef.current = totalCurrent;
+      if (latestPix?.id) seenPixIdRef.current = latestPix.id;
+      return;
+    }
+
+    const delta = Math.round((totalCurrent - prevTotalRef.current) * 100) / 100;
+    const hasNewPix = Boolean(latestPix?.id && latestPix.id !== seenPixIdRef.current);
+
+    if (delta > 0.009) {
+      const showDonor = goal.theme_config?.show_donor_name !== false;
+      const donorNick =
+        showDonor && hasNewPix && latestPix?.sender_nick
+          ? latestPix.sender_nick.trim()
+          : undefined;
+
+      setIncomingPop({
+        key: Date.now(),
+        amount: delta,
+        donor: donorNick,
+      });
+
+      if (popTimerRef.current) window.clearTimeout(popTimerRef.current);
+      popTimerRef.current = window.setTimeout(() => setIncomingPop(null), 3400);
+    }
+
+    prevTotalRef.current = totalCurrent;
+    if (latestPix?.id) seenPixIdRef.current = latestPix.id;
+  }, [goal, latestPix]);
 
   // Detecta o momento exato em que a meta bate 100% para tocar áudio + disparar celebração
   useEffect(() => {
@@ -215,6 +280,17 @@ export default function GoalOverlayClient({ goalId }: { goalId: string }) {
           0%, 100% { filter: brightness(1); }
           50% { filter: brightness(1.22); }
         }
+        @keyframes lycoris-goal-enter-bar {
+          0% { transform: translate3d(-50%, -22px, 0) scale(0.72); opacity: 0; }
+          16% { transform: translate3d(-50%, -4px, 0) scale(1.06); opacity: 1; }
+          62% { transform: translate3d(-50%, -2px, 0) scale(1); opacity: 1; }
+          88% { transform: translate3d(-50%, 14px, 0) scale(0.88); opacity: 0.85; }
+          100% { transform: translate3d(-50%, 24px, 0) scale(0.5); opacity: 0; }
+        }
+        @keyframes lycoris-goal-bar-surge {
+          0% { transform: translateX(-100%); opacity: 0.9; }
+          100% { transform: translateX(220%); opacity: 0; }
+        }
       `}</style>
 
       <div
@@ -228,11 +304,11 @@ export default function GoalOverlayClient({ goalId }: { goalId: string }) {
             : `0 0 30px -6px rgba(${primaryRgb}, 0.48), inset 0 1px 1px rgba(255,255,255,0.12)`,
           animation: celebrating ? 'lycoris-goal-pop 650ms cubic-bezier(0.16,1,0.3,1)' : undefined,
         }}
-        className="relative w-full max-w-[580px] overflow-hidden rounded-2xl border backdrop-blur-xl px-5 py-4 space-y-3 transition-all duration-500"
+        className="relative w-full max-w-[580px] overflow-visible rounded-2xl border backdrop-blur-xl px-5 py-4 space-y-3 transition-all duration-500"
       >
         {/* Partículas celebratórias quando a meta é batida */}
         {isCompleted && (
-          <div className="pointer-events-none absolute inset-0 overflow-hidden">
+          <div className="pointer-events-none absolute inset-0 overflow-hidden rounded-2xl">
             {particles.map((p) => (
               <span
                 key={p.id}
@@ -302,12 +378,37 @@ export default function GoalOverlayClient({ goalId }: { goalId: string }) {
           </div>
         </div>
 
-        {/* Barra de progresso horizontal fluida com feixe shimmer ao concluir */}
-        <div
-          style={{
-            borderColor: isCompleted
-              ? `rgba(${secondaryRgb}, 0.7)`
-              : `rgba(${primaryRgb}, 0.35)`,
+        {/* Barra de progresso horizontal fluida com animação de valor entrando + shimmer */}
+        <div className="relative z-10">
+          {incomingPop && (
+            <div
+              key={incomingPop.key}
+              style={{
+                left: `${Math.min(82, Math.max(18, barPct))}%`,
+                backgroundColor: `rgba(${secondaryRgb}, 0.24)`,
+                borderColor: theme.secondary_color,
+                color: theme.secondary_color,
+                boxShadow: `0 0 22px -2px rgba(${secondaryRgb}, 0.75), 0 4px 14px rgba(0,0,0,0.6)`,
+                animation: 'lycoris-goal-enter-bar 3.3s cubic-bezier(0.22, 1, 0.36, 1) forwards',
+              }}
+              className="pointer-events-none absolute -top-8 z-30 whitespace-nowrap px-3 py-1 rounded-full border backdrop-blur-xl text-xs font-black tracking-wide inline-flex items-center gap-1"
+            >
+              <span>+{formatCompactBrl(incomingPop.amount)}</span>
+              {incomingPop.donor && (
+                <span style={{ color: theme.text_primary }} className="font-bold opacity-95">
+                  ({incomingPop.donor})
+                </span>
+              )}
+            </div>
+          )}
+
+          <div
+            style={{
+              borderColor: isCompleted
+                ? `rgba(${secondaryRgb}, 0.7)`
+                : incomingPop
+                ? `rgba(${secondaryRgb}, 0.8)`
+                : `rgba(${primaryRgb}, 0.35)`,
           }}
           className="relative z-10 h-7 rounded-full bg-black/55 border overflow-hidden"
         >
@@ -353,6 +454,19 @@ export default function GoalOverlayClient({ goalId }: { goalId: string }) {
               </>
             )}
 
+            {/* Feixe de energia varrendo a barra quando um novo PIX entra */}
+            {incomingPop && (
+              <div
+                key={`surge-${incomingPop.key}`}
+                style={{
+                  animation: 'lycoris-goal-bar-surge 950ms ease-out forwards',
+                  background:
+                    'linear-gradient(90deg, transparent, rgba(255,255,255,0.7), transparent)',
+                }}
+                className="pointer-events-none absolute inset-y-0 w-1/2"
+              />
+            )}
+
             {isCompleted && (
               <div
                 style={{
@@ -382,6 +496,7 @@ export default function GoalOverlayClient({ goalId }: { goalId: string }) {
             >
               {Math.min(999, Math.round(rawPct))}%
             </span>
+          </div>
           </div>
         </div>
       </div>
