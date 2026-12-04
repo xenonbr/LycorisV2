@@ -24,6 +24,9 @@ import {
   Volume2,
   Palette,
   Sparkles,
+  Coins,
+  Power,
+  Settings2,
 } from 'lucide-react';
 import {
   DEFAULT_OVERLAY_THEME,
@@ -31,6 +34,7 @@ import {
   PixAlertRule,
   PixGoal,
   PixathonTimer,
+  PointsRankWidget,
   SupporterWidget,
 } from '@/lib/types';
 import { AdminPollItem } from './PollsTab';
@@ -43,7 +47,7 @@ import OverlayThemeEditor, {
   mergeOverlayTheme,
 } from './OverlayThemeEditor';
 
-type SubTab = 'gallery' | 'goals' | 'timers' | 'alerts' | 'supporters';
+type SubTab = 'gallery' | 'goals' | 'timers' | 'alerts' | 'supporters' | 'points_rank';
 
 interface OverlayGalleryTabProps {
   ownerId: string;
@@ -67,6 +71,7 @@ export default function OverlayGalleryTab({
   const [timers, setTimers] = useState<PixathonTimer[]>([]);
   const [rules, setRules] = useState<PixAlertRule[]>([]);
   const [widgets, setWidgets] = useState<SupporterWidget[]>([]);
+  const [pointsRankWidgets, setPointsRankWidgets] = useState<PointsRankWidget[]>([]);
   const [alertOwnerId, setAlertOwnerId] = useState<string>(ownerId || 'master');
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
   const [ptVoices, setPtVoices] = useState<string[]>([]);
@@ -117,13 +122,23 @@ export default function OverlayGalleryTab({
     ...DEFAULT_OVERLAY_THEME,
   });
 
+  // Form states — Overlay Rank de Pontos
+  const [editingPrId, setEditingPrId] = useState<string | null>(null);
+  const [prTitle, setPrTitle] = useState('Rank de Pontos');
+  const [prSortBy, setPrSortBy] = useState<'balance' | 'total_earned'>('balance');
+  const [prLimit, setPrLimit] = useState('5');
+  const [prTheme, setPrTheme] = useState<OverlayThemeConfig>({
+    ...DEFAULT_OVERLAY_THEME,
+  });
+
   const loadAll = useCallback(async () => {
     try {
-      const [rGoals, rTimers, rAlerts, rWidgets] = await Promise.all([
+      const [rGoals, rTimers, rAlerts, rWidgets, rPointsRank] = await Promise.all([
         api('/api/overlays/goals?admin=1'),
         api('/api/overlays/timers?admin=1'),
         api('/api/overlays/alerts?admin=1'),
         api('/api/overlays/supporters?admin=1'),
+        api('/api/overlays/points-rank?admin=1'),
       ]);
       if (rGoals.ok) {
         const d = await rGoals.json();
@@ -141,6 +156,10 @@ export default function OverlayGalleryTab({
       if (rWidgets.ok) {
         const d = await rWidgets.json();
         if (Array.isArray(d?.widgets)) setWidgets(d.widgets);
+      }
+      if (rPointsRank.ok) {
+        const d = await rPointsRank.json();
+        if (Array.isArray(d?.widgets)) setPointsRankWidgets(d.widgets);
       }
     } catch {
       // ignora falha temporária
@@ -440,6 +459,84 @@ export default function OverlayGalleryTab({
     }
   };
 
+  // ==================== CRUD: RANK DE PONTOS ====================
+  const resetPointsRankForm = () => {
+    setEditingPrId(null);
+    setPrTitle('Rank de Pontos');
+    setPrSortBy('balance');
+    setPrLimit('5');
+    setPrTheme({ ...DEFAULT_OVERLAY_THEME });
+  };
+
+  const handleSavePointsRank = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const payload = {
+      ...(editingPrId ? { id: editingPrId } : {}),
+      title: prTitle.trim(),
+      sort_by: prSortBy,
+      limit_items: Number(prLimit) || 5,
+      theme_config: prTheme,
+    };
+    const res = await api('/api/overlays/points-rank', {
+      method: editingPrId ? 'PATCH' : 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    });
+    if (res.ok) {
+      showToast(editingPrId ? 'Overlay de Rank de Pontos atualizado!' : 'Overlay de Rank de Pontos criado!');
+      resetPointsRankForm();
+      await loadAll();
+    } else {
+      const d = await res.json().catch(() => ({}));
+      showToast(d?.error || 'Erro ao salvar overlay de rank de pontos.');
+    }
+  };
+
+  const deletePointsRank = async (id: string) => {
+    if (!confirm('Excluir este overlay de Rank de Pontos?')) return;
+    const res = await api(`/api/overlays/points-rank?id=${encodeURIComponent(id)}`, {
+      method: 'DELETE',
+    });
+    if (res.ok) {
+      showToast('Overlay de Rank de Pontos removido.');
+      await loadAll();
+    }
+  };
+
+  // ==================== ATIVAR / DESATIVAR RÁPIDO ====================
+  const toggleOverlayEnabled = async (
+    endpoint: string,
+    id: string,
+    nextEnabled: boolean,
+    label: string
+  ) => {
+    const res = await api(endpoint, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ id, is_enabled: nextEnabled }),
+    });
+    if (res.ok) {
+      showToast(`${label} ${nextEnabled ? 'ativado' : 'desativado'}!`);
+      await loadAll();
+    } else {
+      showToast('Erro ao alterar status do overlay.');
+    }
+  };
+
+  const toggleAllAlerts = async (nextActive: boolean) => {
+    const res = await api('/api/overlays/alerts', {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ action: 'toggle_all', is_active: nextActive }),
+    });
+    if (res.ok) {
+      showToast(nextActive ? 'Alertas PIX + TTS ativados!' : 'Alertas PIX + TTS pausados!');
+      await loadAll();
+    } else {
+      showToast('Erro ao alterar status dos alertas.');
+    }
+  };
+
   const formatTimerPreview = (sec: number) => {
     const s = Math.max(0, Math.floor(sec));
     const h = Math.floor(s / 3600);
@@ -454,6 +551,7 @@ export default function OverlayGalleryTab({
     { id: 'timers', label: 'Timer Pixathon', icon: Clock, count: timers.length },
     { id: 'alerts', label: 'Alertas + TTS', icon: BellRing, count: rules.length },
     { id: 'supporters', label: 'Apoiadores / Letreiro', icon: Crown, count: widgets.length },
+    { id: 'points_rank', label: 'Rank de Pontos', icon: Coins, count: pointsRankWidgets.length },
   ];
 
   return (
@@ -522,83 +620,136 @@ export default function OverlayGalleryTab({
               >
                 + Novo Widget
               </button>
+              <button
+                type="button"
+                onClick={() => setSubTab('points_rank')}
+                className="px-3 py-1.5 rounded-lg bg-amber-950/60 border border-gothic-gold/60 text-gothic-gold text-xs font-semibold"
+              >
+                + Novo Rank de Pontos
+              </button>
             </div>
           </div>
 
           <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
             {/* Card Unificado: Alertas + TTS */}
-            <div className="rounded-2xl bg-zinc-950/90 border border-zinc-800 p-4 flex flex-col justify-between gap-4">
-              <div className="space-y-3">
-                <div className="flex items-center justify-between gap-2">
-                  <span className="inline-flex items-center gap-1.5 text-xs font-bold text-gothic-gold">
-                    <BellRing className="w-4 h-4" /> Alertas PIX + TTS
-                  </span>
-                  <span className="text-[10px] font-mono text-zinc-400 bg-zinc-900 px-2 py-0.5 rounded">
-                    600×420
-                  </span>
+            {(() => {
+              const alertsActive = rules.length === 0 ? true : rules.some((r) => r.is_active);
+              return (
+                <div
+                  className={`rounded-2xl bg-zinc-950/90 border p-4 flex flex-col justify-between gap-4 transition-opacity ${
+                    alertsActive ? 'border-zinc-800' : 'border-zinc-800/60 opacity-65'
+                  }`}
+                >
+                  <div className="space-y-3">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="inline-flex items-center gap-1.5 text-xs font-bold text-gothic-gold">
+                        <BellRing className="w-4 h-4" /> Alertas PIX + TTS
+                      </span>
+                      <div className="flex items-center gap-1.5 shrink-0">
+                        {rules.length > 0 && (
+                          <button
+                            type="button"
+                            onClick={() => toggleAllAlerts(!alertsActive)}
+                            title={alertsActive ? 'Desativar alertas' : 'Ativar alertas'}
+                            className={`px-2 py-0.5 rounded-full border text-[10px] font-bold inline-flex items-center gap-1 transition-colors ${
+                              alertsActive
+                                ? 'bg-emerald-950/80 border-emerald-500/50 text-emerald-300 hover:bg-emerald-900/70'
+                                : 'bg-zinc-900 border-zinc-700 text-zinc-400 hover:text-white'
+                            }`}
+                          >
+                            <Power className="w-2.5 h-2.5" />
+                            {alertsActive ? 'Ativo' : 'Desativado'}
+                          </button>
+                        )}
+                        <span className="text-[10px] font-mono text-zinc-400 bg-zinc-900 px-2 py-0.5 rounded">
+                          600×420
+                        </span>
+                      </div>
+                    </div>
+                    <div className="rounded-xl bg-[#09090d] border border-lycoris-500/50 p-3 text-center space-y-1">
+                      <span className="text-[10px] uppercase tracking-wider text-lycoris-400 font-bold">
+                        {rules.length} {rules.length === 1 ? 'regra configurada' : 'regras configuradas'}
+                      </span>
+                      <p className="font-serif text-sm font-bold text-white">Apoiador • R$ 15,00</p>
+                      <p className="text-[11px] text-zinc-400">Som + GIF + Voz PT-BR com filtro</p>
+                    </div>
+                  </div>
+                  <div className="flex flex-wrap gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => setSubTab('alerts')}
+                      className="px-2.5 py-1.5 rounded-lg bg-zinc-900 hover:bg-zinc-800 border border-zinc-700 text-zinc-200 text-[11px] font-semibold inline-flex items-center gap-1"
+                    >
+                      <Settings2 className="w-3 h-3 text-gothic-gold" /> Configurar
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => testAlert(undefined, 15)}
+                      className="px-2.5 py-1.5 rounded-lg bg-emerald-950/60 hover:bg-emerald-900/70 border border-emerald-500/50 text-emerald-200 text-[11px] font-semibold inline-flex items-center gap-1"
+                    >
+                      <Zap className="w-3 h-3" /> Simular PIX
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        copyLink(
+                          'alerts-main',
+                          `${origin}/overlay/alertas/${encodeURIComponent(alertOwnerId)}`,
+                          '600×420'
+                        )
+                      }
+                      className="ml-auto px-2.5 py-1.5 rounded-lg bg-amber-950/50 border border-gothic-gold/50 text-gothic-gold text-[11px] font-semibold inline-flex items-center gap-1"
+                    >
+                      {copiedKey === 'alerts-main' ? (
+                        <Check className="w-3 h-3" />
+                      ) : (
+                        <Radio className="w-3 h-3" />
+                      )}
+                      Copiar OBS
+                    </button>
+                  </div>
                 </div>
-                <div className="rounded-xl bg-[#09090d] border border-lycoris-500/50 p-3 text-center space-y-1">
-                  <span className="text-[10px] uppercase tracking-wider text-lycoris-400 font-bold">
-                    {rules.length} {rules.length === 1 ? 'regra ativa' : 'regras configuradas'}
-                  </span>
-                  <p className="font-serif text-sm font-bold text-white">Apoiador • R$ 15,00</p>
-                  <p className="text-[11px] text-zinc-400">Som + GIF + Voz PT-BR com filtro</p>
-                </div>
-              </div>
-              <div className="flex flex-wrap gap-1.5">
-                <button
-                  type="button"
-                  onClick={() => setSubTab('alerts')}
-                  className="px-2.5 py-1.5 rounded-lg bg-zinc-900 hover:bg-zinc-800 border border-zinc-700 text-zinc-200 text-[11px] font-semibold inline-flex items-center gap-1"
-                >
-                  <Palette className="w-3 h-3 text-gothic-gold" /> Configurar
-                </button>
-                <button
-                  type="button"
-                  onClick={() => testAlert(undefined, 15)}
-                  className="px-2.5 py-1.5 rounded-lg bg-emerald-950/60 hover:bg-emerald-900/70 border border-emerald-500/50 text-emerald-200 text-[11px] font-semibold inline-flex items-center gap-1"
-                >
-                  <Zap className="w-3 h-3" /> Simular PIX
-                </button>
-                <button
-                  type="button"
-                  onClick={() =>
-                    copyLink(
-                      'alerts-main',
-                      `${origin}/overlay/alertas/${encodeURIComponent(alertOwnerId)}`,
-                      '600×420'
-                    )
-                  }
-                  className="ml-auto px-2.5 py-1.5 rounded-lg bg-amber-950/50 border border-gothic-gold/50 text-gothic-gold text-[11px] font-semibold inline-flex items-center gap-1"
-                >
-                  {copiedKey === 'alerts-main' ? (
-                    <Check className="w-3 h-3" />
-                  ) : (
-                    <Radio className="w-3 h-3" />
-                  )}
-                  Copiar OBS
-                </button>
-              </div>
-            </div>
+              );
+            })()}
 
             {/* Cards: Barras de Meta PIX */}
             {goals.map((g) => {
               const t = mergeOverlayTheme(g.theme_config);
+              const isEnabled = g.theme_config?.is_enabled !== false;
               const cur = Number(g.current_amount || 0) + Number(g.manual_offset || 0);
               const pct = Math.min(100, Math.round((cur / Math.max(1, Number(g.target_amount))) * 100));
               return (
                 <div
                   key={g.id}
-                  className="rounded-2xl bg-zinc-950/90 border border-zinc-800 p-4 flex flex-col justify-between gap-4"
+                  className={`rounded-2xl bg-zinc-950/90 border p-4 flex flex-col justify-between gap-4 transition-opacity ${
+                    isEnabled ? 'border-zinc-800' : 'border-zinc-800/60 opacity-65'
+                  }`}
                 >
                   <div className="space-y-3">
                     <div className="flex items-center justify-between gap-2">
                       <span className="inline-flex items-center gap-1.5 text-xs font-bold text-lycoris-400 truncate">
                         <Target className="w-4 h-4 shrink-0" /> Meta: {g.title}
                       </span>
-                      <span className="text-[10px] font-mono text-zinc-400 bg-zinc-900 px-2 py-0.5 rounded shrink-0">
-                        600×160
-                      </span>
+                      <div className="flex items-center gap-1.5 shrink-0">
+                        <button
+                          type="button"
+                          onClick={() =>
+                            toggleOverlayEnabled('/api/overlays/goals', g.id, !isEnabled, `Meta "${g.title}"`)
+                          }
+                          title={isEnabled ? 'Desativar overlay no OBS' : 'Ativar overlay no OBS'}
+                          className={`px-2 py-0.5 rounded-full border text-[10px] font-bold inline-flex items-center gap-1 transition-colors ${
+                            isEnabled
+                              ? 'bg-emerald-950/80 border-emerald-500/50 text-emerald-300 hover:bg-emerald-900/70'
+                              : 'bg-zinc-900 border-zinc-700 text-zinc-400 hover:text-white'
+                          }`}
+                        >
+                          <Power className="w-2.5 h-2.5" />
+                          {isEnabled ? 'Ativo' : 'Desativado'}
+                        </button>
+                        <span className="text-[10px] font-mono text-zinc-400 bg-zinc-900 px-2 py-0.5 rounded">
+                          600×160
+                        </span>
+                      </div>
                     </div>
                     <div
                       style={{
@@ -639,7 +790,7 @@ export default function OverlayGalleryTab({
                       }}
                       className="px-2.5 py-1.5 rounded-lg bg-zinc-900 hover:bg-zinc-800 border border-zinc-700 text-zinc-200 text-[11px] font-semibold inline-flex items-center gap-1"
                     >
-                      <Palette className="w-3 h-3 text-gothic-gold" /> Cores
+                      <Settings2 className="w-3 h-3 text-gothic-gold" /> Configurar
                     </button>
                     <button
                       type="button"
@@ -666,19 +817,39 @@ export default function OverlayGalleryTab({
             {/* Cards: Timers Pixathon */}
             {timers.map((tm) => {
               const t = mergeOverlayTheme(tm.theme_config);
+              const isEnabled = tm.theme_config?.is_enabled !== false;
               return (
                 <div
                   key={tm.id}
-                  className="rounded-2xl bg-zinc-950/90 border border-zinc-800 p-4 flex flex-col justify-between gap-4"
+                  className={`rounded-2xl bg-zinc-950/90 border p-4 flex flex-col justify-between gap-4 transition-opacity ${
+                    isEnabled ? 'border-zinc-800' : 'border-zinc-800/60 opacity-65'
+                  }`}
                 >
                   <div className="space-y-3">
                     <div className="flex items-center justify-between gap-2">
                       <span className="inline-flex items-center gap-1.5 text-xs font-bold text-gothic-gold truncate">
                         <Clock className="w-4 h-4 shrink-0" /> {tm.title}
                       </span>
-                      <span className="text-[10px] font-mono text-zinc-400 bg-zinc-900 px-2 py-0.5 rounded shrink-0">
-                        480×220
-                      </span>
+                      <div className="flex items-center gap-1.5 shrink-0">
+                        <button
+                          type="button"
+                          onClick={() =>
+                            toggleOverlayEnabled('/api/overlays/timers', tm.id, !isEnabled, `Timer "${tm.title}"`)
+                          }
+                          title={isEnabled ? 'Desativar overlay no OBS' : 'Ativar overlay no OBS'}
+                          className={`px-2 py-0.5 rounded-full border text-[10px] font-bold inline-flex items-center gap-1 transition-colors ${
+                            isEnabled
+                              ? 'bg-emerald-950/80 border-emerald-500/50 text-emerald-300 hover:bg-emerald-900/70'
+                              : 'bg-zinc-900 border-zinc-700 text-zinc-400 hover:text-white'
+                          }`}
+                        >
+                          <Power className="w-2.5 h-2.5" />
+                          {isEnabled ? 'Ativo' : 'Desativado'}
+                        </button>
+                        <span className="text-[10px] font-mono text-zinc-400 bg-zinc-900 px-2 py-0.5 rounded">
+                          480×220
+                        </span>
+                      </div>
                     </div>
                     <div
                       style={{
@@ -709,7 +880,7 @@ export default function OverlayGalleryTab({
                       }}
                       className="px-2.5 py-1.5 rounded-lg bg-zinc-900 hover:bg-zinc-800 border border-zinc-700 text-zinc-200 text-[11px] font-semibold inline-flex items-center gap-1"
                     >
-                      <Palette className="w-3 h-3 text-gothic-gold" /> Cores
+                      <Settings2 className="w-3 h-3 text-gothic-gold" /> Configurar
                     </button>
                     <button
                       type="button"
@@ -736,20 +907,40 @@ export default function OverlayGalleryTab({
             {/* Cards: Widgets de Apoiadores */}
             {widgets.map((w) => {
               const t = mergeOverlayTheme(w.theme_config);
+              const isEnabled = w.theme_config?.is_enabled !== false;
               const dim = w.mode === 'ticker' ? '1200×80' : w.mode === 'last_pix' ? '480×180' : '460×340';
               return (
                 <div
                   key={w.id}
-                  className="rounded-2xl bg-zinc-950/90 border border-zinc-800 p-4 flex flex-col justify-between gap-4"
+                  className={`rounded-2xl bg-zinc-950/90 border p-4 flex flex-col justify-between gap-4 transition-opacity ${
+                    isEnabled ? 'border-zinc-800' : 'border-zinc-800/60 opacity-65'
+                  }`}
                 >
                   <div className="space-y-3">
                     <div className="flex items-center justify-between gap-2">
                       <span className="inline-flex items-center gap-1.5 text-xs font-bold text-gothic-gold truncate">
                         <Crown className="w-4 h-4 shrink-0" /> {w.title}
                       </span>
-                      <span className="text-[10px] font-mono text-zinc-400 bg-zinc-900 px-2 py-0.5 rounded shrink-0">
-                        {dim}
-                      </span>
+                      <div className="flex items-center gap-1.5 shrink-0">
+                        <button
+                          type="button"
+                          onClick={() =>
+                            toggleOverlayEnabled('/api/overlays/supporters', w.id, !isEnabled, `Widget "${w.title}"`)
+                          }
+                          title={isEnabled ? 'Desativar overlay no OBS' : 'Ativar overlay no OBS'}
+                          className={`px-2 py-0.5 rounded-full border text-[10px] font-bold inline-flex items-center gap-1 transition-colors ${
+                            isEnabled
+                              ? 'bg-emerald-950/80 border-emerald-500/50 text-emerald-300 hover:bg-emerald-900/70'
+                              : 'bg-zinc-900 border-zinc-700 text-zinc-400 hover:text-white'
+                          }`}
+                        >
+                          <Power className="w-2.5 h-2.5" />
+                          {isEnabled ? 'Ativo' : 'Desativado'}
+                        </button>
+                        <span className="text-[10px] font-mono text-zinc-400 bg-zinc-900 px-2 py-0.5 rounded">
+                          {dim}
+                        </span>
+                      </div>
                     </div>
                     <div
                       style={{
@@ -785,7 +976,7 @@ export default function OverlayGalleryTab({
                       }}
                       className="px-2.5 py-1.5 rounded-lg bg-zinc-900 hover:bg-zinc-800 border border-zinc-700 text-zinc-200 text-[11px] font-semibold inline-flex items-center gap-1"
                     >
-                      <Palette className="w-3 h-3 text-gothic-gold" /> Cores
+                      <Settings2 className="w-3 h-3 text-gothic-gold" /> Configurar
                     </button>
                     <button
                       type="button"
@@ -793,6 +984,86 @@ export default function OverlayGalleryTab({
                       className="ml-auto px-2.5 py-1.5 rounded-lg bg-amber-950/50 border border-gothic-gold/50 text-gothic-gold text-[11px] font-semibold inline-flex items-center gap-1"
                     >
                       {copiedKey === `wid-${w.id}` ? <Check className="w-3 h-3" /> : <Radio className="w-3 h-3" />}
+                      Copiar OBS
+                    </button>
+                  </div>
+                </div>
+              );
+            })}
+
+            {/* Cards: Overlays de Rank de Pontos */}
+            {pointsRankWidgets.map((pr) => {
+              const t = mergeOverlayTheme(pr.theme_config);
+              const isEnabled = pr.is_enabled !== false && pr.theme_config?.is_enabled !== false;
+              return (
+                <div
+                  key={pr.id}
+                  className={`rounded-2xl bg-zinc-950/90 border p-4 flex flex-col justify-between gap-4 transition-opacity ${
+                    isEnabled ? 'border-zinc-800' : 'border-zinc-800/60 opacity-65'
+                  }`}
+                >
+                  <div className="space-y-3">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="inline-flex items-center gap-1.5 text-xs font-bold text-gothic-gold truncate">
+                        <Coins className="w-4 h-4 shrink-0" /> {pr.title}
+                      </span>
+                      <div className="flex items-center gap-1.5 shrink-0">
+                        <button
+                          type="button"
+                          onClick={() =>
+                            toggleOverlayEnabled('/api/overlays/points-rank', pr.id, !isEnabled, `Rank "${pr.title}"`)
+                          }
+                          title={isEnabled ? 'Desativar overlay no OBS' : 'Ativar overlay no OBS'}
+                          className={`px-2 py-0.5 rounded-full border text-[10px] font-bold inline-flex items-center gap-1 transition-colors ${
+                            isEnabled
+                              ? 'bg-emerald-950/80 border-emerald-500/50 text-emerald-300 hover:bg-emerald-900/70'
+                              : 'bg-zinc-900 border-zinc-700 text-zinc-400 hover:text-white'
+                          }`}
+                        >
+                          <Power className="w-2.5 h-2.5" />
+                          {isEnabled ? 'Ativo' : 'Desativado'}
+                        </button>
+                        <span className="text-[10px] font-mono text-zinc-400 bg-zinc-900 px-2 py-0.5 rounded">
+                          460×360
+                        </span>
+                      </div>
+                    </div>
+                    <div
+                      style={{
+                        backgroundColor: cardBgRgba(t),
+                        borderColor: `rgba(${hexToRgbString(t.primary_color)}, 0.65)`,
+                      }}
+                      className="rounded-xl border p-3 text-center"
+                    >
+                      <p style={{ color: t.text_primary }} className="font-serif text-sm font-bold">
+                        Top {pr.limit_items} Rank de Pontos
+                      </p>
+                      <p style={{ color: t.secondary_color }} className="text-[10px] mt-0.5">
+                        {pr.sort_by === 'total_earned' ? 'Por total acumulado' : 'Por saldo atual'} • Auto-sync
+                      </p>
+                    </div>
+                  </div>
+                  <div className="flex flex-wrap gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setEditingPrId(pr.id);
+                        setPrTitle(pr.title);
+                        setPrSortBy(pr.sort_by);
+                        setPrLimit(String(pr.limit_items));
+                        setPrTheme(mergeOverlayTheme(pr.theme_config));
+                        setSubTab('points_rank');
+                      }}
+                      className="px-2.5 py-1.5 rounded-lg bg-zinc-900 hover:bg-zinc-800 border border-zinc-700 text-zinc-200 text-[11px] font-semibold inline-flex items-center gap-1"
+                    >
+                      <Settings2 className="w-3 h-3 text-gothic-gold" /> Configurar
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => copyLink(`pr-${pr.id}`, `${origin}/overlay/pontos/${pr.id}`, '460×360')}
+                      className="ml-auto px-2.5 py-1.5 rounded-lg bg-amber-950/50 border border-gothic-gold/50 text-gothic-gold text-[11px] font-semibold inline-flex items-center gap-1"
+                    >
+                      {copiedKey === `pr-${pr.id}` ? <Check className="w-3 h-3" /> : <Radio className="w-3 h-3" />}
                       Copiar OBS
                     </button>
                   </div>
@@ -1862,6 +2133,210 @@ export default function OverlayGalleryTab({
                       <button
                         type="button"
                         onClick={() => deleteWidget(w.id)}
+                        className="p-1.5 rounded-lg bg-zinc-900 border border-zinc-800 text-zinc-500 hover:text-red-400"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+                  </div>
+                );
+              })
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* ================= SUB-ABA 5: OVERLAY DE RANK DE PONTOS ================= */}
+      {subTab === 'points_rank' && (
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
+          <form
+            onSubmit={handleSavePointsRank}
+            className="lg:col-span-6 rounded-2xl bg-zinc-950/90 border border-zinc-800 p-5 space-y-4"
+          >
+            <div className="flex items-center justify-between">
+              <h3 className="font-serif text-base font-bold text-white flex items-center gap-2">
+                <Coins className="w-4 h-4 text-gothic-gold" />
+                {editingPrId ? 'Editar Rank de Pontos' : 'Novo Overlay de Rank de Pontos'}
+              </h3>
+              {editingPrId && (
+                <button
+                  type="button"
+                  onClick={resetPointsRankForm}
+                  className="text-xs text-zinc-400 hover:text-white"
+                >
+                  Cancelar edição
+                </button>
+              )}
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div className="sm:col-span-2">
+                <label className="block text-[11px] text-zinc-400 mb-1">Título do Overlay</label>
+                <input
+                  required
+                  value={prTitle}
+                  onChange={(e) => setPrTitle(e.target.value)}
+                  placeholder="Ex: Top Pétalas da Live"
+                  className="w-full px-3 py-2 text-xs rounded-xl bg-zinc-900 border border-zinc-800 text-white"
+                />
+              </div>
+              <div>
+                <label className="block text-[11px] text-zinc-400 mb-1">Ordenar Ranking por</label>
+                <select
+                  value={prSortBy}
+                  onChange={(e) => setPrSortBy(e.target.value as 'balance' | 'total_earned')}
+                  className="w-full px-3 py-2 text-xs rounded-xl bg-zinc-900 border border-zinc-800 text-white"
+                >
+                  <option value="balance">Saldo Atual Disponível</option>
+                  <option value="total_earned">Total Acumulado (Histórico)</option>
+                </select>
+              </div>
+              <div>
+                <label className="block text-[11px] text-zinc-400 mb-1">Quantidade no Pódio</label>
+                <input
+                  type="number"
+                  min="1"
+                  max="15"
+                  value={prLimit}
+                  onChange={(e) => setPrLimit(e.target.value)}
+                  className="w-full px-3 py-2 text-xs font-mono rounded-xl bg-zinc-900 border border-zinc-800 text-white"
+                />
+              </div>
+            </div>
+
+            {/* Prévia ao vivo */}
+            <div
+              style={{
+                backgroundColor: cardBgRgba(prTheme),
+                borderColor: `rgba(${hexToRgbString(prTheme.primary_color)}, 0.65)`,
+              }}
+              className="rounded-2xl border p-4 space-y-2.5"
+            >
+              <div className="flex items-center justify-between gap-2">
+                <span
+                  style={{ color: prTheme.text_primary }}
+                  className="font-serif text-sm font-black inline-flex items-center gap-1.5"
+                >
+                  <Crown className="w-4 h-4" style={{ color: prTheme.secondary_color }} />
+                  {prTitle || 'Rank de Pontos'}
+                </span>
+                <span style={{ color: prTheme.secondary_color }} className="text-[10px] font-bold">
+                  AUTO-SYNC • TEMPO REAL
+                </span>
+              </div>
+              {[
+                { nick: 'Apoiador #1', pts: '1.250' },
+                { nick: 'Apoiador #2', pts: '840' },
+                { nick: 'Apoiador #3', pts: '510' },
+              ].map((demo, i) => (
+                <div
+                  key={demo.nick}
+                  className="flex items-center justify-between px-3 py-1.5 rounded-lg bg-black/30 border border-white/5 text-xs"
+                >
+                  <span style={{ color: prTheme.text_primary }} className="font-semibold">
+                    #{i + 1} {demo.nick}
+                  </span>
+                  <span style={{ color: prTheme.secondary_color }} className="font-mono font-bold">
+                    {demo.pts}
+                  </span>
+                </div>
+              ))}
+            </div>
+
+            <OverlayThemeEditor value={prTheme} onChange={setPrTheme} />
+
+            <button
+              type="submit"
+              className="w-full py-2.5 rounded-xl bg-lycoris-600 hover:bg-lycoris-500 text-white text-xs font-bold shadow-lycoris-glow inline-flex items-center justify-center gap-2"
+            >
+              <Plus className="w-4 h-4" />
+              {editingPrId ? 'Salvar Alterações' : 'Criar Overlay de Rank de Pontos'}
+            </button>
+          </form>
+
+          <div className="lg:col-span-6 space-y-3">
+            {pointsRankWidgets.length === 0 ? (
+              <div className="rounded-2xl bg-zinc-950/75 border border-zinc-800 p-8 text-center text-xs text-zinc-400">
+                Nenhum overlay de Rank de Pontos criado ainda. Crie o primeiro ao lado e cole no OBS
+                (460×360) — ele sincroniza automaticamente sem precisar recarregar!
+              </div>
+            ) : (
+              pointsRankWidgets.map((pr) => {
+                const isEnabled = pr.is_enabled !== false && pr.theme_config?.is_enabled !== false;
+                return (
+                  <div
+                    key={pr.id}
+                    className={`rounded-2xl bg-zinc-950/90 border p-4 space-y-3 transition-opacity ${
+                      isEnabled ? 'border-zinc-800' : 'border-zinc-800/60 opacity-65'
+                    }`}
+                  >
+                    <div className="flex items-start justify-between gap-2">
+                      <div>
+                        <h4 className="font-serif text-sm font-bold text-white flex items-center gap-1.5">
+                          <Coins className="w-4 h-4 text-gothic-gold" />
+                          {pr.title}
+                        </h4>
+                        <p className="text-[11px] text-zinc-400 mt-0.5">
+                          Top {pr.limit_items} •{' '}
+                          {pr.sort_by === 'total_earned' ? 'Total acumulado' : 'Saldo atual'} •
+                          OBS: 460×360
+                        </p>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          toggleOverlayEnabled('/api/overlays/points-rank', pr.id, !isEnabled, `Rank "${pr.title}"`)
+                        }
+                        className={`px-2.5 py-1 rounded-full border text-[11px] font-bold inline-flex items-center gap-1 ${
+                          isEnabled
+                            ? 'bg-emerald-950/80 border-emerald-500/50 text-emerald-300'
+                            : 'bg-zinc-900 border-zinc-700 text-zinc-400'
+                        }`}
+                      >
+                        <Power className="w-3 h-3" />
+                        {isEnabled ? 'Ativo' : 'Desativado'}
+                      </button>
+                    </div>
+
+                    <div className="flex flex-wrap items-center gap-1.5 pt-2 border-t border-zinc-800/80">
+                      <button
+                        type="button"
+                        onClick={() =>
+                          copyLink(`pr-list-${pr.id}`, `${origin}/overlay/pontos/${pr.id}`, '460×360')
+                        }
+                        className="px-2.5 py-1.5 rounded-lg bg-amber-950/50 border border-gothic-gold/50 text-gothic-gold text-[11px] font-semibold inline-flex items-center gap-1"
+                      >
+                        {copiedKey === `pr-list-${pr.id}` ? (
+                          <Check className="w-3 h-3" />
+                        ) : (
+                          <Radio className="w-3 h-3" />
+                        )}
+                        Copiar Link OBS
+                      </button>
+                      <a
+                        href={`/overlay/pontos/${pr.id}`}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="p-1.5 rounded-lg bg-zinc-900 border border-zinc-800 text-zinc-400 hover:text-white"
+                      >
+                        <ExternalLink className="w-3.5 h-3.5" />
+                      </a>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setEditingPrId(pr.id);
+                          setPrTitle(pr.title);
+                          setPrSortBy(pr.sort_by);
+                          setPrLimit(String(pr.limit_items));
+                          setPrTheme(mergeOverlayTheme(pr.theme_config));
+                        }}
+                        className="p-1.5 rounded-lg bg-zinc-900 border border-zinc-800 text-zinc-400 hover:text-gothic-gold"
+                      >
+                        <Pencil className="w-3.5 h-3.5" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => deletePointsRank(pr.id)}
                         className="p-1.5 rounded-lg bg-zinc-900 border border-zinc-800 text-zinc-500 hover:text-red-400"
                       >
                         <Trash2 className="w-3.5 h-3.5" />

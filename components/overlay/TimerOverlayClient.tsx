@@ -133,7 +133,7 @@ export default function TimerOverlayClient({ timerId }: { timerId: string }) {
     return () => window.clearInterval(id);
   }, [timer, serverOffsetMs]);
 
-  if (notFound || !timer) {
+  if (notFound || !timer || timer.theme_config?.is_enabled === false) {
     return <div className="w-full h-full bg-transparent" />;
   }
 

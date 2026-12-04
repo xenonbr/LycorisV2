@@ -154,6 +154,17 @@ export async function PATCH(request: Request) {
 
   try {
     const body = await request.json();
+    const ownerId = session.accountId || 'master';
+
+    if (body.action === 'toggle_all' && typeof body.is_active === 'boolean') {
+      const { error } = await supabaseAdmin
+        .from('pix_alert_rules')
+        .update({ is_active: body.is_active })
+        .eq('owner_id', ownerId);
+      if (error) return NextResponse.json({ error: error.message }, { status: 500 });
+      return NextResponse.json({ ok: true, is_active: body.is_active });
+    }
+
     const id = String(body.id || '').trim();
     if (!id) return NextResponse.json({ error: 'ID obrigatório.' }, { status: 400 });
 
@@ -163,7 +174,6 @@ export async function PATCH(request: Request) {
       .eq('id', id)
       .maybeSingle();
 
-    const ownerId = session.accountId || 'master';
     if (!existing) return NextResponse.json({ error: 'Regra não encontrada.' }, { status: 404 });
     if (existing.owner_id !== ownerId) return forbiddenMaster();
 

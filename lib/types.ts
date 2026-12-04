@@ -323,6 +323,7 @@ export interface OverlayThemeConfig {
   text_primary: string;
   text_secondary: string;
   completion_sound_url?: string;
+  is_enabled?: boolean;
 }
 
 export const DEFAULT_OVERLAY_THEME: OverlayThemeConfig = {
@@ -410,6 +411,17 @@ export interface SupporterWidget {
   period: 'today' | '7d' | '30d' | 'all';
   limit_items: number;
   ticker_speed: number;
+  theme_config: OverlayThemeConfig;
+  created_at: string;
+}
+
+export interface PointsRankWidget {
+  id: string;
+  owner_id: string;
+  title: string;
+  sort_by: 'balance' | 'total_earned';
+  limit_items: number;
+  is_enabled: boolean;
   theme_config: OverlayThemeConfig;
   created_at: string;
 }

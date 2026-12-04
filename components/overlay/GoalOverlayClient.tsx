@@ -170,7 +170,7 @@ export default function GoalOverlayClient({ goalId }: { goalId: string }) {
     []
   );
 
-  if (notFound || !goal) {
+  if (notFound || !goal || goal.theme_config?.is_enabled === false) {
     return <div className="w-full h-full bg-transparent" />;
   }
 

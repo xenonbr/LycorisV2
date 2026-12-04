@@ -19,6 +19,7 @@ function sanitizeTheme(raw: unknown): OverlayThemeConfig {
     card_opacity: Number.isFinite(op) ? Math.min(100, Math.max(0, Math.round(op))) : 88,
     text_primary: hex(obj.text_primary, DEFAULT_OVERLAY_THEME.text_primary),
     text_secondary: hex(obj.text_secondary, DEFAULT_OVERLAY_THEME.text_secondary),
+    ...(obj.is_enabled === false ? { is_enabled: false } : { is_enabled: true }),
   };
 }
 
@@ -206,6 +207,15 @@ export async function PATCH(request: Request) {
       }
       if (body.theme_config) {
         patch.theme_config = sanitizeTheme(body.theme_config);
+      }
+      if (typeof body.is_enabled === 'boolean') {
+        const baseTheme = (patch.theme_config || existing.theme_config || {}) as Record<string, unknown>;
+        patch.theme_config = sanitizeTheme({ ...baseTheme, is_enabled: body.is_enabled });
+        if (!body.is_enabled && existing.status === 'running') {
+          patch.remaining_seconds = liveRemaining;
+          patch.status = 'paused';
+          patch.last_updated_at = nowIso;
+        }
       }
     }
 

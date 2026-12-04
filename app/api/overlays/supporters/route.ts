@@ -18,6 +18,7 @@ function sanitizeTheme(raw: unknown): OverlayThemeConfig {
     card_opacity: Number.isFinite(op) ? Math.min(100, Math.max(0, Math.round(op))) : 88,
     text_primary: hex(obj.text_primary, DEFAULT_OVERLAY_THEME.text_primary),
     text_secondary: hex(obj.text_secondary, DEFAULT_OVERLAY_THEME.text_secondary),
+    ...(obj.is_enabled === false ? { is_enabled: false } : { is_enabled: true }),
   };
 }
 
@@ -189,6 +190,10 @@ export async function PATCH(request: Request) {
       patch.ticker_speed = Math.min(120, Math.max(8, Math.round(Number(body.ticker_speed) || 30)));
     }
     if (body.theme_config) patch.theme_config = sanitizeTheme(body.theme_config);
+    if (typeof body.is_enabled === 'boolean') {
+      const baseTheme = (patch.theme_config || existing.theme_config || {}) as Record<string, unknown>;
+      patch.theme_config = sanitizeTheme({ ...baseTheme, is_enabled: body.is_enabled });
+    }
 
     const { data: updated, error } = await supabaseAdmin
       .from('supporter_widgets')

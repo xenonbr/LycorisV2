@@ -87,7 +87,7 @@ export default function SupporterWidgetOverlayClient({ widgetId }: { widgetId: s
     };
   }, [widgetId, fetchWidget]);
 
-  if (notFound || !widget) {
+  if (notFound || !widget || widget.theme_config?.is_enabled === false) {
     return <div className="w-full h-full bg-transparent" />;
   }
 
