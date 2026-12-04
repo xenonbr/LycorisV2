@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useCallback, useEffect, useState } from 'react';
+import { createPortal } from 'react-dom';
 import {
   Layers,
   Target,
@@ -27,6 +28,7 @@ import {
   Coins,
   Power,
   Settings2,
+  X,
 } from 'lucide-react';
 import {
   DEFAULT_OVERLAY_THEME,
@@ -149,6 +151,85 @@ export default function OverlayGalleryTab({
   const [prTheme, setPrTheme] = useState<OverlayThemeConfig>({
     ...DEFAULT_OVERLAY_THEME,
   });
+
+  // Modal de Simular PIX (pede nome do doador e valor em R$)
+  const [simModal, setSimModal] = useState<{
+    type: 'goal' | 'timer' | 'alert';
+    id?: string;
+    title: string;
+  } | null>(null);
+  const [simNick, setSimNick] = useState('Apoiador_Teste');
+  const [simAmount, setSimAmount] = useState('15');
+  const [simMessage, setSimMessage] = useState('Salve na live! Testando overlay!');
+  const [simSubmitting, setSimSubmitting] = useState(false);
+
+  const openSimModal = (
+    type: 'goal' | 'timer' | 'alert',
+    title: string,
+    id?: string,
+    defaultAmount = '15'
+  ) => {
+    setSimAmount(defaultAmount);
+    setSimModal({ type, id, title });
+  };
+
+  useEffect(() => {
+    if (!simModal) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setSimModal(null);
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [simModal]);
+
+  const handleConfirmSimulate = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!simModal) return;
+    const parsedAmt = Number(simAmount.replace(',', '.'));
+    if (!Number.isFinite(parsedAmt) || parsedAmt <= 0) {
+      showToast('Informe um valor em R$ maior que zero.');
+      return;
+    }
+    const cleanNick = simNick.trim() || 'Apoiador_Teste';
+    setSimSubmitting(true);
+    try {
+      if (simModal.type === 'goal' && simModal.id) {
+        await goalAction(
+          simModal.id,
+          { action: 'simulate_pix', sender_nick: cleanNick, amount_brl: parsedAmt },
+          `PIX de R$ ${parsedAmt.toFixed(2).replace('.', ',')} (${cleanNick}) simulado na meta!`
+        );
+      } else if (simModal.type === 'timer' && simModal.id) {
+        await timerAction(
+          simModal.id,
+          { action: 'simulate_pix', sender_nick: cleanNick, amount_brl: parsedAmt },
+          `PIX de R$ ${parsedAmt.toFixed(2).replace('.', ',')} (${cleanNick}) simulado no timer!`
+        );
+      } else if (simModal.type === 'alert') {
+        const res = await api('/api/overlays/alerts', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            action: 'test',
+            rule_id: simModal.id,
+            sender_nick: cleanNick,
+            amount_brl: parsedAmt,
+            message: simMessage.trim() || 'Testando alerta PIX!',
+          }),
+        });
+        if (res.ok) {
+          showToast(
+            `Alerta de R$ ${parsedAmt.toFixed(2).replace('.', ',')} (${cleanNick}) enviado para o OBS!`
+          );
+        } else {
+          showToast('Erro ao simular alerta.');
+        }
+      }
+      setSimModal(null);
+    } finally {
+      setSimSubmitting(false);
+    }
+  };
 
   // Atualiza cache em memória sempre que algum estado da galeria mudar
   useEffect(() => {
@@ -718,7 +799,7 @@ export default function OverlayGalleryTab({
                     </button>
                     <button
                       type="button"
-                      onClick={() => testAlert(undefined, 15)}
+                      onClick={() => openSimModal('alert', 'Alertas PIX + TTS', undefined, '15')}
                       className="px-2.5 py-1.5 rounded-lg bg-emerald-950/60 hover:bg-emerald-900/70 border border-emerald-500/50 text-emerald-200 text-[11px] font-semibold inline-flex items-center gap-1"
                     >
                       <Zap className="w-3 h-3" /> Simular PIX
@@ -828,9 +909,7 @@ export default function OverlayGalleryTab({
                     </button>
                     <button
                       type="button"
-                      onClick={() =>
-                        goalAction(g.id, { action: 'simulate_pix', amount_brl: 15 }, 'PIX de R$ 15 simulado na meta!')
-                      }
+                      onClick={() => openSimModal('goal', `Meta: ${g.title}`, g.id, '15')}
                       className="px-2.5 py-1.5 rounded-lg bg-emerald-950/60 hover:bg-emerald-900/70 border border-emerald-500/50 text-emerald-200 text-[11px] font-semibold inline-flex items-center gap-1"
                     >
                       <Zap className="w-3 h-3" /> Simular
@@ -918,9 +997,7 @@ export default function OverlayGalleryTab({
                     </button>
                     <button
                       type="button"
-                      onClick={() =>
-                        timerAction(tm.id, { action: 'simulate_pix', amount_brl: 10 }, 'PIX de R$ 10 simulado no timer!')
-                      }
+                      onClick={() => openSimModal('timer', `Timer: ${tm.title}`, tm.id, '10')}
                       className="px-2.5 py-1.5 rounded-lg bg-emerald-950/60 hover:bg-emerald-900/70 border border-emerald-500/50 text-emerald-200 text-[11px] font-semibold inline-flex items-center gap-1"
                     >
                       <Zap className="w-3 h-3" /> Simular
@@ -1587,10 +1664,8 @@ export default function OverlayGalleryTab({
                       </button>
                       <button
                         type="button"
-                        onClick={() =>
-                          goalAction(g.id, { action: 'simulate_pix', amount_brl: 20 }, 'PIX de R$ 20 simulado!')
-                        }
-                        className="px-2.5 py-1 rounded-lg bg-emerald-950/60 border border-emerald-500/50 text-emerald-200 text-[11px] font-semibold inline-flex items-center gap-1"
+                        onClick={() => openSimModal('goal', `Meta: ${g.title}`, g.id, '20')}
+                        className="px-2.5 py-1 rounded-lg bg-emerald-950/60 hover:bg-emerald-900/70 border border-emerald-500/50 text-emerald-200 text-[11px] font-semibold inline-flex items-center gap-1 transition-colors"
                       >
                         <Zap className="w-3 h-3" /> Simular PIX
                       </button>
@@ -2532,6 +2607,124 @@ export default function OverlayGalleryTab({
           </div>
         </div>
       )}
+
+      {/* Modal Portal: Simular PIX (Nome + Valor em R$) */}
+      {simModal &&
+        typeof document !== 'undefined' &&
+        createPortal(
+          <div
+            onClick={() => setSimModal(null)}
+            className="fixed inset-0 z-[9999] bg-black/80 backdrop-blur-md flex items-center justify-center p-4"
+          >
+            <div
+              onClick={(e) => e.stopPropagation()}
+              className="w-full max-w-md rounded-2xl bg-[#0d0d12] border border-emerald-500/40 shadow-[0_0_50px_-10px_rgba(16,185,129,0.45)] p-6 space-y-5"
+            >
+              <div className="flex items-start justify-between gap-3">
+                <div>
+                  <span className="inline-flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-widest text-emerald-400">
+                    <Zap className="w-3.5 h-3.5" /> Simulador ao vivo OBS
+                  </span>
+                  <h3 className="font-serif text-lg font-bold text-white mt-0.5">
+                    Simular PIX — {simModal.title}
+                  </h3>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setSimModal(null)}
+                  className="p-1.5 rounded-lg bg-zinc-900 border border-zinc-800 text-zinc-400 hover:text-white"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+
+              <form onSubmit={handleConfirmSimulate} className="space-y-4">
+                <div>
+                  <label className="block text-xs font-semibold text-zinc-300 mb-1.5">
+                    Nome do doador
+                  </label>
+                  <input
+                    type="text"
+                    required
+                    maxLength={60}
+                    autoFocus
+                    value={simNick}
+                    onChange={(e) => setSimNick(e.target.value)}
+                    placeholder="Ex: Tales, Lontsu, Apoiador..."
+                    className="w-full px-3.5 py-2.5 rounded-xl bg-zinc-900 border border-zinc-700 text-sm text-white focus:outline-none focus:border-emerald-500"
+                  />
+                </div>
+
+                <div className="space-y-2">
+                  <label className="block text-xs font-semibold text-zinc-300">
+                    Valor do PIX (R$)
+                  </label>
+                  <input
+                    type="number"
+                    required
+                    step="0.50"
+                    min="0.50"
+                    max="100000"
+                    value={simAmount}
+                    onChange={(e) => setSimAmount(e.target.value)}
+                    className="w-full px-3.5 py-2.5 rounded-xl bg-zinc-900 border border-zinc-700 text-sm font-mono font-bold text-gothic-gold focus:outline-none focus:border-gothic-gold"
+                  />
+                  <div className="flex flex-wrap gap-1.5">
+                    {['3', '5', '15', '50', '100'].map((preset) => (
+                      <button
+                        key={preset}
+                        type="button"
+                        onClick={() => setSimAmount(preset)}
+                        className={`px-2.5 py-1 rounded-lg border text-[11px] font-mono font-bold transition-colors ${
+                          simAmount === preset
+                            ? 'bg-emerald-950/80 border-emerald-500 text-emerald-300'
+                            : 'bg-zinc-900 border-zinc-800 text-zinc-400 hover:text-white'
+                        }`}
+                      >
+                        R$ {preset}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                {simModal.type === 'alert' && (
+                  <div>
+                    <label className="block text-xs font-semibold text-zinc-300 mb-1.5">
+                      Mensagem do alerta (opcional)
+                    </label>
+                    <input
+                      type="text"
+                      maxLength={200}
+                      value={simMessage}
+                      onChange={(e) => setSimMessage(e.target.value)}
+                      placeholder="Mensagem que será exibida/lida no TTS..."
+                      className="w-full px-3.5 py-2 rounded-xl bg-zinc-900 border border-zinc-700 text-xs text-white focus:outline-none focus:border-emerald-500"
+                    />
+                  </div>
+                )}
+
+                <div className="flex items-center justify-end gap-2 pt-2">
+                  <button
+                    type="button"
+                    onClick={() => setSimModal(null)}
+                    className="px-4 py-2 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-zinc-700 text-xs font-semibold text-zinc-300"
+                  >
+                    Cancelar
+                  </button>
+                  <button
+                    type="submit"
+                    disabled={simSubmitting}
+                    className="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 text-white text-xs font-bold inline-flex items-center gap-1.5 shadow-lg"
+                  >
+                    <Zap className="w-3.5 h-3.5" />
+                    {simSubmitting ? 'Enviando...' : 'Disparar Simulação'}
+                  </button>
+                </div>
+              </form>
+            </div>
+          </div>,
+          document.body
+        )}
     </div>
   );
 }

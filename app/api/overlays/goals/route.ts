@@ -17,6 +17,10 @@ function sanitizeTheme(raw: unknown): OverlayThemeConfig {
     rawSound && !rawSound.startsWith('//') && (/^https?:\/\//i.test(rawSound) || rawSound.startsWith('/'))
       ? rawSound
       : undefined;
+  const rawSimId = typeof obj.last_sim_id === 'string' ? obj.last_sim_id.trim().slice(0, 64) : '';
+  const rawSimDonor =
+    typeof obj.last_sim_donor === 'string' ? obj.last_sim_donor.trim().slice(0, 60) : '';
+  const rawSimAmount = Number(obj.last_sim_amount);
   return {
     primary_color: hex(obj.primary_color, DEFAULT_OVERLAY_THEME.primary_color),
     secondary_color: hex(obj.secondary_color, DEFAULT_OVERLAY_THEME.secondary_color),
@@ -27,6 +31,9 @@ function sanitizeTheme(raw: unknown): OverlayThemeConfig {
     ...(completion_sound_url ? { completion_sound_url } : {}),
     ...(obj.is_enabled === false ? { is_enabled: false } : { is_enabled: true }),
     ...(obj.show_donor_name === false ? { show_donor_name: false } : { show_donor_name: true }),
+    ...(rawSimId ? { last_sim_id: rawSimId } : {}),
+    ...(rawSimDonor ? { last_sim_donor: rawSimDonor } : {}),
+    ...(Number.isFinite(rawSimAmount) && rawSimAmount > 0 ? { last_sim_amount: rawSimAmount } : {}),
   };
 }
 
@@ -170,21 +177,33 @@ export async function PATCH(request: Request) {
     if (existing.owner_id !== ownerId) return forbiddenMaster();
 
     if (body.action === 'simulate_pix') {
-      const amount = Math.max(1, Number(body.amount_brl || 15));
-      await dispatchLivePixToOverlays({
-        ownerId: existing.owner_id,
-        senderNick: String(body.sender_nick || 'Apoiador_Teste'),
-        amountBrl: amount,
-        targetGoalId: existing.id,
-        skipTimer: true,
-        skipAlert: true,
-        isTest: true,
+      const rawAmt = Number(body.amount_brl);
+      const amount =
+        Number.isFinite(rawAmt) && rawAmt > 0
+          ? Math.round(Math.min(1000000, rawAmt) * 100) / 100
+          : 15;
+      const senderNick = String(body.sender_nick || 'Apoiador_Teste').trim().slice(0, 60) || 'Apoiador_Teste';
+      const nextManualOffset = Math.round((Number(existing.manual_offset || 0) + amount) * 100) / 100;
+      const prevTheme = (existing.theme_config || {}) as Record<string, unknown>;
+      const nextTheme = sanitizeTheme({
+        ...prevTheme,
+        last_sim_id: crypto.randomUUID(),
+        last_sim_donor: senderNick,
+        last_sim_amount: amount,
       });
-      const { data: refreshed } = await supabaseAdmin
+
+      const { data: refreshed, error: simErr } = await supabaseAdmin
         .from('pix_goals')
-        .select('*')
+        .update({
+          manual_offset: nextManualOffset,
+          theme_config: nextTheme,
+        })
         .eq('id', id)
+        .eq('owner_id', ownerId)
+        .select('*')
         .single();
+
+      if (simErr) return NextResponse.json({ error: simErr.message }, { status: 500 });
       return NextResponse.json({ goal: refreshed });
     }
 

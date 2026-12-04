@@ -70,6 +70,7 @@ export default function GoalOverlayClient({ goalId }: { goalId: string }) {
   const wasCompletedRef = useRef(false);
   const prevTotalRef = useRef<number | null>(null);
   const seenPixIdRef = useRef<string | null>(null);
+  const seenSimIdRef = useRef<string | null>(null);
   const audioRef = useRef<HTMLAudioElement | null>(null);
   const celebTimerRef = useRef<number | null>(null);
   const popTimerRef = useRef<number | null>(null);
@@ -137,18 +138,26 @@ export default function GoalOverlayClient({ goalId }: { goalId: string }) {
     if (prevTotalRef.current === null) {
       prevTotalRef.current = totalCurrent;
       if (latestPix?.id) seenPixIdRef.current = latestPix.id;
+      if (goal.theme_config?.last_sim_id) seenSimIdRef.current = goal.theme_config.last_sim_id;
       return;
     }
 
     const delta = Math.round((totalCurrent - prevTotalRef.current) * 100) / 100;
     const hasNewPix = Boolean(latestPix?.id && latestPix.id !== seenPixIdRef.current);
+    const hasNewSim = Boolean(
+      goal.theme_config?.last_sim_id && goal.theme_config.last_sim_id !== seenSimIdRef.current
+    );
 
     if (delta > 0.009) {
       const showDonor = goal.theme_config?.show_donor_name !== false;
-      const donorNick =
-        showDonor && hasNewPix && latestPix?.sender_nick
-          ? latestPix.sender_nick.trim()
-          : undefined;
+      let donorNick: string | undefined;
+      if (showDonor) {
+        if (hasNewSim && goal.theme_config?.last_sim_donor) {
+          donorNick = goal.theme_config.last_sim_donor.trim();
+        } else if (hasNewPix && latestPix?.sender_nick) {
+          donorNick = latestPix.sender_nick.trim();
+        }
+      }
 
       setIncomingPop({
         key: Date.now(),
@@ -162,6 +171,7 @@ export default function GoalOverlayClient({ goalId }: { goalId: string }) {
 
     prevTotalRef.current = totalCurrent;
     if (latestPix?.id) seenPixIdRef.current = latestPix.id;
+    if (goal.theme_config?.last_sim_id) seenSimIdRef.current = goal.theme_config.last_sim_id;
   }, [goal, latestPix]);
 
   // Detecta o momento exato em que a meta bate 100% para tocar áudio + disparar celebração

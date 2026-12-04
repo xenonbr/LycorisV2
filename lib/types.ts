@@ -334,6 +334,9 @@ export interface OverlayThemeConfig {
   completion_sound_url?: string;
   is_enabled?: boolean;
   show_donor_name?: boolean;
+  last_sim_id?: string;
+  last_sim_donor?: string;
+  last_sim_amount?: number;
 }
 
 export const DEFAULT_OVERLAY_THEME: OverlayThemeConfig = {
