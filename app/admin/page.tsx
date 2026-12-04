@@ -971,6 +971,8 @@ export default function AdminPage() {
 
           {activeTab === 'points' && canAccess('points') && (
             <PointsTab
+              initialSupporters={supporterPoints}
+              initialConfig={pointsConfig}
               onStatus={(_type, text) => showToast(text)}
               onDataChange={({ supporters: sup, config: cfg }) => {
                 setSupporterPoints(sup);

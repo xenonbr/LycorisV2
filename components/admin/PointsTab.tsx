@@ -48,6 +48,8 @@ function CurrencyBadgeIcon({
 }
 
 interface PointsTabProps {
+  initialSupporters?: SupporterPointsRecord[];
+  initialConfig?: PointsConfig | null;
   onStatus?: (type: 'success' | 'error', text: string) => void;
   onDataChange?: (summary: {
     supporters: SupporterPointsRecord[];
@@ -84,18 +86,26 @@ const REASON_LABELS: Record<PointsLedgerEntry['reason'], { label: string; tone: 
   },
 };
 
-export default function PointsTab({ onStatus, onDataChange }: PointsTabProps) {
-  const [loading, setLoading] = useState(true);
-  const [config, setConfig] = useState<PointsConfig>({
-    owner_id: 'master',
-    currency_name: 'Pétalas',
-    currency_symbol: '🌸',
-    points_per_brl: 10,
-    min_pix_amount: 0,
-    bonus_multiplier: 1,
-    auto_award_enabled: true,
-  });
-  const [supporters, setSupporters] = useState<SupporterPointsRecord[]>([]);
+export default function PointsTab({
+  initialSupporters = [],
+  initialConfig = null,
+  onStatus,
+  onDataChange,
+}: PointsTabProps) {
+  const hasInitialData = initialSupporters.length > 0 || initialConfig !== null;
+  const [loading, setLoading] = useState(!hasInitialData);
+  const [config, setConfig] = useState<PointsConfig>(
+    initialConfig || {
+      owner_id: 'master',
+      currency_name: 'Pétalas',
+      currency_symbol: '🌸',
+      points_per_brl: 10,
+      min_pix_amount: 0,
+      bonus_multiplier: 1,
+      auto_award_enabled: true,
+    }
+  );
+  const [supporters, setSupporters] = useState<SupporterPointsRecord[]>(initialSupporters);
   const [ledger, setLedger] = useState<PointsLedgerEntry[]>([]);
 
   // Sub-aba: carteiras vs extrato
@@ -124,10 +134,10 @@ export default function PointsTab({ onStatus, onDataChange }: PointsTabProps) {
   onStatusRef.current = onStatus;
   onDataChangeRef.current = onDataChange;
 
-  const loadPoints = useCallback(async (silent = false) => {
+  const loadPoints = useCallback(async (silent = false, skipSync = false) => {
     if (!silent) setLoading(true);
     try {
-      const res = await api('/api/points');
+      const res = await api(skipSync ? '/api/points?nosync=1' : '/api/points');
       const data = await res.json();
       if (!res.ok) {
         if (!silent) onStatusRef.current?.('error', data.error || 'Erro ao carregar sistema de pontos.');
@@ -148,7 +158,12 @@ export default function PointsTab({ onStatus, onDataChange }: PointsTabProps) {
   }, []);
 
   useEffect(() => {
-    loadPoints();
+    // 1. Leitura instantânea do Supabase (sem bloquear na LivePix externa)
+    loadPoints(hasInitialData, true).then(() => {
+      // 2. Sync silencioso em segundo plano para buscar novos PIX
+      loadPoints(true, false);
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [loadPoints]);
 
   // Atualização em tempo real via Supabase Realtime (isolada por owner_id) + polling leve
