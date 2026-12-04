@@ -12,6 +12,8 @@ function sanitizeTheme(raw: unknown): OverlayThemeConfig {
   const hex = (v: unknown, fb: string) =>
     typeof v === 'string' && /^#[0-9a-fA-F]{6}$/.test(v.trim()) ? v.trim().toUpperCase() : fb;
   const op = Number(obj.card_opacity);
+  const periodicInterval = Number(obj.periodic_interval_seconds);
+  const periodicDuration = Number(obj.periodic_duration_seconds);
   return {
     primary_color: hex(obj.primary_color, DEFAULT_OVERLAY_THEME.primary_color),
     secondary_color: hex(obj.secondary_color, DEFAULT_OVERLAY_THEME.secondary_color),
@@ -20,6 +22,15 @@ function sanitizeTheme(raw: unknown): OverlayThemeConfig {
     text_primary: hex(obj.text_primary, DEFAULT_OVERLAY_THEME.text_primary),
     text_secondary: hex(obj.text_secondary, DEFAULT_OVERLAY_THEME.text_secondary),
     ...(obj.is_enabled === false ? { is_enabled: false } : { is_enabled: true }),
+    periodic_enabled: Boolean(obj.periodic_enabled),
+    periodic_interval_seconds:
+      Number.isFinite(periodicInterval) && periodicInterval >= 10
+        ? Math.min(7200, Math.round(periodicInterval))
+        : 300,
+    periodic_duration_seconds:
+      Number.isFinite(periodicDuration) && periodicDuration >= 3
+        ? Math.min(600, Math.round(periodicDuration))
+        : 15,
   };
 }
 

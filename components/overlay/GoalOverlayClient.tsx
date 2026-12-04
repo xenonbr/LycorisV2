@@ -9,6 +9,7 @@ import {
   hexToRgbString,
   mergeOverlayTheme,
 } from '@/components/admin/OverlayThemeEditor';
+import { usePeriodicVisibility } from './usePeriodicVisibility';
 
 function playDefaultGoalFanfare() {
   try {
@@ -245,6 +246,11 @@ export default function GoalOverlayClient({ goalId }: { goalId: string }) {
     []
   );
 
+  const isPeriodicVisible = usePeriodicVisibility(
+    goal?.theme_config,
+    Boolean(incomingPop || celebrating)
+  );
+
   if (notFound || !goal || goal.theme_config?.is_enabled === false) {
     return <div className="w-full h-full bg-transparent" />;
   }
@@ -314,7 +320,11 @@ export default function GoalOverlayClient({ goalId }: { goalId: string }) {
             : `0 0 30px -6px rgba(${primaryRgb}, 0.48), inset 0 1px 1px rgba(255,255,255,0.12)`,
           animation: celebrating ? 'lycoris-goal-pop 650ms cubic-bezier(0.16,1,0.3,1)' : undefined,
         }}
-        className="relative w-full max-w-[580px] overflow-visible rounded-2xl border backdrop-blur-xl px-5 py-4 space-y-3 transition-all duration-500"
+        className={`relative w-full max-w-[580px] overflow-visible rounded-2xl border backdrop-blur-xl px-5 py-4 space-y-3 transition-all duration-700 ease-out ${
+          isPeriodicVisible
+            ? 'opacity-100 translate-y-0 scale-100'
+            : 'opacity-0 translate-y-3 scale-95 pointer-events-none'
+        }`}
       >
         {/* Partículas celebratórias quando a meta é batida */}
         {isCompleted && (

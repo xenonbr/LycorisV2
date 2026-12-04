@@ -9,6 +9,7 @@ import {
   hexToRgbString,
   mergeOverlayTheme,
 } from '@/components/admin/OverlayThemeEditor';
+import { usePeriodicVisibility } from './usePeriodicVisibility';
 
 interface RankItem {
   id: string;
@@ -119,6 +120,8 @@ export default function PointsRankOverlayClient({ widgetId }: { widgetId: string
     };
   }, [widgetId, ownerId, fetchWidget]);
 
+  const isPeriodicVisible = usePeriodicVisibility(widget?.theme_config, false);
+
   if (notFound || !widget) {
     return <div className="w-full h-full bg-transparent" />;
   }
@@ -146,7 +149,13 @@ export default function PointsRankOverlayClient({ widgetId }: { widgetId: string
     );
 
   return (
-    <div className="w-full h-full flex items-center justify-center p-4 bg-transparent overflow-hidden">
+    <div
+      className={`w-full h-full flex items-center justify-center p-4 bg-transparent overflow-hidden transition-all duration-700 ease-out ${
+        isPeriodicVisible
+          ? 'opacity-100 translate-y-0 scale-100'
+          : 'opacity-0 translate-y-3 scale-95 pointer-events-none'
+      }`}
+    >
       <div
         style={{
           backgroundColor: cardBgRgba(theme),

@@ -1,10 +1,12 @@
 "use client";
 
 import React from 'react';
-import { Palette, RotateCcw } from 'lucide-react';
+import { Palette, RotateCcw, Clock } from 'lucide-react';
 import { DEFAULT_OVERLAY_THEME, OverlayThemeConfig } from '@/lib/types';
 
 export function mergeOverlayTheme(raw?: Partial<OverlayThemeConfig> | null): OverlayThemeConfig {
+  const intervalRaw = Number(raw?.periodic_interval_seconds);
+  const durationRaw = Number(raw?.periodic_duration_seconds);
   return {
     primary_color: raw?.primary_color || DEFAULT_OVERLAY_THEME.primary_color,
     secondary_color: raw?.secondary_color || DEFAULT_OVERLAY_THEME.secondary_color,
@@ -16,6 +18,17 @@ export function mergeOverlayTheme(raw?: Partial<OverlayThemeConfig> | null): Ove
     text_primary: raw?.text_primary || DEFAULT_OVERLAY_THEME.text_primary,
     text_secondary: raw?.text_secondary || DEFAULT_OVERLAY_THEME.text_secondary,
     ...(raw?.completion_sound_url ? { completion_sound_url: raw.completion_sound_url } : {}),
+    ...(raw?.is_enabled === false ? { is_enabled: false } : { is_enabled: true }),
+    ...(raw?.show_donor_name === false ? { show_donor_name: false } : { show_donor_name: true }),
+    periodic_enabled: Boolean(raw?.periodic_enabled),
+    periodic_interval_seconds:
+      Number.isFinite(intervalRaw) && intervalRaw >= 10
+        ? Math.min(7200, Math.round(intervalRaw))
+        : 300,
+    periodic_duration_seconds:
+      Number.isFinite(durationRaw) && durationRaw >= 3
+        ? Math.min(600, Math.round(durationRaw))
+        : 15,
   };
 }
 
@@ -120,9 +133,21 @@ function ColorField({ label, value, onChange }: ColorFieldProps) {
 interface OverlayThemeEditorProps {
   value: OverlayThemeConfig;
   onChange: (next: OverlayThemeConfig) => void;
+  hidePeriodic?: boolean;
 }
 
-export default function OverlayThemeEditor({ value, onChange }: OverlayThemeEditorProps) {
+function formatIntervalLabel(sec: number): string {
+  if (sec < 60) return `${sec}s`;
+  const min = Math.floor(sec / 60);
+  const rem = sec % 60;
+  return rem === 0 ? `${min} min` : `${min}m ${rem}s`;
+}
+
+export default function OverlayThemeEditor({
+  value,
+  onChange,
+  hidePeriodic = false,
+}: OverlayThemeEditorProps) {
   const theme = mergeOverlayTheme(value);
 
   const update = (patch: Partial<OverlayThemeConfig>) => {
@@ -138,7 +163,7 @@ export default function OverlayThemeEditor({ value, onChange }: OverlayThemeEdit
         </span>
         <button
           type="button"
-          onClick={() => onChange({ ...DEFAULT_OVERLAY_THEME })}
+          onClick={() => update({ ...DEFAULT_OVERLAY_THEME })}
           className="text-[11px] text-zinc-400 hover:text-white inline-flex items-center gap-1"
         >
           <RotateCcw className="w-3 h-3" /> Padrão Lycoris
@@ -151,7 +176,7 @@ export default function OverlayThemeEditor({ value, onChange }: OverlayThemeEdit
           <button
             key={preset.name}
             type="button"
-            onClick={() => onChange({ ...preset.theme })}
+            onClick={() => update({ ...preset.theme })}
             className="px-2.5 py-1 rounded-lg bg-zinc-950 hover:bg-zinc-900 border border-zinc-800 hover:border-zinc-600 text-[11px] text-zinc-300 inline-flex items-center gap-1.5 transition-colors"
           >
             <span
@@ -212,6 +237,124 @@ export default function OverlayThemeEditor({ value, onChange }: OverlayThemeEdit
           </div>
         </div>
       </div>
+
+      {/* Exibição Periódica no OBS */}
+      {!hidePeriodic && (
+        <div className="pt-3 border-t border-zinc-800/80 space-y-2.5">
+          <label className="flex items-center justify-between gap-2 cursor-pointer select-none">
+            <span className="text-xs font-semibold text-zinc-200 inline-flex items-center gap-1.5">
+              <Clock className="w-3.5 h-3.5 text-gothic-gold" />
+              Exibição Periódica no OBS (aparecer e sumir automaticamente)
+            </span>
+            <input
+              type="checkbox"
+              checked={Boolean(theme.periodic_enabled)}
+              onChange={(e) => update({ periodic_enabled: e.target.checked })}
+              className="w-4 h-4 accent-rose-500 rounded cursor-pointer"
+            />
+          </label>
+
+          {theme.periodic_enabled && (
+            <div className="rounded-xl bg-zinc-950/80 border border-zinc-800 p-3 space-y-3">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div className="space-y-1.5">
+                  <label className="block text-[11px] text-zinc-400">
+                    Aparecer a cada (segundos)
+                  </label>
+                  <input
+                    type="number"
+                    min={10}
+                    max={7200}
+                    step={5}
+                    value={theme.periodic_interval_seconds ?? 300}
+                    onChange={(e) =>
+                      update({
+                        periodic_interval_seconds: Math.max(
+                          10,
+                          Math.min(7200, Math.round(Number(e.target.value) || 60))
+                        ),
+                      })
+                    }
+                    className="w-full px-2.5 py-1.5 rounded-lg bg-zinc-900 border border-zinc-700 text-xs font-mono text-white focus:outline-none focus:border-gothic-gold"
+                  />
+                  <div className="flex flex-wrap gap-1">
+                    {[
+                      { label: '1 min', sec: 60 },
+                      { label: '3 min', sec: 180 },
+                      { label: '5 min', sec: 300 },
+                      { label: '10 min', sec: 600 },
+                      { label: '15 min', sec: 900 },
+                    ].map((p) => (
+                      <button
+                        key={p.sec}
+                        type="button"
+                        onClick={() => update({ periodic_interval_seconds: p.sec })}
+                        className={`px-1.5 py-0.5 rounded text-[10px] font-semibold border ${
+                          theme.periodic_interval_seconds === p.sec
+                            ? 'bg-amber-950/70 border-gothic-gold text-gothic-gold'
+                            : 'bg-zinc-900 border-zinc-800 text-zinc-400 hover:text-white'
+                        }`}
+                      >
+                        {p.label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                <div className="space-y-1.5">
+                  <label className="block text-[11px] text-zinc-400">
+                    Tempo visível na tela (segundos)
+                  </label>
+                  <input
+                    type="number"
+                    min={3}
+                    max={600}
+                    step={1}
+                    value={theme.periodic_duration_seconds ?? 15}
+                    onChange={(e) =>
+                      update({
+                        periodic_duration_seconds: Math.max(
+                          3,
+                          Math.min(600, Math.round(Number(e.target.value) || 15))
+                        ),
+                      })
+                    }
+                    className="w-full px-2.5 py-1.5 rounded-lg bg-zinc-900 border border-zinc-700 text-xs font-mono text-gothic-gold focus:outline-none focus:border-gothic-gold"
+                  />
+                  <div className="flex flex-wrap gap-1">
+                    {[10, 15, 30, 60].map((sec) => (
+                      <button
+                        key={sec}
+                        type="button"
+                        onClick={() => update({ periodic_duration_seconds: sec })}
+                        className={`px-1.5 py-0.5 rounded text-[10px] font-semibold border ${
+                          theme.periodic_duration_seconds === sec
+                            ? 'bg-lycoris-950/80 border-lycoris-500 text-lycoris-200'
+                            : 'bg-zinc-900 border-zinc-800 text-zinc-400 hover:text-white'
+                        }`}
+                      >
+                        {sec}s
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              </div>
+
+              <p className="text-[11px] text-zinc-400">
+                Aparece por{' '}
+                <strong className="text-gothic-gold">
+                  {theme.periodic_duration_seconds ?? 15}s
+                </strong>{' '}
+                a cada{' '}
+                <strong className="text-white">
+                  {formatIntervalLabel(theme.periodic_interval_seconds ?? 300)}
+                </strong>{' '}
+                (e acorda automaticamente se receber um PIX novo).
+              </p>
+            </div>
+          )}
+        </div>
+      )}
     </div>
   );
 }

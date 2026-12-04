@@ -9,6 +9,7 @@ import {
   hexToRgbString,
   mergeOverlayTheme,
 } from '@/components/admin/OverlayThemeEditor';
+import { usePeriodicVisibility } from './usePeriodicVisibility';
 
 function formatHms(totalSeconds: number): string {
   const s = Math.max(0, Math.floor(totalSeconds));
@@ -133,6 +134,11 @@ export default function TimerOverlayClient({ timerId }: { timerId: string }) {
     return () => window.clearInterval(id);
   }, [timer, serverOffsetMs]);
 
+  const isPeriodicVisible = usePeriodicVisibility(
+    timer?.theme_config,
+    Boolean(toastInfo)
+  );
+
   if (notFound || !timer || timer.theme_config?.is_enabled === false) {
     return <div className="w-full h-full bg-transparent" />;
   }
@@ -142,7 +148,13 @@ export default function TimerOverlayClient({ timerId }: { timerId: string }) {
   const secondaryRgb = hexToRgbString(theme.secondary_color);
 
   return (
-    <div className="relative w-full h-full flex flex-col items-center justify-center p-4 bg-transparent">
+    <div
+      className={`relative w-full h-full flex flex-col items-center justify-center p-4 bg-transparent transition-all duration-700 ease-out ${
+        isPeriodicVisible
+          ? 'opacity-100 translate-y-0 scale-100'
+          : 'opacity-0 translate-y-3 scale-95 pointer-events-none'
+      }`}
+    >
       {/* Notificação flutuante +00:30 • Fulano */}
       {toastInfo && (
         <div

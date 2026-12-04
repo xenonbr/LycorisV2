@@ -21,6 +21,8 @@ function sanitizeTheme(raw: unknown): OverlayThemeConfig {
   const rawSimDonor =
     typeof obj.last_sim_donor === 'string' ? obj.last_sim_donor.trim().slice(0, 60) : '';
   const rawSimAmount = Number(obj.last_sim_amount);
+  const periodicInterval = Number(obj.periodic_interval_seconds);
+  const periodicDuration = Number(obj.periodic_duration_seconds);
   return {
     primary_color: hex(obj.primary_color, DEFAULT_OVERLAY_THEME.primary_color),
     secondary_color: hex(obj.secondary_color, DEFAULT_OVERLAY_THEME.secondary_color),
@@ -34,6 +36,15 @@ function sanitizeTheme(raw: unknown): OverlayThemeConfig {
     ...(rawSimId ? { last_sim_id: rawSimId } : {}),
     ...(rawSimDonor ? { last_sim_donor: rawSimDonor } : {}),
     ...(Number.isFinite(rawSimAmount) && rawSimAmount > 0 ? { last_sim_amount: rawSimAmount } : {}),
+    periodic_enabled: Boolean(obj.periodic_enabled),
+    periodic_interval_seconds:
+      Number.isFinite(periodicInterval) && periodicInterval >= 10
+        ? Math.min(7200, Math.round(periodicInterval))
+        : 300,
+    periodic_duration_seconds:
+      Number.isFinite(periodicDuration) && periodicDuration >= 3
+        ? Math.min(600, Math.round(periodicDuration))
+        : 15,
   };
 }
 

@@ -2123,7 +2123,7 @@ export default function OverlayGalleryTab({
               )}
             </div>
 
-            <OverlayThemeEditor value={ruleTheme} onChange={setRuleTheme} />
+            <OverlayThemeEditor value={ruleTheme} onChange={setRuleTheme} hidePeriodic />
 
             <button
               type="submit"

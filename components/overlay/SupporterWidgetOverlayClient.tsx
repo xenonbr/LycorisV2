@@ -9,6 +9,7 @@ import {
   hexToRgbString,
   mergeOverlayTheme,
 } from '@/components/admin/OverlayThemeEditor';
+import { usePeriodicVisibility } from './usePeriodicVisibility';
 
 interface PixLite {
   id: string;
@@ -87,6 +88,8 @@ export default function SupporterWidgetOverlayClient({ widgetId }: { widgetId: s
     };
   }, [widgetId, fetchWidget]);
 
+  const isPeriodicVisible = usePeriodicVisibility(widget?.theme_config, false);
+
   if (notFound || !widget || widget.theme_config?.is_enabled === false) {
     return <div className="w-full h-full bg-transparent" />;
   }
@@ -94,11 +97,16 @@ export default function SupporterWidgetOverlayClient({ widgetId }: { widgetId: s
   const theme = mergeOverlayTheme(widget.theme_config);
   const primaryRgb = hexToRgbString(theme.primary_color);
   const secondaryRgb = hexToRgbString(theme.secondary_color);
+  const periodicTransition = `transition-all duration-700 ease-out ${
+    isPeriodicVisible
+      ? 'opacity-100 translate-y-0 scale-100'
+      : 'opacity-0 translate-y-3 scale-95 pointer-events-none'
+  }`;
 
   // Modo 1: Último Apoiador
   if (widget.mode === 'last_pix') {
     return (
-      <div className="w-full h-full flex items-center justify-center p-3 bg-transparent">
+      <div className={`w-full h-full flex items-center justify-center p-3 bg-transparent ${periodicTransition}`}>
         <div
           style={{
             backgroundColor: cardBgRgba(theme),
@@ -169,7 +177,7 @@ export default function SupporterWidgetOverlayClient({ widgetId }: { widgetId: s
     const durationSec = Math.max(8, Number(widget.ticker_speed || 30));
 
     return (
-      <div className="w-full h-full flex items-center p-2 bg-transparent">
+      <div className={`w-full h-full flex items-center p-2 bg-transparent ${periodicTransition}`}>
         <div
           style={{
             backgroundColor: cardBgRgba(theme),
@@ -223,7 +231,7 @@ export default function SupporterWidgetOverlayClient({ widgetId }: { widgetId: s
 
   // Modo 3: Top Apoiadores (Ranking / Pódio)
   return (
-    <div className="w-full h-full flex items-center justify-center p-3 bg-transparent">
+    <div className={`w-full h-full flex items-center justify-center p-3 bg-transparent ${periodicTransition}`}>
       <div
         style={{
           backgroundColor: cardBgRgba(theme),

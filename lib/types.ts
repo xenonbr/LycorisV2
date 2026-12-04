@@ -337,6 +337,9 @@ export interface OverlayThemeConfig {
   last_sim_id?: string;
   last_sim_donor?: string;
   last_sim_amount?: number;
+  periodic_enabled?: boolean;
+  periodic_interval_seconds?: number; // de quanto em quanto tempo aparece (ex: 300 = 5 min)
+  periodic_duration_seconds?: number; // quantos segundos fica visível na tela (ex: 15s)
 }
 
 export const DEFAULT_OVERLAY_THEME: OverlayThemeConfig = {
