@@ -89,6 +89,13 @@ export async function POST(request: Request) {
       String(body?.currency_symbol || '🌸')
         .trim()
         .slice(0, 8) || '🌸';
+    const rawIconUrl = String(body?.currency_icon_url || '').trim().slice(0, 600);
+    const currency_icon_url =
+      rawIconUrl &&
+      !rawIconUrl.startsWith('//') &&
+      (/^https?:\/\//i.test(rawIconUrl) || rawIconUrl.startsWith('/'))
+        ? rawIconUrl
+        : null;
     const rawRate = Number(body?.points_per_brl);
     const points_per_brl =
       Number.isFinite(rawRate) && rawRate >= 0
@@ -113,6 +120,7 @@ export async function POST(request: Request) {
           owner_id: ownerId,
           currency_name,
           currency_symbol,
+          currency_icon_url,
           points_per_brl,
           min_pix_amount,
           bonus_multiplier,

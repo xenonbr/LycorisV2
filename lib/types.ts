@@ -280,6 +280,7 @@ export interface PointsConfig {
   owner_id: string;
   currency_name: string;
   currency_symbol: string;
+  currency_icon_url?: string | null;
   points_per_brl: number;
   min_pix_amount: number;
   bonus_multiplier: number;

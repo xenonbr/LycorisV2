@@ -17,6 +17,8 @@ import {
   ShoppingBag,
   Check,
   Database,
+  Upload,
+  X,
 } from 'lucide-react';
 import {
   PointsConfig,
@@ -24,7 +26,26 @@ import {
   SupporterPointsRecord,
 } from '@/lib/types';
 import { supabase } from '@/lib/supabase';
-import { api } from './adminApi';
+import { api, compressImageFile, formatBytes } from './adminApi';
+
+function CurrencyBadgeIcon({
+  config,
+  sizeClass = 'w-5 h-5',
+}: {
+  config: Pick<PointsConfig, 'currency_symbol' | 'currency_icon_url' | 'currency_name'>;
+  sizeClass?: string;
+}) {
+  if (config.currency_icon_url?.trim()) {
+    return (
+      <img
+        src={config.currency_icon_url}
+        alt={config.currency_name}
+        className={`${sizeClass} object-contain inline-block shrink-0`}
+      />
+    );
+  }
+  return <span className="leading-none">{config.currency_symbol || '🌸'}</span>;
+}
 
 interface PointsTabProps {
   onStatus?: (type: 'success' | 'error', text: string) => void;
@@ -81,6 +102,7 @@ export default function PointsTab({ onStatus, onDataChange }: PointsTabProps) {
   const [viewMode, setViewMode] = useState<'wallets' | 'ledger'>('wallets');
   const [showConfig, setShowConfig] = useState(false);
   const [savingConfig, setSavingConfig] = useState(false);
+  const [uploadingIcon, setUploadingIcon] = useState(false);
   const [syncing, setSyncing] = useState(false);
   const [backfilling, setBackfilling] = useState(false);
 
@@ -158,6 +180,36 @@ export default function PointsTab({ onStatus, onDataChange }: PointsTabProps) {
     };
   }, [loadPoints]);
 
+  const handleUploadCurrencyIcon = async (file: File) => {
+    setUploadingIcon(true);
+    try {
+      // Comprime para WebP (max 256px, preserva transparência PNG e poupa espaço no Storage)
+      let fileToSend = file;
+      try {
+        fileToSend = await compressImageFile(file, 256, 0.85);
+      } catch {
+        // fallback caso o navegador falhe na conversão
+      }
+      const fd = new FormData();
+      fd.append('file', fileToSend);
+      const res = await api('/api/upload', { method: 'POST', body: fd });
+      const data = await res.json();
+      if (!res.ok || !data?.url) {
+        onStatusRef.current?.('error', data?.error || 'Erro ao enviar ícone da moeda.');
+        return;
+      }
+      setConfig((prev) => ({ ...prev, currency_icon_url: data.url }));
+      onStatusRef.current?.(
+        'success',
+        `Ícone enviado e comprimido (${formatBytes(file.size)} → ${formatBytes(fileToSend.size)})! Clique em Salvar Regras.`
+      );
+    } catch {
+      onStatusRef.current?.('error', 'Erro de conexão ao enviar ícone da moeda.');
+    } finally {
+      setUploadingIcon(false);
+    }
+  };
+
   const handleSaveConfig = async (e: React.FormEvent) => {
     e.preventDefault();
     setSavingConfig(true);
@@ -169,6 +221,7 @@ export default function PointsTab({ onStatus, onDataChange }: PointsTabProps) {
           action: 'update_config',
           currency_name: config.currency_name,
           currency_symbol: config.currency_symbol,
+          currency_icon_url: config.currency_icon_url || null,
           points_per_brl: Number(config.points_per_brl),
           min_pix_amount: Number(config.min_pix_amount),
           bonus_multiplier: Number(config.bonus_multiplier),
@@ -180,8 +233,11 @@ export default function PointsTab({ onStatus, onDataChange }: PointsTabProps) {
         onStatus?.('error', data.error || 'Falha ao salvar configuração.');
         return;
       }
-      if (data.config) setConfig(data.config);
-      onStatus?.('success', 'Regras do sistema de pontos salvas!');
+      if (data.config) {
+        setConfig(data.config);
+        onDataChangeRef.current?.({ supporters, config: data.config });
+      }
+      onStatusRef.current?.('success', 'Regras do sistema de pontos salvas!');
       setShowConfig(false);
     } catch {
       onStatus?.('error', 'Erro ao salvar configuração de pontos.');
@@ -391,8 +447,9 @@ export default function PointsTab({ onStatus, onDataChange }: PointsTabProps) {
             <p className="text-[11px] font-bold uppercase tracking-wider text-zinc-400">
               {config.currency_name} em Circulação
             </p>
-            <p className="font-serif text-3xl font-bold text-gothic-gold mt-1">
-              {config.currency_symbol} {totalBalance.toLocaleString('pt-BR')}
+            <p className="font-serif text-3xl font-bold text-gothic-gold mt-1 inline-flex items-center gap-2">
+              <CurrencyBadgeIcon config={config} sizeClass="w-7 h-7" />
+              <span>{totalBalance.toLocaleString('pt-BR')}</span>
             </p>
             {totalSpent > 0 && (
               <p className="text-[11px] text-zinc-500 mt-0.5">
@@ -428,8 +485,9 @@ export default function PointsTab({ onStatus, onDataChange }: PointsTabProps) {
               Taxa de Conversão PIX
             </p>
             <div className="flex items-center gap-2 mt-1">
-              <p className="font-serif text-2xl font-bold text-emerald-400">
-                R$ 1 = {effectiveRate} {config.currency_symbol}
+              <p className="font-serif text-2xl font-bold text-emerald-400 inline-flex items-center gap-1.5">
+                <span>R$ 1 = {effectiveRate}</span>
+                <CurrencyBadgeIcon config={config} sizeClass="w-6 h-6" />
               </p>
               {config.bonus_multiplier > 1 && (
                 <span className="px-2 py-0.5 rounded-full bg-amber-950/80 border border-gothic-gold/60 text-gothic-gold text-[10px] font-bold">
@@ -526,16 +584,54 @@ export default function PointsTab({ onStatus, onDataChange }: PointsTabProps) {
 
             <div>
               <label className="block text-[11px] font-semibold text-zinc-400 mb-1">
-                Símbolo / Emoji
+                Símbolo / Ícone PNG
               </label>
-              <input
-                type="text"
-                maxLength={8}
-                value={config.currency_symbol}
-                onChange={(e) => setConfig({ ...config, currency_symbol: e.target.value })}
-                placeholder="🌸"
-                className="w-full px-3 py-2 rounded-xl bg-zinc-900 border border-zinc-700 text-xs text-white text-center focus:outline-none focus:border-lycoris-500"
-              />
+              <div className="flex items-center gap-1.5">
+                {config.currency_icon_url ? (
+                  <div className="flex-1 flex items-center justify-between gap-1.5 px-2.5 py-1.5 rounded-xl bg-zinc-900 border border-gothic-gold/50">
+                    <img
+                      src={config.currency_icon_url}
+                      alt={config.currency_name}
+                      className="w-6 h-6 object-contain"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setConfig({ ...config, currency_icon_url: null })}
+                      title="Remover ícone PNG e voltar para emoji"
+                      className="p-1 rounded-lg text-zinc-400 hover:text-red-400 hover:bg-zinc-800"
+                    >
+                      <X className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+                ) : (
+                  <input
+                    type="text"
+                    maxLength={8}
+                    value={config.currency_symbol}
+                    onChange={(e) => setConfig({ ...config, currency_symbol: e.target.value })}
+                    placeholder="🌸"
+                    className="w-16 px-2 py-2 rounded-xl bg-zinc-900 border border-zinc-700 text-xs text-white text-center focus:outline-none focus:border-lycoris-500"
+                  />
+                )}
+                <label
+                  title="Enviar PNG/imagem para simbolizar a moeda (comprimido automaticamente para WebP transparente)"
+                  className="px-2.5 py-2 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-zinc-700 hover:border-gothic-gold text-zinc-200 text-[11px] font-semibold cursor-pointer inline-flex items-center gap-1 shrink-0 transition-colors"
+                >
+                  <Upload className="w-3.5 h-3.5 text-gothic-gold" />
+                  <span>{uploadingIcon ? '...' : 'PNG'}</span>
+                  <input
+                    type="file"
+                    accept="image/png,image/webp,image/jpeg,image/gif"
+                    disabled={uploadingIcon}
+                    className="hidden"
+                    onChange={(e) => {
+                      const f = e.target.files?.[0];
+                      if (f) handleUploadCurrencyIcon(f);
+                      e.target.value = '';
+                    }}
+                  />
+                </label>
+              </div>
             </div>
 
             <div>
@@ -821,8 +917,9 @@ export default function PointsTab({ onStatus, onDataChange }: PointsTabProps) {
                   </div>
 
                   <div className="flex items-center gap-2 ml-auto">
-                    <div className="px-3 py-1.5 rounded-xl bg-amber-950/50 border border-gothic-gold/40 text-gothic-gold font-mono text-sm font-bold">
-                      {config.currency_symbol} {Number(wallet.balance || 0).toLocaleString('pt-BR')}
+                    <div className="px-3 py-1.5 rounded-xl bg-amber-950/50 border border-gothic-gold/40 text-gothic-gold font-mono text-sm font-bold inline-flex items-center gap-1.5">
+                      <CurrencyBadgeIcon config={config} sizeClass="w-4 h-4" />
+                      <span>{Number(wallet.balance || 0).toLocaleString('pt-BR')}</span>
                     </div>
 
                     <button
@@ -881,12 +978,15 @@ export default function PointsTab({ onStatus, onDataChange }: PointsTabProps) {
 
                 <div className="flex items-center gap-3 ml-auto">
                   <span
-                    className={`font-mono font-bold ${
+                    className={`font-mono font-bold inline-flex items-center gap-1 ${
                       isPositive ? 'text-emerald-400' : 'text-rose-400'
                     }`}
                   >
-                    {isPositive ? '+' : ''}
-                    {Number(entry.delta).toLocaleString('pt-BR')} {config.currency_symbol}
+                    <span>
+                      {isPositive ? '+' : ''}
+                      {Number(entry.delta).toLocaleString('pt-BR')}
+                    </span>
+                    <CurrencyBadgeIcon config={config} sizeClass="w-3.5 h-3.5" />
                   </span>
                   <span className="text-[11px] font-mono text-zinc-500">
                     {new Date(entry.created_at).toLocaleString('pt-BR')}

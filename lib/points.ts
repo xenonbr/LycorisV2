@@ -4,6 +4,7 @@ import { PointsConfig, SupporterPointsRecord } from '@/lib/types';
 export const DEFAULT_POINTS_CONFIG: Omit<PointsConfig, 'owner_id'> = {
   currency_name: 'Pétalas',
   currency_symbol: '🌸',
+  currency_icon_url: null,
   points_per_brl: 10,
   min_pix_amount: 0,
   bonus_multiplier: 1,
@@ -45,6 +46,7 @@ export async function getOrCreatePointsConfig(ownerId: string): Promise<PointsCo
       owner_id: data.owner_id,
       currency_name: String(data.currency_name || DEFAULT_POINTS_CONFIG.currency_name),
       currency_symbol: String(data.currency_symbol || DEFAULT_POINTS_CONFIG.currency_symbol),
+      currency_icon_url: data.currency_icon_url ? String(data.currency_icon_url) : null,
       points_per_brl: Number(data.points_per_brl ?? DEFAULT_POINTS_CONFIG.points_per_brl),
       min_pix_amount: Number(data.min_pix_amount ?? 0),
       bonus_multiplier: Number(data.bonus_multiplier ?? 1),

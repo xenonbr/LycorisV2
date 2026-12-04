@@ -506,10 +506,20 @@ export default function DashboardTab({
                       {supporterPoints.length === 1 ? 'carteira' : 'carteiras'}
                     </span>
                   </div>
-                  <h3 className="font-serif text-lg font-bold text-gothic-gold truncate">
-                    {pointsConfig?.currency_symbol || '🌸'}{' '}
-                    {totalPointsInCirculation.toLocaleString('pt-BR')}{' '}
-                    {pointsConfig?.currency_name || 'Pétalas'}
+                  <h3 className="font-serif text-lg font-bold text-gothic-gold truncate flex items-center gap-1.5">
+                    {pointsConfig?.currency_icon_url ? (
+                      <img
+                        src={pointsConfig.currency_icon_url}
+                        alt={pointsConfig.currency_name || 'Pontos'}
+                        className="w-5 h-5 object-contain shrink-0"
+                      />
+                    ) : (
+                      <span>{pointsConfig?.currency_symbol || '🌸'}</span>
+                    )}
+                    <span className="truncate">
+                      {totalPointsInCirculation.toLocaleString('pt-BR')}{' '}
+                      {pointsConfig?.currency_name || 'Pétalas'}
+                    </span>
                   </h3>
                   <p className="text-xs text-zinc-400 truncate">
                     {topPointHolder

@@ -7,6 +7,7 @@ create table if not exists public.points_config (
   owner_id text primary key,
   currency_name text not null default 'Pétalas',
   currency_symbol text not null default '🌸',
+  currency_icon_url text,
   points_per_brl numeric(10, 2) not null default 10,
   min_pix_amount numeric(10, 2) not null default 0,
   bonus_multiplier numeric(6, 2) not null default 1,
