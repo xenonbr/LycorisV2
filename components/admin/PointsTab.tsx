@@ -19,6 +19,9 @@ import {
   Database,
   Upload,
   X,
+  CheckSquare,
+  Square,
+  AlertTriangle,
 } from 'lucide-react';
 import {
   PointsConfig,
@@ -123,6 +126,14 @@ export default function PointsTab({
   const [adjustType, setAdjustType] = useState<'add' | 'remove'>('add');
   const [adjustNote, setAdjustNote] = useState('');
   const [adjusting, setAdjusting] = useState(false);
+
+  // Editor em massa
+  const [bulkMode, setBulkMode] = useState(false);
+  const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
+  const [bulkOp, setBulkOp] = useState<'add' | 'remove' | 'set' | 'multiply'>('add');
+  const [bulkValue, setBulkValue] = useState('100');
+  const [bulkNote, setBulkNote] = useState('');
+  const [bulkBusy, setBulkBusy] = useState(false);
 
   // Filtros e paginação
   const [search, setSearch] = useState('');
@@ -381,13 +392,128 @@ export default function PointsTab({
         method: 'DELETE',
       });
       if (!res.ok) {
-        onStatus?.('error', 'Erro ao remover carteira.');
+        onStatusRef.current?.('error', 'Erro ao remover carteira.');
         return;
       }
-      onStatus?.('success', `Carteira de ${wallet.display_nick} removida.`);
-      await loadPoints(true);
+      onStatusRef.current?.('success', `Carteira de ${wallet.display_nick} removida.`);
+      await loadPoints(true, true);
     } catch {
-      onStatus?.('error', 'Erro ao remover carteira.');
+      onStatusRef.current?.('error', 'Erro ao remover carteira.');
+    }
+  };
+
+  const toggleSelectWallet = (id: string) => {
+    setSelectedIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  };
+
+  const handleBulkApply = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const ids = Array.from(selectedIds);
+    if (ids.length === 0) {
+      onStatusRef.current?.('error', 'Selecione ao menos uma carteira para editar em massa.');
+      return;
+    }
+    const num = Number(bulkValue);
+    if (!Number.isFinite(num) || num < 0 || (bulkOp !== 'set' && num === 0)) {
+      onStatusRef.current?.('error', 'Informe um valor numérico válido.');
+      return;
+    }
+    setBulkBusy(true);
+    try {
+      const res = await api('/api/points', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          action: 'bulk_adjust',
+          mode: bulkOp,
+          value: num,
+          ids,
+          note: bulkNote.trim(),
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        onStatusRef.current?.('error', data.error || 'Erro ao aplicar edição em massa.');
+        return;
+      }
+      onStatusRef.current?.(
+        'success',
+        `Edição em massa aplicada em ${data.updatedCount || 0} carteira(s)!`
+      );
+      setBulkNote('');
+      setSelectedIds(new Set());
+      await loadPoints(true, true);
+    } catch {
+      onStatusRef.current?.('error', 'Erro de conexão na edição em massa.');
+    } finally {
+      setBulkBusy(false);
+    }
+  };
+
+  const handleBulkDeleteSelected = async () => {
+    const ids = Array.from(selectedIds);
+    if (ids.length === 0) {
+      onStatusRef.current?.('error', 'Selecione ao menos uma carteira para excluir.');
+      return;
+    }
+    if (
+      !confirm(
+        `Tem certeza que deseja excluir ${ids.length} carteira(s) selecionada(s) e seu histórico?`
+      )
+    ) {
+      return;
+    }
+    setBulkBusy(true);
+    try {
+      const res = await api('/api/points', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action: 'bulk_delete', ids }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        onStatusRef.current?.('error', data.error || 'Erro ao excluir selecionados.');
+        return;
+      }
+      onStatusRef.current?.('success', `${ids.length} carteira(s) removida(s)!`);
+      setSelectedIds(new Set());
+      await loadPoints(true, true);
+    } catch {
+      onStatusRef.current?.('error', 'Erro de conexão ao excluir selecionados.');
+    } finally {
+      setBulkBusy(false);
+    }
+  };
+
+  const handleDeleteAllWallets = async () => {
+    if (supporters.length === 0) return;
+    if (
+      !confirm(
+        `ATENÇÃO: Isso vai apagar TODAS as ${supporters.length} carteiras e todo o extrato de pontos da sua conta!\n\nDepois você poderá começar do zero ou usar "Importar Histórico PIX" novamente.\n\nDeseja continuar?`
+      )
+    ) {
+      return;
+    }
+    setBulkBusy(true);
+    try {
+      const res = await api('/api/points?all=1', { method: 'DELETE' });
+      if (!res.ok) {
+        onStatusRef.current?.('error', 'Erro ao apagar todas as carteiras.');
+        return;
+      }
+      onStatusRef.current?.('success', 'Todas as carteiras e extrato de pontos foram apagados.');
+      setSelectedIds(new Set());
+      setBulkMode(false);
+      await loadPoints(true, true);
+    } catch {
+      onStatusRef.current?.('error', 'Erro de conexão ao apagar tudo.');
+    } finally {
+      setBulkBusy(false);
     }
   };
 
@@ -562,6 +688,26 @@ export default function PointsTab({
           >
             <Plus className="w-3.5 h-3.5" />
             Ajustar Pontos
+          </button>
+
+          <button
+            type="button"
+            onClick={() => {
+              setBulkMode((v) => {
+                const next = !v;
+                if (next) setViewMode('wallets');
+                else setSelectedIds(new Set());
+                return next;
+              });
+            }}
+            className={`px-3.5 py-2 rounded-xl border text-xs font-semibold inline-flex items-center gap-1.5 transition-colors ${
+              bulkMode
+                ? 'bg-purple-950/80 border-purple-400/70 text-purple-200'
+                : 'bg-zinc-900 hover:bg-zinc-800 border-zinc-700 text-zinc-200'
+            }`}
+          >
+            <CheckSquare className="w-3.5 h-3.5 text-purple-300" />
+            Edição em Massa
           </button>
 
           <button
@@ -825,6 +971,128 @@ export default function PointsTab({
           </form>
         )}
 
+        {/* Painel de Edição em Massa */}
+        {bulkMode && (
+          <div className="pt-3 mt-1 border-t border-purple-500/30 space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex flex-wrap items-center gap-2 text-xs">
+                <span className="px-2.5 py-1 rounded-lg bg-purple-950/80 border border-purple-500/40 text-purple-200 font-bold">
+                  {selectedIds.size} selecionado(s)
+                </span>
+                <button
+                  type="button"
+                  onClick={() => {
+                    const pageSlice = filteredSupporters.slice(pageStart, pageStart + PAGE_SIZE);
+                    setSelectedIds((prev) => {
+                      const next = new Set(prev);
+                      pageSlice.forEach((s) => next.add(s.id));
+                      return next;
+                    });
+                  }}
+                  className="px-2.5 py-1 rounded-lg bg-zinc-900 hover:bg-zinc-800 border border-zinc-700 text-zinc-200 text-[11px] font-semibold"
+                >
+                  Selecionar página
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setSelectedIds(new Set(filteredSupporters.map((s) => s.id)))}
+                  className="px-2.5 py-1 rounded-lg bg-zinc-900 hover:bg-zinc-800 border border-zinc-700 text-zinc-200 text-[11px] font-semibold"
+                >
+                  Selecionar todos ({filteredSupporters.length})
+                </button>
+                {selectedIds.size > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => setSelectedIds(new Set())}
+                    className="px-2.5 py-1 rounded-lg bg-zinc-900 hover:bg-zinc-800 border border-zinc-800 text-zinc-400 hover:text-white text-[11px]"
+                  >
+                    Limpar seleção
+                  </button>
+                )}
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  disabled={bulkBusy || selectedIds.size === 0}
+                  onClick={handleBulkDeleteSelected}
+                  className="px-3 py-1.5 rounded-lg bg-rose-950/80 hover:bg-rose-900/80 disabled:opacity-45 border border-rose-500/50 text-rose-200 text-[11px] font-bold inline-flex items-center gap-1"
+                >
+                  <Trash2 className="w-3 h-3" />
+                  Excluir selecionados ({selectedIds.size})
+                </button>
+                <button
+                  type="button"
+                  disabled={bulkBusy || supporters.length === 0}
+                  onClick={handleDeleteAllWallets}
+                  className="px-3 py-1.5 rounded-lg bg-red-950/90 hover:bg-red-900/90 disabled:opacity-45 border border-red-500/60 text-red-200 text-[11px] font-bold inline-flex items-center gap-1"
+                >
+                  <AlertTriangle className="w-3 h-3" />
+                  Apagar tudo ({supporters.length})
+                </button>
+              </div>
+            </div>
+
+            <form
+              onSubmit={handleBulkApply}
+              className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-2.5 items-end"
+            >
+              <div>
+                <label className="block text-[11px] font-semibold text-zinc-400 mb-1">
+                  Ação em Massa
+                </label>
+                <select
+                  value={bulkOp}
+                  onChange={(e) => setBulkOp(e.target.value as typeof bulkOp)}
+                  className="w-full px-3 py-2 rounded-xl bg-zinc-900 border border-zinc-700 text-xs text-white focus:outline-none focus:border-purple-400"
+                >
+                  <option value="add">+ Adicionar pontos</option>
+                  <option value="remove">- Remover pontos</option>
+                  <option value="set">= Definir saldo exato</option>
+                  <option value="multiply">× Multiplicar saldo</option>
+                </select>
+              </div>
+
+              <div>
+                <label className="block text-[11px] font-semibold text-zinc-400 mb-1">
+                  {bulkOp === 'multiply' ? 'Multiplicador (ex: 2 ou 0.5)' : `Valor (${config.currency_name})`}
+                </label>
+                <input
+                  type="number"
+                  step={bulkOp === 'multiply' ? '0.1' : '1'}
+                  min="0"
+                  required
+                  value={bulkValue}
+                  onChange={(e) => setBulkValue(e.target.value)}
+                  className="w-full px-3 py-2 rounded-xl bg-zinc-900 border border-zinc-700 text-xs font-mono text-gothic-gold focus:outline-none focus:border-gothic-gold"
+                />
+              </div>
+
+              <div className="lg:col-span-2">
+                <label className="block text-[11px] font-semibold text-zinc-400 mb-1">
+                  Motivo no extrato (opcional)
+                </label>
+                <input
+                  type="text"
+                  maxLength={120}
+                  value={bulkNote}
+                  onChange={(e) => setBulkNote(e.target.value)}
+                  placeholder="Ex: Bônus especial da live / Reset de temporada"
+                  className="w-full px-3 py-2 rounded-xl bg-zinc-900 border border-zinc-700 text-xs text-white focus:outline-none focus:border-purple-400"
+                />
+              </div>
+
+              <button
+                type="submit"
+                disabled={bulkBusy || selectedIds.size === 0}
+                className="px-4 py-2 rounded-xl bg-purple-600 hover:bg-purple-500 disabled:opacity-45 text-white text-xs font-bold transition-colors"
+              >
+                {bulkBusy ? 'Aplicando...' : `Aplicar em ${selectedIds.size}`}
+              </button>
+            </form>
+          </div>
+        )}
+
         {/* Sub-abas + Busca + Ordenação */}
         <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-zinc-800/80">
           <div className="inline-flex rounded-xl bg-zinc-900 border border-zinc-800 p-1">
@@ -908,12 +1176,36 @@ export default function PointsTab({
           <div className="space-y-2.5">
             {filteredSupporters.slice(pageStart, pageStart + PAGE_SIZE).map((wallet, idx) => {
               const rank = pageStart + idx + 1;
+              const isSelected = selectedIds.has(wallet.id);
               return (
                 <div
                   key={wallet.id}
-                  className="rounded-2xl bg-zinc-950/85 border border-zinc-800/90 hover:border-zinc-700 px-4 py-3.5 flex flex-wrap items-center justify-between gap-3 transition-colors"
+                  onClick={bulkMode ? () => toggleSelectWallet(wallet.id) : undefined}
+                  className={`rounded-2xl border px-4 py-3.5 flex flex-wrap items-center justify-between gap-3 transition-colors ${
+                    bulkMode ? 'cursor-pointer' : ''
+                  } ${
+                    bulkMode && isSelected
+                      ? 'bg-purple-950/30 border-purple-500/70'
+                      : 'bg-zinc-950/85 border-zinc-800/90 hover:border-zinc-700'
+                  }`}
                 >
                   <div className="flex items-center gap-3 min-w-[200px]">
+                    {bulkMode && (
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          toggleSelectWallet(wallet.id);
+                        }}
+                        className="text-purple-300 hover:text-white shrink-0"
+                      >
+                        {isSelected ? (
+                          <CheckSquare className="w-4 h-4 text-purple-400" />
+                        ) : (
+                          <Square className="w-4 h-4 text-zinc-500" />
+                        )}
+                      </button>
+                    )}
                     <div
                       className={`w-8 h-8 rounded-xl flex items-center justify-center text-xs font-black shrink-0 border ${
                         rank === 1

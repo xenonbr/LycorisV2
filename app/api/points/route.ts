@@ -195,6 +195,123 @@ export async function POST(request: Request) {
     return NextResponse.json({ ok: !syncRes.error, ...syncRes });
   }
 
+  if (action === 'bulk_adjust') {
+    const mode = String(body?.mode || 'add') as 'add' | 'remove' | 'set' | 'multiply';
+    const rawValue = Number(body?.value);
+    const applyToAll = Boolean(body?.apply_to_all);
+    const ids: string[] = Array.isArray(body?.ids)
+      ? body.ids.map((x: unknown) => String(x || '').trim()).filter(Boolean)
+      : [];
+    const note = String(body?.note || '').trim().slice(0, 180);
+
+    if (!['add', 'remove', 'set', 'multiply'].includes(mode)) {
+      return NextResponse.json({ error: 'Modo de edição em massa inválido.' }, { status: 400 });
+    }
+    if (!Number.isFinite(rawValue) || rawValue < 0 || (mode !== 'set' && rawValue === 0)) {
+      return NextResponse.json({ error: 'Informe um valor numérico válido.' }, { status: 400 });
+    }
+    if (!applyToAll && ids.length === 0) {
+      return NextResponse.json({ error: 'Selecione ao menos uma carteira.' }, { status: 400 });
+    }
+
+    let query = supabaseAdmin
+      .from('supporter_points')
+      .select('*')
+      .eq('owner_id', ownerId);
+    if (!applyToAll) {
+      query = query.in('id', ids.slice(0, 500));
+    }
+
+    const { data: targets, error: fetchErr } = await query;
+    if (fetchErr) {
+      return NextResponse.json({ error: 'Erro ao buscar carteiras selecionadas.' }, { status: 500 });
+    }
+
+    const nowIso = new Date().toISOString();
+    let updatedCount = 0;
+
+    for (const w of targets || []) {
+      const current = Number(w.balance || 0);
+      let nextBalance = current;
+      if (mode === 'add') {
+        nextBalance = current + Math.trunc(rawValue);
+      } else if (mode === 'remove') {
+        nextBalance = Math.max(0, current - Math.trunc(rawValue));
+      } else if (mode === 'set') {
+        nextBalance = Math.max(0, Math.trunc(rawValue));
+      } else if (mode === 'multiply') {
+        nextBalance = Math.max(0, Math.round(current * rawValue));
+      }
+
+      const delta = nextBalance - current;
+      if (delta === 0) continue;
+
+      const nextEarned =
+        delta > 0 ? Number(w.total_earned || 0) + delta : Number(w.total_earned || 0);
+      const nextSpent =
+        delta < 0 ? Number(w.total_spent || 0) + Math.abs(delta) : Number(w.total_spent || 0);
+
+      const { error: updErr } = await supabaseAdmin
+        .from('supporter_points')
+        .update({
+          balance: nextBalance,
+          total_earned: nextEarned,
+          total_spent: nextSpent,
+          last_activity_at: nowIso,
+        })
+        .eq('id', w.id)
+        .eq('owner_id', ownerId);
+
+      if (!updErr) {
+        updatedCount++;
+        await supabaseAdmin.from('points_ledger').insert({
+          owner_id: ownerId,
+          supporter_id: w.id,
+          display_nick: w.display_nick,
+          delta,
+          reason:
+            mode === 'set' && nextBalance === 0
+              ? 'reset'
+              : delta > 0
+              ? 'manual_add'
+              : 'manual_remove',
+          note:
+            note ||
+            (mode === 'add'
+              ? `Edição em massa (+${Math.trunc(rawValue)})`
+              : mode === 'remove'
+              ? `Edição em massa (-${Math.trunc(rawValue)})`
+              : mode === 'set'
+              ? `Edição em massa (saldo definido para ${nextBalance})`
+              : `Edição em massa (×${rawValue})`),
+          created_at: nowIso,
+        });
+      }
+    }
+
+    return NextResponse.json({ ok: true, updatedCount });
+  }
+
+  if (action === 'bulk_delete') {
+    const ids: string[] = Array.isArray(body?.ids)
+      ? body.ids.map((x: unknown) => String(x || '').trim()).filter(Boolean)
+      : [];
+    if (ids.length === 0) {
+      return NextResponse.json({ error: 'Selecione ao menos uma carteira para excluir.' }, { status: 400 });
+    }
+
+    const { error } = await supabaseAdmin
+      .from('supporter_points')
+      .delete()
+      .eq('owner_id', ownerId)
+      .in('id', ids.slice(0, 500));
+
+    if (error) {
+      return NextResponse.json({ error: 'Erro ao excluir carteiras selecionadas.' }, { status: 500 });
+    }
+    return NextResponse.json({ ok: true, deletedCount: ids.length });
+  }
+
   return NextResponse.json({ error: 'Ação inválida.' }, { status: 400 });
 }
 
@@ -209,7 +326,22 @@ export async function DELETE(request: Request) {
 
   const ownerId = session.accountId || 'master';
   const { searchParams } = new URL(request.url);
+  const clearAll = searchParams.get('all') === '1';
   const id = searchParams.get('id');
+
+  if (clearAll) {
+    // Isolamento estrito: remove apenas as carteiras e extrato desta conta
+    const { error } = await supabaseAdmin
+      .from('supporter_points')
+      .delete()
+      .eq('owner_id', ownerId);
+
+    if (error) {
+      return NextResponse.json({ error: 'Erro ao apagar todas as carteiras.' }, { status: 500 });
+    }
+    return NextResponse.json({ ok: true, clearedAll: true });
+  }
+
   if (!id) {
     return NextResponse.json({ error: 'ID não informado.' }, { status: 400 });
   }
