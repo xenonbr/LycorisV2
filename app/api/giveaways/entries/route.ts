@@ -210,7 +210,45 @@ export async function DELETE(request: Request) {
   }
 
   const url = new URL(request.url);
+  const clearAll = url.searchParams.get('all') === '1';
+  const giveawayId = String(url.searchParams.get('giveaway_id') || '').trim();
   const id = String(url.searchParams.get('id') || '').trim();
+
+  if (clearAll && giveawayId) {
+    const ownerId = session.accountId || 'master';
+    const { data: gw } = await supabaseAdmin
+      .from('giveaways')
+      .select('id, created_by_id')
+      .eq('id', giveawayId)
+      .maybeSingle();
+
+    if (!gw) {
+      return NextResponse.json({ error: 'Sorteio não encontrado.' }, { status: 404 });
+    }
+    if (!session.isMaster && gw.created_by_id && gw.created_by_id !== ownerId) {
+      return forbiddenMaster();
+    }
+
+    const { error: delErr } = await supabaseAdmin
+      .from('giveaway_entries')
+      .delete()
+      .eq('giveaway_id', giveawayId);
+    if (delErr) {
+      return NextResponse.json({ error: 'Erro ao limpar participantes.' }, { status: 500 });
+    }
+
+    await supabaseAdmin
+      .from('giveaways')
+      .update({
+        winner_entry_id: null,
+        winner_nick: null,
+        spin_state: 'idle',
+      })
+      .eq('id', giveawayId);
+
+    return NextResponse.json({ clearedAll: true, giveaway_id: giveawayId });
+  }
+
   if (!id) {
     return NextResponse.json({ error: 'ID da inscrição é obrigatório.' }, { status: 400 });
   }

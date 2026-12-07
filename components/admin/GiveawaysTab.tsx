@@ -798,6 +798,42 @@ export default function GiveawaysTab({
                 <div className="flex items-center gap-2">
                   <button
                     type="button"
+                    onClick={async () => {
+                      const count = selectedGiveaway.entries?.length ?? 0;
+                      if (count === 0) return;
+                      if (
+                        !confirm(
+                          `Tem certeza que deseja apagar TODOS os ${count} participantes de "${selectedGiveaway.title}"?`
+                        )
+                      ) {
+                        return;
+                      }
+                      try {
+                        const res = await api(
+                          `/api/giveaways/entries?giveaway_id=${encodeURIComponent(
+                            selectedGiveaway.id
+                          )}&all=1`,
+                          { method: 'DELETE' }
+                        );
+                        if (res.ok) {
+                          showToast('Todos os participantes foram apagados!');
+                          await refreshGiveaways();
+                        } else {
+                          const d = await res.json().catch(() => ({}));
+                          showToast(d?.error || 'Erro ao apagar participantes.');
+                        }
+                      } catch {
+                        showToast('Erro de conexão ao apagar participantes.');
+                      }
+                    }}
+                    disabled={(selectedGiveaway.entries?.length ?? 0) === 0}
+                    className="px-3 py-1.5 rounded-lg bg-rose-950/75 hover:bg-rose-900/80 disabled:opacity-40 border border-rose-500/50 text-rose-200 text-xs font-semibold inline-flex items-center gap-1.5 transition-colors"
+                  >
+                    <Trash2 className="w-3.5 h-3.5" />
+                    Apagar todos
+                  </button>
+                  <button
+                    type="button"
                     onClick={() => handleExportCsv(selectedGiveaway)}
                     disabled={(selectedGiveaway.entries?.length ?? 0) === 0}
                     className="px-3 py-1.5 rounded-lg bg-zinc-900 hover:bg-zinc-800 disabled:opacity-40 border border-zinc-700 text-zinc-200 text-xs font-semibold inline-flex items-center gap-1.5"
