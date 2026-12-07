@@ -43,9 +43,25 @@ export async function POST(request: Request) {
 
   try {
     const body = await request.json();
+
+    // Camada 4 — Honeypot invisível + tempo mínimo na página (bloqueia bots/scripts)
+    const honeypot = String(body.website || '').trim();
+    if (honeypot.length > 0) {
+      return NextResponse.json({ error: 'Solicitação inválida.' }, { status: 400 });
+    }
+    const elapsedMs = Number(body.elapsed_ms);
+    if (Number.isFinite(elapsedMs) && elapsedMs < 1200) {
+      return NextResponse.json(
+        { error: 'Aguarde um instante antes de confirmar sua participação.' },
+        { status: 400 }
+      );
+    }
+
     const giveaway_id = String(body.giveaway_id || '').trim();
     const participant_nick = String(body.participant_nick || '').trim().slice(0, 60);
     const keyword = String(body.keyword || '').trim();
+    const rawDeviceFp = String(body.device_fingerprint || '').trim().slice(0, 128);
+    const rawClientToken = String(body.client_token || '').trim().slice(0, 128);
 
     if (!giveaway_id) {
       return NextResponse.json({ error: 'Sorteio inválido.' }, { status: 400 });
@@ -93,6 +109,9 @@ export async function POST(request: Request) {
     }
 
     const ipHash = computeIpHash(getClientIp(request));
+    const deviceHash = rawDeviceFp.length >= 8 ? computeIpHash(`fp:${rawDeviceFp}`) : null;
+    const clientTokenHash =
+      rawClientToken.length >= 8 ? computeIpHash(`ct:${rawClientToken}`) : null;
     const cookieMap = getCookieGiveawayMap(request);
 
     if (cookieMap[giveaway_id]) {
@@ -115,12 +134,64 @@ export async function POST(request: Request) {
       }
     }
 
+    // Camada 1 — Bloqueio por Fingerprint do Dispositivo (impede aba anônima + 4G)
+    if (deviceHash) {
+      const { data: existingByDevice } = await supabaseAdmin
+        .from('giveaway_entries')
+        .select('id, participant_nick, status, created_at')
+        .eq('giveaway_id', giveaway_id)
+        .eq('device_hash', deviceHash)
+        .maybeSingle();
+
+      if (existingByDevice) {
+        cookieMap[giveaway_id] = existingByDevice.id;
+        return NextResponse.json(
+          {
+            alreadyJoined: true,
+            entry: existingByDevice,
+            error: `Este dispositivo já está participando deste sorteio como "${existingByDevice.participant_nick}".`,
+          },
+          {
+            status: 409,
+            headers: { 'Set-Cookie': buildCookieHeader(cookieMap) },
+          }
+        );
+      }
+    }
+
+    // Camada 2 — Bloqueio por Token Persistente (localStorage + IndexedDB)
+    if (clientTokenHash) {
+      const { data: existingByToken } = await supabaseAdmin
+        .from('giveaway_entries')
+        .select('id, participant_nick, status, created_at')
+        .eq('giveaway_id', giveaway_id)
+        .eq('client_token', clientTokenHash)
+        .maybeSingle();
+
+      if (existingByToken) {
+        cookieMap[giveaway_id] = existingByToken.id;
+        return NextResponse.json(
+          {
+            alreadyJoined: true,
+            entry: existingByToken,
+            error: `Você já está participando deste sorteio como "${existingByToken.participant_nick}".`,
+          },
+          {
+            status: 409,
+            headers: { 'Set-Cookie': buildCookieHeader(cookieMap) },
+          }
+        );
+      }
+    }
+
     const { data: inserted, error: insErr } = await supabaseAdmin
       .from('giveaway_entries')
       .insert({
         giveaway_id,
         participant_nick,
         ip_hash: ipHash,
+        device_hash: deviceHash,
+        client_token: clientTokenHash,
         status: 'eligible',
       })
       .select('id, giveaway_id, participant_nick, status, created_at')
@@ -134,6 +205,15 @@ export async function POST(request: Request) {
             {
               alreadyJoined: true,
               error: `O nick "${participant_nick}" já está inscrito neste sorteio.`,
+            },
+            { status: 409 }
+          );
+        }
+        if (msg.includes('device') || msg.includes('client_token')) {
+          return NextResponse.json(
+            {
+              alreadyJoined: true,
+              error: 'Este dispositivo já registrou uma participação neste sorteio.',
             },
             { status: 409 }
           );

@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   Gift,
   Users,
@@ -14,6 +14,10 @@ import {
 } from 'lucide-react';
 import { supabase } from '@/lib/supabase';
 import { Giveaway } from '@/lib/types';
+import {
+  computeDeviceFingerprint,
+  getOrCreatePersistentClientToken,
+} from '@/lib/deviceFingerprint';
 
 interface MyEntryData {
   id: string;
@@ -40,9 +44,24 @@ export default function GiveawayPublicClient({ giveawayId }: { giveawayId: strin
 
   const [nick, setNick] = useState('');
   const [keyword, setKeyword] = useState('');
+  const [honeypot, setHoneypot] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [successMsg, setSuccessMsg] = useState<string | null>(null);
+
+  const mountedAtRef = useRef<number>(Date.now());
+  const deviceFpRef = useRef<string>('');
+  const clientTokenRef = useRef<string>('');
+
+  useEffect(() => {
+    mountedAtRef.current = Date.now();
+    Promise.all([computeDeviceFingerprint(), getOrCreatePersistentClientToken()])
+      .then(([fp, ct]) => {
+        deviceFpRef.current = fp;
+        clientTokenRef.current = ct;
+      })
+      .catch(() => {});
+  }, []);
 
   const fetchGiveaway = useCallback(async () => {
     try {
@@ -128,6 +147,15 @@ export default function GiveawayPublicClient({ giveawayId }: { giveawayId: strin
 
     setSubmitting(true);
     try {
+      const [fp, ct] = await Promise.all([
+        deviceFpRef.current ? Promise.resolve(deviceFpRef.current) : computeDeviceFingerprint(),
+        clientTokenRef.current
+          ? Promise.resolve(clientTokenRef.current)
+          : getOrCreatePersistentClientToken(),
+      ]);
+      deviceFpRef.current = fp;
+      clientTokenRef.current = ct;
+
       const res = await fetch('/api/giveaways/entries', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -135,6 +163,10 @@ export default function GiveawayPublicClient({ giveawayId }: { giveawayId: strin
           giveaway_id: giveawayId,
           participant_nick: cleanNick,
           keyword: keyword.trim(),
+          device_fingerprint: fp,
+          client_token: ct,
+          elapsed_ms: Date.now() - mountedAtRef.current,
+          website: honeypot,
         }),
       });
       const data = await res.json().catch(() => ({}));
@@ -265,6 +297,20 @@ export default function GiveawayPublicClient({ giveawayId }: { giveawayId: strin
           </div>
         ) : isOpen ? (
           <form onSubmit={handleSubmit} className="relative z-10 space-y-4">
+            {/* Honeypot invisível contra bots */}
+            <div aria-hidden="true" className="sr-only">
+              <label htmlFor="lycoris-hp-website">Website</label>
+              <input
+                id="lycoris-hp-website"
+                name="website"
+                type="text"
+                tabIndex={-1}
+                autoComplete="off"
+                value={honeypot}
+                onChange={(e) => setHoneypot(e.target.value)}
+              />
+            </div>
+
             <div>
               <label className="block text-xs font-semibold uppercase tracking-wider text-zinc-300 mb-1.5">
                 Seu Nick (VRChat / Twitch) *
