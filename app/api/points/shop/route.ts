@@ -60,20 +60,29 @@ export async function GET(request: Request) {
     return NextResponse.json({ error: 'Erro ao carregar configuração da loja.' }, { status: 500 });
   }
 
-  const { data: items, error } = await supabaseAdmin
-    .from('points_shop_items')
-    .select('*')
-    .eq('owner_id', ownerId)
-    .order('sort_order', { ascending: true })
-    .order('created_at', { ascending: false });
+  const [itemsRes, redemptionsRes] = await Promise.all([
+    supabaseAdmin
+      .from('points_shop_items')
+      .select('*')
+      .eq('owner_id', ownerId)
+      .order('sort_order', { ascending: true })
+      .order('created_at', { ascending: false }),
+    supabaseAdmin
+      .from('points_shop_redemptions')
+      .select('*')
+      .eq('owner_id', ownerId)
+      .order('created_at', { ascending: false })
+      .limit(150),
+  ]);
 
-  if (error) {
-    return NextResponse.json({ error: error.message }, { status: 500 });
+  if (itemsRes.error) {
+    return NextResponse.json({ error: itemsRes.error.message }, { status: 500 });
   }
 
   return NextResponse.json({
     shopConfig,
-    items: items || [],
+    items: itemsRes.data || [],
+    redemptions: redemptionsRes.data || [],
   });
 }
 
@@ -251,6 +260,7 @@ export async function POST(request: Request) {
     const itemId = String(body?.item_id || '').trim();
     const supporterNick = String(body?.supporter_nick || '').trim();
     const extraNote = String(body?.note || '').trim().slice(0, 120);
+    const initialStatus = body?.status === 'delivered' ? 'delivered' : 'pending';
 
     if (!itemId || !supporterNick) {
       return NextResponse.json(
@@ -305,11 +315,80 @@ export async function POST(request: Request) {
       if (patched) updatedItem = patched;
     }
 
+    const nowIso = new Date().toISOString();
+    const { data: redemption } = await supabaseAdmin
+      .from('points_shop_redemptions')
+      .insert({
+        owner_id: ownerId,
+        supporter_nick: supporterNick,
+        item_id: item.id,
+        item_name: item.name,
+        item_image_url: item.image_url || null,
+        price_points: price,
+        status: initialStatus,
+        note: extraNote || null,
+        delivered_at: initialStatus === 'delivered' ? nowIso : null,
+        updated_at: nowIso,
+      })
+      .select('*')
+      .single();
+
     return NextResponse.json({
       ok: true,
       item: updatedItem,
+      redemption: redemption || null,
       message: `Resgate de "${item.name}" concluído para ${supporterNick}!`,
     });
+  }
+
+  // 6) Atualizar status de entrega/conclusão de um resgate
+  if (action === 'update_redemption_status') {
+    const id = String(body?.id || '').trim();
+    const status = String(body?.status || '').trim();
+    if (!id || !['pending', 'delivered', 'cancelled'].includes(status)) {
+      return NextResponse.json({ error: 'ID ou status inválido.' }, { status: 400 });
+    }
+
+    const nowIso = new Date().toISOString();
+    const patch: Record<string, unknown> = {
+      status,
+      delivered_at: status === 'delivered' ? nowIso : null,
+      updated_at: nowIso,
+    };
+    if (typeof body?.note === 'string') {
+      patch.note = body.note.trim().slice(0, 160) || null;
+    }
+
+    const { data: updated, error } = await supabaseAdmin
+      .from('points_shop_redemptions')
+      .update(patch)
+      .eq('id', id)
+      .eq('owner_id', ownerId)
+      .select('*')
+      .single();
+
+    if (error) {
+      return NextResponse.json({ error: error.message }, { status: 500 });
+    }
+    return NextResponse.json({ ok: true, redemption: updated });
+  }
+
+  // 7) Excluir um registro do histórico de resgates
+  if (action === 'delete_redemption') {
+    const id = String(body?.id || '').trim();
+    if (!id) {
+      return NextResponse.json({ error: 'ID é obrigatório.' }, { status: 400 });
+    }
+    const { error } = await supabaseAdmin
+      .from('points_shop_redemptions')
+      .delete()
+      .eq('id', id)
+      .eq('owner_id', ownerId);
+
+    if (error) {
+      return NextResponse.json({ error: error.message }, { status: 500 });
+    }
+    return NextResponse.json({ ok: true });
   }
 
   return NextResponse.json({ error: 'Ação inválida.' }, { status: 400 });

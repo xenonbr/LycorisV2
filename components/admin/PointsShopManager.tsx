@@ -18,11 +18,17 @@ import {
   X,
   Package,
   Search,
+  History,
+  CheckCircle2,
+  Clock,
+  XCircle,
 } from 'lucide-react';
 import {
   PointsConfig,
   PointsShopConfig,
   PointsShopItem,
+  PointsShopRedemption,
+  PointsShopRedemptionStatus,
   SupporterPointsRecord,
 } from '@/lib/types';
 import { api, compressImageFile } from './adminApi';
@@ -43,6 +49,10 @@ export default function PointsShopManager({
   const [loading, setLoading] = useState(true);
   const [shopConfig, setShopConfig] = useState<PointsShopConfig | null>(null);
   const [items, setItems] = useState<PointsShopItem[]>([]);
+  const [redemptions, setRedemptions] = useState<PointsShopRedemption[]>([]);
+  const [redemptionFilter, setRedemptionFilter] = useState<'all' | PointsShopRedemptionStatus>('all');
+  const [redemptionSearch, setRedemptionSearch] = useState('');
+  const [updatingRedemptionId, setUpdatingRedemptionId] = useState<string | null>(null);
   const [copiedLink, setCopiedLink] = useState(false);
 
   // Personalização da loja
@@ -72,6 +82,7 @@ export default function PointsShopManager({
   const [redeemItemSearch, setRedeemItemSearch] = useState('');
   const [redeemItemOpen, setRedeemItemOpen] = useState(false);
   const [redeemNote, setRedeemNote] = useState('');
+  const [redeemDeliveredNow, setRedeemDeliveredNow] = useState(false);
   const [redeeming, setRedeeming] = useState(false);
 
   const selectedRedeemSupporter = useMemo(
@@ -179,6 +190,7 @@ export default function PointsShopManager({
         const data = await res.json();
         if (data?.shopConfig) setShopConfig(data.shopConfig);
         if (Array.isArray(data?.items)) setItems(data.items);
+        if (Array.isArray(data?.redemptions)) setRedemptions(data.redemptions);
       }
     } catch {
       // ignora erro temporário
@@ -429,12 +441,14 @@ export default function PointsShopManager({
           item_id: redeemItemId,
           supporter_nick: redeemNick.trim(),
           note: redeemNote.trim(),
+          status: redeemDeliveredNow ? 'delivered' : 'pending',
         }),
       });
       const data = await res.json().catch(() => ({}));
       if (res.ok) {
         notify('success', data?.message || 'Resgate registrado e pontos descontados!');
         setRedeemNote('');
+        setRedeemDeliveredNow(false);
         setShowRedeem(false);
         await Promise.all([loadShop(), onRefreshPoints()]);
       } else {
@@ -446,6 +460,96 @@ export default function PointsShopManager({
       setRedeeming(false);
     }
   };
+
+  const handleUpdateRedemptionStatus = async (
+    redemption: PointsShopRedemption,
+    status: PointsShopRedemptionStatus
+  ) => {
+    setUpdatingRedemptionId(redemption.id);
+    try {
+      const res = await api('/api/points/shop', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          action: 'update_redemption_status',
+          id: redemption.id,
+          status,
+        }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (res.ok && data?.redemption) {
+        setRedemptions((prev) =>
+          prev.map((r) => (r.id === redemption.id ? data.redemption : r))
+        );
+        const label =
+          status === 'delivered'
+            ? 'Entregue / Concluído'
+            : status === 'cancelled'
+            ? 'Cancelado'
+            : 'Pendente';
+        notify('success', `Resgate de ${redemption.supporter_nick} marcado como ${label}.`);
+      } else {
+        notify('error', data?.error || 'Erro ao atualizar status.');
+      }
+    } catch {
+      notify('error', 'Erro de conexão ao atualizar status.');
+    } finally {
+      setUpdatingRedemptionId(null);
+    }
+  };
+
+  const handleDeleteRedemption = async (redemption: PointsShopRedemption) => {
+    if (!confirm(`Remover o registro de resgate "${redemption.item_name}" de ${redemption.supporter_nick}?`)) {
+      return;
+    }
+    setUpdatingRedemptionId(redemption.id);
+    try {
+      const res = await api('/api/points/shop', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action: 'delete_redemption', id: redemption.id }),
+      });
+      if (res.ok) {
+        setRedemptions((prev) => prev.filter((r) => r.id !== redemption.id));
+        notify('success', 'Registro removido do histórico de resgates.');
+      }
+    } catch {
+      notify('error', 'Erro ao remover registro.');
+    } finally {
+      setUpdatingRedemptionId(null);
+    }
+  };
+
+  const redemptionCounts = useMemo(() => {
+    let pending = 0;
+    let delivered = 0;
+    let cancelled = 0;
+    redemptions.forEach((r) => {
+      if (r.status === 'delivered') delivered += 1;
+      else if (r.status === 'cancelled') cancelled += 1;
+      else pending += 1;
+    });
+    return { total: redemptions.length, pending, delivered, cancelled };
+  }, [redemptions]);
+
+  const filteredRedemptions = useMemo(() => {
+    const q = redemptionSearch
+      .trim()
+      .toLowerCase()
+      .normalize('NFD')
+      .replace(/[\u0300-\u036f]/g, '');
+    return redemptions.filter((r) => {
+      if (redemptionFilter !== 'all' && r.status !== redemptionFilter) return false;
+      if (q) {
+        const hay = `${r.supporter_nick} ${r.item_name} ${r.note || ''}`
+          .toLowerCase()
+          .normalize('NFD')
+          .replace(/[\u0300-\u036f]/g, '');
+        if (!hay.includes(q)) return false;
+      }
+      return true;
+    });
+  }, [redemptions, redemptionFilter, redemptionSearch]);
 
   const renderCurrencyIcon = (size = 'w-4 h-4') =>
     pointsConfig.currency_icon_url?.trim() ? (
@@ -746,7 +850,7 @@ export default function PointsShopManager({
               />
             </div>
 
-            <div className="pt-0 md:pt-5">
+            <div className="pt-0 md:pt-5 space-y-2">
               <button
                 type="submit"
                 disabled={
@@ -760,6 +864,15 @@ export default function PointsShopManager({
               >
                 {redeeming ? 'Resgatando...' : 'Confirmar Resgate'}
               </button>
+              <label className="flex items-center gap-1.5 text-[11px] text-zinc-300 cursor-pointer select-none">
+                <input
+                  type="checkbox"
+                  checked={redeemDeliveredNow}
+                  onChange={(e) => setRedeemDeliveredNow(e.target.checked)}
+                  className="w-3.5 h-3.5 accent-emerald-500 rounded cursor-pointer"
+                />
+                <span>Marcar como já entregue</span>
+              </label>
             </div>
           </div>
 
@@ -1349,6 +1462,223 @@ export default function PointsShopManager({
             </>
           )}
         </div>
+      </div>
+
+      {/* Histórico de Resgates (Controle de Entrega / Conclusão) */}
+      <div className="rounded-2xl bg-zinc-950/90 border border-zinc-800 p-5 space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-center gap-2">
+            <History className="w-4 h-4 text-gothic-gold" />
+            <h3 className="font-serif text-sm font-bold text-white">
+              Histórico de Resgates ({redemptionCounts.total})
+            </h3>
+            {redemptionCounts.pending > 0 && (
+              <span className="px-2 py-0.5 rounded-full bg-amber-950/80 border border-amber-500/50 text-amber-300 text-[10px] font-bold">
+                {redemptionCounts.pending} pendente{redemptionCounts.pending > 1 ? 's' : ''}
+              </span>
+            )}
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            <div className="relative min-w-[190px]">
+              <Search className="w-3.5 h-3.5 text-zinc-500 absolute left-2.5 top-1/2 -translate-y-1/2" />
+              <input
+                type="text"
+                value={redemptionSearch}
+                onChange={(e) => setRedemptionSearch(e.target.value)}
+                placeholder="Buscar por nick ou item..."
+                className="w-full pl-8 pr-7 py-1.5 rounded-lg bg-zinc-900 border border-zinc-800 text-xs text-white placeholder-zinc-500 focus:outline-none focus:border-lycoris-500"
+              />
+              {redemptionSearch && (
+                <button
+                  type="button"
+                  onClick={() => setRedemptionSearch('')}
+                  className="absolute right-2 top-1/2 -translate-y-1/2 text-zinc-400 hover:text-white"
+                >
+                  <X className="w-3 h-3" />
+                </button>
+              )}
+            </div>
+
+            <div className="flex flex-wrap items-center gap-1">
+              {(
+                [
+                  { id: 'all', label: `Todos (${redemptionCounts.total})` },
+                  { id: 'pending', label: `Pendentes (${redemptionCounts.pending})` },
+                  { id: 'delivered', label: `Entregues (${redemptionCounts.delivered})` },
+                  { id: 'cancelled', label: `Cancelados (${redemptionCounts.cancelled})` },
+                ] as const
+              ).map((f) => (
+                <button
+                  key={f.id}
+                  type="button"
+                  onClick={() => setRedemptionFilter(f.id)}
+                  className={`px-2.5 py-1 rounded-lg border text-[11px] font-semibold transition-colors ${
+                    redemptionFilter === f.id
+                      ? 'bg-lycoris-600 border-lycoris-500 text-white'
+                      : 'bg-zinc-900 border-zinc-800 text-zinc-400 hover:text-white'
+                  }`}
+                >
+                  {f.label}
+                </button>
+              ))}
+            </div>
+          </div>
+        </div>
+
+        {filteredRedemptions.length === 0 ? (
+          <div className="rounded-xl bg-black/35 border border-dashed border-zinc-800 p-6 text-center text-xs text-zinc-500">
+            {redemptions.length === 0
+              ? 'Nenhum resgate registrado ainda. Quando você registrar um resgate pelo botão "Registrar Resgate", ele aparecerá aqui para controle de entrega.'
+              : 'Nenhum resgate encontrado com este filtro.'}
+          </div>
+        ) : (
+          <div className="rounded-xl bg-black/40 border border-zinc-800/80 divide-y divide-zinc-800/70 max-h-96 overflow-y-auto">
+            {filteredRedemptions.map((rec) => {
+              const isBusy = updatingRedemptionId === rec.id;
+              const statusBadge =
+                rec.status === 'delivered'
+                  ? {
+                      label: 'Entregue',
+                      cls: 'bg-emerald-950/80 border-emerald-500/50 text-emerald-300',
+                      Icon: CheckCircle2,
+                    }
+                  : rec.status === 'cancelled'
+                  ? {
+                      label: 'Cancelado',
+                      cls: 'bg-red-950/80 border-red-500/50 text-red-300',
+                      Icon: XCircle,
+                    }
+                  : {
+                      label: 'Pendente',
+                      cls: 'bg-amber-950/80 border-amber-500/50 text-amber-300',
+                      Icon: Clock,
+                    };
+              const StatusIcon = statusBadge.Icon;
+
+              return (
+                <div
+                  key={rec.id}
+                  className="px-4 py-3 flex flex-wrap items-center justify-between gap-3 text-xs"
+                >
+                  <div className="flex items-center gap-3 min-w-0 flex-1">
+                    {rec.item_image_url ? (
+                      <img
+                        src={rec.item_image_url}
+                        alt={rec.item_name}
+                        className="w-10 h-10 rounded-lg object-cover border border-zinc-800 shrink-0"
+                      />
+                    ) : (
+                      <div className="w-10 h-10 rounded-lg bg-zinc-900 border border-zinc-800 flex items-center justify-center text-zinc-600 shrink-0">
+                        <Gift className="w-4 h-4" />
+                      </div>
+                    )}
+
+                    <div className="min-w-0 space-y-0.5">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="font-bold text-white truncate">{rec.supporter_nick}</span>
+                        <span className="text-zinc-500">→</span>
+                        <span className="font-semibold text-gothic-gold truncate">
+                          {rec.item_name}
+                        </span>
+                        <span
+                          className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full border text-[10px] font-bold shrink-0 ${statusBadge.cls}`}
+                        >
+                          <StatusIcon className="w-3 h-3" />
+                          {statusBadge.label}
+                        </span>
+                      </div>
+
+                      <div className="flex flex-wrap items-center gap-2 text-[11px] text-zinc-400">
+                        <span className="inline-flex items-center gap-1 font-mono text-zinc-300">
+                          {renderCurrencyIcon('w-3 h-3')}
+                          -{Number(rec.price_points || 0).toLocaleString('pt-BR')}
+                        </span>
+                        <span>•</span>
+                        <span>
+                          Resgatado em{' '}
+                          {new Date(rec.created_at).toLocaleString('pt-BR', {
+                            day: '2-digit',
+                            month: '2-digit',
+                            hour: '2-digit',
+                            minute: '2-digit',
+                          })}
+                        </span>
+                        {rec.status === 'delivered' && rec.delivered_at && (
+                          <>
+                            <span>•</span>
+                            <span className="text-emerald-400">
+                              Entregue em{' '}
+                              {new Date(rec.delivered_at).toLocaleString('pt-BR', {
+                                day: '2-digit',
+                                month: '2-digit',
+                                hour: '2-digit',
+                                minute: '2-digit',
+                              })}
+                            </span>
+                          </>
+                        )}
+                        {rec.note && (
+                          <>
+                            <span>•</span>
+                            <span className="text-zinc-300 italic">{rec.note}</span>
+                          </>
+                        )}
+                      </div>
+                    </div>
+                  </div>
+
+                  <div className="flex items-center gap-1.5 shrink-0">
+                    {rec.status !== 'delivered' && (
+                      <button
+                        type="button"
+                        disabled={isBusy}
+                        onClick={() => handleUpdateRedemptionStatus(rec, 'delivered')}
+                        title="Marcar como Entregue / Concluído"
+                        className="px-2.5 py-1.5 rounded-lg bg-emerald-950/70 hover:bg-emerald-900/70 disabled:opacity-40 border border-emerald-500/50 text-emerald-200 text-[11px] font-bold inline-flex items-center gap-1"
+                      >
+                        <CheckCircle2 className="w-3.5 h-3.5" />
+                        Entregue
+                      </button>
+                    )}
+                    {rec.status !== 'pending' && (
+                      <button
+                        type="button"
+                        disabled={isBusy}
+                        onClick={() => handleUpdateRedemptionStatus(rec, 'pending')}
+                        title="Voltar para Pendente"
+                        className="px-2 py-1.5 rounded-lg bg-zinc-900 hover:bg-zinc-800 disabled:opacity-40 border border-zinc-700 text-amber-300 text-[11px] font-semibold inline-flex items-center gap-1"
+                      >
+                        <Clock className="w-3 h-3" />
+                        Pendente
+                      </button>
+                    )}
+                    {rec.status !== 'cancelled' && (
+                      <button
+                        type="button"
+                        disabled={isBusy}
+                        onClick={() => handleUpdateRedemptionStatus(rec, 'cancelled')}
+                        title="Marcar como Cancelado"
+                        className="p-1.5 rounded-lg bg-zinc-900 hover:bg-red-950/60 disabled:opacity-40 border border-zinc-800 text-zinc-400 hover:text-red-300"
+                      >
+                        <XCircle className="w-3.5 h-3.5" />
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      disabled={isBusy}
+                      onClick={() => handleDeleteRedemption(rec)}
+                      title="Excluir registro do histórico"
+                      className="p-1.5 rounded-lg bg-zinc-900 hover:bg-red-950/60 disabled:opacity-40 border border-zinc-800 text-zinc-400 hover:text-red-400"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        )}
       </div>
     </div>
   );

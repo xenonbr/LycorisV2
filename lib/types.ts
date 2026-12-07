@@ -595,3 +595,20 @@ export interface PointsShopItem {
   created_at?: string;
   updated_at?: string;
 }
+
+export type PointsShopRedemptionStatus = 'pending' | 'delivered' | 'cancelled';
+
+export interface PointsShopRedemption {
+  id: string;
+  owner_id: string;
+  supporter_nick: string;
+  item_id?: string | null;
+  item_name: string;
+  item_image_url?: string | null;
+  price_points: number;
+  status: PointsShopRedemptionStatus;
+  note?: string | null;
+  delivered_at?: string | null;
+  created_at: string;
+  updated_at?: string;
+}
