@@ -50,7 +50,7 @@ export async function GET(request: Request) {
       .order('created_at', { ascending: false }),
     supabaseAdmin
       .from('supporter_points')
-      .select('id, display_nick, normalized_nick, balance, total_earned, total_spent, pix_count')
+      .select('id, display_nick, nick_normalized, balance, total_earned, total_spent, pix_count')
       .eq('owner_id', ownerId)
       .order('balance', { ascending: false })
       .order('total_earned', { ascending: false })
@@ -100,7 +100,7 @@ export async function GET(request: Request) {
     }[] = [];
 
     allSupporters.forEach((s, idx) => {
-      const normName = normalizeLookup(s.display_nick || s.normalized_nick || '');
+      const normName = normalizeLookup(s.display_nick || s.nick_normalized || '');
       if (normQ && (normName === normQ || normName.includes(normQ))) {
         matches.push({
           rank: idx + 1,

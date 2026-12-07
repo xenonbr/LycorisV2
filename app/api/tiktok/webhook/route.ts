@@ -120,7 +120,7 @@ export async function POST(request: Request) {
     // Busca o ranking de pontos APENAS deste owner_id
     const { data: supporters } = await supabaseAdmin
       .from('supporter_points')
-      .select('display_nick, normalized_nick, balance')
+      .select('display_nick, nick_normalized, balance')
       .eq('owner_id', ownerId)
       .order('balance', { ascending: false })
       .limit(500);
@@ -134,8 +134,8 @@ export async function POST(request: Request) {
       if (!norm) continue;
 
       const idx = list.findIndex((row) => {
-        const rowNorm = normalizeLookup(row.display_nick || row.normalized_nick || '');
-        const rowCompact = compactLookup(row.display_nick || row.normalized_nick || '');
+        const rowNorm = normalizeLookup(row.display_nick || row.nick_normalized || '');
+        const rowCompact = compactLookup(row.display_nick || row.nick_normalized || '');
         return rowNorm === norm || (compact.length >= 3 && rowCompact === compact);
       });
 
