@@ -1,0 +1,316 @@
+import { randomBytes } from 'crypto';
+import { NextResponse } from 'next/server';
+import { supabaseAdmin, isSupabaseConfigured } from '@/lib/supabase';
+import { resolveAdminSession, forbiddenMaster } from '@/lib/auth';
+import { adjustSupporterPoints } from '@/lib/points';
+import { PointsShopConfig } from '@/lib/types';
+
+export const dynamic = 'force-dynamic';
+
+function sanitizeImageUrl(raw: unknown): string | null {
+  const s = typeof raw === 'string' ? raw.trim().slice(0, 800) : '';
+  if (!s) return null;
+  if (!s.startsWith('//') && (/^https?:\/\//i.test(s) || s.startsWith('/'))) {
+    return s;
+  }
+  return null;
+}
+
+function sanitizeHexColor(raw: unknown, fallback = '#E11D48'): string {
+  const s = typeof raw === 'string' ? raw.trim() : '';
+  return /^#[0-9a-fA-F]{6}$/.test(s) ? s.toUpperCase() : fallback;
+}
+
+async function getOrCreateShopConfig(ownerId: string): Promise<PointsShopConfig | null> {
+  if (!supabaseAdmin) return null;
+
+  const { data: existing } = await supabaseAdmin
+    .from('points_shop_config')
+    .select('*')
+    .eq('owner_id', ownerId)
+    .maybeSingle();
+
+  if (existing) return existing as PointsShopConfig;
+
+  const shopKey = `lyc-${randomBytes(5).toString('hex')}`;
+  const { data: created } = await supabaseAdmin
+    .from('points_shop_config')
+    .insert({
+      owner_id: ownerId,
+      shop_key: shopKey,
+    })
+    .select('*')
+    .single();
+
+  return (created as PointsShopConfig) || null;
+}
+
+export async function GET(request: Request) {
+  const session = await resolveAdminSession(request);
+  if (!session || (!session.isMaster && !session.modules.points)) {
+    return forbiddenMaster();
+  }
+  if (!isSupabaseConfigured || !supabaseAdmin) {
+    return NextResponse.json({ error: 'Supabase não configurado.' }, { status: 503 });
+  }
+
+  const ownerId = session.accountId || 'master';
+  const shopConfig = await getOrCreateShopConfig(ownerId);
+  if (!shopConfig) {
+    return NextResponse.json({ error: 'Erro ao carregar configuração da loja.' }, { status: 500 });
+  }
+
+  const { data: items, error } = await supabaseAdmin
+    .from('points_shop_items')
+    .select('*')
+    .eq('owner_id', ownerId)
+    .order('sort_order', { ascending: true })
+    .order('created_at', { ascending: false });
+
+  if (error) {
+    return NextResponse.json({ error: error.message }, { status: 500 });
+  }
+
+  return NextResponse.json({
+    shopConfig,
+    items: items || [],
+  });
+}
+
+export async function POST(request: Request) {
+  const session = await resolveAdminSession(request);
+  if (!session || (!session.isMaster && !session.modules.points)) {
+    return forbiddenMaster();
+  }
+  if (!isSupabaseConfigured || !supabaseAdmin) {
+    return NextResponse.json({ error: 'Supabase não configurado.' }, { status: 503 });
+  }
+
+  const ownerId = session.accountId || 'master';
+  const body = await request.json().catch(() => ({}));
+  const action = String(body?.action || '').trim();
+
+  await getOrCreateShopConfig(ownerId);
+
+  // 1) Atualizar configurações gerais da Loja de Pontos
+  if (action === 'update_shop_config') {
+    const shop_title = String(body?.shop_title || 'Loja de Pontos').trim().slice(0, 80) || 'Loja de Pontos';
+    const shop_subtitle = String(body?.shop_subtitle || '').trim().slice(0, 220);
+    const redeem_instructions = String(body?.redeem_instructions || '').trim().slice(0, 320);
+    const banner_url = sanitizeImageUrl(body?.banner_url);
+    const accent_color = sanitizeHexColor(body?.accent_color, '#E11D48');
+    const is_active = body?.is_active !== false;
+    const show_ranking = body?.show_ranking !== false;
+    const show_super_wins = body?.show_super_wins !== false;
+
+    const { data: updated, error } = await supabaseAdmin
+      .from('points_shop_config')
+      .update({
+        shop_title,
+        shop_subtitle,
+        redeem_instructions,
+        banner_url,
+        accent_color,
+        is_active,
+        show_ranking,
+        show_super_wins,
+        updated_at: new Date().toISOString(),
+      })
+      .eq('owner_id', ownerId)
+      .select('*')
+      .single();
+
+    if (error) {
+      return NextResponse.json({ error: error.message }, { status: 500 });
+    }
+    return NextResponse.json({ ok: true, shopConfig: updated });
+  }
+
+  // 2) Criar item na loja
+  if (action === 'create_item') {
+    const name = String(body?.name || '').trim().slice(0, 90);
+    const description = String(body?.description || '').trim().slice(0, 360);
+    const pricePoints = Math.trunc(Number(body?.price_points));
+    const imageUrl = sanitizeImageUrl(body?.image_url);
+    const badgeLabel = typeof body?.badge_label === 'string' && body.badge_label.trim()
+      ? body.badge_label.trim().slice(0, 28)
+      : null;
+    const rawStock = body?.stock;
+    const stock =
+      rawStock === null || rawStock === undefined || rawStock === ''
+        ? null
+        : Math.max(0, Math.trunc(Number(rawStock)));
+    const isActive = body?.is_active !== false;
+
+    if (!name) {
+      return NextResponse.json({ error: 'Informe o nome do item.' }, { status: 400 });
+    }
+    if (!Number.isFinite(pricePoints) || pricePoints < 0) {
+      return NextResponse.json({ error: 'Informe um preço válido em pontos.' }, { status: 400 });
+    }
+
+    const { data: item, error } = await supabaseAdmin
+      .from('points_shop_items')
+      .insert({
+        owner_id: ownerId,
+        name,
+        description,
+        price_points: pricePoints,
+        image_url: imageUrl,
+        badge_label: badgeLabel,
+        stock: stock !== null && Number.isFinite(stock) ? stock : null,
+        is_active: isActive,
+      })
+      .select('*')
+      .single();
+
+    if (error) {
+      return NextResponse.json({ error: error.message }, { status: 500 });
+    }
+    return NextResponse.json({ ok: true, item });
+  }
+
+  // 3) Editar item existente (estritamente do mesmo owner_id)
+  if (action === 'update_item') {
+    const id = String(body?.id || '').trim();
+    if (!id) {
+      return NextResponse.json({ error: 'ID do item é obrigatório.' }, { status: 400 });
+    }
+
+    const patch: Record<string, unknown> = { updated_at: new Date().toISOString() };
+    if (typeof body?.name === 'string') {
+      const cleanName = body.name.trim().slice(0, 90);
+      if (!cleanName) return NextResponse.json({ error: 'Nome inválido.' }, { status: 400 });
+      patch.name = cleanName;
+    }
+    if (typeof body?.description === 'string') {
+      patch.description = body.description.trim().slice(0, 360);
+    }
+    if (body?.price_points !== undefined) {
+      const pricePoints = Math.trunc(Number(body.price_points));
+      if (!Number.isFinite(pricePoints) || pricePoints < 0) {
+        return NextResponse.json({ error: 'Preço inválido.' }, { status: 400 });
+      }
+      patch.price_points = pricePoints;
+    }
+    if (body?.image_url !== undefined) {
+      patch.image_url = sanitizeImageUrl(body.image_url);
+    }
+    if (body?.badge_label !== undefined) {
+      patch.badge_label =
+        typeof body.badge_label === 'string' && body.badge_label.trim()
+          ? body.badge_label.trim().slice(0, 28)
+          : null;
+    }
+    if (body?.stock !== undefined) {
+      if (body.stock === null || body.stock === '') {
+        patch.stock = null;
+      } else {
+        const s = Math.max(0, Math.trunc(Number(body.stock)));
+        patch.stock = Number.isFinite(s) ? s : null;
+      }
+    }
+    if (typeof body?.is_active === 'boolean') {
+      patch.is_active = body.is_active;
+    }
+
+    const { data: item, error } = await supabaseAdmin
+      .from('points_shop_items')
+      .update(patch)
+      .eq('id', id)
+      .eq('owner_id', ownerId)
+      .select('*')
+      .single();
+
+    if (error) {
+      return NextResponse.json({ error: error.message }, { status: 500 });
+    }
+    return NextResponse.json({ ok: true, item });
+  }
+
+  // 4) Excluir item (estritamente do mesmo owner_id)
+  if (action === 'delete_item') {
+    const id = String(body?.id || '').trim();
+    if (!id) {
+      return NextResponse.json({ error: 'ID do item é obrigatório.' }, { status: 400 });
+    }
+    const { error } = await supabaseAdmin
+      .from('points_shop_items')
+      .delete()
+      .eq('id', id)
+      .eq('owner_id', ownerId);
+
+    if (error) {
+      return NextResponse.json({ error: error.message }, { status: 500 });
+    }
+    return NextResponse.json({ ok: true });
+  }
+
+  // 5) Resgate pelo Streamer/User (desconta pontos da carteira + decrementa estoque)
+  if (action === 'redeem_item') {
+    const itemId = String(body?.item_id || '').trim();
+    const supporterNick = String(body?.supporter_nick || '').trim();
+    const extraNote = String(body?.note || '').trim().slice(0, 120);
+
+    if (!itemId || !supporterNick) {
+      return NextResponse.json(
+        { error: 'Selecione o apoiador e o item para realizar o resgate.' },
+        { status: 400 }
+      );
+    }
+
+    const { data: item } = await supabaseAdmin
+      .from('points_shop_items')
+      .select('*')
+      .eq('id', itemId)
+      .eq('owner_id', ownerId)
+      .maybeSingle();
+
+    if (!item) {
+      return NextResponse.json({ error: 'Item não encontrado nesta loja.' }, { status: 404 });
+    }
+
+    if (item.stock !== null && Number(item.stock) <= 0) {
+      return NextResponse.json({ error: `O item "${item.name}" está sem estoque.` }, { status: 400 });
+    }
+
+    const price = Number(item.price_points || 0);
+    if (price > 0) {
+      const result = await adjustSupporterPoints({
+        ownerId,
+        displayNick: supporterNick,
+        delta: -price,
+        reason: 'shop_redeem',
+        note: `Resgate na Loja: ${item.name}${extraNote ? ` — ${extraNote}` : ''}`,
+      });
+
+      if (result.error || !result.wallet) {
+        return NextResponse.json(
+          { error: result.error || 'Falha ao descontar pontos.' },
+          { status: 400 }
+        );
+      }
+    }
+
+    let updatedItem = item;
+    if (item.stock !== null) {
+      const nextStock = Math.max(0, Number(item.stock) - 1);
+      const { data: patched } = await supabaseAdmin
+        .from('points_shop_items')
+        .update({ stock: nextStock, updated_at: new Date().toISOString() })
+        .eq('id', item.id)
+        .eq('owner_id', ownerId)
+        .select('*')
+        .single();
+      if (patched) updatedItem = patched;
+    }
+
+    return NextResponse.json({
+      ok: true,
+      item: updatedItem,
+      message: `Resgate de "${item.name}" concluído para ${supporterNick}!`,
+    });
+  }
+
+  return NextResponse.json({ error: 'Ação inválida.' }, { status: 400 });
+}

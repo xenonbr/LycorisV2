@@ -1,0 +1,936 @@
+"use client";
+
+import React, { useCallback, useEffect, useState } from 'react';
+import {
+  ShoppingBag,
+  Copy,
+  Check,
+  ExternalLink,
+  Plus,
+  Edit3,
+  Trash2,
+  Upload,
+  Settings2,
+  Gift,
+  Eye,
+  EyeOff,
+  Sparkles,
+  X,
+  Package,
+} from 'lucide-react';
+import {
+  PointsConfig,
+  PointsShopConfig,
+  PointsShopItem,
+  SupporterPointsRecord,
+} from '@/lib/types';
+import { api, compressImageFile } from './adminApi';
+
+interface PointsShopManagerProps {
+  pointsConfig: PointsConfig;
+  supporters: SupporterPointsRecord[];
+  onRefreshPoints: () => Promise<void> | void;
+  notify: (type: 'success' | 'error', text: string) => void;
+}
+
+export default function PointsShopManager({
+  pointsConfig,
+  supporters,
+  onRefreshPoints,
+  notify,
+}: PointsShopManagerProps) {
+  const [loading, setLoading] = useState(true);
+  const [shopConfig, setShopConfig] = useState<PointsShopConfig | null>(null);
+  const [items, setItems] = useState<PointsShopItem[]>([]);
+  const [copiedLink, setCopiedLink] = useState(false);
+
+  // Personalização da loja
+  const [showShopSettings, setShowShopSettings] = useState(false);
+  const [savingSettings, setSavingSettings] = useState(false);
+  const [uploadingBanner, setUploadingBanner] = useState(false);
+
+  // Formulário de Criar / Editar Item
+  const [editingItemId, setEditingItemId] = useState<string | null>(null);
+  const [itemName, setItemName] = useState('');
+  const [itemDesc, setItemDesc] = useState('');
+  const [itemPrice, setItemPrice] = useState('100');
+  const [itemBadge, setItemBadge] = useState('');
+  const [itemStock, setItemStock] = useState('');
+  const [itemImageUrl, setItemImageUrl] = useState('');
+  const [itemActive, setItemActive] = useState(true);
+  const [savingItem, setSavingItem] = useState(false);
+  const [uploadingItemImg, setUploadingItemImg] = useState(false);
+
+  // Painel de Resgate pelo Streamer
+  const [showRedeem, setShowRedeem] = useState(false);
+  const [redeemItemId, setRedeemItemId] = useState('');
+  const [redeemNick, setRedeemNick] = useState('');
+  const [redeemNote, setRedeemNote] = useState('');
+  const [redeeming, setRedeeming] = useState(false);
+
+  const loadShop = useCallback(async () => {
+    try {
+      const res = await api('/api/points/shop');
+      if (res.ok) {
+        const data = await res.json();
+        if (data?.shopConfig) setShopConfig(data.shopConfig);
+        if (Array.isArray(data?.items)) setItems(data.items);
+      }
+    } catch {
+      // ignora erro temporário
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    loadShop();
+  }, [loadShop]);
+
+  const origin = typeof window !== 'undefined' ? window.location.origin : '';
+  const publicShopUrl = shopConfig?.shop_key
+    ? `${origin}/loja-pontos/${encodeURIComponent(shopConfig.shop_key)}`
+    : '';
+
+  const handleCopyLink = async () => {
+    if (!publicShopUrl) return;
+    try {
+      await navigator.clipboard.writeText(publicShopUrl);
+    } catch {
+      const ta = document.createElement('textarea');
+      ta.value = publicShopUrl;
+      document.body.appendChild(ta);
+      ta.select();
+      document.execCommand('copy');
+      document.body.removeChild(ta);
+    }
+    setCopiedLink(true);
+    notify('success', 'Link exclusivo da sua Loja de Pontos copiado!');
+    setTimeout(() => setCopiedLink(false), 2400);
+  };
+
+  const uploadCompressedImage = async (file: File, maxDim: number, quality: number) => {
+    const compressed = await compressImageFile(file, maxDim, quality);
+    const fd = new FormData();
+    fd.append('file', compressed);
+    const res = await api('/api/upload', { method: 'POST', body: fd });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok || !data?.url) {
+      throw new Error(data?.error || 'Falha ao enviar imagem.');
+    }
+    return String(data.url);
+  };
+
+  const handleUploadBanner = async (file: File) => {
+    setUploadingBanner(true);
+    try {
+      const url = await uploadCompressedImage(file, 1600, 0.82);
+      setShopConfig((prev) => (prev ? { ...prev, banner_url: url } : prev));
+      notify('success', 'Banner enviado! Clique em Salvar Personalização.');
+    } catch (err) {
+      notify('error', err instanceof Error ? err.message : 'Erro ao enviar banner.');
+    } finally {
+      setUploadingBanner(false);
+    }
+  };
+
+  const handleUploadItemImage = async (file: File) => {
+    setUploadingItemImg(true);
+    try {
+      const url = await uploadCompressedImage(file, 900, 0.84);
+      setItemImageUrl(url);
+      notify('success', 'Imagem do item enviada!');
+    } catch (err) {
+      notify('error', err instanceof Error ? err.message : 'Erro ao enviar imagem.');
+    } finally {
+      setUploadingItemImg(false);
+    }
+  };
+
+  const handleSaveShopSettings = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!shopConfig) return;
+    setSavingSettings(true);
+    try {
+      const res = await api('/api/points/shop', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          action: 'update_shop_config',
+          shop_title: shopConfig.shop_title,
+          shop_subtitle: shopConfig.shop_subtitle,
+          redeem_instructions: shopConfig.redeem_instructions,
+          banner_url: shopConfig.banner_url,
+          accent_color: shopConfig.accent_color,
+          is_active: shopConfig.is_active,
+          show_ranking: shopConfig.show_ranking,
+          show_super_wins: shopConfig.show_super_wins,
+        }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (res.ok && data?.shopConfig) {
+        setShopConfig(data.shopConfig);
+        notify('success', 'Personalização da Loja salva!');
+      } else {
+        notify('error', data?.error || 'Erro ao salvar loja.');
+      }
+    } catch {
+      notify('error', 'Erro de conexão ao salvar loja.');
+    } finally {
+      setSavingSettings(false);
+    }
+  };
+
+  const resetItemForm = () => {
+    setEditingItemId(null);
+    setItemName('');
+    setItemDesc('');
+    setItemPrice('100');
+    setItemBadge('');
+    setItemStock('');
+    setItemImageUrl('');
+    setItemActive(true);
+  };
+
+  const handleStartEditItem = (item: PointsShopItem) => {
+    setEditingItemId(item.id);
+    setItemName(item.name);
+    setItemDesc(item.description || '');
+    setItemPrice(String(item.price_points));
+    setItemBadge(item.badge_label || '');
+    setItemStock(item.stock !== null && item.stock !== undefined ? String(item.stock) : '');
+    setItemImageUrl(item.image_url || '');
+    setItemActive(item.is_active !== false);
+  };
+
+  const handleSaveItem = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setSavingItem(true);
+    try {
+      const res = await api('/api/points/shop', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          action: editingItemId ? 'update_item' : 'create_item',
+          ...(editingItemId ? { id: editingItemId } : {}),
+          name: itemName,
+          description: itemDesc,
+          price_points: Number(itemPrice),
+          badge_label: itemBadge,
+          stock: itemStock.trim() === '' ? null : Number(itemStock),
+          image_url: itemImageUrl,
+          is_active: itemActive,
+        }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (res.ok) {
+        notify('success', editingItemId ? 'Item atualizado!' : 'Item criado na Loja de Pontos!');
+        resetItemForm();
+        await loadShop();
+      } else {
+        notify('error', data?.error || 'Erro ao salvar item.');
+      }
+    } catch {
+      notify('error', 'Erro de conexão ao salvar item.');
+    } finally {
+      setSavingItem(false);
+    }
+  };
+
+  const handleToggleItemActive = async (item: PointsShopItem) => {
+    try {
+      const res = await api('/api/points/shop', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          action: 'update_item',
+          id: item.id,
+          is_active: !item.is_active,
+        }),
+      });
+      if (res.ok) {
+        await loadShop();
+        notify('success', item.is_active ? 'Item ocultado da loja pública.' : 'Item ativado na loja pública!');
+      }
+    } catch {
+      notify('error', 'Erro ao alterar visibilidade.');
+    }
+  };
+
+  const handleDeleteItem = async (item: PointsShopItem) => {
+    if (!confirm(`Excluir o item "${item.name}" da Loja de Pontos?`)) return;
+    try {
+      const res = await api('/api/points/shop', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action: 'delete_item', id: item.id }),
+      });
+      if (res.ok) {
+        if (editingItemId === item.id) resetItemForm();
+        await loadShop();
+        notify('success', 'Item excluído da loja.');
+      }
+    } catch {
+      notify('error', 'Erro ao excluir item.');
+    }
+  };
+
+  const handleRedeem = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!redeemItemId || !redeemNick.trim()) {
+      notify('error', 'Escolha o apoiador e o item para resgatar.');
+      return;
+    }
+    setRedeeming(true);
+    try {
+      const res = await api('/api/points/shop', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          action: 'redeem_item',
+          item_id: redeemItemId,
+          supporter_nick: redeemNick.trim(),
+          note: redeemNote.trim(),
+        }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (res.ok) {
+        notify('success', data?.message || 'Resgate registrado e pontos descontados!');
+        setRedeemNote('');
+        setShowRedeem(false);
+        await Promise.all([loadShop(), onRefreshPoints()]);
+      } else {
+        notify('error', data?.error || 'Não foi possível concluir o resgate.');
+      }
+    } catch {
+      notify('error', 'Erro de conexão ao registrar resgate.');
+    } finally {
+      setRedeeming(false);
+    }
+  };
+
+  const renderCurrencyIcon = (size = 'w-4 h-4') =>
+    pointsConfig.currency_icon_url?.trim() ? (
+      <img
+        src={pointsConfig.currency_icon_url}
+        alt={pointsConfig.currency_name}
+        className={`${size} object-contain inline-block shrink-0`}
+      />
+    ) : (
+      <span className="leading-none">{pointsConfig.currency_symbol || '🌸'}</span>
+    );
+
+  if (loading) {
+    return (
+      <div className="py-10 text-center text-xs text-zinc-400">
+        Carregando sua Loja de Pontos...
+      </div>
+    );
+  }
+
+  return (
+    <div className="space-y-5 pt-2">
+      {/* Barra do Link Público Exclusivo da Loja */}
+      <div className="rounded-2xl bg-gradient-to-r from-lycoris-950/60 via-zinc-950/90 to-amber-950/30 border border-lycoris-500/40 p-4 space-y-3">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-2">
+            <ShoppingBag className="w-4 h-4 text-gothic-gold" />
+            <span className="text-xs font-bold text-white">
+              Link Exclusivo da Sua Loja de Pontos
+            </span>
+            {shopConfig?.is_active !== false ? (
+              <span className="px-2 py-0.5 rounded-full bg-emerald-950/80 border border-emerald-500/40 text-emerald-300 text-[10px] font-bold uppercase">
+                Ativa
+              </span>
+            ) : (
+              <span className="px-2 py-0.5 rounded-full bg-zinc-900 border border-zinc-700 text-zinc-400 text-[10px] font-bold uppercase">
+                Pausada
+              </span>
+            )}
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={() => setShowRedeem((v) => !v)}
+              className="px-3 py-1.5 rounded-xl bg-amber-950/75 hover:bg-amber-900/80 border border-gothic-gold/55 text-gothic-gold text-xs font-bold inline-flex items-center gap-1.5 transition-colors"
+            >
+              <Gift className="w-3.5 h-3.5" />
+              Registrar Resgate
+            </button>
+            <button
+              type="button"
+              onClick={() => setShowShopSettings((v) => !v)}
+              className={`px-3 py-1.5 rounded-xl border text-xs font-semibold inline-flex items-center gap-1.5 transition-colors ${
+                showShopSettings
+                  ? 'bg-lycoris-950/80 border-lycoris-500 text-lycoris-200'
+                  : 'bg-zinc-900 hover:bg-zinc-800 border-zinc-700 text-zinc-200'
+              }`}
+            >
+              <Settings2 className="w-3.5 h-3.5" />
+              Personalizar Loja
+            </button>
+          </div>
+        </div>
+
+        <p className="text-[11px] text-zinc-400">
+          Esta página é <strong>exclusiva da sua conta</strong> (acessível apenas por este link) e
+          mostra seu catálogo de itens, consulta de pontos, ranking e últimos ganhadores de
+          superprêmios. O resgate é sempre feito por você no botão <strong>Registrar Resgate</strong>.
+        </p>
+
+        <div className="flex flex-wrap items-center gap-2">
+          <input
+            readOnly
+            value={publicShopUrl}
+            className="flex-1 min-w-[220px] px-3 py-2 text-xs font-mono rounded-xl bg-black/60 border border-zinc-800 text-zinc-200 truncate"
+          />
+          <button
+            type="button"
+            onClick={handleCopyLink}
+            className="px-3.5 py-2 rounded-xl bg-lycoris-600 hover:bg-lycoris-500 text-white text-xs font-bold inline-flex items-center gap-1.5 shrink-0"
+          >
+            {copiedLink ? (
+              <>
+                <Check className="w-3.5 h-3.5" /> Copiado!
+              </>
+            ) : (
+              <>
+                <Copy className="w-3.5 h-3.5" /> Copiar Link
+              </>
+            )}
+          </button>
+          {publicShopUrl && (
+            <a
+              href={publicShopUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="px-3.5 py-2 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-zinc-700 text-zinc-200 text-xs font-semibold inline-flex items-center gap-1.5 shrink-0"
+            >
+              <ExternalLink className="w-3.5 h-3.5 text-gothic-gold" />
+              Abrir Loja
+            </a>
+          )}
+        </div>
+      </div>
+
+      {/* Painel de Resgate feito pelo Streamer (baixa de pontos) */}
+      {showRedeem && (
+        <form
+          onSubmit={handleRedeem}
+          className="rounded-2xl bg-amber-950/20 border border-gothic-gold/45 p-4 space-y-3"
+        >
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-xs font-bold text-gothic-gold inline-flex items-center gap-1.5">
+              <Gift className="w-4 h-4" />
+              Registrar Resgate (Desconta Pontos do Apoiador)
+            </span>
+            <button
+              type="button"
+              onClick={() => setShowRedeem(false)}
+              className="p-1 rounded-lg text-zinc-400 hover:text-white"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          </div>
+
+          <div className="grid grid-cols-1 md:grid-cols-4 gap-3 items-end">
+            <div>
+              <label className="block text-[11px] text-zinc-400 mb-1">Apoiador *</label>
+              <select
+                required
+                value={redeemNick}
+                onChange={(e) => setRedeemNick(e.target.value)}
+                className="w-full px-3 py-2 rounded-xl bg-zinc-950 border border-zinc-800 text-xs text-white focus:outline-none focus:border-gothic-gold"
+              >
+                <option value="">Selecione o apoiador...</option>
+                {supporters.map((s) => (
+                  <option key={s.id} value={s.display_nick}>
+                    {s.display_nick} ({s.balance} {pointsConfig.currency_name})
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <div>
+              <label className="block text-[11px] text-zinc-400 mb-1">Item resgatado *</label>
+              <select
+                required
+                value={redeemItemId}
+                onChange={(e) => setRedeemItemId(e.target.value)}
+                className="w-full px-3 py-2 rounded-xl bg-zinc-950 border border-zinc-800 text-xs text-white focus:outline-none focus:border-gothic-gold"
+              >
+                <option value="">Selecione o item...</option>
+                {items.map((it) => (
+                  <option
+                    key={it.id}
+                    value={it.id}
+                    disabled={it.stock !== null && it.stock !== undefined && it.stock <= 0}
+                  >
+                    {it.name} — {it.price_points} {pointsConfig.currency_name}
+                    {it.stock !== null && it.stock !== undefined ? ` (restam ${it.stock})` : ''}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <div>
+              <label className="block text-[11px] text-zinc-400 mb-1">Observação (opcional)</label>
+              <input
+                type="text"
+                maxLength={120}
+                placeholder="Ex: Entregue no Discord"
+                value={redeemNote}
+                onChange={(e) => setRedeemNote(e.target.value)}
+                className="w-full px-3 py-2 rounded-xl bg-zinc-950 border border-zinc-800 text-xs text-white placeholder-zinc-600 focus:outline-none focus:border-gothic-gold"
+              />
+            </div>
+
+            <button
+              type="submit"
+              disabled={redeeming}
+              className="py-2 px-4 rounded-xl bg-gothic-gold hover:brightness-110 disabled:opacity-50 text-black text-xs font-extrabold transition-all"
+            >
+              {redeeming ? 'Resgatando...' : 'Confirmar Resgate'}
+            </button>
+          </div>
+        </form>
+      )}
+
+      {/* Personalização da Loja */}
+      {showShopSettings && shopConfig && (
+        <form
+          onSubmit={handleSaveShopSettings}
+          className="rounded-2xl bg-zinc-900/70 border border-zinc-800 p-4 space-y-4"
+        >
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-xs font-bold text-white inline-flex items-center gap-1.5">
+              <Sparkles className="w-3.5 h-3.5 text-gothic-gold" />
+              Personalizar Página Pública da Loja
+            </span>
+            <button
+              type="button"
+              onClick={() => setShowShopSettings(false)}
+              className="text-zinc-400 hover:text-white"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          </div>
+
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+            <div>
+              <label className="block text-[11px] text-zinc-400 mb-1">Título da Loja</label>
+              <input
+                type="text"
+                maxLength={80}
+                value={shopConfig.shop_title}
+                onChange={(e) => setShopConfig({ ...shopConfig, shop_title: e.target.value })}
+                className="w-full px-3 py-2 rounded-xl bg-zinc-950 border border-zinc-800 text-xs text-white focus:outline-none focus:border-lycoris-500"
+              />
+            </div>
+
+            <div>
+              <label className="block text-[11px] text-zinc-400 mb-1">Subtítulo</label>
+              <input
+                type="text"
+                maxLength={220}
+                value={shopConfig.shop_subtitle}
+                onChange={(e) => setShopConfig({ ...shopConfig, shop_subtitle: e.target.value })}
+                className="w-full px-3 py-2 rounded-xl bg-zinc-950 border border-zinc-800 text-xs text-white focus:outline-none focus:border-lycoris-500"
+              />
+            </div>
+
+            <div>
+              <label className="block text-[11px] text-zinc-400 mb-1">Cor de Destaque</label>
+              <div className="flex items-center gap-2 px-3 py-1.5 rounded-xl bg-zinc-950 border border-zinc-800">
+                <input
+                  type="color"
+                  value={shopConfig.accent_color || '#E11D48'}
+                  onChange={(e) =>
+                    setShopConfig({ ...shopConfig, accent_color: e.target.value.toUpperCase() })
+                  }
+                  className="w-6 h-6 rounded bg-transparent border-0 cursor-pointer"
+                />
+                <span className="text-xs font-mono text-zinc-300">
+                  {shopConfig.accent_color || '#E11D48'}
+                </span>
+              </div>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+            <div>
+              <label className="block text-[11px] text-zinc-400 mb-1">
+                Instruções de Resgate (exibido ao público)
+              </label>
+              <input
+                type="text"
+                maxLength={320}
+                value={shopConfig.redeem_instructions}
+                onChange={(e) =>
+                  setShopConfig({ ...shopConfig, redeem_instructions: e.target.value })
+                }
+                className="w-full px-3 py-2 rounded-xl bg-zinc-950 border border-zinc-800 text-xs text-white focus:outline-none focus:border-lycoris-500"
+              />
+            </div>
+
+            <div>
+              <label className="block text-[11px] text-zinc-400 mb-1">Banner da Loja (opcional)</label>
+              <div className="flex items-center gap-2">
+                <input
+                  type="url"
+                  placeholder="URL da imagem ou envie um arquivo"
+                  value={shopConfig.banner_url || ''}
+                  onChange={(e) => setShopConfig({ ...shopConfig, banner_url: e.target.value })}
+                  className="flex-1 min-w-0 px-3 py-2 rounded-xl bg-zinc-950 border border-zinc-800 text-xs text-white placeholder-zinc-600 focus:outline-none focus:border-lycoris-500"
+                />
+                <label className="px-3 py-2 rounded-xl bg-zinc-950 border border-zinc-700 hover:border-lycoris-500 text-xs text-zinc-200 cursor-pointer inline-flex items-center gap-1.5 shrink-0">
+                  <Upload className="w-3.5 h-3.5 text-lycoris-400" />
+                  {uploadingBanner ? '...' : 'Foto'}
+                  <input
+                    type="file"
+                    accept="image/*"
+                    disabled={uploadingBanner}
+                    className="hidden"
+                    onChange={(e) => {
+                      const f = e.target.files?.[0];
+                      if (f) handleUploadBanner(f);
+                      e.target.value = '';
+                    }}
+                  />
+                </label>
+              </div>
+            </div>
+          </div>
+
+          <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
+            <div className="flex flex-wrap items-center gap-4 text-xs text-zinc-300">
+              <label className="inline-flex items-center gap-2 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={shopConfig.is_active !== false}
+                  onChange={(e) => setShopConfig({ ...shopConfig, is_active: e.target.checked })}
+                  className="w-3.5 h-3.5 accent-emerald-500 rounded"
+                />
+                <span>Loja pública ativa</span>
+              </label>
+              <label className="inline-flex items-center gap-2 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={shopConfig.show_ranking !== false}
+                  onChange={(e) => setShopConfig({ ...shopConfig, show_ranking: e.target.checked })}
+                  className="w-3.5 h-3.5 accent-amber-400 rounded"
+                />
+                <span>Exibir Rank de Pontos</span>
+              </label>
+              <label className="inline-flex items-center gap-2 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={shopConfig.show_super_wins !== false}
+                  onChange={(e) =>
+                    setShopConfig({ ...shopConfig, show_super_wins: e.target.checked })
+                  }
+                  className="w-3.5 h-3.5 accent-cyan-400 rounded"
+                />
+                <span>Exibir Últimos Superprêmios</span>
+              </label>
+            </div>
+
+            <button
+              type="submit"
+              disabled={savingSettings}
+              className="px-4 py-2 rounded-xl bg-lycoris-600 hover:bg-lycoris-500 disabled:opacity-50 text-white text-xs font-bold"
+            >
+              {savingSettings ? 'Salvando...' : 'Salvar Personalização'}
+            </button>
+          </div>
+        </form>
+      )}
+
+      {/* Grade principal: Formulário de Item + Catálogo */}
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
+        {/* Formulário: Criar / Editar Item */}
+        <form
+          onSubmit={handleSaveItem}
+          className={`lg:col-span-5 rounded-2xl bg-zinc-900/70 border p-5 space-y-3.5 h-fit ${
+            editingItemId ? 'border-gothic-gold/60' : 'border-zinc-800'
+          }`}
+        >
+          <div className="flex items-center justify-between gap-2">
+            <h3 className="font-serif text-sm font-bold text-white flex items-center gap-2">
+              <Plus className="w-4 h-4 text-lycoris-400" />
+              {editingItemId ? 'Editar Item da Loja' : 'Novo Item na Loja'}
+            </h3>
+            {editingItemId && (
+              <button
+                type="button"
+                onClick={resetItemForm}
+                className="text-[11px] text-zinc-400 hover:text-white underline"
+              >
+                Cancelar edição
+              </button>
+            )}
+          </div>
+
+          <div>
+            <label className="block text-[11px] text-zinc-400 mb-1">Nome do Item *</label>
+            <input
+              required
+              maxLength={90}
+              placeholder="Ex: Caneca Exclusiva, VIP 1 Mês, Escolher Jogo..."
+              value={itemName}
+              onChange={(e) => setItemName(e.target.value)}
+              className="w-full px-3 py-2 rounded-xl bg-zinc-950 border border-zinc-800 text-xs text-white placeholder-zinc-600 focus:outline-none focus:border-lycoris-500"
+            />
+          </div>
+
+          <div className="grid grid-cols-2 gap-3">
+            <div>
+              <label className="block text-[11px] text-zinc-400 mb-1">
+                Preço ({pointsConfig.currency_name}) *
+              </label>
+              <input
+                required
+                type="number"
+                min={0}
+                step={1}
+                value={itemPrice}
+                onChange={(e) => setItemPrice(e.target.value)}
+                className="w-full px-3 py-2 rounded-xl bg-zinc-950 border border-zinc-800 text-xs font-mono font-bold text-gothic-gold focus:outline-none focus:border-gothic-gold"
+              />
+            </div>
+
+            <div>
+              <label className="block text-[11px] text-zinc-400 mb-1">
+                Estoque (vazio = ilimitado)
+              </label>
+              <input
+                type="number"
+                min={0}
+                step={1}
+                placeholder="Ilimitado"
+                value={itemStock}
+                onChange={(e) => setItemStock(e.target.value)}
+                className="w-full px-3 py-2 rounded-xl bg-zinc-950 border border-zinc-800 text-xs font-mono text-white placeholder-zinc-600 focus:outline-none focus:border-lycoris-500"
+              />
+            </div>
+          </div>
+
+          <div>
+            <label className="block text-[11px] text-zinc-400 mb-1">
+              Tag / Categoria (opcional)
+            </label>
+            <input
+              type="text"
+              maxLength={28}
+              placeholder="Ex: Físico, VIP, Live, Digital"
+              value={itemBadge}
+              onChange={(e) => setItemBadge(e.target.value)}
+              className="w-full px-3 py-2 rounded-xl bg-zinc-950 border border-zinc-800 text-xs text-white placeholder-zinc-600 focus:outline-none focus:border-lycoris-500"
+            />
+          </div>
+
+          <div>
+            <label className="block text-[11px] text-zinc-400 mb-1">Descrição</label>
+            <textarea
+              rows={2}
+              maxLength={360}
+              placeholder="Explique o que a pessoa ganha ao resgatar este item..."
+              value={itemDesc}
+              onChange={(e) => setItemDesc(e.target.value)}
+              className="w-full px-3 py-2 rounded-xl bg-zinc-950 border border-zinc-800 text-xs text-white placeholder-zinc-600 focus:outline-none focus:border-lycoris-500 resize-none"
+            />
+          </div>
+
+          <div>
+            <label className="block text-[11px] text-zinc-400 mb-1">Foto do Item (opcional)</label>
+            <div className="flex items-center gap-2">
+              <input
+                type="url"
+                placeholder="URL da foto ou envie abaixo"
+                value={itemImageUrl}
+                onChange={(e) => setItemImageUrl(e.target.value)}
+                className="flex-1 min-w-0 px-3 py-2 rounded-xl bg-zinc-950 border border-zinc-800 text-xs text-white placeholder-zinc-600 focus:outline-none focus:border-lycoris-500"
+              />
+              <label className="px-3 py-2 rounded-xl bg-zinc-950 border border-zinc-700 hover:border-lycoris-500 text-xs text-zinc-200 cursor-pointer inline-flex items-center gap-1 shrink-0">
+                <Upload className="w-3.5 h-3.5 text-lycoris-400" />
+                {uploadingItemImg ? '...' : 'Foto'}
+                <input
+                  type="file"
+                  accept="image/*"
+                  disabled={uploadingItemImg}
+                  className="hidden"
+                  onChange={(e) => {
+                    const f = e.target.files?.[0];
+                    if (f) handleUploadItemImage(f);
+                    e.target.value = '';
+                  }}
+                />
+              </label>
+            </div>
+            {itemImageUrl && (
+              <div className="mt-2 relative w-20 h-20 rounded-xl overflow-hidden border border-zinc-800">
+                <img src={itemImageUrl} alt="Prévia" className="w-full h-full object-cover" />
+                <button
+                  type="button"
+                  onClick={() => setItemImageUrl('')}
+                  className="absolute top-1 right-1 p-0.5 rounded bg-black/75 text-zinc-300 hover:text-white"
+                >
+                  <X className="w-3 h-3" />
+                </button>
+              </div>
+            )}
+          </div>
+
+          <label className="flex items-center gap-2 text-xs text-zinc-300 cursor-pointer select-none">
+            <input
+              type="checkbox"
+              checked={itemActive}
+              onChange={(e) => setItemActive(e.target.checked)}
+              className="w-3.5 h-3.5 accent-emerald-500 rounded"
+            />
+            <span>Visível na loja pública</span>
+          </label>
+
+          <button
+            type="submit"
+            disabled={savingItem}
+            className="w-full py-2.5 rounded-xl bg-gradient-to-r from-lycoris-600 to-rose-600 hover:brightness-110 disabled:opacity-50 text-white text-xs font-bold shadow-md transition-all"
+          >
+            {savingItem
+              ? 'Salvando...'
+              : editingItemId
+              ? 'Salvar Alterações do Item'
+              : 'Adicionar Item à Loja'}
+          </button>
+        </form>
+
+        {/* Lista de Itens Cadastrados */}
+        <div className="lg:col-span-7 space-y-3">
+          <div className="flex items-center justify-between gap-2">
+            <h3 className="font-serif text-sm font-bold text-white flex items-center gap-2">
+              <Package className="w-4 h-4 text-gothic-gold" />
+              Itens no Catálogo ({items.length})
+            </h3>
+          </div>
+
+          {items.length === 0 ? (
+            <div className="rounded-2xl bg-zinc-900/50 border border-dashed border-zinc-800 p-8 text-center space-y-2">
+              <ShoppingBag className="w-7 h-7 text-zinc-600 mx-auto" />
+              <p className="text-xs text-zinc-400">
+                Nenhum item criado ainda. Adicione o primeiro prêmio ao lado para montar seu catálogo!
+              </p>
+            </div>
+          ) : (
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              {items.map((item) => {
+                const isSoldOut = item.stock !== null && item.stock !== undefined && item.stock <= 0;
+                return (
+                  <div
+                    key={item.id}
+                    className={`rounded-2xl border p-3.5 flex flex-col justify-between gap-3 transition-all ${
+                      !item.is_active
+                        ? 'bg-zinc-950/60 border-zinc-800/70 opacity-65'
+                        : 'bg-zinc-950/90 border-zinc-800 hover:border-lycoris-500/40'
+                    }`}
+                  >
+                    <div className="flex gap-3">
+                      {item.image_url ? (
+                        <img
+                          src={item.image_url}
+                          alt={item.name}
+                          className="w-16 h-16 rounded-xl object-cover border border-zinc-800 shrink-0"
+                        />
+                      ) : (
+                        <div className="w-16 h-16 rounded-xl bg-zinc-900 border border-zinc-800 flex items-center justify-center text-zinc-600 shrink-0">
+                          <ShoppingBag className="w-6 h-6" />
+                        </div>
+                      )}
+                      <div className="min-w-0 flex-1 space-y-1">
+                        <div className="flex items-start justify-between gap-1.5">
+                          <h4 className="text-xs font-bold text-white truncate">{item.name}</h4>
+                          {item.badge_label && (
+                            <span className="px-1.5 py-0.5 rounded bg-lycoris-950/80 border border-lycoris-500/40 text-[9px] font-bold text-lycoris-200 shrink-0">
+                              {item.badge_label}
+                            </span>
+                          )}
+                        </div>
+                        {item.description && (
+                          <p className="text-[11px] text-zinc-400 line-clamp-2 leading-snug">
+                            {item.description}
+                          </p>
+                        )}
+                        <div className="flex flex-wrap items-center gap-2 pt-0.5">
+                          <span className="inline-flex items-center gap-1 text-xs font-mono font-extrabold text-gothic-gold">
+                            {renderCurrencyIcon('w-3.5 h-3.5')}
+                            {Number(item.price_points || 0).toLocaleString('pt-BR')}
+                          </span>
+                          {item.stock !== null && item.stock !== undefined && (
+                            <span
+                              className={`text-[10px] font-mono px-1.5 py-0.5 rounded border ${
+                                isSoldOut
+                                  ? 'bg-red-950/70 border-red-500/40 text-red-300'
+                                  : 'bg-zinc-900 border-zinc-700 text-zinc-300'
+                              }`}
+                            >
+                              {isSoldOut ? 'Esgotado' : `Estoque: ${item.stock}`}
+                            </span>
+                          )}
+                        </div>
+                      </div>
+                    </div>
+
+                    <div className="flex items-center justify-between gap-1.5 pt-2 border-t border-zinc-800/80">
+                      <button
+                        type="button"
+                        disabled={isSoldOut}
+                        onClick={() => {
+                          setRedeemItemId(item.id);
+                          setShowRedeem(true);
+                        }}
+                        className="px-2.5 py-1 rounded-lg bg-amber-950/60 hover:bg-amber-900/70 disabled:opacity-40 border border-gothic-gold/40 text-gothic-gold text-[11px] font-semibold inline-flex items-center gap-1"
+                      >
+                        <Gift className="w-3 h-3" /> Resgatar
+                      </button>
+
+                      <div className="flex items-center gap-1">
+                        <button
+                          type="button"
+                          onClick={() => handleToggleItemActive(item)}
+                          title={item.is_active ? 'Ocultar da loja' : 'Mostrar na loja'}
+                          className="p-1.5 rounded-lg bg-zinc-900 hover:bg-zinc-800 border border-zinc-800 text-zinc-400 hover:text-white"
+                        >
+                          {item.is_active ? (
+                            <Eye className="w-3.5 h-3.5 text-emerald-400" />
+                          ) : (
+                            <EyeOff className="w-3.5 h-3.5 text-zinc-500" />
+                          )}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => handleStartEditItem(item)}
+                          title="Editar item"
+                          className="p-1.5 rounded-lg bg-zinc-900 hover:bg-zinc-800 border border-zinc-800 text-zinc-400 hover:text-gothic-gold"
+                        >
+                          <Edit3 className="w-3.5 h-3.5" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => handleDeleteItem(item)}
+                          title="Excluir item"
+                          className="p-1.5 rounded-lg bg-zinc-900 hover:bg-red-950/60 border border-zinc-800 text-zinc-400 hover:text-red-400"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}

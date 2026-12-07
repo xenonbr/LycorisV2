@@ -30,6 +30,7 @@ import {
 } from '@/lib/types';
 import { supabase } from '@/lib/supabase';
 import { api, compressImageFile, formatBytes } from './adminApi';
+import PointsShopManager from './PointsShopManager';
 
 function CurrencyBadgeIcon({
   config,
@@ -119,8 +120,8 @@ export default function PointsTab({
   const [supporters, setSupporters] = useState<SupporterPointsRecord[]>(initialSupporters);
   const [ledger, setLedger] = useState<PointsLedgerEntry[]>([]);
 
-  // Sub-aba: carteiras vs extrato
-  const [viewMode, setViewMode] = useState<'wallets' | 'ledger'>('wallets');
+  // Sub-aba: carteiras vs extrato vs loja
+  const [viewMode, setViewMode] = useState<'wallets' | 'ledger' | 'shop'>('wallets');
   const [showConfig, setShowConfig] = useState(false);
   const [savingConfig, setSavingConfig] = useState(false);
   const [uploadingIcon, setUploadingIcon] = useState(false);
@@ -1128,22 +1129,36 @@ export default function PointsTab({
               <History className="w-3.5 h-3.5" />
               Extrato ({ledger.length})
             </button>
+            <button
+              type="button"
+              onClick={() => setViewMode('shop')}
+              className={`px-3 py-1.5 rounded-lg text-xs font-bold inline-flex items-center gap-1.5 transition-colors ${
+                viewMode === 'shop'
+                  ? 'bg-gradient-to-r from-lycoris-600 to-amber-600 text-white'
+                  : 'text-gothic-gold hover:text-white'
+              }`}
+            >
+              <ShoppingBag className="w-3.5 h-3.5" />
+              Loja de Pontos
+            </button>
           </div>
 
-          <div className="relative flex-1 min-w-[200px]">
-            <Search className="w-3.5 h-3.5 text-zinc-500 absolute left-3 top-1/2 -translate-y-1/2" />
-            <input
-              type="text"
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-              placeholder={
-                viewMode === 'wallets'
-                  ? 'Buscar apoiador por nickname...'
-                  : 'Buscar no extrato por nick ou motivo...'
-              }
-              className="w-full pl-9 pr-3 py-2 rounded-xl bg-zinc-900 border border-zinc-800 text-xs text-white placeholder-zinc-500 focus:outline-none focus:border-lycoris-500"
-            />
-          </div>
+          {viewMode !== 'shop' && (
+            <div className="relative flex-1 min-w-[200px]">
+              <Search className="w-3.5 h-3.5 text-zinc-500 absolute left-3 top-1/2 -translate-y-1/2" />
+              <input
+                type="text"
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+                placeholder={
+                  viewMode === 'wallets'
+                    ? 'Buscar apoiador por nickname...'
+                    : 'Buscar no extrato por nick ou motivo...'
+                }
+                className="w-full pl-9 pr-3 py-2 rounded-xl bg-zinc-900 border border-zinc-800 text-xs text-white placeholder-zinc-500 focus:outline-none focus:border-lycoris-500"
+              />
+            </div>
+          )}
 
           {viewMode === 'wallets' && (
             <div className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl bg-zinc-900 border border-zinc-800 text-xs text-zinc-300">
@@ -1164,7 +1179,14 @@ export default function PointsTab({
       </div>
 
       {/* Lista Principal */}
-      {loading ? (
+      {viewMode === 'shop' ? (
+        <PointsShopManager
+          pointsConfig={config}
+          supporters={supporters}
+          onRefreshPoints={() => loadPoints(true, true)}
+          notify={(type, text) => onStatusRef.current?.(type, text)}
+        />
+      ) : loading ? (
         <div className="rounded-2xl bg-zinc-950/75 border border-zinc-800 p-10 text-center text-xs text-zinc-400">
           Carregando sistema de pontos...
         </div>

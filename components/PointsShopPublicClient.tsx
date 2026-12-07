@@ -1,0 +1,615 @@
+"use client";
+
+import React, { useCallback, useEffect, useState } from 'react';
+import {
+  ShoppingBag,
+  Search,
+  Trophy,
+  Crown,
+  Gem,
+  Award,
+  Sparkles,
+  Info,
+  CheckCircle2,
+  Package,
+  RefreshCw,
+  AlertCircle,
+} from 'lucide-react';
+
+interface PublicShopData {
+  shop: {
+    shop_key: string;
+    shop_title: string;
+    shop_subtitle: string;
+    redeem_instructions: string;
+    banner_url?: string | null;
+    accent_color: string;
+    is_active: boolean;
+    show_ranking: boolean;
+    show_super_wins: boolean;
+  };
+  currency: {
+    currency_name: string;
+    currency_symbol: string;
+    currency_icon_url?: string | null;
+    points_per_brl: number;
+  };
+  items: {
+    id: string;
+    name: string;
+    description: string;
+    price_points: number;
+    image_url?: string | null;
+    badge_label?: string | null;
+    stock?: number | null;
+    is_active: boolean;
+  }[];
+  ranking: {
+    rank: number;
+    display_nick: string;
+    balance: number;
+    total_earned: number;
+    pix_count: number;
+  }[];
+  superWins: {
+    id: string;
+    donor_name: string;
+    slice_label: string;
+    prize_tier: 'diamond' | 'gold' | 'bronze';
+    wheel_title: string;
+    created_at: string;
+  }[];
+  lookup: {
+    found: boolean;
+    query: string;
+    matches: {
+      rank: number;
+      display_nick: string;
+      balance: number;
+      total_earned: number;
+      total_spent: number;
+      pix_count: number;
+    }[];
+  } | null;
+  stats: {
+    totalSupporters: number;
+  };
+}
+
+export default function PointsShopPublicClient({ shopKey }: { shopKey: string }) {
+  const [data, setData] = useState<PublicShopData | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [notFound, setNotFound] = useState(false);
+
+  const [nickInput, setNickInput] = useState('');
+  const [searching, setSearching] = useState(false);
+  const [lookupResult, setLookupResult] = useState<PublicShopData['lookup']>(null);
+  const [tierFilter, setTierFilter] = useState<'all' | 'diamond' | 'gold' | 'bronze'>('all');
+
+  const fetchShop = useCallback(
+    async (nick?: string) => {
+      try {
+        const qs = new URLSearchParams({ key: shopKey });
+        if (nick && nick.trim()) qs.set('nick', nick.trim());
+        const res = await fetch(`/api/points/shop/public?${qs.toString()}`, {
+          cache: 'no-store',
+        });
+        if (res.status === 404) {
+          setNotFound(true);
+          return;
+        }
+        if (!res.ok) return;
+        const json: PublicShopData = await res.json();
+        setData(json);
+        if (nick !== undefined) {
+          setLookupResult(json.lookup);
+        }
+      } catch {
+        // mantém estado atual
+      } finally {
+        setLoading(false);
+        setSearching(false);
+      }
+    },
+    [shopKey]
+  );
+
+  useEffect(() => {
+    fetchShop();
+  }, [fetchShop]);
+
+  const handleLookup = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const q = nickInput.trim();
+    if (!q) {
+      setLookupResult(null);
+      return;
+    }
+    setSearching(true);
+    await fetchShop(q);
+  };
+
+  const renderCurrencyIcon = (sizeClass = 'w-4 h-4') => {
+    if (!data) return null;
+    return data.currency.currency_icon_url ? (
+      <img
+        src={data.currency.currency_icon_url}
+        alt={data.currency.currency_name}
+        className={`${sizeClass} object-contain inline-block shrink-0`}
+      />
+    ) : (
+      <span className="leading-none">{data.currency.currency_symbol || '🌸'}</span>
+    );
+  };
+
+  if (loading) {
+    return (
+      <div className="min-h-screen flex items-center justify-center px-4 py-20">
+        <div className="rounded-2xl bg-zinc-950/90 border border-zinc-800 px-8 py-10 text-center space-y-3">
+          <RefreshCw className="w-6 h-6 text-lycoris-500 animate-spin mx-auto" />
+          <p className="text-sm text-zinc-300 font-medium">Carregando Loja de Pontos...</p>
+        </div>
+      </div>
+    );
+  }
+
+  if (notFound || !data) {
+    return (
+      <div className="min-h-screen flex items-center justify-center px-4 py-20">
+        <div className="max-w-md w-full rounded-3xl bg-zinc-950/90 border border-zinc-800 p-8 text-center space-y-3">
+          <AlertCircle className="w-10 h-10 text-lycoris-500 mx-auto" />
+          <h1 className="font-serif text-2xl font-bold text-white">Loja não encontrada</h1>
+          <p className="text-sm text-zinc-400">
+            Verifique se o link compartilhado pelo streamer está correto.
+          </p>
+        </div>
+      </div>
+    );
+  }
+
+  const { shop, currency, items, ranking, superWins } = data;
+  const accent = shop.accent_color || '#E11D48';
+  const activeLookupUser = lookupResult?.found ? lookupResult.matches[0] : null;
+
+  const filteredSuperWins =
+    tierFilter === 'all'
+      ? superWins
+      : superWins.filter((sp) => sp.prize_tier === tierFilter);
+
+  const tierMeta = {
+    diamond: {
+      label: 'Diamond',
+      cls: 'bg-cyan-950/85 border-cyan-400/60 text-cyan-200',
+      Icon: Gem,
+    },
+    gold: {
+      label: 'Ouro',
+      cls: 'bg-amber-950/85 border-gothic-gold/70 text-gothic-gold',
+      Icon: Trophy,
+    },
+    bronze: {
+      label: 'Bronze',
+      cls: 'bg-orange-950/85 border-amber-600/70 text-amber-400',
+      Icon: Award,
+    },
+  } as const;
+
+  return (
+    <div className="min-h-screen pt-24 pb-20 px-4 sm:px-6 lg:px-8">
+      <div className="max-w-6xl mx-auto space-y-8">
+        {/* Hero / Cabeçalho da Loja */}
+        <section
+          style={{
+            borderColor: `${accent}55`,
+            boxShadow: `0 0 60px -20px ${accent}55`,
+          }}
+          className="relative overflow-hidden rounded-3xl bg-zinc-950/90 border backdrop-blur-xl"
+        >
+          {shop.banner_url && (
+            <div className="relative h-44 sm:h-56 w-full overflow-hidden">
+              <img
+                src={shop.banner_url}
+                alt={shop.shop_title}
+                className="w-full h-full object-cover"
+              />
+              <div className="absolute inset-0 bg-gradient-to-t from-zinc-950 via-zinc-950/65 to-transparent" />
+            </div>
+          )}
+
+          <div className="p-6 sm:p-8 space-y-5 relative z-10">
+            <div className="flex flex-wrap items-start justify-between gap-4">
+              <div className="space-y-2 max-w-2xl">
+                <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-zinc-900/90 border border-gothic-gold/45 text-gothic-gold text-xs font-bold">
+                  {renderCurrencyIcon('w-4 h-4')}
+                  <span>Moeda: {currency.currency_name}</span>
+                </div>
+                <h1 className="font-serif text-3xl sm:text-4xl font-black text-white tracking-wide">
+                  {shop.shop_title}
+                </h1>
+                {shop.shop_subtitle && (
+                  <p className="text-sm text-zinc-300 leading-relaxed">{shop.shop_subtitle}</p>
+                )}
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2">
+                <div className="px-4 py-2.5 rounded-2xl bg-zinc-900/85 border border-zinc-800 text-center">
+                  <span className="block text-[10px] uppercase tracking-wider text-zinc-500 font-bold">
+                    Itens no Catálogo
+                  </span>
+                  <span className="font-serif text-xl font-bold text-white">{items.length}</span>
+                </div>
+                <div className="px-4 py-2.5 rounded-2xl bg-zinc-900/85 border border-zinc-800 text-center">
+                  <span className="block text-[10px] uppercase tracking-wider text-zinc-500 font-bold">
+                    Participantes
+                  </span>
+                  <span className="font-serif text-xl font-bold text-gothic-gold">
+                    {data.stats.totalSupporters}
+                  </span>
+                </div>
+              </div>
+            </div>
+
+            {shop.redeem_instructions && (
+              <div className="rounded-2xl bg-black/50 border border-zinc-800/90 px-4 py-3 flex items-start gap-3 text-xs text-zinc-300">
+                <Info className="w-4 h-4 text-gothic-gold shrink-0 mt-0.5" />
+                <p className="leading-relaxed">
+                  <strong className="text-white">Como resgatar:</strong> {shop.redeem_instructions}
+                </p>
+              </div>
+            )}
+          </div>
+        </section>
+
+        {/* Consulta de Pontos */}
+        <section className="rounded-3xl bg-zinc-950/90 border border-zinc-800 p-6 sm:p-7 space-y-4 backdrop-blur-xl">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h2 className="font-serif text-xl font-bold text-white flex items-center gap-2">
+                <Search className="w-5 h-5 text-gothic-gold" />
+                Consultar Meus Pontos
+              </h2>
+              <p className="text-xs text-zinc-400 mt-0.5">
+                Digite seu nick exatamente como aparece nos seus PIX/LivePix para ver seu saldo e
+                posição no ranking.
+              </p>
+            </div>
+          </div>
+
+          <form onSubmit={handleLookup} className="flex flex-col sm:flex-row gap-2.5">
+            <div className="relative flex-1">
+              <Search className="w-4 h-4 text-zinc-500 absolute left-3.5 top-1/2 -translate-y-1/2" />
+              <input
+                type="text"
+                value={nickInput}
+                onChange={(e) => setNickInput(e.target.value)}
+                placeholder="Digite seu nick para consultar seu saldo..."
+                className="w-full pl-10 pr-4 py-3 rounded-xl bg-zinc-900 border border-zinc-800 text-sm text-white placeholder-zinc-500 focus:outline-none focus:border-lycoris-500"
+              />
+            </div>
+            <button
+              type="submit"
+              disabled={searching}
+              style={{ backgroundColor: accent }}
+              className="px-6 py-3 rounded-xl hover:brightness-110 disabled:opacity-50 text-white text-sm font-bold shadow-lg transition-all shrink-0"
+            >
+              {searching ? 'Consultando...' : 'Consultar Saldo'}
+            </button>
+          </form>
+
+          {lookupResult && (
+            <div className="pt-1">
+              {!lookupResult.found ? (
+                <div className="rounded-2xl bg-zinc-900/70 border border-zinc-800 px-4 py-4 text-xs text-zinc-400">
+                  Nenhum saldo encontrado para{' '}
+                  <strong className="text-white">&ldquo;{lookupResult.query}&rdquo;</strong>.
+                  Verifique se o nick está igual ao usado na live.
+                </div>
+              ) : (
+                <div className="space-y-2.5">
+                  {lookupResult.matches.map((m) => (
+                    <div
+                      key={m.display_nick}
+                      className="rounded-2xl bg-gradient-to-r from-amber-950/35 via-zinc-900/90 to-lycoris-950/35 border border-gothic-gold/50 px-5 py-4 flex flex-wrap items-center justify-between gap-4"
+                    >
+                      <div className="flex items-center gap-3.5">
+                        <div className="w-11 h-11 rounded-2xl bg-amber-950/80 border border-gothic-gold/60 flex items-center justify-center font-serif text-base font-black text-gothic-gold">
+                          #{m.rank}
+                        </div>
+                        <div>
+                          <h3 className="text-base font-bold text-white">{m.display_nick}</h3>
+                          <p className="text-xs text-zinc-400">
+                            Posição #{m.rank} no Rank • Total acumulado:{' '}
+                            <span className="text-zinc-200 font-mono">
+                              {m.total_earned.toLocaleString('pt-BR')}
+                            </span>{' '}
+                            {currency.currency_name}
+                          </p>
+                        </div>
+                      </div>
+
+                      <div className="text-right">
+                        <span className="block text-[10px] uppercase tracking-wider text-zinc-400 font-bold">
+                          Saldo Disponível
+                        </span>
+                        <div className="inline-flex items-center gap-1.5 text-2xl font-mono font-black text-gothic-gold">
+                          {renderCurrencyIcon('w-6 h-6')}
+                          <span>{m.balance.toLocaleString('pt-BR')}</span>
+                        </div>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          )}
+        </section>
+
+        {/* Catálogo da Loja */}
+        <section className="space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h2 className="font-serif text-2xl font-bold text-white flex items-center gap-2">
+                <ShoppingBag className="w-5 h-5 text-lycoris-400" />
+                Catálogo de Prêmios
+              </h2>
+              <p className="text-xs text-zinc-400 mt-0.5">
+                Confira os prêmios disponíveis e quantos {currency.currency_name} cada item custa.
+              </p>
+            </div>
+          </div>
+
+          {!shop.is_active ? (
+            <div className="rounded-3xl bg-zinc-950/90 border border-zinc-800 p-10 text-center space-y-2">
+              <Package className="w-9 h-9 text-zinc-600 mx-auto" />
+              <p className="text-sm font-semibold text-zinc-300">
+                A loja está temporariamente pausada para novos resgates.
+              </p>
+              <p className="text-xs text-zinc-500">
+                Você ainda pode consultar seus pontos, o ranking e os superprêmios abaixo!
+              </p>
+            </div>
+          ) : items.length === 0 ? (
+            <div className="rounded-3xl bg-zinc-950/90 border border-dashed border-zinc-800 p-10 text-center space-y-2">
+              <ShoppingBag className="w-9 h-9 text-zinc-600 mx-auto" />
+              <p className="text-sm text-zinc-400">
+                Em breve novos prêmios estarão disponíveis neste catálogo!
+              </p>
+            </div>
+          ) : (
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-5">
+              {items.map((item) => {
+                const isSoldOut =
+                  item.stock !== null && item.stock !== undefined && item.stock <= 0;
+                const canAfford =
+                  activeLookupUser && !isSoldOut && activeLookupUser.balance >= item.price_points;
+
+                return (
+                  <div
+                    key={item.id}
+                    className={`rounded-2xl border overflow-hidden flex flex-col justify-between bg-zinc-950/90 backdrop-blur-md transition-all ${
+                      canAfford
+                        ? 'border-emerald-500/60 shadow-[0_0_25px_-10px_rgba(16,185,129,0.45)]'
+                        : isSoldOut
+                        ? 'border-zinc-800/70 opacity-65'
+                        : 'border-zinc-800 hover:border-lycoris-500/50'
+                    }`}
+                  >
+                    <div>
+                      <div className="relative h-44 bg-zinc-900 overflow-hidden">
+                        {item.image_url ? (
+                          <img
+                            src={item.image_url}
+                            alt={item.name}
+                            className="w-full h-full object-cover"
+                          />
+                        ) : (
+                          <div className="w-full h-full flex items-center justify-center bg-gradient-to-br from-zinc-900 to-zinc-950">
+                            <Sparkles className="w-10 h-10 text-gothic-gold/40" />
+                          </div>
+                        )}
+
+                        <div className="absolute top-3 left-3 flex flex-wrap gap-1.5">
+                          {item.badge_label && (
+                            <span className="px-2.5 py-0.5 rounded-full bg-black/75 border border-lycoris-500/50 text-[10px] font-bold text-lycoris-200 backdrop-blur-sm">
+                              {item.badge_label}
+                            </span>
+                          )}
+                          {isSoldOut && (
+                            <span className="px-2.5 py-0.5 rounded-full bg-red-950/90 border border-red-500/60 text-[10px] font-bold text-red-200">
+                              Esgotado
+                            </span>
+                          )}
+                        </div>
+
+                        {!isSoldOut && item.stock !== null && item.stock !== undefined && (
+                          <span className="absolute top-3 right-3 px-2 py-0.5 rounded-full bg-black/75 border border-zinc-700 text-[10px] font-mono text-zinc-200">
+                            Restam {item.stock}
+                          </span>
+                        )}
+                      </div>
+
+                      <div className="p-4 space-y-1.5">
+                        <h3 className="font-serif text-base font-bold text-white">{item.name}</h3>
+                        {item.description && (
+                          <p className="text-xs text-zinc-400 leading-relaxed">
+                            {item.description}
+                          </p>
+                        )}
+                      </div>
+                    </div>
+
+                    <div className="px-4 pb-4 pt-2 border-t border-zinc-800/80 flex items-center justify-between gap-2">
+                      <div className="inline-flex items-center gap-1.5 text-lg font-mono font-black text-gothic-gold">
+                        {renderCurrencyIcon('w-5 h-5')}
+                        <span>{Number(item.price_points || 0).toLocaleString('pt-BR')}</span>
+                      </div>
+
+                      {canAfford ? (
+                        <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-emerald-950/80 border border-emerald-500/50 text-[10px] font-bold text-emerald-300">
+                          <CheckCircle2 className="w-3 h-3" /> Você pode resgatar!
+                        </span>
+                      ) : (
+                        <span className="text-[10px] text-zinc-500 font-semibold">
+                          Resgate com o streamer
+                        </span>
+                      )}
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </section>
+
+        {/* Rank de Pontos + Últimos Ganhadores de Superprêmios */}
+        {(shop.show_ranking || shop.show_super_wins) && (
+          <section className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+            {/* Rank de Pontos */}
+            {shop.show_ranking && (
+              <div className="rounded-3xl bg-zinc-950/90 border border-zinc-800 p-6 space-y-4 backdrop-blur-xl">
+                <div className="flex items-center justify-between gap-2">
+                  <h2 className="font-serif text-xl font-bold text-white flex items-center gap-2">
+                    <Crown className="w-5 h-5 text-gothic-gold" />
+                    Rank de Pontos
+                  </h2>
+                  <span className="text-[11px] font-semibold text-zinc-500">
+                    Top {ranking.length}
+                  </span>
+                </div>
+
+                {ranking.length === 0 ? (
+                  <p className="text-xs text-zinc-500 text-center py-8">
+                    Nenhum apoiador no ranking ainda.
+                  </p>
+                ) : (
+                  <div className="space-y-2 max-h-[440px] overflow-y-auto pr-1">
+                    {ranking.map((row) => {
+                      const isTop3 = row.rank <= 3;
+                      const medalCls =
+                        row.rank === 1
+                          ? 'bg-amber-950/80 border-gothic-gold text-gothic-gold'
+                          : row.rank === 2
+                          ? 'bg-zinc-800/80 border-zinc-400 text-zinc-200'
+                          : row.rank === 3
+                          ? 'bg-orange-950/80 border-amber-600 text-amber-400'
+                          : 'bg-zinc-900 border-zinc-800 text-zinc-400';
+
+                      return (
+                        <div
+                          key={`${row.rank}-${row.display_nick}`}
+                          className={`rounded-xl border px-3.5 py-2.5 flex items-center justify-between gap-3 ${
+                            row.rank === 1
+                              ? 'bg-amber-950/20 border-gothic-gold/50'
+                              : 'bg-zinc-900/60 border-zinc-800/80'
+                          }`}
+                        >
+                          <div className="flex items-center gap-3 min-w-0">
+                            <span
+                              className={`w-7 h-7 rounded-lg border text-xs font-mono font-extrabold flex items-center justify-center shrink-0 ${medalCls}`}
+                            >
+                              {row.rank}
+                            </span>
+                            <span
+                              className={`text-sm truncate ${
+                                isTop3 ? 'font-bold text-white' : 'font-medium text-zinc-200'
+                              }`}
+                            >
+                              {row.display_nick}
+                            </span>
+                          </div>
+                          <div className="inline-flex items-center gap-1.5 font-mono text-sm font-bold text-gothic-gold shrink-0">
+                            {renderCurrencyIcon('w-4 h-4')}
+                            <span>{row.balance.toLocaleString('pt-BR')}</span>
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+            )}
+
+            {/* Últimos Ganhadores de Superprêmios */}
+            {shop.show_super_wins && (
+              <div className="rounded-3xl bg-zinc-950/90 border border-gothic-gold/30 p-6 space-y-4 backdrop-blur-xl">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <h2 className="font-serif text-xl font-bold text-white flex items-center gap-2">
+                    <Trophy className="w-5 h-5 text-gothic-gold" />
+                    Últimos Superprêmios
+                  </h2>
+
+                  <div className="flex flex-wrap items-center gap-1">
+                    {(
+                      [
+                        { id: 'all', label: 'Todos' },
+                        { id: 'diamond', label: '💎' },
+                        { id: 'gold', label: '🏆' },
+                        { id: 'bronze', label: '🥉' },
+                      ] as const
+                    ).map((f) => (
+                      <button
+                        key={f.id}
+                        type="button"
+                        onClick={() => setTierFilter(f.id)}
+                        className={`px-2 py-0.5 rounded-lg border text-[11px] font-bold transition-colors ${
+                          tierFilter === f.id
+                            ? 'bg-lycoris-600 border-lycoris-500 text-white'
+                            : 'bg-zinc-900 border-zinc-800 text-zinc-400 hover:text-white'
+                        }`}
+                      >
+                        {f.label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                {filteredSuperWins.length === 0 ? (
+                  <p className="text-xs text-zinc-500 text-center py-8">
+                    Nenhum ganhador de Superprêmio registrado neste filtro ainda.
+                  </p>
+                ) : (
+                  <div className="space-y-2 max-h-[440px] overflow-y-auto pr-1">
+                    {filteredSuperWins.map((sp) => {
+                      const meta = tierMeta[sp.prize_tier] || tierMeta.gold;
+                      const TierIcon = meta.Icon;
+                      return (
+                        <div
+                          key={sp.id}
+                          className="rounded-xl bg-zinc-900/65 border border-zinc-800/85 px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs"
+                        >
+                          <div className="flex items-center gap-2 min-w-0">
+                            <span
+                              className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full border text-[10px] font-bold shrink-0 ${meta.cls}`}
+                            >
+                              <TierIcon className="w-3 h-3" />
+                              {meta.label}
+                            </span>
+                            <span className="font-bold text-white truncate">
+                              {sp.donor_name}
+                            </span>
+                            <span className="text-zinc-500">→</span>
+                            <span className="font-semibold text-gothic-gold truncate">
+                              {sp.slice_label}
+                            </span>
+                          </div>
+                          <span className="text-[10px] text-zinc-500 shrink-0">
+                            {new Date(sp.created_at).toLocaleDateString('pt-BR', {
+                              day: '2-digit',
+                              month: '2-digit',
+                              hour: '2-digit',
+                              minute: '2-digit',
+                            })}
+                          </span>
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+            )}
+          </section>
+        )}
+      </div>
+    </div>
+  );
+}

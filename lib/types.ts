@@ -565,3 +565,33 @@ export interface TikTokOverlayEvent {
   display_sec: number;
   created_at: string;
 }
+
+export interface PointsShopConfig {
+  owner_id: string;
+  shop_key: string;
+  shop_title: string;
+  shop_subtitle: string;
+  redeem_instructions: string;
+  banner_url?: string | null;
+  accent_color: string;
+  is_active: boolean;
+  show_ranking: boolean;
+  show_super_wins: boolean;
+  created_at?: string;
+  updated_at?: string;
+}
+
+export interface PointsShopItem {
+  id: string;
+  owner_id: string;
+  name: string;
+  description: string;
+  price_points: number;
+  image_url?: string | null;
+  badge_label?: string | null;
+  stock?: number | null;
+  is_active: boolean;
+  sort_order: number;
+  created_at?: string;
+  updated_at?: string;
+}
