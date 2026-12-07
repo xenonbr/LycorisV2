@@ -1610,7 +1610,29 @@ export default function WheelTab({
               </button>
 
               {/* Relatório Temporário do Teste Interno de % */}
-              {internalTestReport && internalTestReport.wheelId === selectedWheel.id && (
+              {internalTestReport && internalTestReport.wheelId === selectedWheel.id && (() => {
+                const diamondHits = internalTestReport.rows
+                  .filter((r) => r.tier === 'diamond')
+                  .reduce((sum, r) => sum + r.hits, 0);
+                const goldHits = internalTestReport.rows
+                  .filter((r) => r.tier === 'gold')
+                  .reduce((sum, r) => sum + r.hits, 0);
+                const bronzeHits = internalTestReport.rows
+                  .filter((r) => r.tier === 'bronze')
+                  .reduce((sum, r) => sum + r.hits, 0);
+                const totalSuperWins = diamondHits + goldHits + bronzeHits;
+                const superWinActualPct = (totalSuperWins / internalTestReport.totalSpins) * 100;
+                const superWinExpectedPct = internalTestReport.rows
+                  .filter((r) => r.tier !== null)
+                  .reduce((sum, r) => sum + r.expectedPct, 0);
+                const superExpLabel =
+                  superWinExpectedPct > 0 && superWinExpectedPct < 0.1
+                    ? superWinExpectedPct.toFixed(3).replace(/0+$/, '').replace(/\.$/, '')
+                    : superWinExpectedPct > 0 && superWinExpectedPct < 1
+                    ? superWinExpectedPct.toFixed(2)
+                    : superWinExpectedPct.toFixed(1);
+
+                return (
                 <div className="rounded-xl bg-purple-950/20 border border-purple-500/40 p-3.5 space-y-2.5">
                   <div className="flex items-center justify-between gap-2">
                     <span className="text-xs font-bold text-purple-200 inline-flex items-center gap-1.5">
@@ -1633,6 +1655,31 @@ export default function WheelTab({
                       >
                         <X className="w-3.5 h-3.5" />
                       </button>
+                    </div>
+                  </div>
+
+                  {/* Resumo de Superganhos no teste */}
+                  <div className="rounded-lg bg-zinc-950/90 border border-gothic-gold/30 px-3 py-2 flex flex-wrap items-center justify-between gap-2 text-[11px]">
+                    <div className="flex items-center gap-1.5 font-semibold text-zinc-100">
+                      <Trophy className="w-3.5 h-3.5 text-gothic-gold shrink-0" />
+                      <span>Superganhos:</span>
+                      <span className="font-mono font-bold text-gothic-gold">
+                        {totalSuperWins}x ({superWinActualPct.toFixed(0)}%)
+                      </span>
+                      <span className="font-mono text-[10px] text-zinc-500">
+                        cfg {superExpLabel}%
+                      </span>
+                    </div>
+                    <div className="flex flex-wrap items-center gap-1.5 font-mono text-[10px]">
+                      <span className="px-1.5 py-0.5 rounded bg-cyan-950/80 border border-cyan-500/40 text-cyan-200">
+                        💎 {diamondHits}
+                      </span>
+                      <span className="px-1.5 py-0.5 rounded bg-amber-950/80 border border-gothic-gold/40 text-gothic-gold">
+                        🏆 {goldHits}
+                      </span>
+                      <span className="px-1.5 py-0.5 rounded bg-orange-950/80 border border-amber-600/40 text-amber-400">
+                        🥉 {bronzeHits}
+                      </span>
                     </div>
                   </div>
 
@@ -1696,7 +1743,8 @@ export default function WheelTab({
                     })}
                   </div>
                 </div>
-              )}
+                );
+              })()}
 
               {/* Link OBS + Toggles */}
               <div className="rounded-xl bg-zinc-900/70 border border-zinc-800 p-3.5 space-y-2.5">
