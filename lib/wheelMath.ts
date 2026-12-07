@@ -33,8 +33,8 @@ export function sanitizeSlices(raw: unknown): WheelSlice[] {
     if (!label) continue;
     const parsedWeight = Number(item.weight);
     const weight =
-      Number.isFinite(parsedWeight) && parsedWeight > 0
-        ? Math.min(10000, Math.max(0.001, Math.round(parsedWeight * 10000) / 10000))
+      Number.isFinite(parsedWeight) && parsedWeight >= 0
+        ? Math.min(10000, Math.round(parsedWeight * 10000) / 10000)
         : 10;
     const bg_color = sanitizeHexColor(
       item.bg_color,
@@ -124,12 +124,15 @@ export function pickWeightedSliceIndex(slices: WheelSlice[]): number {
     return Math.floor(secureUniformFloat() * slices.length);
   }
   let r = secureUniformFloat() * totalWeight;
+  let lastPositiveIdx = 0;
   for (let i = 0; i < slices.length; i++) {
     const w = Number.isFinite(slices[i].weight) && slices[i].weight > 0 ? slices[i].weight : 0;
+    if (w <= 0) continue; // fatias com 0% absoluto NUNCA são sorteadas
+    lastPositiveIdx = i;
     if (r < w) return i;
     r -= w;
   }
-  return slices.length - 1;
+  return lastPositiveIdx;
 }
 
 // Renderiza a imagem personalizada dentro da cunha (fatia) já recortada no Canvas,

@@ -47,6 +47,15 @@ export async function POST(request: Request) {
       return NextResponse.json({ cleared: true });
     }
 
+    if (action === 'clear_super_wins') {
+      await supabaseAdmin
+        .from('wheel_spins')
+        .delete()
+        .eq('wheel_id', wheel_id)
+        .in('prize_tier', ['bronze', 'gold', 'diamond']);
+      return NextResponse.json({ clearedSuperWins: true });
+    }
+
     const slices: WheelSlice[] = Array.isArray(wheel.slices) ? wheel.slices : [];
     if (slices.length < 2) {
       return NextResponse.json(

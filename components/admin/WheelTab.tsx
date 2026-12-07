@@ -721,8 +721,14 @@ export default function WheelTab({
 
   const handleSpin = async (
     wheelId: string,
-    action: 'spin' | 'test_livepix' | 'clear_history'
+    action: 'spin' | 'test_livepix' | 'clear_history' | 'clear_super_wins'
   ) => {
+    if (
+      action === 'clear_super_wins' &&
+      !confirm('Tem certeza que deseja limpar o histórico de vencedores de Superganhos desta roleta?')
+    ) {
+      return;
+    }
     setSpinning(true);
     try {
       const res = await api('/api/wheels/spin', {
@@ -743,6 +749,8 @@ export default function WheelTab({
       if (res.ok) {
         if (action === 'clear_history') {
           showToast('Histórico de giros limpo.');
+        } else if (action === 'clear_super_wins') {
+          showToast('Histórico de vencedores de Superganhos limpo.');
         } else if (action === 'test_livepix') {
           showToast('Pix simulado! A roleta está girando no overlay OBS.');
         } else {
@@ -978,20 +986,25 @@ export default function WheelTab({
                       onChange={(e) => handleUpdateSlice(idx, { label: e.target.value })}
                       className="flex-1 px-2.5 py-1.5 text-xs rounded-lg bg-zinc-950 border border-zinc-800 text-white placeholder-zinc-500 focus:outline-none focus:border-lycoris-500"
                     />
-                    <div className="flex items-center gap-1 shrink-0" title="Chance em % (aceita frações como 0.01%)">
+                    <div className="flex items-center gap-1 shrink-0" title="Chance em % (aceita 0% absoluto ou frações como 0.01%)">
                       <input
                         type="number"
                         step="any"
-                        min="0.001"
+                        min="0"
                         max="1000"
                         value={slice.weight}
                         onChange={(e) => {
-                          const parsed = Number(e.target.value);
+                          const raw = e.target.value;
+                          if (raw === '') {
+                            handleUpdateSlice(idx, { weight: 0 });
+                            return;
+                          }
+                          const parsed = Number(raw);
                           handleUpdateSlice(idx, {
                             weight:
-                              Number.isFinite(parsed) && parsed > 0
-                                ? Math.max(0.001, Math.round(parsed * 10000) / 10000)
-                                : 0.01,
+                              Number.isFinite(parsed) && parsed >= 0
+                                ? Math.round(parsed * 10000) / 10000
+                                : 0,
                           });
                         }}
                         className="w-20 px-2 py-1.5 text-xs font-mono text-right rounded-lg bg-zinc-950 border border-zinc-800 text-gothic-gold focus:outline-none focus:border-gothic-gold"
@@ -1661,6 +1674,15 @@ export default function WheelTab({
                           {f.label}
                         </button>
                       ))}
+                      {allSuperWins.length > 0 && (
+                        <button
+                          type="button"
+                          onClick={() => handleSpin(selectedWheel.id, 'clear_super_wins')}
+                          className="ml-1 text-[11px] text-zinc-400 hover:text-red-400 inline-flex items-center gap-1"
+                        >
+                          <Trash2 className="w-3 h-3" /> Limpar
+                        </button>
+                      )}
                     </div>
                   </div>
 
