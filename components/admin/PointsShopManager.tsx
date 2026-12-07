@@ -59,6 +59,7 @@ export default function PointsShopManager({
   const [itemImageUrl, setItemImageUrl] = useState('');
   const [itemActive, setItemActive] = useState(true);
   const [savingItem, setSavingItem] = useState(false);
+  const [duplicatingId, setDuplicatingId] = useState<string | null>(null);
   const [uploadingItemImg, setUploadingItemImg] = useState(false);
 
   // Painel de Resgate pelo Streamer
@@ -254,6 +255,40 @@ export default function PointsShopManager({
       }
     } catch {
       notify('error', 'Erro ao alterar visibilidade.');
+    }
+  };
+
+  const handleDuplicateItem = async (item: PointsShopItem) => {
+    setDuplicatingId(item.id);
+    try {
+      const baseName = item.name.trim();
+      const copyName =
+        baseName.length + 8 <= 90 ? `${baseName} (Cópia)` : `${baseName.slice(0, 82)} (Cópia)`;
+      const res = await api('/api/points/shop', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          action: 'create_item',
+          name: copyName,
+          description: item.description || '',
+          price_points: Number(item.price_points || 0),
+          badge_label: item.badge_label || '',
+          stock: item.stock !== undefined ? item.stock : null,
+          image_url: item.image_url || '',
+          is_active: item.is_active !== false,
+        }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (res.ok) {
+        await loadShop();
+        notify('success', `Item "${item.name}" duplicado!`);
+      } else {
+        notify('error', data?.error || 'Erro ao duplicar item.');
+      }
+    } catch {
+      notify('error', 'Erro de conexão ao duplicar item.');
+    } finally {
+      setDuplicatingId(null);
     }
   };
 
@@ -905,6 +940,15 @@ export default function PointsShopManager({
                           ) : (
                             <EyeOff className="w-3.5 h-3.5 text-zinc-500" />
                           )}
+                        </button>
+                        <button
+                          type="button"
+                          disabled={duplicatingId === item.id}
+                          onClick={() => handleDuplicateItem(item)}
+                          title="Duplicar item"
+                          className="p-1.5 rounded-lg bg-zinc-900 hover:bg-zinc-800 disabled:opacity-40 border border-zinc-800 text-zinc-400 hover:text-cyan-300"
+                        >
+                          <Copy className="w-3.5 h-3.5" />
                         </button>
                         <button
                           type="button"
