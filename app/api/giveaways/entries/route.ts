@@ -69,7 +69,7 @@ export async function POST(request: Request) {
 
     if (participant_nick.length < 2) {
       return NextResponse.json(
-        { error: 'Informe seu nick do VRChat ou Twitch (mínimo 2 caracteres).' },
+        { error: 'Informe seu nick do Discord (mínimo 2 caracteres).' },
         { status: 400 }
       );
     }

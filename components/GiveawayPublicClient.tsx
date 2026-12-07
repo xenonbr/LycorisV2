@@ -136,7 +136,7 @@ export default function GiveawayPublicClient({ giveawayId }: { giveawayId: strin
 
     const cleanNick = nick.trim();
     if (cleanNick.length < 2) {
-      setErrorMsg('Informe seu nick do VRChat ou Twitch (mínimo 2 caracteres).');
+      setErrorMsg('Informe seu nick do Discord (mínimo 2 caracteres).');
       return;
     }
 
@@ -313,7 +313,7 @@ export default function GiveawayPublicClient({ giveawayId }: { giveawayId: strin
 
             <div>
               <label className="block text-xs font-semibold uppercase tracking-wider text-zinc-300 mb-1.5">
-                Seu Nick (VRChat / Twitch) *
+                Seu nick do Discord *
               </label>
               <div className="relative">
                 <UserCheck className="w-4 h-4 text-zinc-500 absolute left-3.5 top-1/2 -translate-y-1/2" />
@@ -321,7 +321,7 @@ export default function GiveawayPublicClient({ giveawayId }: { giveawayId: strin
                   required
                   type="text"
                   maxLength={60}
-                  placeholder="Ex: Kitsune_VRC ou seu @ da Twitch"
+                  placeholder="Ex: seu_nick ou @usuario"
                   value={nick}
                   onChange={(e) => setNick(e.target.value)}
                   className="w-full pl-10 pr-4 py-3 text-sm rounded-xl bg-zinc-900/90 border border-zinc-800 text-white placeholder-zinc-500 focus:outline-none focus:border-lycoris-500"
