@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   ShoppingBag,
   Copy,
@@ -17,6 +17,7 @@ import {
   Sparkles,
   X,
   Package,
+  Search,
 } from 'lucide-react';
 import {
   PointsConfig,
@@ -68,6 +69,45 @@ export default function PointsShopManager({
   const [redeemNick, setRedeemNick] = useState('');
   const [redeemNote, setRedeemNote] = useState('');
   const [redeeming, setRedeeming] = useState(false);
+
+  // Busca e filtro de categoria no catálogo do admin
+  const [adminSearch, setAdminSearch] = useState('');
+  const [adminCategory, setAdminCategory] = useState<string>('all');
+
+  const adminCategories = useMemo(() => {
+    const map = new Map<string, { key: string; label: string; count: number }>();
+    items.forEach((it) => {
+      const raw = (it.badge_label || '').trim();
+      if (!raw) return;
+      const key = raw.toLowerCase();
+      const existing = map.get(key);
+      if (existing) existing.count += 1;
+      else map.set(key, { key, label: raw, count: 1 });
+    });
+    return Array.from(map.values()).sort((a, b) => a.label.localeCompare(b.label, 'pt-BR'));
+  }, [items]);
+
+  const filteredAdminItems = useMemo(() => {
+    const q = adminSearch
+      .trim()
+      .toLowerCase()
+      .normalize('NFD')
+      .replace(/[\u0300-\u036f]/g, '');
+    return items.filter((item) => {
+      if (adminCategory !== 'all') {
+        const cat = (item.badge_label || '').trim().toLowerCase();
+        if (cat !== adminCategory) return false;
+      }
+      if (q) {
+        const hay = `${item.name} ${item.description || ''} ${item.badge_label || ''}`
+          .toLowerCase()
+          .normalize('NFD')
+          .replace(/[\u0300-\u036f]/g, '');
+        if (!hay.includes(q)) return false;
+      }
+      return true;
+    });
+  }, [items, adminSearch, adminCategory]);
 
   const loadShop = useCallback(async () => {
     try {
@@ -842,12 +882,64 @@ export default function PointsShopManager({
 
         {/* Lista de Itens Cadastrados */}
         <div className="lg:col-span-7 space-y-3">
-          <div className="flex items-center justify-between gap-2">
+          <div className="flex flex-wrap items-center justify-between gap-2">
             <h3 className="font-serif text-sm font-bold text-white flex items-center gap-2">
               <Package className="w-4 h-4 text-gothic-gold" />
-              Itens no Catálogo ({items.length})
+              Itens no Catálogo ({filteredAdminItems.length}
+              {filteredAdminItems.length !== items.length ? ` de ${items.length}` : ''})
             </h3>
+            {items.length > 0 && (
+              <div className="relative flex-1 min-w-[180px] max-w-xs">
+                <Search className="w-3.5 h-3.5 text-zinc-500 absolute left-2.5 top-1/2 -translate-y-1/2" />
+                <input
+                  type="text"
+                  value={adminSearch}
+                  onChange={(e) => setAdminSearch(e.target.value)}
+                  placeholder="Buscar item..."
+                  className="w-full pl-8 pr-7 py-1.5 rounded-lg bg-zinc-950 border border-zinc-800 text-xs text-white placeholder-zinc-500 focus:outline-none focus:border-lycoris-500"
+                />
+                {adminSearch && (
+                  <button
+                    type="button"
+                    onClick={() => setAdminSearch('')}
+                    className="absolute right-2 top-1/2 -translate-y-1/2 text-zinc-400 hover:text-white"
+                  >
+                    <X className="w-3 h-3" />
+                  </button>
+                )}
+              </div>
+            )}
           </div>
+
+          {adminCategories.length > 0 && (
+            <div className="flex flex-wrap items-center gap-1.5">
+              <button
+                type="button"
+                onClick={() => setAdminCategory('all')}
+                className={`px-2.5 py-0.5 rounded-full border text-[11px] font-semibold transition-colors ${
+                  adminCategory === 'all'
+                    ? 'bg-lycoris-600 border-lycoris-500 text-white'
+                    : 'bg-zinc-950 border-zinc-800 text-zinc-400 hover:text-white'
+                }`}
+              >
+                Todos ({items.length})
+              </button>
+              {adminCategories.map((cat) => (
+                <button
+                  key={cat.key}
+                  type="button"
+                  onClick={() => setAdminCategory(cat.key)}
+                  className={`px-2.5 py-0.5 rounded-full border text-[11px] font-semibold transition-colors ${
+                    adminCategory === cat.key
+                      ? 'bg-lycoris-600 border-lycoris-500 text-white'
+                      : 'bg-zinc-950 border-zinc-800 text-zinc-400 hover:text-white'
+                  }`}
+                >
+                  {cat.label} ({cat.count})
+                </button>
+              ))}
+            </div>
+          )}
 
           {items.length === 0 ? (
             <div className="rounded-2xl bg-zinc-900/50 border border-dashed border-zinc-800 p-8 text-center space-y-2">
@@ -856,9 +948,23 @@ export default function PointsShopManager({
                 Nenhum item criado ainda. Adicione o primeiro prêmio ao lado para montar seu catálogo!
               </p>
             </div>
+          ) : filteredAdminItems.length === 0 ? (
+            <div className="rounded-2xl bg-zinc-900/50 border border-dashed border-zinc-800 p-8 text-center space-y-2">
+              <p className="text-xs text-zinc-400">Nenhum item encontrado com esse filtro.</p>
+              <button
+                type="button"
+                onClick={() => {
+                  setAdminSearch('');
+                  setAdminCategory('all');
+                }}
+                className="text-xs font-semibold text-lycoris-300 hover:text-white underline"
+              >
+                Limpar filtros
+              </button>
+            </div>
           ) : (
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              {items.map((item) => {
+              {filteredAdminItems.map((item) => {
                 const isSoldOut = item.stock !== null && item.stock !== undefined && item.stock <= 0;
                 return (
                   <div

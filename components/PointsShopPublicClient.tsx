@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   ShoppingBag,
   Search,
@@ -14,6 +14,9 @@ import {
   Package,
   RefreshCw,
   AlertCircle,
+  Tag,
+  ArrowUpDown,
+  X,
 } from 'lucide-react';
 
 interface PublicShopData {
@@ -86,6 +89,12 @@ export default function PointsShopPublicClient({ shopKey }: { shopKey: string })
   const [lookupResult, setLookupResult] = useState<PublicShopData['lookup']>(null);
   const [tierFilter, setTierFilter] = useState<'all' | 'diamond' | 'gold' | 'bronze'>('all');
 
+  // Filtros de busca, categoria e ordenação do catálogo
+  const [catalogSearch, setCatalogSearch] = useState('');
+  const [selectedCategory, setSelectedCategory] = useState<string>('all');
+  const [catalogSort, setCatalogSort] = useState<'default' | 'price_asc' | 'price_desc' | 'name'>('default');
+  const [onlyAffordable, setOnlyAffordable] = useState(false);
+
   const fetchShop = useCallback(
     async (nick?: string) => {
       try {
@@ -142,6 +151,71 @@ export default function PointsShopPublicClient({ shopKey }: { shopKey: string })
     );
   };
 
+  const allItems = data?.items || [];
+  const activeLookupUser = lookupResult?.found ? lookupResult.matches[0] : null;
+
+  const categories = useMemo(() => {
+    const map = new Map<string, { key: string; label: string; count: number }>();
+    allItems.forEach((it) => {
+      const raw = (it.badge_label || '').trim();
+      if (!raw) return;
+      const key = raw.toLowerCase();
+      const existing = map.get(key);
+      if (existing) {
+        existing.count += 1;
+      } else {
+        map.set(key, { key, label: raw, count: 1 });
+      }
+    });
+    return Array.from(map.values()).sort((a, b) => a.label.localeCompare(b.label, 'pt-BR'));
+  }, [allItems]);
+
+  const affordableCount = useMemo(() => {
+    if (!activeLookupUser) return 0;
+    return allItems.filter((it) => {
+      const isSoldOut = it.stock !== null && it.stock !== undefined && it.stock <= 0;
+      return !isSoldOut && activeLookupUser.balance >= it.price_points;
+    }).length;
+  }, [allItems, activeLookupUser]);
+
+  const filteredItems = useMemo(() => {
+    const q = catalogSearch
+      .trim()
+      .toLowerCase()
+      .normalize('NFD')
+      .replace(/[\u0300-\u036f]/g, '');
+
+    const list = allItems.filter((item) => {
+      if (selectedCategory !== 'all') {
+        const cat = (item.badge_label || '').trim().toLowerCase();
+        if (cat !== selectedCategory) return false;
+      }
+      if (onlyAffordable && activeLookupUser) {
+        const isSoldOut = item.stock !== null && item.stock !== undefined && item.stock <= 0;
+        if (isSoldOut || activeLookupUser.balance < item.price_points) return false;
+      }
+      if (q) {
+        const hay = `${item.name} ${item.description || ''} ${item.badge_label || ''}`
+          .toLowerCase()
+          .normalize('NFD')
+          .replace(/[\u0300-\u036f]/g, '');
+        if (!hay.includes(q)) return false;
+      }
+      return true;
+    });
+
+    if (catalogSort === 'price_asc') {
+      return [...list].sort((a, b) => a.price_points - b.price_points);
+    }
+    if (catalogSort === 'price_desc') {
+      return [...list].sort((a, b) => b.price_points - a.price_points);
+    }
+    if (catalogSort === 'name') {
+      return [...list].sort((a, b) => a.name.localeCompare(b.name, 'pt-BR'));
+    }
+    return list;
+  }, [allItems, catalogSearch, selectedCategory, catalogSort, onlyAffordable, activeLookupUser]);
+
   if (loading) {
     return (
       <div className="min-h-screen flex items-center justify-center px-4 py-20">
@@ -169,7 +243,6 @@ export default function PointsShopPublicClient({ shopKey }: { shopKey: string })
 
   const { shop, currency, items, ranking, superWins } = data;
   const accent = shop.accent_color || '#E11D48';
-  const activeLookupUser = lookupResult?.found ? lookupResult.matches[0] : null;
 
   const filteredSuperWins =
     tierFilter === 'all'
@@ -356,7 +429,103 @@ export default function PointsShopPublicClient({ shopKey }: { shopKey: string })
                 Confira os prêmios disponíveis e quantos {currency.currency_name} cada item custa.
               </p>
             </div>
+            {shop.is_active && items.length > 0 && (
+              <span className="text-xs font-mono text-zinc-400">
+                Mostrando <strong className="text-white">{filteredItems.length}</strong> de{' '}
+                {items.length}
+              </span>
+            )}
           </div>
+
+          {/* Barra de Busca, Categorias e Ordenação */}
+          {shop.is_active && items.length > 0 && (
+            <div className="rounded-2xl bg-zinc-950/85 border border-zinc-800/90 p-4 space-y-3 backdrop-blur-md">
+              <div className="flex flex-col sm:flex-row gap-2.5">
+                <div className="relative flex-1">
+                  <Search className="w-4 h-4 text-zinc-500 absolute left-3.5 top-1/2 -translate-y-1/2" />
+                  <input
+                    type="text"
+                    value={catalogSearch}
+                    onChange={(e) => setCatalogSearch(e.target.value)}
+                    placeholder="Buscar prêmio por nome, descrição ou categoria..."
+                    className="w-full pl-10 pr-9 py-2.5 rounded-xl bg-zinc-900 border border-zinc-800 text-xs sm:text-sm text-white placeholder-zinc-500 focus:outline-none focus:border-lycoris-500"
+                  />
+                  {catalogSearch && (
+                    <button
+                      type="button"
+                      onClick={() => setCatalogSearch('')}
+                      title="Limpar busca"
+                      className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1 rounded-lg text-zinc-400 hover:text-white"
+                    >
+                      <X className="w-3.5 h-3.5" />
+                    </button>
+                  )}
+                </div>
+
+                <div className="inline-flex items-center gap-2 px-3 py-2 rounded-xl bg-zinc-900 border border-zinc-800 text-xs text-zinc-300 shrink-0">
+                  <ArrowUpDown className="w-3.5 h-3.5 text-gothic-gold shrink-0" />
+                  <select
+                    value={catalogSort}
+                    onChange={(e) => setCatalogSort(e.target.value as typeof catalogSort)}
+                    className="bg-transparent text-xs text-zinc-200 focus:outline-none cursor-pointer"
+                  >
+                    <option value="default" className="bg-zinc-950">Ordem padrão</option>
+                    <option value="price_asc" className="bg-zinc-950">Menor preço</option>
+                    <option value="price_desc" className="bg-zinc-950">Maior preço</option>
+                    <option value="name" className="bg-zinc-950">Nome (A–Z)</option>
+                  </select>
+                </div>
+              </div>
+
+              {(categories.length > 0 || activeLookupUser) && (
+                <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
+                  <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-zinc-500 mr-1">
+                    <Tag className="w-3 h-3" /> Categorias:
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => setSelectedCategory('all')}
+                    className={`px-3 py-1 rounded-full border text-xs font-semibold transition-colors ${
+                      selectedCategory === 'all'
+                        ? 'bg-lycoris-600 border-lycoris-500 text-white shadow-sm'
+                        : 'bg-zinc-900 border-zinc-800 text-zinc-300 hover:border-zinc-700 hover:text-white'
+                    }`}
+                  >
+                    Todos ({items.length})
+                  </button>
+                  {categories.map((cat) => (
+                    <button
+                      key={cat.key}
+                      type="button"
+                      onClick={() => setSelectedCategory(cat.key)}
+                      className={`px-3 py-1 rounded-full border text-xs font-semibold transition-colors ${
+                        selectedCategory === cat.key
+                          ? 'bg-lycoris-600 border-lycoris-500 text-white shadow-sm'
+                          : 'bg-zinc-900 border-zinc-800 text-zinc-300 hover:border-zinc-700 hover:text-white'
+                      }`}
+                    >
+                      {cat.label} ({cat.count})
+                    </button>
+                  ))}
+
+                  {activeLookupUser && (
+                    <button
+                      type="button"
+                      onClick={() => setOnlyAffordable((v) => !v)}
+                      className={`ml-auto px-3 py-1 rounded-full border text-xs font-bold inline-flex items-center gap-1 transition-colors ${
+                        onlyAffordable
+                          ? 'bg-emerald-600 border-emerald-400 text-white'
+                          : 'bg-emerald-950/60 border-emerald-500/45 text-emerald-300 hover:bg-emerald-900/60'
+                      }`}
+                    >
+                      <CheckCircle2 className="w-3.5 h-3.5" />
+                      Posso resgatar ({affordableCount})
+                    </button>
+                  )}
+                </div>
+              )}
+            </div>
+          )}
 
           {!shop.is_active ? (
             <div className="rounded-3xl bg-zinc-950/90 border border-zinc-800 p-10 text-center space-y-2">
@@ -375,9 +544,27 @@ export default function PointsShopPublicClient({ shopKey }: { shopKey: string })
                 Em breve novos prêmios estarão disponíveis neste catálogo!
               </p>
             </div>
+          ) : filteredItems.length === 0 ? (
+            <div className="rounded-3xl bg-zinc-950/90 border border-dashed border-zinc-800 p-10 text-center space-y-3">
+              <Search className="w-8 h-8 text-zinc-600 mx-auto" />
+              <p className="text-sm text-zinc-300 font-semibold">
+                Nenhum prêmio encontrado com esses filtros.
+              </p>
+              <button
+                type="button"
+                onClick={() => {
+                  setCatalogSearch('');
+                  setSelectedCategory('all');
+                  setOnlyAffordable(false);
+                }}
+                className="px-4 py-2 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-zinc-700 text-xs font-semibold text-zinc-200"
+              >
+                Limpar filtros
+              </button>
+            </div>
           ) : (
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-5">
-              {items.map((item) => {
+              {filteredItems.map((item) => {
                 const isSoldOut =
                   item.stock !== null && item.stock !== undefined && item.stock <= 0;
                 const canAfford =
