@@ -7,7 +7,11 @@ import { syncLivePixForOwner } from '@/lib/livepixSync';
 
 export const dynamic = 'force-dynamic';
 
-function serializeAdminWheel(row: Record<string, unknown>, spins: unknown[] = []) {
+function serializeAdminWheel(
+  row: Record<string, unknown>,
+  spins: unknown[] = [],
+  superWins: unknown[] = []
+) {
   return {
     id: row.id,
     title: row.title,
@@ -25,6 +29,7 @@ function serializeAdminWheel(row: Record<string, unknown>, spins: unknown[] = []
     created_by_id: row.created_by_id,
     created_at: row.created_at,
     spins,
+    super_wins: superWins,
   };
 }
 
@@ -58,13 +63,23 @@ export async function GET(request: Request) {
 
     const ids = (wheels || []).map((w) => w.id);
     const spinsByWheel: Record<string, unknown[]> = {};
+    const superWinsByWheel: Record<string, unknown[]> = {};
     if (ids.length > 0) {
-      const { data: recentSpins } = await supabaseAdmin
-        .from('wheel_spins')
-        .select('*')
-        .in('wheel_id', ids)
-        .order('created_at', { ascending: false })
-        .limit(100);
+      const [{ data: recentSpins }, { data: tierSpins }] = await Promise.all([
+        supabaseAdmin
+          .from('wheel_spins')
+          .select('*')
+          .in('wheel_id', ids)
+          .order('created_at', { ascending: false })
+          .limit(100),
+        supabaseAdmin
+          .from('wheel_spins')
+          .select('*')
+          .in('wheel_id', ids)
+          .in('prize_tier', ['bronze', 'gold', 'diamond'])
+          .order('created_at', { ascending: false })
+          .limit(150),
+      ]);
 
       for (const s of recentSpins || []) {
         if (!spinsByWheel[s.wheel_id]) spinsByWheel[s.wheel_id] = [];
@@ -72,10 +87,19 @@ export async function GET(request: Request) {
           spinsByWheel[s.wheel_id].push(s);
         }
       }
+
+      for (const s of tierSpins || []) {
+        if (!superWinsByWheel[s.wheel_id]) superWinsByWheel[s.wheel_id] = [];
+        if (superWinsByWheel[s.wheel_id].length < 50) {
+          superWinsByWheel[s.wheel_id].push(s);
+        }
+      }
     }
 
     return NextResponse.json({
-      wheels: (wheels || []).map((w) => serializeAdminWheel(w, spinsByWheel[w.id] || [])),
+      wheels: (wheels || []).map((w) =>
+        serializeAdminWheel(w, spinsByWheel[w.id] || [], superWinsByWheel[w.id] || [])
+      ),
     });
   }
 

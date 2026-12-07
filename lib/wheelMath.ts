@@ -34,7 +34,7 @@ export function sanitizeSlices(raw: unknown): WheelSlice[] {
     const parsedWeight = Number(item.weight);
     const weight =
       Number.isFinite(parsedWeight) && parsedWeight > 0
-        ? Math.min(10000, Math.round(parsedWeight * 100) / 100)
+        ? Math.min(10000, Math.max(0.001, Math.round(parsedWeight * 10000) / 10000))
         : 10;
     const bg_color = sanitizeHexColor(
       item.bg_color,
@@ -59,6 +59,7 @@ export function sanitizeSlices(raw: unknown): WheelSlice[] {
       : 0;
     const is_diamond_prize = Boolean(item.is_diamond_prize);
     const is_grand_prize = !is_diamond_prize && Boolean(item.is_grand_prize);
+    const is_bronze_prize = !is_diamond_prize && !is_grand_prize && Boolean(item.is_bronze_prize);
     const rawPtsDelta = Number(item.points_delta);
     const points_delta =
       Number.isFinite(rawPtsDelta) && Math.trunc(rawPtsDelta) !== 0
@@ -76,6 +77,7 @@ export function sanitizeSlices(raw: unknown): WheelSlice[] {
       text_color,
       ...(is_diamond_prize ? { is_diamond_prize: true } : {}),
       ...(is_grand_prize ? { is_grand_prize: true } : {}),
+      ...(is_bronze_prize ? { is_bronze_prize: true } : {}),
       ...(points_delta !== 0 ? { points_delta } : {}),
       ...(bg_image_url
         ? {
@@ -90,6 +92,16 @@ export function sanitizeSlices(raw: unknown): WheelSlice[] {
     });
   }
   return out;
+}
+
+export function getSlicePrizeTier(
+  slice?: Partial<WheelSlice> | null
+): 'bronze' | 'gold' | 'diamond' | null {
+  if (!slice) return null;
+  if (slice.is_diamond_prize) return 'diamond';
+  if (slice.is_grand_prize) return 'gold';
+  if (slice.is_bronze_prize) return 'bronze';
+  return null;
 }
 
 // Float uniforme criptograficamente justo em [0, 1) com 53 bits de entropia

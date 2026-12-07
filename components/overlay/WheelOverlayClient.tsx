@@ -2,7 +2,7 @@
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useSearchParams } from 'next/navigation';
-import { Sparkles, Zap, Trophy, Crown, Gem, Coins } from 'lucide-react';
+import { Sparkles, Zap, Trophy, Crown, Gem, Coins, Award } from 'lucide-react';
 import { supabase } from '@/lib/supabase';
 import { WheelConfig, WheelSlice, WheelSpinRecord } from '@/lib/types';
 import { drawSliceImageInWedge } from '@/lib/wheelMath';
@@ -12,6 +12,7 @@ const WINDUP_DURATION_MS = 750;
 const WINDUP_ANGLE_RAD = 0.28; // ~16° para trás (efeito de puxada / ameaça antes de girar)
 const SPIN_DURATION_MS = 6000;
 const REVEAL_HOLD_MS = 4500;
+const BRONZE_PRIZE_HOLD_MS = 6000;
 const GRAND_PRIZE_HOLD_MS = 7500;
 const DIAMOND_PRIZE_HOLD_MS = 9000;
 
@@ -93,6 +94,31 @@ class WheelSoundEngine {
         gain.connect(ctx.destination);
         osc.start(start);
         osc.stop(start + 0.58);
+      });
+    } catch {
+      // ignora bloqueio de autoplay
+    }
+  }
+
+  bronzeWin() {
+    try {
+      const ctx = this.ensureCtx();
+      if (!ctx) return;
+      // Fanfarra quente de Ganho Bronze (tríade metálica suave)
+      const notes = [440, 554.37, 659.25, 880];
+      notes.forEach((freq, i) => {
+        const osc = ctx.createOscillator();
+        const gain = ctx.createGain();
+        const start = ctx.currentTime + i * 0.095;
+        osc.type = i === notes.length - 1 ? 'triangle' : 'sine';
+        osc.frequency.setValueAtTime(freq, start);
+        gain.gain.setValueAtTime(0.001, start);
+        gain.gain.linearRampToValueAtTime(0.1, start + 0.03);
+        gain.gain.exponentialRampToValueAtTime(0.001, start + 0.65);
+        osc.connect(gain);
+        gain.connect(ctx.destination);
+        osc.start(start);
+        osc.stop(start + 0.7);
       });
     } catch {
       // ignora bloqueio de autoplay
@@ -476,11 +502,14 @@ export default function WheelOverlayClient({ wheelId }: { wheelId: string }) {
         const winningSlice = (wheelRef.current?.slices || [])[targetIdx];
         const isDiamond = Boolean(winningSlice?.is_diamond_prize);
         const isGrand = !isDiamond && Boolean(winningSlice?.is_grand_prize);
+        const isBronze = !isDiamond && !isGrand && Boolean(winningSlice?.is_bronze_prize);
         if (soundEnabled && soundRef.current) {
           if (isDiamond) {
             soundRef.current.diamondWin();
           } else if (isGrand) {
             soundRef.current.grandWin();
+          } else if (isBronze) {
+            soundRef.current.bronzeWin();
           } else {
             soundRef.current.win();
           }
@@ -490,7 +519,7 @@ export default function WheelOverlayClient({ wheelId }: { wheelId: string }) {
           setRevealedSpin(null);
           isBusyRef.current = false;
           processNextInQueue();
-        }, isDiamond ? DIAMOND_PRIZE_HOLD_MS : isGrand ? GRAND_PRIZE_HOLD_MS : REVEAL_HOLD_MS);
+        }, isDiamond ? DIAMOND_PRIZE_HOLD_MS : isGrand ? GRAND_PRIZE_HOLD_MS : isBronze ? BRONZE_PRIZE_HOLD_MS : REVEAL_HOLD_MS);
       }
     };
 
@@ -677,6 +706,12 @@ export default function WheelOverlayClient({ wheelId }: { wheelId: string }) {
   const isDiamondPrizeReveal = Boolean(revealedSpin && revealedSlice?.is_diamond_prize);
   const isGrandPrizeReveal = Boolean(
     revealedSpin && !isDiamondPrizeReveal && revealedSlice?.is_grand_prize
+  );
+  const isBronzePrizeReveal = Boolean(
+    revealedSpin &&
+      !isDiamondPrizeReveal &&
+      !isGrandPrizeReveal &&
+      revealedSlice?.is_bronze_prize
   );
   const revealedImageUrl = revealedSlice?.bg_image_url?.trim() || '';
   const revealedPointsDelta = Number(revealedSlice?.points_delta || 0);
@@ -868,7 +903,7 @@ export default function WheelOverlayClient({ wheelId }: { wheelId: string }) {
         <canvas ref={canvasRef} className="w-full h-full object-contain" />
 
         {/* Card Comemorativo Central */}
-        {revealedSpin && !isGrandPrizeReveal && !isDiamondPrizeReveal && (
+        {revealedSpin && !isGrandPrizeReveal && !isDiamondPrizeReveal && !isBronzePrizeReveal && (
           <div className="absolute inset-0 z-30 flex items-center justify-center p-6">
             <div
               style={{
@@ -934,7 +969,108 @@ export default function WheelOverlayClient({ wheelId }: { wheelId: string }) {
           </div>
         )}
 
-        {/* Animação Especial de GRANDE GANHO */}
+        {/* Animação Especial de GANHO BRONZE */}
+        {revealedSpin && isBronzePrizeReveal && (
+          <div className="absolute inset-0 z-50 flex items-center justify-center p-4">
+            <div
+              className="pointer-events-none absolute w-[420px] h-[420px] rounded-full opacity-45 blur-2xl"
+              style={{
+                background:
+                  'conic-gradient(from 0deg, rgba(217,119,6,0.6), rgba(180,83,9,0.55), rgba(251,191,36,0.5), rgba(146,64,14,0.6), rgba(217,119,6,0.6))',
+                animation: 'lycoris-grand-sunburst 11s linear infinite',
+              }}
+            />
+
+            <div
+              style={{
+                borderColor: '#D97706',
+                boxShadow:
+                  '0 0 55px -6px rgba(217, 119, 6, 0.75), 0 0 90px -16px rgba(180, 83, 9, 0.6)',
+              }}
+              className="relative w-full max-w-[440px] overflow-hidden rounded-3xl bg-[#110b07]/96 backdrop-blur-2xl border-2 p-6 text-center space-y-3 lycoris-podium-pop"
+            >
+              <div className="pointer-events-none absolute inset-0 overflow-hidden">
+                {celebrationPetals.map((p) => (
+                  <span
+                    key={p.id}
+                    style={{
+                      left: p.left,
+                      width: p.size,
+                      height: p.size * 0.65,
+                      backgroundColor: p.isGold ? '#F59E0B' : '#B45309',
+                      animation: `lycoris-wheel-confetti ${p.duration} ease-in ${p.delay} infinite`,
+                    }}
+                    className="absolute -top-4 rounded-full opacity-90"
+                  />
+                ))}
+              </div>
+
+              <div
+                style={{
+                  backgroundImage:
+                    'linear-gradient(90deg, #92400E, #F59E0B, #D97706, #FCD34D, #B45309, #92400E)',
+                  backgroundSize: '240% 240%',
+                  animation: 'lycoris-grand-shimmer 3.2s ease infinite',
+                }}
+                className="relative z-10 inline-flex items-center gap-2 px-4 py-1 rounded-full text-zinc-950 font-black text-xs uppercase tracking-[0.2em] shadow-[0_0_20px_rgba(217,119,6,0.6)]"
+              >
+                <Award className="w-4 h-4" />
+                Ganho Bronze!
+                <Award className="w-4 h-4" />
+              </div>
+
+              <p className="relative z-10 text-xs font-bold uppercase tracking-[0.16em] text-amber-300/90">
+                {revealedSpin.donor_name
+                  ? `${revealedSpin.donor_name} conquistou um prêmio Bronze!`
+                  : 'Conquistou um prêmio Bronze!'}
+              </p>
+
+              {revealedImageUrl ? (
+                <div className="relative z-10 mx-auto w-full max-w-[320px] rounded-2xl overflow-hidden border-2 border-amber-600/80 bg-black/60 shadow-[0_0_26px_rgba(217,119,6,0.45)] p-1.5">
+                  <img
+                    src={revealedImageUrl}
+                    alt={revealedSpin.slice_label}
+                    className="w-full max-h-[195px] object-contain rounded-xl mx-auto"
+                  />
+                </div>
+              ) : (
+                <div className="relative z-10 w-16 h-16 rounded-2xl bg-gradient-to-br from-amber-700/35 to-orange-900/40 border-2 border-amber-600 mx-auto flex items-center justify-center shadow-[0_0_24px_rgba(217,119,6,0.55)]">
+                  <Award className="w-9 h-9 text-amber-400 animate-bounce" />
+                </div>
+              )}
+
+              {revealedSpin.donor_name && revealedSpin.amount_brl && (
+                <div className="relative z-10 inline-flex items-center gap-1.5 px-3 py-0.5 rounded-full bg-emerald-950/85 border border-emerald-500/50 text-[11px] font-bold text-emerald-300">
+                  <Zap className="w-3 h-3" />
+                  {revealedSpin.donor_name} • R${' '}
+                  {Number(revealedSpin.amount_brl).toFixed(2).replace('.', ',')}
+                </div>
+              )}
+
+              <h2 className="relative z-10 font-serif text-3xl sm:text-4xl font-black text-transparent bg-clip-text bg-gradient-to-r from-amber-200 via-orange-400 to-amber-200 drop-shadow-[0_2px_14px_rgba(217,119,6,0.65)] break-words">
+                {revealedSpin.slice_label}
+              </h2>
+
+              {revealedPointsDelta !== 0 && revealedSpin.donor_name && (
+                <div
+                  className={`relative z-10 inline-flex items-center gap-1.5 px-3.5 py-1 rounded-full border text-xs font-black tracking-wide ${
+                    revealedPointsDelta > 0
+                      ? 'bg-emerald-950/85 border-emerald-400/70 text-emerald-300'
+                      : 'bg-rose-950/85 border-rose-500/70 text-rose-300'
+                  }`}
+                >
+                  <Coins className="w-3.5 h-3.5" />
+                  <span>
+                    {revealedPointsDelta > 0 ? '+' : ''}
+                    {revealedPointsDelta.toLocaleString('pt-BR')} pontos
+                  </span>
+                </div>
+              )}
+            </div>
+          </div>
+        )}
+
+        {/* Animação Especial de GANHO OURO */}
         {revealedSpin && isGrandPrizeReveal && (
           <div className="absolute inset-0 z-50 flex items-center justify-center p-4">
             {/* Aura dourada giratória atrás do card */}
@@ -966,14 +1102,14 @@ export default function WheelOverlayClient({ wheelId }: { wheelId: string }) {
                 className="inline-flex items-center gap-2 px-4 py-1 rounded-full text-zinc-950 font-black text-xs uppercase tracking-[0.2em] shadow-[0_0_24px_rgba(253,224,71,0.65)]"
               >
                 <Crown className="w-4 h-4" />
-                Grande Ganho!
+                Ganho Ouro!
                 <Crown className="w-4 h-4" />
               </div>
 
               <p className="text-xs font-bold uppercase tracking-[0.18em] text-amber-200">
                 {revealedSpin.donor_name
-                  ? `${revealedSpin.donor_name} ganhou o grande prêmio!`
-                  : 'Ganhou o grande prêmio!'}
+                  ? `${revealedSpin.donor_name} ganhou um prêmio Ouro!`
+                  : 'Ganhou um prêmio Ouro!'}
               </p>
 
               {/* Destaque da imagem de fundo da fatia, caso possua */}

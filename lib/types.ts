@@ -222,7 +222,8 @@ export interface WheelSlice {
   bg_image_offset_x?: number; // -120 a 120
   bg_image_offset_y?: number; // -120 a 120
   text_color?: string;
-  is_grand_prize?: boolean;
+  is_bronze_prize?: boolean;
+  is_grand_prize?: boolean; // Ganho Ouro
   is_diamond_prize?: boolean;
   points_delta?: number; // pontos ganhos (+) ou perdidos (-) quando cair via PIX
 }
@@ -253,6 +254,7 @@ export interface WheelSpinRecord {
   donor_name?: string | null;
   amount_brl?: number | null;
   external_event_id?: string | null;
+  prize_tier?: 'bronze' | 'gold' | 'diamond' | null;
   status: 'queued' | 'completed' | 'cancelled';
   created_at: string;
 }

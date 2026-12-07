@@ -32,6 +32,7 @@ import {
   ArrowUp,
   ArrowDown,
   Shuffle,
+  Award,
 } from 'lucide-react';
 import { PixIntegrationConfig, WheelConfig, WheelSlice, WheelSpinRecord } from '@/lib/types';
 import { supabase } from '@/lib/supabase';
@@ -420,6 +421,7 @@ function LiveWheelPreview({
 
 export interface AdminWheelItem extends WheelConfig {
   spins?: WheelSpinRecord[];
+  super_wins?: WheelSpinRecord[];
 }
 
 interface WheelTabProps {
@@ -470,6 +472,7 @@ export default function WheelTab({
   const [obsHideIdle, setObsHideIdle] = useState(false);
   const [draggedIdx, setDraggedIdx] = useState<number | null>(null);
   const [dragOverIdx, setDragOverIdx] = useState<number | null>(null);
+  const [superWinFilter, setSuperWinFilter] = useState<'all' | 'diamond' | 'gold' | 'bronze'>('all');
 
   useEffect(() => {
     if (!selectedId && wheels.length > 0) {
@@ -851,12 +854,12 @@ export default function WheelTab({
               </span>
               <span
                 className={`ml-2 text-[11px] font-mono ${
-                  Math.abs(totalWeight - 100) < 0.1
+                  Math.abs(totalWeight - 100) < 0.05
                     ? 'text-emerald-400'
                     : 'text-amber-300'
                 }`}
               >
-                Soma: {totalWeight.toFixed(1)}%
+                Soma: {Number(totalWeight.toFixed(2))}%
               </span>
             </div>
             <div className="flex flex-wrap items-center gap-2">
@@ -887,8 +890,13 @@ export default function WheelTab({
 
           <div className="space-y-2.5 max-h-[380px] overflow-y-auto pr-1">
             {slices.map((slice, idx) => {
+              const rawRealPct = totalWeight > 0 ? (slice.weight / totalWeight) * 100 : 0;
               const realPct =
-                totalWeight > 0 ? ((slice.weight / totalWeight) * 100).toFixed(1) : '0.0';
+                rawRealPct > 0 && rawRealPct < 0.1
+                  ? rawRealPct.toFixed(3).replace(/0+$/, '').replace(/\.$/, '')
+                  : rawRealPct > 0 && rawRealPct < 1
+                  ? rawRealPct.toFixed(2)
+                  : rawRealPct.toFixed(1);
               const isDragTarget =
                 dragOverIdx === idx && draggedIdx !== null && draggedIdx !== idx;
               return (
@@ -927,7 +935,9 @@ export default function WheelTab({
                         ? 'bg-cyan-950/20 border-cyan-400/70 shadow-[0_0_20px_-8px_rgba(34,211,238,0.45)]'
                         : slice.is_grand_prize
                           ? 'bg-amber-950/15 border-gothic-gold/60'
-                          : 'bg-zinc-900/75 border-zinc-800'
+                          : slice.is_bronze_prize
+                            ? 'bg-orange-950/20 border-amber-700/70'
+                            : 'bg-zinc-900/75 border-zinc-800'
                   }`}
                 >
                   <div className="flex items-center gap-1.5">
@@ -968,19 +978,23 @@ export default function WheelTab({
                       onChange={(e) => handleUpdateSlice(idx, { label: e.target.value })}
                       className="flex-1 px-2.5 py-1.5 text-xs rounded-lg bg-zinc-950 border border-zinc-800 text-white placeholder-zinc-500 focus:outline-none focus:border-lycoris-500"
                     />
-                    <div className="flex items-center gap-1 shrink-0" title="Chance em %">
+                    <div className="flex items-center gap-1 shrink-0" title="Chance em % (aceita frações como 0.01%)">
                       <input
                         type="number"
-                        step="0.1"
-                        min="0.1"
+                        step="any"
+                        min="0.001"
                         max="1000"
                         value={slice.weight}
-                        onChange={(e) =>
+                        onChange={(e) => {
+                          const parsed = Number(e.target.value);
                           handleUpdateSlice(idx, {
-                            weight: Math.max(0.1, Number(e.target.value) || 0.1),
-                          })
-                        }
-                        className="w-16 px-2 py-1.5 text-xs font-mono text-right rounded-lg bg-zinc-950 border border-zinc-800 text-gothic-gold focus:outline-none focus:border-gothic-gold"
+                            weight:
+                              Number.isFinite(parsed) && parsed > 0
+                                ? Math.max(0.001, Math.round(parsed * 10000) / 10000)
+                                : 0.01,
+                          });
+                        }}
+                        className="w-20 px-2 py-1.5 text-xs font-mono text-right rounded-lg bg-zinc-950 border border-zinc-800 text-gothic-gold focus:outline-none focus:border-gothic-gold"
                       />
                       <span className="text-[10px] text-zinc-400 font-mono">%</span>
                     </div>
@@ -1067,7 +1081,34 @@ export default function WheelTab({
                     </div>
 
                     <label
-                      title="Ativar animação especial de Grande Ganho (confetes, aviso de grande prêmio e destaque da imagem) quando cair neste item"
+                      title="Ativar animação de Ganho Bronze (brilho bronze/cobre, partículas e destaque da imagem) quando cair neste item"
+                      className={`inline-flex items-center gap-1.5 px-2 py-1 rounded-lg border cursor-pointer shrink-0 select-none transition-colors ${
+                        slice.is_bronze_prize && !slice.is_grand_prize && !slice.is_diamond_prize
+                          ? 'bg-orange-950/80 border-amber-600 text-amber-400 font-semibold'
+                          : 'bg-zinc-950 border-zinc-800 text-zinc-400 hover:border-amber-700/70 hover:text-amber-200'
+                      }`}
+                    >
+                      <input
+                        type="checkbox"
+                        checked={Boolean(
+                          slice.is_bronze_prize && !slice.is_grand_prize && !slice.is_diamond_prize
+                        )}
+                        onChange={(e) =>
+                          handleUpdateSlice(idx, {
+                            is_bronze_prize: e.target.checked,
+                            ...(e.target.checked
+                              ? { is_grand_prize: false, is_diamond_prize: false }
+                              : {}),
+                          })
+                        }
+                        className="w-3.5 h-3.5 accent-amber-600 rounded cursor-pointer"
+                      />
+                      <Award className="w-3 h-3" />
+                      <span>Ganho Bronze</span>
+                    </label>
+
+                    <label
+                      title="Ativar animação especial de Ganho Ouro (confetes, aviso de prêmio ouro e destaque da imagem) quando cair neste item"
                       className={`inline-flex items-center gap-1.5 px-2 py-1 rounded-lg border cursor-pointer shrink-0 select-none transition-colors ${
                         slice.is_grand_prize && !slice.is_diamond_prize
                           ? 'bg-amber-950/75 border-gothic-gold text-gothic-gold font-semibold'
@@ -1080,13 +1121,15 @@ export default function WheelTab({
                         onChange={(e) =>
                           handleUpdateSlice(idx, {
                             is_grand_prize: e.target.checked,
-                            ...(e.target.checked ? { is_diamond_prize: false } : {}),
+                            ...(e.target.checked
+                              ? { is_bronze_prize: false, is_diamond_prize: false }
+                              : {}),
                           })
                         }
                         className="w-3.5 h-3.5 accent-amber-400 rounded cursor-pointer"
                       />
                       <Trophy className="w-3 h-3" />
-                      <span>Grande Ganho</span>
+                      <span>Ganho Ouro</span>
                     </label>
 
                     <label
@@ -1103,7 +1146,9 @@ export default function WheelTab({
                         onChange={(e) =>
                           handleUpdateSlice(idx, {
                             is_diamond_prize: e.target.checked,
-                            ...(e.target.checked ? { is_grand_prize: false } : {}),
+                            ...(e.target.checked
+                              ? { is_bronze_prize: false, is_grand_prize: false }
+                              : {}),
                           })
                         }
                         className="w-3.5 h-3.5 accent-cyan-400 rounded cursor-pointer"
@@ -1560,6 +1605,120 @@ export default function WheelTab({
                 </div>
               </div>
             </div>
+
+            {/* Histórico de Vencedores dos Superganhos (Bronze, Ouro e Diamond) */}
+            {(() => {
+              const allSuperWins = selectedWheel.super_wins || [];
+              const filteredSuperWins =
+                superWinFilter === 'all'
+                  ? allSuperWins
+                  : allSuperWins.filter((sp) => sp.prize_tier === superWinFilter);
+
+              const tierMeta = {
+                diamond: {
+                  label: 'Diamond',
+                  cls: 'bg-cyan-950/80 border-cyan-400/60 text-cyan-200',
+                  Icon: Gem,
+                },
+                gold: {
+                  label: 'Ouro',
+                  cls: 'bg-amber-950/80 border-gothic-gold/70 text-gothic-gold',
+                  Icon: Trophy,
+                },
+                bronze: {
+                  label: 'Bronze',
+                  cls: 'bg-orange-950/80 border-amber-600/70 text-amber-400',
+                  Icon: Award,
+                },
+              } as const;
+
+              return (
+                <div className="rounded-2xl bg-zinc-950/90 border border-gothic-gold/30 p-5 space-y-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <h4 className="font-serif text-sm font-bold text-white flex items-center gap-2">
+                      <Trophy className="w-4 h-4 text-gothic-gold" />
+                      Vencedores de Superganhos ({allSuperWins.length})
+                    </h4>
+                    <div className="flex flex-wrap items-center gap-1">
+                      {(
+                        [
+                          { id: 'all', label: 'Todos' },
+                          { id: 'diamond', label: '💎 Diamond' },
+                          { id: 'gold', label: '🏆 Ouro' },
+                          { id: 'bronze', label: '🥉 Bronze' },
+                        ] as const
+                      ).map((f) => (
+                        <button
+                          key={f.id}
+                          type="button"
+                          onClick={() => setSuperWinFilter(f.id)}
+                          className={`px-2 py-0.5 rounded-lg border text-[10px] font-bold transition-colors ${
+                            superWinFilter === f.id
+                              ? 'bg-lycoris-600 border-lycoris-500 text-white'
+                              : 'bg-zinc-900 border-zinc-800 text-zinc-400 hover:text-white'
+                          }`}
+                        >
+                          {f.label}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+
+                  {filteredSuperWins.length === 0 ? (
+                    <p className="text-xs text-zinc-500 text-center py-4">
+                      Nenhum vencedor de Superganho registrado ainda neste filtro.
+                    </p>
+                  ) : (
+                    <div className="rounded-xl bg-black/45 border border-zinc-800/80 divide-y divide-zinc-800/60 max-h-64 overflow-y-auto">
+                      {filteredSuperWins.map((sp) => {
+                        const meta =
+                          sp.prize_tier && sp.prize_tier in tierMeta
+                            ? tierMeta[sp.prize_tier as keyof typeof tierMeta]
+                            : tierMeta.gold;
+                        const TierIcon = meta.Icon;
+                        return (
+                          <div
+                            key={sp.id}
+                            className="px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs"
+                          >
+                            <div className="flex items-center gap-2 min-w-0">
+                              <span
+                                className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full border text-[10px] font-bold shrink-0 ${meta.cls}`}
+                              >
+                                <TierIcon className="w-3 h-3" />
+                                {meta.label}
+                              </span>
+                              <span className="font-bold text-white truncate">
+                                {sp.donor_name || 'Giro Manual'}
+                              </span>
+                              <span className="text-zinc-500">→</span>
+                              <span className="text-gothic-gold font-semibold truncate">
+                                {sp.slice_label}
+                              </span>
+                            </div>
+                            <div className="flex items-center gap-2 shrink-0 text-[11px] text-zinc-400">
+                              {sp.amount_brl != null && (
+                                <span className="font-mono text-emerald-300 font-semibold">
+                                  R$ {Number(sp.amount_brl).toFixed(2).replace('.', ',')}
+                                </span>
+                              )}
+                              <span>
+                                {new Date(sp.created_at).toLocaleString('pt-BR', {
+                                  day: '2-digit',
+                                  month: '2-digit',
+                                  hour: '2-digit',
+                                  minute: '2-digit',
+                                })}
+                              </span>
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  )}
+                </div>
+              );
+            })()}
 
             {/* Histórico de Giros */}
             <div className="rounded-2xl bg-zinc-950/90 border border-zinc-800 p-5 space-y-3">

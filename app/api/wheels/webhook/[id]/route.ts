@@ -1,7 +1,7 @@
 import { NextResponse } from 'next/server';
 import { supabaseAdmin, isSupabaseConfigured } from '@/lib/supabase';
 import { safeEqual } from '@/lib/auth';
-import { pickWeightedSliceIndex } from '@/lib/wheelMath';
+import { getSlicePrizeTier, pickWeightedSliceIndex } from '@/lib/wheelMath';
 import { fetchLivePixMessages, recordPixMessage } from '@/lib/livepix';
 import { applyWheelPointsForSpin } from '@/lib/points';
 import { WheelSlice } from '@/lib/types';
@@ -167,6 +167,7 @@ export async function POST(
         donor_name: donorName || 'Apoio LivePix',
         amount_brl: amountBrl,
         external_event_id: extId,
+        prize_tier: getSlicePrizeTier(chosen),
         status: 'queued',
       })
       .select('id, slice_index, slice_label')

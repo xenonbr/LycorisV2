@@ -4,7 +4,7 @@ import { safeEqual } from '@/lib/auth';
 import { fetchLivePixMessages, recordPixMessage } from '@/lib/livepix';
 import { dispatchLivePixToOverlays } from '@/lib/livepixDispatch';
 import { applyWheelPointsForSpin } from '@/lib/points';
-import { pickWeightedSliceIndex } from '@/lib/wheelMath';
+import { getSlicePrizeTier, pickWeightedSliceIndex } from '@/lib/wheelMath';
 import { WheelSlice } from '@/lib/types';
 
 export const dynamic = 'force-dynamic';
@@ -161,6 +161,7 @@ export async function POST(request: Request) {
           donor_name: senderNick || 'Apoio LivePix',
           amount_brl: amountBrl,
           external_event_id: extId,
+          prize_tier: getSlicePrizeTier(chosen),
           status: 'queued',
         })
         .select('id')

@@ -2,7 +2,7 @@ import { supabaseAdmin, isSupabaseConfigured } from '@/lib/supabase';
 import { ParsedLivePixMessage, recordPixMessage } from '@/lib/livepix';
 import { dispatchLivePixToOverlays } from '@/lib/livepixDispatch';
 import { applyWheelPointsForSpin } from '@/lib/points';
-import { pickWeightedSliceIndex } from '@/lib/wheelMath';
+import { getSlicePrizeTier, pickWeightedSliceIndex } from '@/lib/wheelMath';
 import { WheelSlice } from '@/lib/types';
 
 const SYNC_THROTTLE_MS = 6000; // no máximo 1 consulta à API LivePix a cada 6s por conta
@@ -268,6 +268,7 @@ async function dispatchWheelSpinsForPix(params: {
           donor_name: params.senderNick || 'Apoio LivePix',
           amount_brl: params.amountBrl,
           external_event_id: extId,
+          prize_tier: getSlicePrizeTier(chosen),
           status: 'queued',
         })
         .select('id')

@@ -1,7 +1,7 @@
 import { NextResponse } from 'next/server';
 import { supabaseAdmin, isSupabaseConfigured } from '@/lib/supabase';
 import { resolveAdminSession, forbiddenMaster } from '@/lib/auth';
-import { pickWeightedSliceIndex } from '@/lib/wheelMath';
+import { getSlicePrizeTier, pickWeightedSliceIndex } from '@/lib/wheelMath';
 import { WheelSlice } from '@/lib/types';
 
 export const dynamic = 'force-dynamic';
@@ -78,6 +78,7 @@ export async function POST(request: Request) {
         trigger_source: isTestLivePix ? 'test' : 'manual',
         donor_name: donorName,
         amount_brl: amountBrl,
+        prize_tier: getSlicePrizeTier(chosen),
         status: 'queued',
       })
       .select('*')
