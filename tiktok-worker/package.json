@@ -1,0 +1,13 @@
+{
+  "name": "lycoris-tiktok-worker",
+  "version": "1.0.0",
+  "description": "Micro-Worker online para conectar lives do TikTok ao chat/overlays do Lycoris Garden VR",
+  "main": "index.js",
+  "scripts": {
+    "start": "node index.js"
+  },
+  "dependencies": {
+    "express": "^4.21.2",
+    "tiktok-live-connector": "^2.1.0"
+  }
+}

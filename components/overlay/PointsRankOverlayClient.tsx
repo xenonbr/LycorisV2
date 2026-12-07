@@ -1,9 +1,9 @@
 "use client";
 
-import React, { useCallback, useEffect, useState } from 'react';
-import { Crown, Coins } from 'lucide-react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { Crown, Coins, Sparkles } from 'lucide-react';
 import { supabase } from '@/lib/supabase';
-import { PointsRankWidget } from '@/lib/types';
+import { PointsRankWidget, TikTokOverlayEvent } from '@/lib/types';
 import {
   cardBgRgba,
   hexToRgbString,
@@ -34,6 +34,8 @@ export default function PointsRankOverlayClient({ widgetId }: { widgetId: string
   });
   const [ranking, setRanking] = useState<RankItem[]>([]);
   const [notFound, setNotFound] = useState(false);
+  const [tiktokEvent, setTiktokEvent] = useState<TikTokOverlayEvent | null>(null);
+  const tiktokTimerRef = useRef<number | null>(null);
 
   const fetchWidget = useCallback(async () => {
     try {
@@ -111,16 +113,41 @@ export default function PointsRankOverlayClient({ widgetId }: { widgetId: string
             filter: `owner_id=eq.${ownerId}`,
           },
           () => fetchWidget()
+        )
+        .on(
+          'postgres_changes',
+          {
+            event: 'INSERT',
+            schema: 'public',
+            table: 'tiktok_overlay_events',
+            filter: `owner_id=eq.${ownerId}`,
+          },
+          (payload) => {
+            const ev = payload.new as TikTokOverlayEvent | undefined;
+            if (!ev) return;
+            setTiktokEvent(ev);
+            fetchWidget();
+            if (tiktokTimerRef.current) {
+              window.clearTimeout(tiktokTimerRef.current);
+            }
+            const durationMs = Math.max(3, Math.min(120, Number(ev.display_sec) || 10)) * 1000;
+            tiktokTimerRef.current = window.setTimeout(() => {
+              setTiktokEvent(null);
+            }, durationMs);
+          }
         );
     }
 
     channel.subscribe();
     return () => {
       supabase?.removeChannel(channel);
+      if (tiktokTimerRef.current) {
+        window.clearTimeout(tiktokTimerRef.current);
+      }
     };
   }, [widgetId, ownerId, fetchWidget]);
 
-  const isPeriodicVisible = usePeriodicVisibility(widget?.theme_config, false);
+  const isPeriodicVisible = usePeriodicVisibility(widget?.theme_config, Boolean(tiktokEvent));
 
   if (notFound || !widget) {
     return <div className="w-full h-full bg-transparent" />;
@@ -186,6 +213,57 @@ export default function PointsRankOverlayClient({ widgetId }: { widgetId: string
             <span>{currency.currency_name}</span>
           </span>
         </div>
+
+        {/* Banner de consulta instantânea via chat do TikTok (!pontos) */}
+        {tiktokEvent && tiktokEvent.event_type === 'points_lookup' && (
+          <div
+            style={{
+              backgroundColor: `rgba(${primaryRgb}, 0.16)`,
+              borderColor: `rgba(${secondaryRgb}, 0.55)`,
+            }}
+            className="rounded-xl border px-3 py-2 flex items-center justify-between gap-2.5 animate-pulse"
+          >
+            <div className="flex items-center gap-2 min-w-0">
+              {tiktokEvent.tiktok_avatar ? (
+                <img
+                  src={tiktokEvent.tiktok_avatar}
+                  alt={tiktokEvent.tiktok_nickname || tiktokEvent.tiktok_user}
+                  className="w-7 h-7 rounded-full object-cover border border-white/25 shrink-0"
+                />
+              ) : (
+                <div
+                  style={{
+                    backgroundColor: `rgba(${secondaryRgb}, 0.2)`,
+                    color: theme.secondary_color,
+                  }}
+                  className="w-7 h-7 rounded-full flex items-center justify-center shrink-0"
+                >
+                  <Sparkles className="w-3.5 h-3.5" />
+                </div>
+              )}
+              <div className="min-w-0">
+                <p
+                  className="text-xs font-extrabold truncate"
+                  style={{ color: theme.text_primary }}
+                >
+                  {tiktokEvent.matched_nick || tiktokEvent.tiktok_nickname || tiktokEvent.tiktok_user}
+                </p>
+                <p className="text-[10px] truncate" style={{ color: theme.text_secondary }}>
+                  {tiktokEvent.points_rank
+                    ? `Posição #${tiktokEvent.points_rank} no Rank • ${tiktokEvent.command}`
+                    : `Ainda sem ${currency.currency_name} registrados • ${tiktokEvent.command}`}
+                </p>
+              </div>
+            </div>
+            <div
+              style={{ color: theme.secondary_color }}
+              className="flex items-center gap-1 text-sm font-black font-mono shrink-0"
+            >
+              {renderCurrencyIcon('w-4 h-4')}
+              <span>{Number(tiktokEvent.points_balance || 0).toLocaleString('pt-BR')}</span>
+            </div>
+          </div>
+        )}
 
         {ranking.length === 0 ? (
           <div className="py-4 text-center space-y-1">

@@ -525,3 +525,42 @@ export interface AdminAccessConfig {
   level2Password: string;
   accounts: AdminAccount[];
 }
+
+export interface TikTokCommandsConfig {
+  points_cmd: string;
+  rank_cmd: string;
+  cooldown_sec: number;
+  display_sec: number;
+  wake_rank_overlay: boolean;
+  show_user_card: boolean;
+}
+
+export interface TikTokIntegrationConfig {
+  owner_id: string;
+  tiktok_username: string;
+  worker_url: string;
+  worker_secret: string;
+  webhook_token: string;
+  is_connected: boolean;
+  connection_status: 'disconnected' | 'connecting' | 'connected' | 'offline' | 'error';
+  last_error?: string | null;
+  last_connected_at?: string | null;
+  last_event_at?: string | null;
+  commands_config: TikTokCommandsConfig;
+  updated_at?: string;
+}
+
+export interface TikTokOverlayEvent {
+  id: string;
+  owner_id: string;
+  event_type: 'rank_wake' | 'points_lookup' | 'chat_command';
+  command: string;
+  tiktok_user: string;
+  tiktok_nickname?: string | null;
+  tiktok_avatar?: string | null;
+  matched_nick?: string | null;
+  points_balance?: number | null;
+  points_rank?: number | null;
+  display_sec: number;
+  created_at: string;
+}

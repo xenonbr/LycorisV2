@@ -1,0 +1,180 @@
+import { NextResponse } from 'next/server';
+import { supabaseAdmin, isSupabaseConfigured } from '@/lib/supabase';
+import { TikTokCommandsConfig } from '@/lib/types';
+
+export const dynamic = 'force-dynamic';
+
+function normalizeLookup(str: string): string {
+  return str
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/^@+/, '')
+    .trim();
+}
+
+function compactLookup(str: string): string {
+  return normalizeLookup(str).replace(/[^a-z0-9]/g, '');
+}
+
+export async function POST(request: Request) {
+  if (!isSupabaseConfigured || !supabaseAdmin) {
+    return NextResponse.json({ error: 'Supabase não configurado.' }, { status: 503 });
+  }
+
+  const url = new URL(request.url);
+  const ownerId = (url.searchParams.get('owner') || '').trim();
+  const token = (
+    url.searchParams.get('token') ||
+    request.headers.get('x-tiktok-token') ||
+    ''
+  ).trim();
+
+  if (!ownerId || !token) {
+    return NextResponse.json({ error: 'Parâmetros owner e token são obrigatórios.' }, { status: 401 });
+  }
+
+  const { data: integration } = await supabaseAdmin
+    .from('tiktok_integrations')
+    .select('*')
+    .eq('owner_id', ownerId)
+    .maybeSingle();
+
+  if (!integration || integration.webhook_token !== token) {
+    return NextResponse.json({ error: 'Token inválido.' }, { status: 403 });
+  }
+
+  const body = await request.json().catch(() => ({}));
+  const type = String(body?.type || 'chat');
+
+  // Atualização de status enviada pelo Micro-Worker (ex: live caiu / desconectou)
+  if (type === 'status') {
+    const status = String(body?.status || 'disconnected');
+    const isConnected = status === 'connected';
+    const lastError = typeof body?.error === 'string' && body.error.trim() ? body.error.trim() : null;
+
+    await supabaseAdmin
+      .from('tiktok_integrations')
+      .update({
+        is_connected: isConnected,
+        connection_status: status,
+        last_error: lastError,
+        ...(isConnected ? { last_connected_at: new Date().toISOString() } : {}),
+        updated_at: new Date().toISOString(),
+      })
+      .eq('owner_id', ownerId);
+
+    return NextResponse.json({ ok: true, status });
+  }
+
+  // Mensagem de chat recebida (do Micro-Worker ou TikFinity)
+  const comment = String(body?.comment || body?.message || '').trim();
+  const uniqueId = String(body?.uniqueId || body?.user || body?.username || '').trim();
+  const nickname = String(body?.nickname || uniqueId || 'Viewer').trim();
+  const avatar = typeof body?.profilePictureUrl === 'string' ? body.profilePictureUrl.trim() : null;
+
+  if (!comment) {
+    return NextResponse.json({ ok: true, ignored: 'empty' });
+  }
+
+  const cmds: TikTokCommandsConfig = {
+    points_cmd: integration.commands_config?.points_cmd || '!pontos',
+    rank_cmd: integration.commands_config?.rank_cmd || '!rank',
+    cooldown_sec: Number(integration.commands_config?.cooldown_sec ?? 15),
+    display_sec: Number(integration.commands_config?.display_sec ?? 10),
+    wake_rank_overlay: integration.commands_config?.wake_rank_overlay !== false,
+    show_user_card: integration.commands_config?.show_user_card !== false,
+  };
+
+  const parts = comment.split(/\s+/);
+  const firstWord = (parts[0] || '').toLowerCase();
+  const argQuery = parts.slice(1).join(' ').trim();
+
+  const pointsCmd = cmds.points_cmd.toLowerCase();
+  const rankCmd = cmds.rank_cmd.toLowerCase();
+
+  const isPointsCmd = firstWord === pointsCmd || firstWord === '!saldo';
+  const isRankCmd = firstWord === rankCmd || firstWord === '!top';
+
+  if (!isPointsCmd && !isRankCmd) {
+    return NextResponse.json({ ok: true, ignored: 'not_a_command' });
+  }
+
+  // Cooldown anti-spam por conta
+  if (cmds.cooldown_sec > 0 && integration.last_event_at) {
+    const elapsedSec = (Date.now() - new Date(integration.last_event_at).getTime()) / 1000;
+    if (elapsedSec < cmds.cooldown_sec) {
+      return NextResponse.json({
+        ok: true,
+        ignored: 'cooldown',
+        remaining_sec: Math.ceil(cmds.cooldown_sec - elapsedSec),
+      });
+    }
+  }
+
+  let matchedNick: string | null = null;
+  let pointsBalance: number | null = null;
+  let pointsRank: number | null = null;
+
+  if (isPointsCmd) {
+    // Busca o ranking de pontos APENAS deste owner_id
+    const { data: supporters } = await supabaseAdmin
+      .from('supporter_points')
+      .select('display_nick, normalized_nick, balance')
+      .eq('owner_id', ownerId)
+      .order('balance', { ascending: false })
+      .limit(500);
+
+    const candidates = [argQuery, uniqueId, nickname].filter(Boolean);
+    const list = supporters || [];
+
+    for (const candidate of candidates) {
+      const norm = normalizeLookup(candidate);
+      const compact = compactLookup(candidate);
+      if (!norm) continue;
+
+      const idx = list.findIndex((row) => {
+        const rowNorm = normalizeLookup(row.display_nick || row.normalized_nick || '');
+        const rowCompact = compactLookup(row.display_nick || row.normalized_nick || '');
+        return rowNorm === norm || (compact.length >= 3 && rowCompact === compact);
+      });
+
+      if (idx !== -1) {
+        matchedNick = list[idx].display_nick;
+        pointsBalance = Number(list[idx].balance || 0);
+        pointsRank = idx + 1;
+        break;
+      }
+    }
+  }
+
+  const nowIso = new Date().toISOString();
+
+  await supabaseAdmin
+    .from('tiktok_integrations')
+    .update({ last_event_at: nowIso, updated_at: nowIso })
+    .eq('owner_id', ownerId);
+
+  const { data: inserted, error } = await supabaseAdmin
+    .from('tiktok_overlay_events')
+    .insert({
+      owner_id: ownerId,
+      event_type: isPointsCmd && cmds.show_user_card ? 'points_lookup' : 'rank_wake',
+      command: firstWord,
+      tiktok_user: uniqueId || nickname,
+      tiktok_nickname: nickname,
+      tiktok_avatar: avatar,
+      matched_nick: matchedNick,
+      points_balance: pointsBalance,
+      points_rank: pointsRank,
+      display_sec: cmds.display_sec,
+    })
+    .select('*')
+    .single();
+
+  if (error) {
+    return NextResponse.json({ error: error.message }, { status: 500 });
+  }
+
+  return NextResponse.json({ ok: true, event: inserted });
+}
