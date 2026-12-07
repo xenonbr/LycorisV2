@@ -26,16 +26,29 @@ function hexToRgb(hex: string): string {
   return `${r}, ${g}, ${b}`;
 }
 
-function deterministicTurns(spinId: string): number {
-  let hash = 0;
+function hashSpinId(spinId: string): number {
+  let hash = 2166136261;
   for (let i = 0; i < spinId.length; i++) {
-    hash = (hash * 31 + spinId.charCodeAt(i)) >>> 0;
+    hash ^= spinId.charCodeAt(i);
+    hash = Math.imul(hash, 16777619) >>> 0;
   }
-  return 5 + (hash % 3); // 5, 6 ou 7 voltas completas
+  return hash >>> 0;
+}
+
+function deterministicTurns(spinId: string): number {
+  return 5 + (hashSpinId(spinId) % 3); // 5, 6 ou 7 voltas completas
+}
+
+function isSuperPrizeSlice(slice?: WheelSlice | null): boolean {
+  return Boolean(slice?.is_bronze_prize || slice?.is_grand_prize || slice?.is_diamond_prize);
 }
 
 function easeOutQuint(t: number): number {
   return 1 - Math.pow(1 - t, 5);
+}
+
+function easeInOutCubic(t: number): number {
+  return t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2;
 }
 
 class WheelSoundEngine {
@@ -439,15 +452,67 @@ export default function WheelOverlayClient({ wheelId }: { wheelId: string }) {
     const baseStart = rotationRef.current;
     const launchAngle = baseStart - WINDUP_ANGLE_RAD;
     const launchMod = ((launchAngle % twoPi) + twoPi) % twoPi;
-    const targetMod =
-      (((-Math.PI / 2 - (targetIdx + 0.5) * sliceAngle) % twoPi) + twoPi) % twoPi;
-    let delta = targetMod - launchMod;
+
+    // Física de suspense determinística (Quase Ganhou + Ameaçou Sair do Superganho)
+    // Obs.: Nunca altera a fatia sorteada pelo servidor — sempre finaliza estritamente dentro de targetIdx!
+    const h = hashSpinId(next.id);
+    const dramaRoll = (h >>> 8) % 100;
+    const targetSlice = slices[targetIdx];
+    const prevIdx = (targetIdx - 1 + count) % count; // fatia logo à frente no giro horário (borda u = 0)
+    const nextIdx = (targetIdx + 1) % count; // fatia logo atrás no giro horário (borda u = 1)
+    const targetIsSuper = isSuperPrizeSlice(targetSlice);
+    const prevIsSuper = isSuperPrizeSlice(slices[prevIdx]);
+    const nextIsSuper = isSuperPrizeSlice(slices[nextIdx]);
+
+    let peakU = 0.5; // posição atingida ao fim do giro principal
+    let finalU = 0.5; // posição final de repouso (sempre dentro de [0.06, 0.94] da fatia sorteada)
+    let suspenseDurationMs = 0; // Fase 4 opcional: hesitação na borda + recuo gravitacional
+
+    if (targetIsSuper) {
+      if (dramaRoll < 55) {
+        // 🔥 Ameaçou sair do Superganho! Passa um pouco do pino para a fatia vizinha e volta para o Superganho
+        peakU = -0.14;
+        finalU = 0.24;
+        suspenseDurationMs = 1150;
+      } else if (dramaRoll < 80) {
+        // 🔥 Para por um triz na borda de saída do Superganho (sem escapar)
+        peakU = 0.08;
+        finalU = 0.08;
+      } else {
+        const naturalU = 0.35 + ((h % 31) / 100);
+        peakU = naturalU;
+        finalU = naturalU;
+      }
+    } else {
+      if (prevIsSuper && dramaRoll < 60) {
+        // 🎭 Quase entrou no Superganho! Encosta no pino dourado (u = 0.03) e recua levemente para u = 0.09
+        peakU = 0.03;
+        finalU = 0.09;
+        suspenseDurationMs = 700;
+      } else if (nextIsSuper && dramaRoll < 60) {
+        // 🎭 Quase parou no Superganho! Passa raspando o pino e cai logo no comecinho da fatia normal (u = 0.93)
+        peakU = 0.93;
+        finalU = 0.93;
+      } else {
+        const naturalU = 0.25 + ((h % 51) / 100);
+        peakU = naturalU;
+        finalU = naturalU;
+      }
+    }
+
+    const peakMod =
+      (((-Math.PI / 2 - (targetIdx + peakU) * sliceAngle) % twoPi) + twoPi) % twoPi;
+    let delta = peakMod - launchMod;
     if (delta <= 0) delta += twoPi;
 
     const fullTurns = deterministicTurns(next.id);
-    const finalAngle = launchAngle + fullTurns * twoPi + delta;
+    const peakAngle = launchAngle + fullTurns * twoPi + delta;
+    // Diferença exata para o recuo de suspense (se finalU > peakU, angleRad diminui = roleta recua levemente)
+    const finalAngle = peakAngle + (peakU - finalU) * sliceAngle;
 
     const totalLeadMs = PRE_SPIN_HOLD_MS + WINDUP_DURATION_MS;
+    const spinEndMs = totalLeadMs + SPIN_DURATION_MS;
+    const totalAnimMs = spinEndMs + suspenseDurationMs;
     const startTime = performance.now();
     let lastSlice = -1;
 
@@ -473,11 +538,25 @@ export default function WheelOverlayClient({ wheelId }: { wheelId: string }) {
         return;
       }
 
-      // Fase 3: giro completo de 5–7 voltas parando exatamente no centro da fatia sorteada
-      const spinElapsed = elapsed - totalLeadMs;
-      const progress = Math.min(1, Math.max(0, spinElapsed / SPIN_DURATION_MS));
-      const eased = easeOutQuint(progress);
-      const currentAngle = launchAngle + (finalAngle - launchAngle) * eased;
+      // Fase 3: giro completo de 5–7 voltas até o ponto de pico (ou parada final)
+      let currentAngle = finalAngle;
+      if (elapsed < spinEndMs) {
+        const spinElapsed = elapsed - totalLeadMs;
+        const progress = Math.min(1, Math.max(0, spinElapsed / SPIN_DURATION_MS));
+        const eased = easeOutQuint(progress);
+        currentAngle = launchAngle + (peakAngle - launchAngle) * eased;
+      } else if (suspenseDurationMs > 0 && elapsed < totalAnimMs) {
+        // Fase 4: Suspense na borda do pino! Pequena pausa dramática (32%) + recuo gravitacional suave (68%)
+        const suspProgress = Math.min(1, Math.max(0, (elapsed - spinEndMs) / suspenseDurationMs));
+        if (suspProgress < 0.32) {
+          // Micro-tremor de tensão encostado no pino
+          const tremble = Math.sin(suspProgress * Math.PI * 10) * 0.004 * (1 - suspProgress);
+          currentAngle = peakAngle + tremble;
+        } else {
+          const backT = (suspProgress - 0.32) / 0.68;
+          currentAngle = peakAngle + (finalAngle - peakAngle) * easeInOutCubic(backT);
+        }
+      }
 
       rotationRef.current = currentAngle;
       drawWheel(currentAngle);
@@ -492,7 +571,7 @@ export default function WheelOverlayClient({ wheelId }: { wheelId: string }) {
         }
       }
 
-      if (progress < 1) {
+      if (elapsed < totalAnimMs) {
         animFrameRef.current = requestAnimationFrame(step);
       } else {
         animFrameRef.current = null;
