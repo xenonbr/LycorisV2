@@ -67,8 +67,58 @@ export default function PointsShopManager({
   const [showRedeem, setShowRedeem] = useState(false);
   const [redeemItemId, setRedeemItemId] = useState('');
   const [redeemNick, setRedeemNick] = useState('');
+  const [redeemUserSearch, setRedeemUserSearch] = useState('');
+  const [redeemUserOpen, setRedeemUserOpen] = useState(false);
+  const [redeemItemSearch, setRedeemItemSearch] = useState('');
+  const [redeemItemOpen, setRedeemItemOpen] = useState(false);
   const [redeemNote, setRedeemNote] = useState('');
   const [redeeming, setRedeeming] = useState(false);
+
+  const selectedRedeemSupporter = useMemo(
+    () => supporters.find((s) => s.display_nick === redeemNick) || null,
+    [supporters, redeemNick]
+  );
+
+  const selectedRedeemItem = useMemo(
+    () => items.find((it) => it.id === redeemItemId) || null,
+    [items, redeemItemId]
+  );
+
+  const filteredRedeemSupporters = useMemo(() => {
+    const q = redeemUserSearch
+      .trim()
+      .toLowerCase()
+      .normalize('NFD')
+      .replace(/[\u0300-\u036f]/g, '');
+    const list = q
+      ? supporters.filter((s) =>
+          s.display_nick
+            .toLowerCase()
+            .normalize('NFD')
+            .replace(/[\u0300-\u036f]/g, '')
+            .includes(q)
+        )
+      : supporters;
+    return list.slice(0, 15);
+  }, [supporters, redeemUserSearch]);
+
+  const filteredRedeemItems = useMemo(() => {
+    const q = redeemItemSearch
+      .trim()
+      .toLowerCase()
+      .normalize('NFD')
+      .replace(/[\u0300-\u036f]/g, '');
+    const list = q
+      ? items.filter((it) =>
+          `${it.name} ${it.badge_label || ''}`
+            .toLowerCase()
+            .normalize('NFD')
+            .replace(/[\u0300-\u036f]/g, '')
+            .includes(q)
+        )
+      : items;
+    return list.slice(0, 15);
+  }, [items, redeemItemSearch]);
 
   // Busca, filtro de categoria e paginação no catálogo do admin
   const [adminSearch, setAdminSearch] = useState('');
@@ -502,7 +552,7 @@ export default function PointsShopManager({
         </div>
       </div>
 
-      {/* Painel de Resgate feito pelo Streamer (baixa de pontos) */}
+      {/* Painel de Resgate feito pelo Streamer (baixa de pontos com busca rápida) */}
       {showRedeem && (
         <form
           onSubmit={handleRedeem}
@@ -522,44 +572,166 @@ export default function PointsShopManager({
             </button>
           </div>
 
-          <div className="grid grid-cols-1 md:grid-cols-4 gap-3 items-end">
-            <div>
+          <div className="grid grid-cols-1 md:grid-cols-4 gap-3 items-start">
+            {/* Combobox pesquisável: Apoiador */}
+            <div className="relative">
               <label className="block text-[11px] text-zinc-400 mb-1">Apoiador *</label>
-              <select
-                required
-                value={redeemNick}
-                onChange={(e) => setRedeemNick(e.target.value)}
-                className="w-full px-3 py-2 rounded-xl bg-zinc-950 border border-zinc-800 text-xs text-white focus:outline-none focus:border-gothic-gold"
-              >
-                <option value="">Selecione o apoiador...</option>
-                {supporters.map((s) => (
-                  <option key={s.id} value={s.display_nick}>
-                    {s.display_nick} ({s.balance} {pointsConfig.currency_name})
-                  </option>
-                ))}
-              </select>
+              {selectedRedeemSupporter ? (
+                <div className="flex items-center justify-between gap-2 px-3 py-2 rounded-xl bg-zinc-950 border border-gothic-gold/60 text-xs">
+                  <div className="min-w-0 truncate">
+                    <span className="font-bold text-white">
+                      {selectedRedeemSupporter.display_nick}
+                    </span>
+                    <span className="ml-1.5 font-mono text-[11px] text-gothic-gold">
+                      ({Number(selectedRedeemSupporter.balance || 0).toLocaleString('pt-BR')})
+                    </span>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setRedeemNick('');
+                      setRedeemUserSearch('');
+                      setRedeemUserOpen(true);
+                    }}
+                    title="Trocar apoiador"
+                    className="text-zinc-400 hover:text-white shrink-0"
+                  >
+                    <X className="w-3.5 h-3.5" />
+                  </button>
+                </div>
+              ) : (
+                <div className="relative">
+                  <Search className="w-3.5 h-3.5 text-zinc-500 absolute left-3 top-1/2 -translate-y-1/2" />
+                  <input
+                    type="text"
+                    value={redeemUserSearch}
+                    onFocus={() => setRedeemUserOpen(true)}
+                    onBlur={() => setTimeout(() => setRedeemUserOpen(false), 160)}
+                    onChange={(e) => {
+                      setRedeemUserSearch(e.target.value);
+                      setRedeemUserOpen(true);
+                    }}
+                    placeholder={`Buscar entre ${supporters.length} apoiadores...`}
+                    className="w-full pl-8 pr-3 py-2 rounded-xl bg-zinc-950 border border-zinc-800 text-xs text-white placeholder-zinc-500 focus:outline-none focus:border-gothic-gold"
+                  />
+                  {redeemUserOpen && (
+                    <div className="absolute z-30 mt-1 w-full rounded-xl bg-zinc-950 border border-zinc-700 shadow-2xl max-h-52 overflow-y-auto divide-y divide-zinc-800/70">
+                      {filteredRedeemSupporters.length === 0 ? (
+                        <div className="px-3 py-3 text-[11px] text-zinc-500 text-center">
+                          Nenhum apoiador encontrado.
+                        </div>
+                      ) : (
+                        filteredRedeemSupporters.map((s) => (
+                          <button
+                            key={s.id}
+                            type="button"
+                            onMouseDown={(e) => {
+                              e.preventDefault();
+                              setRedeemNick(s.display_nick);
+                              setRedeemUserSearch('');
+                              setRedeemUserOpen(false);
+                            }}
+                            className="w-full px-3 py-2 text-left hover:bg-zinc-900 flex items-center justify-between gap-2 text-xs transition-colors"
+                          >
+                            <span className="font-semibold text-zinc-100 truncate">
+                              {s.display_nick}
+                            </span>
+                            <span className="font-mono text-[11px] text-gothic-gold shrink-0">
+                              {Number(s.balance || 0).toLocaleString('pt-BR')}
+                            </span>
+                          </button>
+                        ))
+                      )}
+                      {supporters.length > filteredRedeemSupporters.length && !redeemUserSearch.trim() && (
+                        <div className="px-3 py-1.5 text-[10px] text-zinc-500 text-center bg-black/40">
+                          Digite para filtrar todos os {supporters.length} apoiadores
+                        </div>
+                      )}
+                    </div>
+                  )}
+                </div>
+              )}
             </div>
 
-            <div>
+            {/* Combobox pesquisável: Item resgatado */}
+            <div className="relative">
               <label className="block text-[11px] text-zinc-400 mb-1">Item resgatado *</label>
-              <select
-                required
-                value={redeemItemId}
-                onChange={(e) => setRedeemItemId(e.target.value)}
-                className="w-full px-3 py-2 rounded-xl bg-zinc-950 border border-zinc-800 text-xs text-white focus:outline-none focus:border-gothic-gold"
-              >
-                <option value="">Selecione o item...</option>
-                {items.map((it) => (
-                  <option
-                    key={it.id}
-                    value={it.id}
-                    disabled={it.stock !== null && it.stock !== undefined && it.stock <= 0}
+              {selectedRedeemItem ? (
+                <div className="flex items-center justify-between gap-2 px-3 py-2 rounded-xl bg-zinc-950 border border-gothic-gold/60 text-xs">
+                  <div className="min-w-0 truncate">
+                    <span className="font-bold text-white">{selectedRedeemItem.name}</span>
+                    <span className="ml-1.5 font-mono text-[11px] text-gothic-gold">
+                      ({Number(selectedRedeemItem.price_points || 0).toLocaleString('pt-BR')})
+                    </span>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setRedeemItemId('');
+                      setRedeemItemSearch('');
+                      setRedeemItemOpen(true);
+                    }}
+                    title="Trocar item"
+                    className="text-zinc-400 hover:text-white shrink-0"
                   >
-                    {it.name} — {it.price_points} {pointsConfig.currency_name}
-                    {it.stock !== null && it.stock !== undefined ? ` (restam ${it.stock})` : ''}
-                  </option>
-                ))}
-              </select>
+                    <X className="w-3.5 h-3.5" />
+                  </button>
+                </div>
+              ) : (
+                <div className="relative">
+                  <Search className="w-3.5 h-3.5 text-zinc-500 absolute left-3 top-1/2 -translate-y-1/2" />
+                  <input
+                    type="text"
+                    value={redeemItemSearch}
+                    onFocus={() => setRedeemItemOpen(true)}
+                    onBlur={() => setTimeout(() => setRedeemItemOpen(false), 160)}
+                    onChange={(e) => {
+                      setRedeemItemSearch(e.target.value);
+                      setRedeemItemOpen(true);
+                    }}
+                    placeholder={`Buscar entre ${items.length} itens...`}
+                    className="w-full pl-8 pr-3 py-2 rounded-xl bg-zinc-950 border border-zinc-800 text-xs text-white placeholder-zinc-500 focus:outline-none focus:border-gothic-gold"
+                  />
+                  {redeemItemOpen && (
+                    <div className="absolute z-30 mt-1 w-full rounded-xl bg-zinc-950 border border-zinc-700 shadow-2xl max-h-52 overflow-y-auto divide-y divide-zinc-800/70">
+                      {filteredRedeemItems.length === 0 ? (
+                        <div className="px-3 py-3 text-[11px] text-zinc-500 text-center">
+                          Nenhum item encontrado.
+                        </div>
+                      ) : (
+                        filteredRedeemItems.map((it) => {
+                          const soldOut =
+                            it.stock !== null && it.stock !== undefined && it.stock <= 0;
+                          return (
+                            <button
+                              key={it.id}
+                              type="button"
+                              disabled={soldOut}
+                              onMouseDown={(e) => {
+                                e.preventDefault();
+                                if (soldOut) return;
+                                setRedeemItemId(it.id);
+                                setRedeemItemSearch('');
+                                setRedeemItemOpen(false);
+                              }}
+                              className="w-full px-3 py-2 text-left hover:bg-zinc-900 disabled:opacity-40 flex items-center justify-between gap-2 text-xs transition-colors"
+                            >
+                              <span className="font-semibold text-zinc-100 truncate">
+                                {it.name}
+                              </span>
+                              <span className="font-mono text-[11px] text-gothic-gold shrink-0">
+                                {soldOut
+                                  ? 'Esgotado'
+                                  : Number(it.price_points || 0).toLocaleString('pt-BR')}
+                              </span>
+                            </button>
+                          );
+                        })
+                      )}
+                    </div>
+                  )}
+                </div>
+              )}
             </div>
 
             <div>
@@ -574,14 +746,61 @@ export default function PointsShopManager({
               />
             </div>
 
-            <button
-              type="submit"
-              disabled={redeeming}
-              className="py-2 px-4 rounded-xl bg-gothic-gold hover:brightness-110 disabled:opacity-50 text-black text-xs font-extrabold transition-all"
-            >
-              {redeeming ? 'Resgatando...' : 'Confirmar Resgate'}
-            </button>
+            <div className="pt-0 md:pt-5">
+              <button
+                type="submit"
+                disabled={
+                  redeeming ||
+                  !selectedRedeemSupporter ||
+                  !selectedRedeemItem ||
+                  Number(selectedRedeemSupporter.balance || 0) <
+                    Number(selectedRedeemItem.price_points || 0)
+                }
+                className="w-full py-2 px-4 rounded-xl bg-gothic-gold hover:brightness-110 disabled:opacity-45 text-black text-xs font-extrabold transition-all"
+              >
+                {redeeming ? 'Resgatando...' : 'Confirmar Resgate'}
+              </button>
+            </div>
           </div>
+
+          {/* Resumo instantâneo de saldo após o resgate */}
+          {selectedRedeemSupporter && selectedRedeemItem && (() => {
+            const bal = Number(selectedRedeemSupporter.balance || 0);
+            const price = Number(selectedRedeemItem.price_points || 0);
+            const after = bal - price;
+            return (
+              <div
+                className={`rounded-xl px-3 py-2 text-[11px] flex flex-wrap items-center justify-between gap-2 border ${
+                  after >= 0
+                    ? 'bg-emerald-950/35 border-emerald-500/40 text-emerald-200'
+                    : 'bg-red-950/35 border-red-500/40 text-red-200'
+                }`}
+              >
+                <span>
+                  {after >= 0 ? (
+                    <>
+                      <strong>{selectedRedeemSupporter.display_nick}</strong> tem saldo suficiente
+                      para <strong>{selectedRedeemItem.name}</strong>.
+                    </>
+                  ) : (
+                    <>
+                      Saldo insuficiente para <strong>{selectedRedeemSupporter.display_nick}</strong>{' '}
+                      (faltam{' '}
+                      <strong className="font-mono">
+                        {Math.abs(after).toLocaleString('pt-BR')} {pointsConfig.currency_name}
+                      </strong>
+                      ).
+                    </>
+                  )}
+                </span>
+                {after >= 0 && (
+                  <span className="font-mono font-bold text-gothic-gold">
+                    Saldo após resgate: {after.toLocaleString('pt-BR')} {pointsConfig.currency_name}
+                  </span>
+                )}
+              </div>
+            );
+          })()}
         </form>
       )}
 
