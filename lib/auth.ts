@@ -20,6 +20,7 @@ export const ALL_MODULE_KEYS: AdminModuleKey[] = [
   'pix_messages',
   'points',
   'overlays',
+  'chat_commands',
   'supporters',
   'stats',
   'homepage',

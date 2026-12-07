@@ -28,6 +28,7 @@ import {
   Settings,
   Layers,
   Coins,
+  Terminal,
 } from 'lucide-react';
 import {
   VRChatEvent,
@@ -81,6 +82,7 @@ import WheelTab, { AdminWheelItem } from '@/components/admin/WheelTab';
 import PixMessagesTab from '@/components/admin/PixMessagesTab';
 import PointsTab from '@/components/admin/PointsTab';
 import OverlayGalleryTab from '@/components/admin/OverlayGalleryTab';
+import ChatCommandsTab from '@/components/admin/ChatCommandsTab';
 import SettingsTab from '@/components/admin/SettingsTab';
 import DashboardTab from '@/components/admin/DashboardTab';
 import AdminSidebar, { SidebarNavGroup } from '@/components/admin/AdminSidebar';
@@ -96,6 +98,7 @@ const EMPTY_MODULES: Record<AdminModuleKey, boolean> = {
   pix_messages: false,
   points: false,
   overlays: false,
+  chat_commands: false,
   supporters: false,
   stats: false,
   homepage: false,
@@ -620,6 +623,19 @@ export default function AdminPage() {
               },
             ]
           : []),
+        ...(canAccess('chat_commands')
+          ? [
+              {
+                id: 'chat_commands',
+                label: 'Comandos de Chat',
+                count: null,
+                icon: Terminal,
+                goldIcon: true,
+                isActive: activeTab === 'chat_commands',
+                onSelect: () => setActiveTab('chat_commands'),
+              },
+            ]
+          : []),
       ],
     },
     {
@@ -785,7 +801,8 @@ export default function AdminPage() {
         canAccess('wheels') ||
         canAccess('pix_messages') ||
         canAccess('points') ||
-        canAccess('overlays')
+        canAccess('overlays') ||
+        canAccess('chat_commands')
           ? [
               {
                 id: 'settings',
@@ -992,15 +1009,27 @@ export default function AdminPage() {
             />
           )}
 
+          {activeTab === 'chat_commands' && canAccess('chat_commands') && (
+            <ChatCommandsTab
+              onOpenSettings={() => setActiveTab('settings')}
+              showToast={showToast}
+            />
+          )}
+
           {activeTab === 'settings' &&
             (isMasterUnlocked ||
               canAccess('wheels') ||
               canAccess('pix_messages') ||
-              canAccess('overlays')) && (
+              canAccess('points') ||
+              canAccess('overlays') ||
+              canAccess('chat_commands')) && (
               <SettingsTab
                 pixIntegration={pixIntegration}
                 setPixIntegration={setPixIntegration}
                 onReload={fetchDashboardData}
+                onOpenChatCommands={
+                  canAccess('chat_commands') ? () => setActiveTab('chat_commands') : undefined
+                }
                 showToast={showToast}
               />
             )}

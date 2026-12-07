@@ -176,6 +176,7 @@ export default function AccessTab({
         pix_messages: false,
         points: false,
         overlays: false,
+        chat_commands: false,
         supporters: false,
         stats: false,
         homepage: false,

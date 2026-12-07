@@ -16,15 +16,12 @@ import {
   Terminal,
   ChevronDown,
   ChevronUp,
-  Send,
   AlertTriangle,
   Globe,
 } from 'lucide-react';
 import {
   PixIntegrationConfig,
-  TikTokCommandsConfig,
   TikTokIntegrationConfig,
-  TikTokOverlayEvent,
 } from '@/lib/types';
 import { api } from './adminApi';
 
@@ -32,6 +29,7 @@ interface SettingsTabProps {
   pixIntegration: PixIntegrationConfig | null;
   setPixIntegration: React.Dispatch<React.SetStateAction<PixIntegrationConfig | null>>;
   onReload: () => Promise<void> | void;
+  onOpenChatCommands?: () => void;
   showToast: (msg: string) => void;
 }
 
@@ -39,6 +37,7 @@ export default function SettingsTab({
   pixIntegration,
   setPixIntegration,
   onReload,
+  onOpenChatCommands,
   showToast,
 }: SettingsTabProps) {
   const [clientId, setClientId] = useState(pixIntegration?.livepix_client_id || '');
@@ -47,23 +46,13 @@ export default function SettingsTab({
   const [testing, setTesting] = useState(false);
   const [copiedWebhook, setCopiedWebhook] = useState(false);
 
-  // Estado da integração TikTok Live (Caminho 1: Micro-Worker Online)
+  // Estado da integração TikTok Live (somente conexão em Configurações Externas)
   const [tiktokConfig, setTiktokConfig] = useState<TikTokIntegrationConfig | null>(null);
-  const [tiktokEvents, setTiktokEvents] = useState<TikTokOverlayEvent[]>([]);
   const [tiktokLoading, setTiktokLoading] = useState(true);
   const [tiktokUsername, setTiktokUsername] = useState('');
   const [tiktokWorkerUrl, setTiktokWorkerUrl] = useState('');
-  const [tiktokCmds, setTiktokCmds] = useState<TikTokCommandsConfig>({
-    points_cmd: '!pontos',
-    rank_cmd: '!rank',
-    cooldown_sec: 15,
-    display_sec: 10,
-    wake_rank_overlay: true,
-    show_user_card: true,
-  });
   const [tiktokSaving, setTiktokSaving] = useState(false);
   const [tiktokConnecting, setTiktokConnecting] = useState(false);
-  const [tiktokTesting, setTiktokTesting] = useState(false);
   const [copiedTikTokKey, setCopiedTikTokKey] = useState<'secret' | 'webhook' | null>(null);
   const [showWorkerGuide, setShowWorkerGuide] = useState(false);
 
@@ -77,10 +66,6 @@ export default function SettingsTab({
           setTiktokConfig(cfg);
           setTiktokUsername(cfg.tiktok_username || '');
           setTiktokWorkerUrl(cfg.worker_url || '');
-          if (cfg.commands_config) setTiktokCmds(cfg.commands_config);
-        }
-        if (Array.isArray(data?.recentEvents)) {
-          setTiktokEvents(data.recentEvents);
         }
       }
     } catch {
@@ -122,7 +107,6 @@ export default function SettingsTab({
           action: 'save_config',
           tiktok_username: tiktokUsername,
           worker_url: tiktokWorkerUrl,
-          commands_config: tiktokCmds,
         }),
       });
       const data = await res.json().catch(() => ({}));
@@ -130,9 +114,9 @@ export default function SettingsTab({
         setTiktokConfig(data.integration);
         setTiktokUsername(data.integration.tiktok_username || '');
         setTiktokWorkerUrl(data.integration.worker_url || '');
-        showToast('Configurações do TikTok Live salvas!');
+        showToast('Conexão do TikTok Live salva!');
       } else {
-        showToast(data?.error || 'Erro ao salvar configurações do TikTok.');
+        showToast(data?.error || 'Erro ao salvar conexão do TikTok.');
       }
     } catch {
       showToast('Erro de conexão ao salvar TikTok.');
@@ -182,32 +166,6 @@ export default function SettingsTab({
       showToast('Erro ao desconectar do TikTok.');
     } finally {
       setTiktokConnecting(false);
-    }
-  };
-
-  const handleTestTikTokCommand = async (mode: 'points' | 'rank') => {
-    setTiktokTesting(true);
-    try {
-      const res = await api('/api/tiktok', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ action: 'test_command', mode }),
-      });
-      const data = await res.json().catch(() => ({}));
-      if (res.ok) {
-        showToast(
-          mode === 'points'
-            ? 'Teste !pontos enviado! Olhe o Overlay de Rank de Pontos no OBS.'
-            : 'Teste !rank enviado! O Overlay de Rank foi acordado no OBS.'
-        );
-        await loadTikTokConfig();
-      } else {
-        showToast(data?.error || 'Erro ao enviar teste.');
-      }
-    } catch {
-      showToast('Erro de rede ao testar comando.');
-    } finally {
-      setTiktokTesting(false);
     }
   };
 
@@ -486,7 +444,7 @@ export default function SettingsTab({
         </div>
       </form>
 
-      {/* Card 2: TikTok Live Chat & Comandos (Micro-Worker Online) */}
+      {/* Card 2: Conexão TikTok Live (Micro-Worker Online) */}
       <form
         onSubmit={handleSaveTikTok}
         className="rounded-2xl bg-zinc-950/90 border border-pink-500/35 p-6 space-y-5"
@@ -499,7 +457,7 @@ export default function SettingsTab({
             <div>
               <div className="flex flex-wrap items-center gap-2">
                 <h2 className="font-serif text-lg font-bold text-white">
-                  TikTok Live Chat &amp; Comandos
+                  TikTok Live (Conexão)
                 </h2>
                 {tiktokConfig?.is_connected || tiktokConfig?.connection_status === 'connected' ? (
                   <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-emerald-950/85 border border-emerald-500/50 text-emerald-300 text-[10px] font-bold uppercase">
@@ -521,25 +479,23 @@ export default function SettingsTab({
                 )}
               </div>
               <p className="text-xs text-zinc-400 mt-0.5">
-                Escuta comandos no chat da sua live do TikTok (como{' '}
-                <strong className="text-pink-300 font-mono">{tiktokCmds.points_cmd}</strong> e{' '}
-                <strong className="text-cyan-300 font-mono">{tiktokCmds.rank_cmd}</strong>) e acorda
-                automaticamente o <strong>Overlay de Rank de Pontos</strong> no OBS.
+                Conecte a conta da sua live do TikTok via Micro-Worker online para alimentar a aba{' '}
+                <strong className="text-zinc-200">Comandos de Chat</strong> e seus overlays OBS.
               </p>
             </div>
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
-            <button
-              type="button"
-              disabled={tiktokTesting}
-              onClick={() => handleTestTikTokCommand('points')}
-              title="Simula alguém digitando !pontos no chat para testar o Overlay de Rank no OBS"
-              className="px-3 py-2 rounded-xl bg-zinc-900 hover:bg-zinc-800 disabled:opacity-40 border border-cyan-500/40 text-cyan-200 text-xs font-semibold inline-flex items-center gap-1.5"
-            >
-              <Send className="w-3.5 h-3.5 text-cyan-400" />
-              {tiktokTesting ? 'Testando...' : 'Testar !pontos no OBS'}
-            </button>
+            {onOpenChatCommands && (
+              <button
+                type="button"
+                onClick={onOpenChatCommands}
+                className="px-3 py-2 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-zinc-700 hover:border-pink-500/50 text-zinc-200 text-xs font-semibold inline-flex items-center gap-1.5"
+              >
+                <Terminal className="w-3.5 h-3.5 text-pink-400" />
+                Comandos de Chat
+              </button>
+            )}
 
             {tiktokConfig?.is_connected ? (
               <button
@@ -604,88 +560,6 @@ export default function SettingsTab({
               onChange={(e) => setTiktokWorkerUrl(e.target.value)}
               className="w-full px-3.5 py-2.5 text-xs font-mono rounded-xl bg-zinc-900 border border-zinc-800 text-white placeholder-zinc-600 focus:outline-none focus:border-cyan-500"
             />
-          </div>
-        </div>
-
-        {/* Configuração de Comandos e Cooldown */}
-        <div className="rounded-xl bg-zinc-900/60 border border-zinc-800 p-4 space-y-3.5">
-          <div className="flex items-center gap-1.5 text-xs font-bold text-zinc-200">
-            <Terminal className="w-3.5 h-3.5 text-pink-400" />
-            Comandos do Chat e Comportamento no Overlay
-          </div>
-
-          <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-            <div>
-              <label className="block text-[11px] text-zinc-400 mb-1">Comando de Pontos</label>
-              <input
-                type="text"
-                maxLength={24}
-                value={tiktokCmds.points_cmd}
-                onChange={(e) => setTiktokCmds((c) => ({ ...c, points_cmd: e.target.value }))}
-                className="w-full px-2.5 py-2 text-xs font-mono rounded-lg bg-zinc-950 border border-zinc-800 text-pink-200 focus:outline-none focus:border-pink-500"
-              />
-            </div>
-            <div>
-              <label className="block text-[11px] text-zinc-400 mb-1">Comando de Rank</label>
-              <input
-                type="text"
-                maxLength={24}
-                value={tiktokCmds.rank_cmd}
-                onChange={(e) => setTiktokCmds((c) => ({ ...c, rank_cmd: e.target.value }))}
-                className="w-full px-2.5 py-2 text-xs font-mono rounded-lg bg-zinc-950 border border-zinc-800 text-cyan-200 focus:outline-none focus:border-cyan-500"
-              />
-            </div>
-            <div>
-              <label className="block text-[11px] text-zinc-400 mb-1">Cooldown (seg)</label>
-              <input
-                type="number"
-                min={0}
-                max={300}
-                value={tiktokCmds.cooldown_sec}
-                onChange={(e) =>
-                  setTiktokCmds((c) => ({ ...c, cooldown_sec: Number(e.target.value) || 0 }))
-                }
-                className="w-full px-2.5 py-2 text-xs font-mono rounded-lg bg-zinc-950 border border-zinc-800 text-gothic-gold focus:outline-none focus:border-gothic-gold"
-              />
-            </div>
-            <div>
-              <label className="block text-[11px] text-zinc-400 mb-1">Tempo na tela (seg)</label>
-              <input
-                type="number"
-                min={3}
-                max={120}
-                value={tiktokCmds.display_sec}
-                onChange={(e) =>
-                  setTiktokCmds((c) => ({ ...c, display_sec: Number(e.target.value) || 10 }))
-                }
-                className="w-full px-2.5 py-2 text-xs font-mono rounded-lg bg-zinc-950 border border-zinc-800 text-gothic-gold focus:outline-none focus:border-gothic-gold"
-              />
-            </div>
-          </div>
-
-          <div className="flex flex-wrap items-center gap-4 pt-1 text-xs text-zinc-300">
-            <label className="inline-flex items-center gap-2 cursor-pointer select-none">
-              <input
-                type="checkbox"
-                checked={tiktokCmds.wake_rank_overlay}
-                onChange={(e) =>
-                  setTiktokCmds((c) => ({ ...c, wake_rank_overlay: e.target.checked }))
-                }
-                className="w-3.5 h-3.5 accent-pink-500 rounded cursor-pointer"
-              />
-              <span>Acordar Overlay de Rank ao receber comando</span>
-            </label>
-            <label className="inline-flex items-center gap-2 cursor-pointer select-none">
-              <input
-                type="checkbox"
-                checked={tiktokCmds.show_user_card}
-                onChange={(e) =>
-                  setTiktokCmds((c) => ({ ...c, show_user_card: e.target.checked }))
-                }
-                className="w-3.5 h-3.5 accent-cyan-400 rounded cursor-pointer"
-              />
-              <span>Mostrar destaque de saldo de quem digitou {tiktokCmds.points_cmd}</span>
-            </label>
           </div>
         </div>
 
@@ -807,45 +681,6 @@ export default function SettingsTab({
                   </li>
                 </ol>
               )}
-            </div>
-          </div>
-        )}
-
-        {/* Últimos comandos recebidos */}
-        {tiktokEvents.length > 0 && (
-          <div className="rounded-xl bg-black/40 border border-zinc-800/80 p-3 space-y-2">
-            <span className="text-[11px] font-bold text-zinc-400 block">
-              Últimos comandos processados ({tiktokEvents.length})
-            </span>
-            <div className="space-y-1 max-h-36 overflow-y-auto pr-1">
-              {tiktokEvents.slice(0, 6).map((ev) => (
-                <div
-                  key={ev.id}
-                  className="flex items-center justify-between gap-2 text-[11px] px-2 py-1 rounded bg-zinc-900/60"
-                >
-                  <div className="flex items-center gap-2 min-w-0">
-                    <span className="font-mono font-bold text-pink-300 shrink-0">
-                      {ev.command}
-                    </span>
-                    <span className="text-zinc-200 truncate">
-                      {ev.tiktok_nickname || ev.tiktok_user}
-                    </span>
-                    {ev.event_type === 'points_lookup' && (
-                      <span className="text-gothic-gold font-mono shrink-0">
-                        {ev.points_balance != null
-                          ? `${ev.points_balance} pts${ev.points_rank ? ` (#${ev.points_rank})` : ''}`
-                          : 'sem pontos'}
-                      </span>
-                    )}
-                  </div>
-                  <span className="text-[10px] text-zinc-500 shrink-0">
-                    {new Date(ev.created_at).toLocaleTimeString('pt-BR', {
-                      hour: '2-digit',
-                      minute: '2-digit',
-                    })}
-                  </span>
-                </div>
-              ))}
             </div>
           </div>
         )}

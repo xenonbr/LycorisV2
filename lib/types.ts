@@ -201,6 +201,7 @@ export type AdminModuleKey =
   | 'pix_messages'
   | 'points'
   | 'overlays'
+  | 'chat_commands'
   | 'supporters'
   | 'stats'
   | 'homepage'

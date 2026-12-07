@@ -13,6 +13,7 @@ export type AdminTabKey =
   | 'pix_messages'
   | 'points'
   | 'overlays'
+  | 'chat_commands'
   | 'supporters'
   | 'gallery'
   | 'comments'
@@ -41,6 +42,7 @@ export const ACCESS_MODULE_DEFS: {
   { key: 'pix_messages', title: 'Mensagens PIX', desc: 'Visualizar nickname, valor e mensagens recentes enviadas via LivePix.', category: 'Funcionalidades' },
   { key: 'points', title: 'Sistema de Pontos', desc: 'Converter PIX recebidos em pontos/moeda própria, ranking e carteiras para Loja de Pontos.', category: 'Funcionalidades' },
   { key: 'overlays', title: 'Galeria de Overlays', desc: 'Metas PIX, Timer Pixathon, Alertas + TTS, Widgets de Apoiadores e temas OBS.', category: 'Funcionalidades' },
+  { key: 'chat_commands', title: 'Comandos de Chat', desc: 'Configurar comandos do chat da live (!pontos, !rank), cooldown, tempo na tela e testar no OBS.', category: 'Funcionalidades' },
   // Divisão 2: Galeria
   { key: 'gallery', title: 'Galeria de Fotos', desc: 'Publicar fotos, reordenar e ocultar imagens.', category: 'Galeria' },
   { key: 'submissions', title: 'Aprovar Fotos', desc: 'Aprovar ou recusar fotos enviadas pela comunidade.', category: 'Galeria' },

@@ -94,7 +94,8 @@ export async function GET(request: Request) {
       !session.modules.pix_messages &&
       !session.modules.wheels &&
       !session.modules.overlays &&
-      !session.modules.points)
+      !session.modules.points &&
+      !session.modules.chat_commands)
   ) {
     return forbiddenMaster();
   }
@@ -129,7 +130,8 @@ export async function POST(request: Request) {
       !session.modules.pix_messages &&
       !session.modules.wheels &&
       !session.modules.overlays &&
-      !session.modules.points)
+      !session.modules.points &&
+      !session.modules.chat_commands)
   ) {
     return forbiddenMaster();
   }

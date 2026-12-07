@@ -19,6 +19,7 @@ import {
   Zap,
   Layers,
   Coins,
+  Terminal,
 } from 'lucide-react';
 import {
   AdminModuleKey,
@@ -73,6 +74,7 @@ export default function DashboardTab({
   const canPixMessages = canAccess('pix_messages');
   const canPoints = canAccess('points');
   const canOverlays = canAccess('overlays');
+  const canChatCommands = canAccess('chat_commands');
   const canGallery = canAccess('gallery');
 
   // Próximo evento (prioriza ao vivo, depois próximo futuro; fallback para o mais recente)
@@ -122,7 +124,8 @@ export default function DashboardTab({
     canWheels ||
     canPixMessages ||
     canPoints ||
-    canOverlays;
+    canOverlays ||
+    canChatCommands;
 
   const totalPointsInCirculation = supporterPoints.reduce(
     (acc, s) => acc + (Number(s.balance) || 0),
@@ -580,6 +583,42 @@ export default function DashboardTab({
                   className="inline-flex items-center gap-1.5 text-xs font-semibold text-gothic-gold hover:text-amber-300 transition-colors"
                 >
                   <span>Abrir galeria</span>
+                  <ArrowRight className="w-3.5 h-3.5" />
+                </button>
+              </div>
+            </div>
+          )}
+
+          {/* 10. Comandos de Chat (TikTok Live) */}
+          {canChatCommands && (
+            <div className="relative overflow-hidden rounded-2xl bg-zinc-950/85 border border-zinc-800/90 hover:border-pink-500/50 p-5 backdrop-blur-md flex flex-col justify-between gap-4 transition-all">
+              <div className="relative z-10 flex items-start justify-between gap-3">
+                <div className="space-y-1.5 min-w-0 flex-1">
+                  <span className="text-[11px] font-bold uppercase tracking-wider text-zinc-400">
+                    Comandos de Chat
+                  </span>
+                  <h3 className="font-serif text-lg font-bold text-white truncate">
+                    !pontos &amp; !rank no Chat da Live
+                  </h3>
+                  <p className="text-xs text-zinc-400">
+                    Configure gatilhos do chat, cooldown anti-spam, tempo na tela e teste no OBS.
+                  </p>
+                </div>
+                <div className="w-10 h-10 rounded-xl bg-pink-950/70 border border-pink-600/50 flex items-center justify-center text-pink-300 shrink-0">
+                  <Terminal className="w-5 h-5" />
+                </div>
+              </div>
+
+              <div className="relative z-10 pt-3 border-t border-zinc-800/70 flex items-center justify-between">
+                <span className="text-[11px] text-zinc-500">
+                  Funcionalidades &rsaquo; Comandos de Chat
+                </span>
+                <button
+                  type="button"
+                  onClick={() => onNavigateTab('chat_commands')}
+                  className="inline-flex items-center gap-1.5 text-xs font-semibold text-gothic-gold hover:text-amber-300 transition-colors"
+                >
+                  <span>Configurar comandos</span>
                   <ArrowRight className="w-3.5 h-3.5" />
                 </button>
               </div>
