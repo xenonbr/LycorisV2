@@ -70,9 +70,15 @@ export default function PointsShopManager({
   const [redeemNote, setRedeemNote] = useState('');
   const [redeeming, setRedeeming] = useState(false);
 
-  // Busca e filtro de categoria no catálogo do admin
+  // Busca, filtro de categoria e paginação no catálogo do admin
   const [adminSearch, setAdminSearch] = useState('');
   const [adminCategory, setAdminCategory] = useState<string>('all');
+  const [adminPage, setAdminPage] = useState(1);
+  const ADMIN_PAGE_SIZE = 6;
+
+  useEffect(() => {
+    setAdminPage(1);
+  }, [adminSearch, adminCategory]);
 
   const adminCategories = useMemo(() => {
     const map = new Map<string, { key: string; label: string; count: number }>();
@@ -108,6 +114,13 @@ export default function PointsShopManager({
       return true;
     });
   }, [items, adminSearch, adminCategory]);
+
+  const adminTotalPages = Math.max(1, Math.ceil(filteredAdminItems.length / ADMIN_PAGE_SIZE));
+  const safeAdminPage = Math.min(adminPage, adminTotalPages);
+  const paginatedAdminItems = filteredAdminItems.slice(
+    (safeAdminPage - 1) * ADMIN_PAGE_SIZE,
+    safeAdminPage * ADMIN_PAGE_SIZE
+  );
 
   const loadShop = useCallback(async () => {
     try {
@@ -963,8 +976,9 @@ export default function PointsShopManager({
               </button>
             </div>
           ) : (
+            <>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              {filteredAdminItems.map((item) => {
+              {paginatedAdminItems.map((item) => {
                 const isSoldOut = item.stock !== null && item.stock !== undefined && item.stock <= 0;
                 return (
                   <div
@@ -1078,6 +1092,42 @@ export default function PointsShopManager({
                 );
               })}
             </div>
+
+            {adminTotalPages > 1 && (
+              <div className="flex flex-wrap items-center justify-center gap-1.5 pt-2">
+                <button
+                  type="button"
+                  disabled={safeAdminPage <= 1}
+                  onClick={() => setAdminPage((p) => Math.max(1, p - 1))}
+                  className="px-2.5 h-8 rounded-lg text-xs font-semibold border bg-zinc-950 border-zinc-800 text-zinc-300 hover:text-white disabled:opacity-35 transition-colors"
+                >
+                  Anterior
+                </button>
+                {Array.from({ length: adminTotalPages }, (_, i) => i + 1).map((p) => (
+                  <button
+                    key={p}
+                    type="button"
+                    onClick={() => setAdminPage(p)}
+                    className={`min-w-[32px] h-8 px-2 rounded-lg text-xs font-bold border transition-colors ${
+                      safeAdminPage === p
+                        ? 'bg-lycoris-600 border-lycoris-500 text-white'
+                        : 'bg-zinc-950 border-zinc-800 text-zinc-400 hover:text-white hover:border-zinc-700'
+                    }`}
+                  >
+                    {p}
+                  </button>
+                ))}
+                <button
+                  type="button"
+                  disabled={safeAdminPage >= adminTotalPages}
+                  onClick={() => setAdminPage((p) => Math.min(adminTotalPages, p + 1))}
+                  className="px-2.5 h-8 rounded-lg text-xs font-semibold border bg-zinc-950 border-zinc-800 text-zinc-300 hover:text-white disabled:opacity-35 transition-colors"
+                >
+                  Próxima
+                </button>
+              </div>
+            )}
+            </>
           )}
         </div>
       </div>

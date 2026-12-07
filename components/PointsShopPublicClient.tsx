@@ -89,11 +89,17 @@ export default function PointsShopPublicClient({ shopKey }: { shopKey: string })
   const [lookupResult, setLookupResult] = useState<PublicShopData['lookup']>(null);
   const [tierFilter, setTierFilter] = useState<'all' | 'diamond' | 'gold' | 'bronze'>('all');
 
-  // Filtros de busca, categoria e ordenação do catálogo
+  // Filtros de busca, categoria, ordenação e paginação do catálogo
   const [catalogSearch, setCatalogSearch] = useState('');
   const [selectedCategory, setSelectedCategory] = useState<string>('all');
   const [catalogSort, setCatalogSort] = useState<'default' | 'price_asc' | 'price_desc' | 'name'>('default');
   const [onlyAffordable, setOnlyAffordable] = useState(false);
+  const [catalogPage, setCatalogPage] = useState(1);
+  const PUBLIC_PAGE_SIZE = 9;
+
+  useEffect(() => {
+    setCatalogPage(1);
+  }, [catalogSearch, selectedCategory, catalogSort, onlyAffordable]);
 
   const fetchShop = useCallback(
     async (nick?: string) => {
@@ -215,6 +221,13 @@ export default function PointsShopPublicClient({ shopKey }: { shopKey: string })
     }
     return list;
   }, [allItems, catalogSearch, selectedCategory, catalogSort, onlyAffordable, activeLookupUser]);
+
+  const catalogTotalPages = Math.max(1, Math.ceil(filteredItems.length / PUBLIC_PAGE_SIZE));
+  const safeCatalogPage = Math.min(catalogPage, catalogTotalPages);
+  const paginatedItems = filteredItems.slice(
+    (safeCatalogPage - 1) * PUBLIC_PAGE_SIZE,
+    safeCatalogPage * PUBLIC_PAGE_SIZE
+  );
 
   if (loading) {
     return (
@@ -563,8 +576,9 @@ export default function PointsShopPublicClient({ shopKey }: { shopKey: string })
               </button>
             </div>
           ) : (
+            <>
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-5">
-              {filteredItems.map((item) => {
+              {paginatedItems.map((item) => {
                 const isSoldOut =
                   item.stock !== null && item.stock !== undefined && item.stock <= 0;
                 const canAfford =
@@ -645,6 +659,42 @@ export default function PointsShopPublicClient({ shopKey }: { shopKey: string })
                 );
               })}
             </div>
+
+            {catalogTotalPages > 1 && (
+              <div className="flex flex-wrap items-center justify-center gap-1.5 pt-3">
+                <button
+                  type="button"
+                  disabled={safeCatalogPage <= 1}
+                  onClick={() => setCatalogPage((p) => Math.max(1, p - 1))}
+                  className="px-3 h-9 rounded-xl text-xs font-semibold border bg-zinc-950/90 border-zinc-800 text-zinc-300 hover:text-white disabled:opacity-35 transition-colors"
+                >
+                  Anterior
+                </button>
+                {Array.from({ length: catalogTotalPages }, (_, i) => i + 1).map((p) => (
+                  <button
+                    key={p}
+                    type="button"
+                    onClick={() => setCatalogPage(p)}
+                    className={`min-w-[36px] h-9 px-2.5 rounded-xl text-xs font-bold border transition-colors ${
+                      safeCatalogPage === p
+                        ? 'bg-lycoris-600 border-lycoris-500 text-white shadow-sm'
+                        : 'bg-zinc-950/90 border-zinc-800 text-zinc-400 hover:text-white hover:border-zinc-700'
+                    }`}
+                  >
+                    {p}
+                  </button>
+                ))}
+                <button
+                  type="button"
+                  disabled={safeCatalogPage >= catalogTotalPages}
+                  onClick={() => setCatalogPage((p) => Math.min(catalogTotalPages, p + 1))}
+                  className="px-3 h-9 rounded-xl text-xs font-semibold border bg-zinc-950/90 border-zinc-800 text-zinc-300 hover:text-white disabled:opacity-35 transition-colors"
+                >
+                  Próxima
+                </button>
+              </div>
+            )}
+            </>
           )}
         </section>
 

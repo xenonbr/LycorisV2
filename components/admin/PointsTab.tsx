@@ -1346,8 +1346,8 @@ export default function PointsTab({
         </div>
       )}
 
-      {/* Paginação Numerada */}
-      {totalPages > 1 && (
+      {/* Paginação Numerada (apenas Carteiras e Extrato) */}
+      {viewMode !== 'shop' && totalPages > 1 && (
         <div className="flex flex-wrap items-center justify-center gap-1.5 pt-2">
           {Array.from({ length: totalPages }, (_, i) => i + 1).map((p) => (
             <button
@@ -1365,21 +1365,6 @@ export default function PointsTab({
           ))}
         </div>
       )}
-
-      {/* Aviso de prontidão para a futura Loja de Pontos */}
-      <div className="rounded-2xl bg-gradient-to-r from-amber-950/30 via-zinc-950/90 to-lycoris-950/30 border border-gothic-gold/30 p-4 flex items-center gap-3">
-        <div className="w-10 h-10 rounded-xl bg-amber-950/70 border border-gothic-gold/40 flex items-center justify-center text-gothic-gold shrink-0">
-          <ShoppingBag className="w-5 h-5" />
-        </div>
-        <div className="text-xs text-zinc-300">
-          <p className="font-bold text-gothic-gold">Base pronta para a futura Loja de Pontos</p>
-          <p className="text-zinc-400 mt-0.5">
-            Cada carteira já controla <strong>saldo disponível</strong>, <strong>total ganho</strong>,{' '}
-            <strong>total gasto</strong> e <strong>extrato auditável</strong> — quando criarmos a
-            Loja de Pontos, os apoiadores poderão resgatar recompensas usando este saldo diretamente.
-          </p>
-        </div>
-      </div>
     </div>
   );
 }
