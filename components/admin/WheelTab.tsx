@@ -33,10 +33,11 @@ import {
   ArrowDown,
   Shuffle,
   Award,
+  FlaskConical,
 } from 'lucide-react';
 import { PixIntegrationConfig, WheelConfig, WheelSlice, WheelSpinRecord } from '@/lib/types';
 import { supabase } from '@/lib/supabase';
-import { drawSliceImageInWedge } from '@/lib/wheelMath';
+import { drawSliceImageInWedge, pickWeightedSliceIndex } from '@/lib/wheelMath';
 import { api, compressImageFile } from './adminApi';
 
 // Mini-prévia ao vivo da fatia recortada em Canvas (idêntica ao overlay OBS)
@@ -473,6 +474,54 @@ export default function WheelTab({
   const [draggedIdx, setDraggedIdx] = useState<number | null>(null);
   const [dragOverIdx, setDragOverIdx] = useState<number | null>(null);
   const [superWinFilter, setSuperWinFilter] = useState<'all' | 'diamond' | 'gold' | 'bronze'>('all');
+  const [internalTestReport, setInternalTestReport] = useState<{
+    wheelId: string;
+    totalSpins: number;
+    rows: Array<{
+      id: string;
+      label: string;
+      bg_color: string;
+      expectedPct: number;
+      hits: number;
+      tier: 'diamond' | 'gold' | 'bronze' | null;
+    }>;
+  } | null>(null);
+
+  const handleRunInternalPercentTest = (wheelToTest: AdminWheelItem, spinCount = 100) => {
+    const wheelSlices = Array.isArray(wheelToTest.slices) ? wheelToTest.slices : [];
+    if (wheelSlices.length < 2) {
+      showToast('A roleta precisa de pelo menos 2 campos para testar.');
+      return;
+    }
+    const counts = new Array<number>(wheelSlices.length).fill(0);
+    for (let i = 0; i < spinCount; i++) {
+      const idx = pickWeightedSliceIndex(wheelSlices);
+      if (idx >= 0 && idx < counts.length) counts[idx]++;
+    }
+    const sumW = wheelSlices.reduce(
+      (acc, s) => acc + (Number.isFinite(s.weight) && s.weight > 0 ? s.weight : 0),
+      0
+    );
+    const rows = wheelSlices.map((s, idx) => ({
+      id: s.id || String(idx),
+      label: s.label,
+      bg_color: s.bg_color || '#E11D48',
+      expectedPct: sumW > 0 ? ((Math.max(0, Number(s.weight) || 0) / sumW) * 100) : 0,
+      hits: counts[idx],
+      tier: (s.is_diamond_prize
+        ? 'diamond'
+        : s.is_grand_prize
+        ? 'gold'
+        : s.is_bronze_prize
+        ? 'bronze'
+        : null) as 'diamond' | 'gold' | 'bronze' | null,
+    }));
+    setInternalTestReport({
+      wheelId: wheelToTest.id,
+      totalSpins: spinCount,
+      rows,
+    });
+  };
 
   useEffect(() => {
     if (!selectedId && wheels.length > 0) {
@@ -1549,6 +1598,105 @@ export default function WheelTab({
                   Simular Pix (Testar)
                 </button>
               </div>
+
+              {/* Botão: Teste interno de % (100 giros locais sem disparar OBS) */}
+              <button
+                type="button"
+                onClick={() => handleRunInternalPercentTest(selectedWheel, 100)}
+                className="w-full py-2 px-3 rounded-xl bg-zinc-900/90 hover:bg-zinc-800 border border-zinc-700 hover:border-purple-400/60 text-zinc-200 text-xs font-semibold flex items-center justify-center gap-1.5 transition-colors"
+              >
+                <FlaskConical className="w-3.5 h-3.5 text-purple-400" />
+                Teste interno de % (100 giros sem overlay)
+              </button>
+
+              {/* Relatório Temporário do Teste Interno de % */}
+              {internalTestReport && internalTestReport.wheelId === selectedWheel.id && (
+                <div className="rounded-xl bg-purple-950/20 border border-purple-500/40 p-3.5 space-y-2.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-xs font-bold text-purple-200 inline-flex items-center gap-1.5">
+                      <FlaskConical className="w-3.5 h-3.5 text-purple-400" />
+                      Relatório Temporário ({internalTestReport.totalSpins} giros)
+                    </span>
+                    <div className="flex items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={() => handleRunInternalPercentTest(selectedWheel, 100)}
+                        className="text-[11px] font-semibold text-purple-300 hover:text-white inline-flex items-center gap-1"
+                      >
+                        <RefreshCw className="w-3 h-3" /> Rodar novamente
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setInternalTestReport(null)}
+                        title="Fechar relatório"
+                        className="p-1 rounded-lg text-zinc-400 hover:text-white hover:bg-zinc-800"
+                      >
+                        <X className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+                  </div>
+
+                  <div className="space-y-1.5 max-h-56 overflow-y-auto pr-1">
+                    {internalTestReport.rows.map((row) => {
+                      const actualPct = (row.hits / internalTestReport.totalSpins) * 100;
+                      const expLabel =
+                        row.expectedPct > 0 && row.expectedPct < 0.1
+                          ? row.expectedPct.toFixed(3).replace(/0+$/, '').replace(/\.$/, '')
+                          : row.expectedPct > 0 && row.expectedPct < 1
+                          ? row.expectedPct.toFixed(2)
+                          : row.expectedPct.toFixed(1);
+                      return (
+                        <div
+                          key={row.id}
+                          className="rounded-lg bg-zinc-950/80 border border-zinc-800/80 px-2.5 py-1.5 space-y-1 text-[11px]"
+                        >
+                          <div className="flex items-center justify-between gap-2">
+                            <div className="flex items-center gap-1.5 min-w-0">
+                              <span
+                                style={{ backgroundColor: row.bg_color }}
+                                className="w-2.5 h-2.5 rounded-full shrink-0"
+                              />
+                              <span className="font-semibold text-zinc-100 truncate">
+                                {row.label}
+                              </span>
+                              {row.tier === 'diamond' && (
+                                <span className="text-[9px] px-1.5 py-0.5 rounded bg-cyan-950 text-cyan-200 border border-cyan-500/40 shrink-0">
+                                  💎
+                                </span>
+                              )}
+                              {row.tier === 'gold' && (
+                                <span className="text-[9px] px-1.5 py-0.5 rounded bg-amber-950 text-gothic-gold border border-gothic-gold/40 shrink-0">
+                                  🏆
+                                </span>
+                              )}
+                              {row.tier === 'bronze' && (
+                                <span className="text-[9px] px-1.5 py-0.5 rounded bg-orange-950 text-amber-400 border border-amber-600/40 shrink-0">
+                                  🥉
+                                </span>
+                              )}
+                            </div>
+                            <div className="flex items-center gap-2 shrink-0 font-mono">
+                              <span className="text-zinc-500">cfg {expLabel}%</span>
+                              <span className="font-bold text-gothic-gold">
+                                {row.hits}x ({actualPct.toFixed(0)}%)
+                              </span>
+                            </div>
+                          </div>
+                          <div className="h-1.5 rounded-full bg-zinc-900 overflow-hidden">
+                            <div
+                              style={{
+                                width: `${Math.min(100, actualPct)}%`,
+                                backgroundColor: row.bg_color,
+                              }}
+                              className="h-full rounded-full transition-all duration-300"
+                            />
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
 
               {/* Link OBS + Toggles */}
               <div className="rounded-xl bg-zinc-900/70 border border-zinc-800 p-3.5 space-y-2.5">
