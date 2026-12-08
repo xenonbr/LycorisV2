@@ -113,9 +113,56 @@
 
 ---
 
-## 5. Como Continuar o Desenvolvimento em Outro Computador
+## 5. Como Conectar o Antigravity no Outro Computador (GitHub, Supabase e Vercel)
 
-1. Clone o repositório `xenonbr/LycorisV2` e rode `npm install`.
-2. Configure `.env.local` com as variáveis do Supabase/Admin já existentes na Vercel.
-3. No novo Antigravity, as regras em `.agents/rules/lycoris-garden.md` são carregadas automaticamente.
-4. Sempre valide com `npx tsc --noEmit` antes de fazer commit/push para `main` (o push na `main` dispara o deploy automático de produção na Vercel).
+Para o agente no novo PC trabalhar com o mesmo fluxo (editar código → validar TypeScript → rodar SQL no Supabase → subir no GitHub → deploy automático na Vercel), faça este checklist rápido:
+
+### 5.1 GitHub (`xenonbr/LycorisV2`, branch `main`)
+- **Opção recomendada (Git normal):**
+  1. Instale o **Git** no PC (`https://git-scm.com`).
+  2. Clone o repositório:
+     ```bash
+     git clone https://github.com/xenonbr/LycorisV2.git
+     cd LycorisV2
+     npm install
+     ```
+  3. Faça login no GitHub pelo **GitHub CLI** (`gh auth login`) ou via **Git Credential Manager** / Personal Access Token (Fine-grained PAT com permissão *Contents: Read & Write* em `xenonbr/LycorisV2`).
+- **Importante:** Nunca salve tokens/PATs dentro de arquivos do repositório. Se o PC não tiver `git`, o agente pode fazer push via API REST do GitHub usando uma variável de ambiente temporária (`GH_PAT`) fora do repo.
+
+### 5.2 Supabase (MCP `supabase_mcp` — projeto `Lylyv2`)
+1. No Antigravity do outro computador, abra o **Plugins Manager** (Gerenciador de Plugins).
+2. Instale e ative o plugin oficial **Supabase**.
+3. Clique em **Conectar / Sign in** e entre na sua conta do Supabase.
+4. Dados de referência do projeto:
+   - **Nome:** `Lylyv2`
+   - **Project Ref / ID:** `ryeiymuisgdqglkvxgbs`
+5. Com o MCP conectado, o agente consegue criar/alterar tabelas, índices, RLS e Realtime via `execute_sql` sempre de forma não-destrutiva (`IF NOT EXISTS`).
+
+### 5.3 Vercel (MCP `vercel-plugin_vercel` — projeto `lycoris-v2`)
+1. No **Plugins Manager** do Antigravity, instale e ative o plugin oficial **Vercel**.
+2. Faça login na sua conta da Vercel.
+3. Dados de referência do projeto:
+   - **Projeto:** `lycoris-v2`
+   - **Project ID:** `prj_FUBWZPC6xE0VPuKqKu5YnNOudF0D`
+   - **Produção:** `https://lycorisgardenvr.vercel.app`
+4. Qualquer push na branch `main` de `xenonbr/LycorisV2` dispara o deploy automático em produção na Vercel.
+
+### 5.4 Variáveis de Ambiente Locais (`.env.local`)
+- Caso queira rodar localmente (`npm run dev`), copie o `.env.local` do PC anterior ou baixe direto da Vercel após autenticar:
+  ```bash
+  npx vercel link
+  npx vercel env pull .env.local
+  ```
+
+---
+
+## 6. Fluxo Padrão de Desenvolvimento para o Próximo Agente
+
+1. Ao abrir a pasta no Antigravity, o arquivo `.agents/rules/lycoris-garden.md` é carregado automaticamente.
+2. Leia este `HANDOFF.md` para ter o mapa completo das funcionalidades e tabelas.
+3. Antes de qualquer push para `main`, sempre valide com:
+   ```bash
+   npx tsc --noEmit
+   ```
+4. Para mudanças de banco, aplique SQL não-destrutivo (`CREATE TABLE IF NOT EXISTS`, `ADD COLUMN IF NOT EXISTS`) via `supabase_mcp` (`project_id: "ryeiymuisgdqglkvxgbs"`).
+5. Faça push apenas dos arquivos alterados para `xenonbr/LycorisV2@main` — a Vercel publica automaticamente em ~30 segundos.
