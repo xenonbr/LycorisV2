@@ -60,7 +60,7 @@ export async function GET(request: Request) {
     return NextResponse.json({ error: 'Erro ao carregar configuração da loja.' }, { status: 500 });
   }
 
-  const [itemsRes, redemptionsRes] = await Promise.all([
+  const [itemsRes, redemptionsRes, wheelsRes] = await Promise.all([
     supabaseAdmin
       .from('points_shop_items')
       .select('*')
@@ -73,16 +73,31 @@ export async function GET(request: Request) {
       .eq('owner_id', ownerId)
       .order('created_at', { ascending: false })
       .limit(150),
+    supabaseAdmin
+      .from('wheel_configs')
+      .select('id, title, accent_color, slices, livepix_enabled, livepix_min_amount, created_at')
+      .eq('created_by_id', ownerId)
+      .order('created_at', { ascending: false }),
   ]);
 
   if (itemsRes.error) {
     return NextResponse.json({ error: itemsRes.error.message }, { status: 500 });
   }
 
+  const wheels = (wheelsRes.data || []).map((w) => ({
+    id: w.id,
+    title: w.title,
+    accent_color: w.accent_color || '#E11D48',
+    slice_count: Array.isArray(w.slices) ? w.slices.length : 0,
+    livepix_enabled: Boolean(w.livepix_enabled),
+    livepix_min_amount: Number(w.livepix_min_amount ?? 0),
+  }));
+
   return NextResponse.json({
     shopConfig,
     items: itemsRes.data || [],
     redemptions: redemptionsRes.data || [],
+    wheels,
   });
 }
 
@@ -101,6 +116,18 @@ export async function POST(request: Request) {
 
   await getOrCreateShopConfig(ownerId);
 
+  const resolveOwnedWheelId = async (rawWheelId: unknown): Promise<string | null> => {
+    const candidate = typeof rawWheelId === 'string' ? rawWheelId.trim() : '';
+    if (!candidate) return null;
+    const { data: ownedWheel } = await supabaseAdmin!
+      .from('wheel_configs')
+      .select('id')
+      .eq('id', candidate)
+      .eq('created_by_id', ownerId)
+      .maybeSingle();
+    return ownedWheel?.id || null;
+  };
+
   // 1) Atualizar configurações gerais da Loja de Pontos
   if (action === 'update_shop_config') {
     const shop_title = String(body?.shop_title || 'Loja de Pontos').trim().slice(0, 80) || 'Loja de Pontos';
@@ -111,6 +138,8 @@ export async function POST(request: Request) {
     const is_active = body?.is_active !== false;
     const show_ranking = body?.show_ranking !== false;
     const show_super_wins = body?.show_super_wins !== false;
+    const show_wheel_showcase = body?.show_wheel_showcase !== false;
+    const featured_wheel_id = await resolveOwnedWheelId(body?.featured_wheel_id);
 
     const { data: updated, error } = await supabaseAdmin
       .from('points_shop_config')
@@ -123,8 +152,33 @@ export async function POST(request: Request) {
         is_active,
         show_ranking,
         show_super_wins,
+        show_wheel_showcase,
+        featured_wheel_id,
         updated_at: new Date().toISOString(),
       })
+      .eq('owner_id', ownerId)
+      .select('*')
+      .single();
+
+    if (error) {
+      return NextResponse.json({ error: error.message }, { status: 500 });
+    }
+    return NextResponse.json({ ok: true, shopConfig: updated });
+  }
+
+  // 1b) Atalho rápido para escolher a roleta exibida na Loja de Pontos
+  if (action === 'set_featured_wheel') {
+    const patch: Record<string, unknown> = { updated_at: new Date().toISOString() };
+    if (body?.featured_wheel_id !== undefined) {
+      patch.featured_wheel_id = await resolveOwnedWheelId(body.featured_wheel_id);
+    }
+    if (typeof body?.show_wheel_showcase === 'boolean') {
+      patch.show_wheel_showcase = body.show_wheel_showcase;
+    }
+
+    const { data: updated, error } = await supabaseAdmin
+      .from('points_shop_config')
+      .update(patch)
       .eq('owner_id', ownerId)
       .select('*')
       .single();

@@ -18,6 +18,8 @@ import {
   ArrowUpDown,
   X,
 } from 'lucide-react';
+import { PublicShopWheel, WheelSpinRecord } from '@/lib/types';
+import PointsShopWheelBlock from './PointsShopWheelBlock';
 
 interface PublicShopData {
   shop: {
@@ -30,6 +32,8 @@ interface PublicShopData {
     is_active: boolean;
     show_ranking: boolean;
     show_super_wins: boolean;
+    show_wheel_showcase: boolean;
+    featured_wheel_id?: string | null;
   };
   currency: {
     currency_name: string;
@@ -62,6 +66,8 @@ interface PublicShopData {
     wheel_title: string;
     created_at: string;
   }[];
+  wheels: PublicShopWheel[];
+  recentSpins: WheelSpinRecord[];
   lookup: {
     found: boolean;
     query: string;
@@ -254,8 +260,21 @@ export default function PointsShopPublicClient({ shopKey }: { shopKey: string })
     );
   }
 
-  const { shop, currency, items, ranking, superWins } = data;
+  const { shop, currency, items, ranking, superWins, wheels = [], recentSpins = [] } = data;
   const accent = shop.accent_color || '#E11D48';
+
+  const showWheelBlock = shop.show_wheel_showcase !== false && wheels.length > 0;
+  const visiblePanelsCount = [
+    Boolean(shop.show_ranking),
+    showWheelBlock,
+    Boolean(shop.show_super_wins),
+  ].filter(Boolean).length;
+  const panelGridCols =
+    visiblePanelsCount === 3
+      ? 'grid-cols-1 lg:grid-cols-3'
+      : visiblePanelsCount === 2
+      ? 'grid-cols-1 lg:grid-cols-2'
+      : 'grid-cols-1';
 
   const filteredSuperWins =
     tierFilter === 'all'
@@ -282,7 +301,7 @@ export default function PointsShopPublicClient({ shopKey }: { shopKey: string })
 
   return (
     <div className="min-h-screen pt-24 pb-20 px-4 sm:px-6 lg:px-8">
-      <div className="max-w-6xl mx-auto space-y-8">
+      <div className="max-w-7xl mx-auto space-y-8">
         {/* Hero / Cabeçalho da Loja */}
         <section
           style={{
@@ -430,9 +449,9 @@ export default function PointsShopPublicClient({ shopKey }: { shopKey: string })
           )}
         </section>
 
-        {/* Rank de Pontos + Últimos Ganhadores de Superprêmios */}
-        {(shop.show_ranking || shop.show_super_wins) && (
-          <section className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+        {/* Rank de Pontos + Roleta ao Vivo + Últimos Ganhadores de Superprêmios */}
+        {visiblePanelsCount > 0 && (
+          <section className={`grid ${panelGridCols} gap-6 items-stretch`}>
             {/* Rank de Pontos */}
             {shop.show_ranking && (
               <div className="rounded-3xl bg-zinc-950/90 border border-zinc-800 p-6 space-y-4 backdrop-blur-xl">
@@ -496,6 +515,20 @@ export default function PointsShopPublicClient({ shopKey }: { shopKey: string })
                   </div>
                 )}
               </div>
+            )}
+
+            {/* Bloco Central: Roleta Escolhida & Giros ao Vivo */}
+            {showWheelBlock && (
+              <PointsShopWheelBlock
+                shopKey={shopKey}
+                initialWheels={wheels}
+                initialFeaturedWheelId={shop.featured_wheel_id || null}
+                initialRecentSpins={recentSpins}
+                currency={currency}
+                onSpinFinished={() =>
+                  fetchShop(activeLookupUser ? nickInput : undefined)
+                }
+              />
             )}
 
             {/* Últimos Ganhadores de Superprêmios */}

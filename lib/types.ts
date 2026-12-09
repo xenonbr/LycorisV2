@@ -566,6 +566,15 @@ export interface TikTokOverlayEvent {
   created_at: string;
 }
 
+export interface PublicShopWheel {
+  id: string;
+  title: string;
+  accent_color: string;
+  slices: WheelSlice[];
+  livepix_enabled: boolean;
+  livepix_min_amount: number;
+}
+
 export interface PointsShopConfig {
   owner_id: string;
   shop_key: string;
@@ -577,6 +586,8 @@ export interface PointsShopConfig {
   is_active: boolean;
   show_ranking: boolean;
   show_super_wins: boolean;
+  show_wheel_showcase?: boolean;
+  featured_wheel_id?: string | null;
   created_at?: string;
   updated_at?: string;
 }

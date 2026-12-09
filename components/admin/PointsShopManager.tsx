@@ -22,6 +22,7 @@ import {
   CheckCircle2,
   Clock,
   XCircle,
+  Disc3,
 } from 'lucide-react';
 import {
   PointsConfig,
@@ -32,6 +33,15 @@ import {
   SupporterPointsRecord,
 } from '@/lib/types';
 import { api, compressImageFile } from './adminApi';
+
+interface AdminShopWheelOption {
+  id: string;
+  title: string;
+  accent_color: string;
+  slice_count: number;
+  livepix_enabled: boolean;
+  livepix_min_amount: number;
+}
 
 interface PointsShopManagerProps {
   pointsConfig: PointsConfig;
@@ -50,6 +60,8 @@ export default function PointsShopManager({
   const [shopConfig, setShopConfig] = useState<PointsShopConfig | null>(null);
   const [items, setItems] = useState<PointsShopItem[]>([]);
   const [redemptions, setRedemptions] = useState<PointsShopRedemption[]>([]);
+  const [wheels, setWheels] = useState<AdminShopWheelOption[]>([]);
+  const [savingWheelSelect, setSavingWheelSelect] = useState(false);
   const [redemptionFilter, setRedemptionFilter] = useState<'all' | PointsShopRedemptionStatus>('all');
   const [redemptionSearch, setRedemptionSearch] = useState('');
   const [updatingRedemptionId, setUpdatingRedemptionId] = useState<string | null>(null);
@@ -191,6 +203,7 @@ export default function PointsShopManager({
         if (data?.shopConfig) setShopConfig(data.shopConfig);
         if (Array.isArray(data?.items)) setItems(data.items);
         if (Array.isArray(data?.redemptions)) setRedemptions(data.redemptions);
+        if (Array.isArray(data?.wheels)) setWheels(data.wheels);
       }
     } catch {
       // ignora erro temporário
@@ -281,6 +294,8 @@ export default function PointsShopManager({
           is_active: shopConfig.is_active,
           show_ranking: shopConfig.show_ranking,
           show_super_wins: shopConfig.show_super_wins,
+          show_wheel_showcase: shopConfig.show_wheel_showcase !== false,
+          featured_wheel_id: shopConfig.featured_wheel_id || null,
         }),
       });
       const data = await res.json().catch(() => ({}));
@@ -294,6 +309,44 @@ export default function PointsShopManager({
       notify('error', 'Erro de conexão ao salvar loja.');
     } finally {
       setSavingSettings(false);
+    }
+  };
+
+  const handleQuickWheelUpdate = async (patch: {
+    featured_wheel_id?: string | null;
+    show_wheel_showcase?: boolean;
+  }) => {
+    if (!shopConfig) return;
+    setSavingWheelSelect(true);
+    try {
+      const res = await api('/api/points/shop', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          action: 'set_featured_wheel',
+          ...patch,
+        }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (res.ok && data?.shopConfig) {
+        setShopConfig(data.shopConfig);
+        if (patch.show_wheel_showcase !== undefined) {
+          notify(
+            'success',
+            patch.show_wheel_showcase
+              ? 'Bloco da Roleta ativado na página da Loja!'
+              : 'Bloco da Roleta ocultado na página da Loja.'
+          );
+        } else {
+          notify('success', 'Roleta exibida na Loja atualizada!');
+        }
+      } else {
+        notify('error', data?.error || 'Erro ao atualizar roleta da loja.');
+      }
+    } catch {
+      notify('error', 'Erro de conexão ao atualizar roleta da loja.');
+    } finally {
+      setSavingWheelSelect(false);
     }
   };
 
@@ -654,6 +707,78 @@ export default function PointsShopManager({
             </a>
           )}
         </div>
+
+        {/* Seletor rápido da Roleta exibida no bloco central da Loja */}
+        {shopConfig && (
+          <div className="pt-2.5 border-t border-zinc-800/70 flex flex-wrap items-center justify-between gap-2.5">
+            <div className="flex items-center gap-2 min-w-0">
+              <Disc3 className="w-4 h-4 text-lycoris-400 shrink-0" />
+              <div className="min-w-0">
+                <span className="block text-xs font-bold text-white">
+                  Roleta no Bloco Central da Loja
+                </span>
+                <span className="block text-[10px] text-zinc-400">
+                  Mostra todos os itens entre o Rank e Superprêmios — quando qualquer roleta girar, ela entra ao vivo com o resultado.
+                </span>
+              </div>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2">
+              {wheels.length === 0 ? (
+                <span className="text-[11px] text-zinc-500 italic">
+                  Nenhuma roleta criada ainda
+                </span>
+              ) : (
+                <>
+                  <select
+                    disabled={savingWheelSelect}
+                    value={shopConfig.featured_wheel_id || ''}
+                    onChange={(e) =>
+                      handleQuickWheelUpdate({
+                        featured_wheel_id: e.target.value || null,
+                      })
+                    }
+                    className="px-3 py-1.5 rounded-xl bg-zinc-950 border border-zinc-700 hover:border-lycoris-500/70 text-xs text-zinc-100 focus:outline-none focus:border-lycoris-500 disabled:opacity-50 max-w-[240px]"
+                  >
+                    <option value="">
+                      Automático ({wheels[0]?.title || 'Primeira roleta'})
+                    </option>
+                    {wheels.map((w) => (
+                      <option key={w.id} value={w.id}>
+                        {w.title} ({w.slice_count} itens)
+                      </option>
+                    ))}
+                  </select>
+
+                  <button
+                    type="button"
+                    disabled={savingWheelSelect}
+                    onClick={() =>
+                      handleQuickWheelUpdate({
+                        show_wheel_showcase: shopConfig.show_wheel_showcase === false,
+                      })
+                    }
+                    className={`px-2.5 py-1.5 rounded-xl border text-[11px] font-bold inline-flex items-center gap-1 transition-colors disabled:opacity-50 ${
+                      shopConfig.show_wheel_showcase !== false
+                        ? 'bg-emerald-950/75 border-emerald-500/45 text-emerald-300 hover:bg-emerald-900/70'
+                        : 'bg-zinc-900 border-zinc-700 text-zinc-400 hover:text-zinc-200'
+                    }`}
+                  >
+                    {shopConfig.show_wheel_showcase !== false ? (
+                      <>
+                        <Eye className="w-3.5 h-3.5" /> Visível
+                      </>
+                    ) : (
+                      <>
+                        <EyeOff className="w-3.5 h-3.5" /> Oculto
+                      </>
+                    )}
+                  </button>
+                </>
+              )}
+            </div>
+          </div>
+        )}
       </div>
 
       {/* Painel de Resgate feito pelo Streamer (baixa de pontos com busca rápida) */}
@@ -1023,6 +1148,33 @@ export default function PointsShopManager({
             </div>
           </div>
 
+          {wheels.length > 0 && (
+            <div>
+              <label className="block text-[11px] text-zinc-400 mb-1">
+                Roleta exibida no Bloco Central (entre Rank de Pontos e Superprêmios)
+              </label>
+              <select
+                value={shopConfig.featured_wheel_id || ''}
+                onChange={(e) =>
+                  setShopConfig({
+                    ...shopConfig,
+                    featured_wheel_id: e.target.value || null,
+                  })
+                }
+                className="w-full md:w-1/2 px-3 py-2 rounded-xl bg-zinc-950 border border-zinc-800 text-xs text-white focus:outline-none focus:border-lycoris-500"
+              >
+                <option value="">
+                  Automático ({wheels[0]?.title || 'Primeira roleta'})
+                </option>
+                {wheels.map((w) => (
+                  <option key={w.id} value={w.id}>
+                    {w.title} ({w.slice_count} itens)
+                  </option>
+                ))}
+              </select>
+            </div>
+          )}
+
           <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
             <div className="flex flex-wrap items-center gap-4 text-xs text-zinc-300">
               <label className="inline-flex items-center gap-2 cursor-pointer">
@@ -1042,6 +1194,17 @@ export default function PointsShopManager({
                   className="w-3.5 h-3.5 accent-amber-400 rounded"
                 />
                 <span>Exibir Rank de Pontos</span>
+              </label>
+              <label className="inline-flex items-center gap-2 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={shopConfig.show_wheel_showcase !== false}
+                  onChange={(e) =>
+                    setShopConfig({ ...shopConfig, show_wheel_showcase: e.target.checked })
+                  }
+                  className="w-3.5 h-3.5 accent-lycoris-500 rounded"
+                />
+                <span>Exibir Roleta ao Vivo</span>
               </label>
               <label className="inline-flex items-center gap-2 cursor-pointer">
                 <input

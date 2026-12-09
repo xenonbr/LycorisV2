@@ -21,6 +21,7 @@ export async function GET(request: Request) {
   const url = new URL(request.url);
   const shopKey = (url.searchParams.get('key') || '').trim();
   const nickQuery = (url.searchParams.get('nick') || '').trim();
+  const spinsOnly = url.searchParams.get('spins_only') === '1';
 
   if (!shopKey) {
     return NextResponse.json({ error: 'Chave da loja é obrigatória.' }, { status: 400 });
@@ -37,6 +38,58 @@ export async function GET(request: Request) {
   }
 
   const ownerId = shopConfig.owner_id;
+
+  // Modo leve para polling de fallback da roleta ao vivo na loja (sem carregar 500 apoiadores/itens)
+  if (spinsOnly) {
+    const { data: ownerWheels } = await supabaseAdmin
+      .from('wheel_configs')
+      .select('id, title, accent_color, slices, livepix_enabled, livepix_min_amount, created_at')
+      .eq('created_by_id', ownerId)
+      .order('created_at', { ascending: false });
+
+    const wheels = (ownerWheels || []).map((w) => ({
+      id: w.id,
+      title: w.title,
+      accent_color: w.accent_color || '#E11D48',
+      slices: Array.isArray(w.slices) ? w.slices : [],
+      livepix_enabled: Boolean(w.livepix_enabled),
+      livepix_min_amount: Number(w.livepix_min_amount ?? 0),
+    }));
+    const wheelIds = wheels.map((w) => w.id);
+
+    let recentSpins: {
+      id: string;
+      wheel_id: string;
+      slice_index: number;
+      slice_label: string;
+      slice_color: string;
+      trigger_source: 'manual' | 'livepix' | 'test';
+      donor_name?: string | null;
+      amount_brl?: number | null;
+      prize_tier?: 'bronze' | 'gold' | 'diamond' | null;
+      status: 'queued' | 'completed' | 'cancelled';
+      created_at: string;
+    }[] = [];
+
+    if (wheelIds.length > 0) {
+      const { data: spins } = await supabaseAdmin
+        .from('wheel_spins')
+        .select(
+          'id, wheel_id, slice_index, slice_label, slice_color, trigger_source, donor_name, amount_brl, prize_tier, status, created_at'
+        )
+        .in('wheel_id', wheelIds)
+        .order('created_at', { ascending: false })
+        .limit(15);
+      recentSpins = (spins || []) as typeof recentSpins;
+    }
+
+    return NextResponse.json({
+      show_wheel_showcase: shopConfig.show_wheel_showcase !== false,
+      featured_wheel_id: shopConfig.featured_wheel_id || null,
+      wheels,
+      recentSpins,
+    });
+  }
 
   // Todas as consultas estritamente isoladas pelo owner_id desta loja
   const [pointsConfig, itemsRes, supportersRes, wheelsRes] = await Promise.all([
@@ -57,8 +110,9 @@ export async function GET(request: Request) {
       .limit(500),
     supabaseAdmin
       .from('wheel_configs')
-      .select('id, title')
-      .eq('created_by_id', ownerId),
+      .select('id, title, accent_color, slices, livepix_enabled, livepix_min_amount, created_at')
+      .eq('created_by_id', ownerId)
+      .order('created_at', { ascending: false }),
   ]);
 
   const allSupporters = supportersRes.data || [];
@@ -128,7 +182,22 @@ export async function GET(request: Request) {
     };
   }
 
-  // Últimos ganhadores de Superprêmios (Diamond, Ouro, Bronze) APENAS das roletas deste owner_id
+  // Roletas públicas desta conta (sem segredos/tokens)
+  const ownerWheels = wheelsRes.data || [];
+  const publicWheels = ownerWheels.map((w) => ({
+    id: w.id,
+    title: w.title,
+    accent_color: w.accent_color || '#E11D48',
+    slices: Array.isArray(w.slices) ? w.slices : [],
+    livepix_enabled: Boolean(w.livepix_enabled),
+    livepix_min_amount: Number(w.livepix_min_amount ?? 0),
+  }));
+  const wheelMap = new Map<string, string>(
+    publicWheels.map((w) => [w.id, w.title])
+  );
+  const wheelIds = publicWheels.map((w) => w.id);
+
+  // Últimos ganhadores de Superprêmios + últimos giros recentes (APENAS das roletas deste owner_id)
   let superWins: {
     id: string;
     donor_name: string;
@@ -138,31 +207,53 @@ export async function GET(request: Request) {
     created_at: string;
   }[] = [];
 
-  if (shopConfig.show_super_wins) {
-    const ownerWheels = wheelsRes.data || [];
-    const wheelMap = new Map<string, string>(
-      ownerWheels.map((w: { id: string; title: string }) => [w.id, w.title])
-    );
-    const wheelIds = ownerWheels.map((w: { id: string }) => w.id);
+  let recentSpins: {
+    id: string;
+    wheel_id: string;
+    slice_index: number;
+    slice_label: string;
+    slice_color: string;
+    trigger_source: 'manual' | 'livepix' | 'test';
+    donor_name?: string | null;
+    amount_brl?: number | null;
+    prize_tier?: 'bronze' | 'gold' | 'diamond' | null;
+    status: 'queued' | 'completed' | 'cancelled';
+    created_at: string;
+  }[] = [];
 
-    if (wheelIds.length > 0) {
-      const { data: spins } = await supabaseAdmin
-        .from('wheel_spins')
-        .select('id, wheel_id, donor_name, slice_label, prize_tier, created_at')
-        .in('wheel_id', wheelIds)
-        .in('prize_tier', ['diamond', 'gold', 'bronze'])
-        .order('created_at', { ascending: false })
-        .limit(20);
+  if (wheelIds.length > 0) {
+    const [superSpinsRes, recentSpinsRes] = await Promise.all([
+      shopConfig.show_super_wins
+        ? supabaseAdmin
+            .from('wheel_spins')
+            .select('id, wheel_id, donor_name, slice_label, prize_tier, created_at')
+            .in('wheel_id', wheelIds)
+            .in('prize_tier', ['diamond', 'gold', 'bronze'])
+            .order('created_at', { ascending: false })
+            .limit(20)
+        : Promise.resolve({ data: [] }),
+      shopConfig.show_wheel_showcase !== false
+        ? supabaseAdmin
+            .from('wheel_spins')
+            .select(
+              'id, wheel_id, slice_index, slice_label, slice_color, trigger_source, donor_name, amount_brl, prize_tier, status, created_at'
+            )
+            .in('wheel_id', wheelIds)
+            .order('created_at', { ascending: false })
+            .limit(15)
+        : Promise.resolve({ data: [] }),
+    ]);
 
-      superWins = (spins || []).map((sp) => ({
-        id: sp.id,
-        donor_name: sp.donor_name || 'Giro na Live',
-        slice_label: sp.slice_label,
-        prize_tier: sp.prize_tier as 'diamond' | 'gold' | 'bronze',
-        wheel_title: wheelMap.get(sp.wheel_id) || 'Wheel of Fortune',
-        created_at: sp.created_at,
-      }));
-    }
+    superWins = (superSpinsRes.data || []).map((sp) => ({
+      id: sp.id,
+      donor_name: sp.donor_name || 'Giro na Live',
+      slice_label: sp.slice_label,
+      prize_tier: sp.prize_tier as 'diamond' | 'gold' | 'bronze',
+      wheel_title: wheelMap.get(sp.wheel_id) || 'Wheel of Fortune',
+      created_at: sp.created_at,
+    }));
+
+    recentSpins = (recentSpinsRes.data || []) as typeof recentSpins;
   }
 
   return NextResponse.json({
@@ -176,6 +267,8 @@ export async function GET(request: Request) {
       is_active: shopConfig.is_active,
       show_ranking: shopConfig.show_ranking,
       show_super_wins: shopConfig.show_super_wins,
+      show_wheel_showcase: shopConfig.show_wheel_showcase !== false,
+      featured_wheel_id: shopConfig.featured_wheel_id || null,
     },
     currency: {
       currency_name: pointsConfig.currency_name,
@@ -186,6 +279,8 @@ export async function GET(request: Request) {
     items: itemsRes.data || [],
     ranking,
     superWins,
+    wheels: publicWheels,
+    recentSpins,
     lookup: lookupResult,
     stats: {
       totalSupporters: allSupporters.length,
