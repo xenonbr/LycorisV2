@@ -11,8 +11,6 @@ import {
   Coins,
   Radio,
   RotateCcw,
-  ChevronLeft,
-  ChevronRight,
 } from 'lucide-react';
 import { supabase } from '@/lib/supabase';
 import { PublicShopWheel, WheelSlice, WheelSpinRecord } from '@/lib/types';
@@ -26,7 +24,6 @@ const REVEAL_HOLD_MS = 5000;
 const BRONZE_PRIZE_HOLD_MS = 6200;
 const GRAND_PRIZE_HOLD_MS = 7500;
 const DIAMOND_PRIZE_HOLD_MS = 8800;
-const CAROUSEL_INTERVAL_MS = 3200;
 
 interface PointsShopWheelBlockProps {
   shopKey: string;
@@ -102,11 +99,17 @@ export default function PointsShopWheelBlock({
   });
   const [queueCount, setQueueCount] = useState(0);
   const [imagesVersion, setImagesVersion] = useState(0);
-  const [carouselIndex, setCarouselIndex] = useState(0);
-  const [carouselPaused, setCarouselPaused] = useState(false);
+  const [frontSliceIndex, setFrontSliceIndex] = useState(0);
 
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
-  const thumbsStripRef = useRef<HTMLDivElement | null>(null);
+  const stageRef = useRef<HTMLDivElement | null>(null);
+  const cardRefs = useRef<Array<HTMLButtonElement | null>>([]);
+  const orbitAngleRef = useRef<number>(0);
+  const orbitTargetRef = useRef<number | null>(null);
+  const orbitPausedRef = useRef<boolean>(false);
+  const orbitSpeedFactorRef = useRef<number>(1);
+  const frontIndexRef = useRef<number>(0);
+
   const rotationRef = useRef<number>(0);
   const animFrameRef = useRef<number | null>(null);
   const revealTimerRef = useRef<number | null>(null);
@@ -647,36 +650,119 @@ export default function PointsShopWheelBlock({
   );
 
   const featuredSlices = featuredWheel?.slices || [];
-  const safeCarouselIndex =
-    featuredSlices.length > 0 ? carouselIndex % featuredSlices.length : 0;
+  const safeFrontIndex =
+    featuredSlices.length > 0 ? frontSliceIndex % featuredSlices.length : 0;
 
-  // Reinicia índice quando muda a roleta exibida
+  // Reinicia órbita quando troca a roleta exibida
   useEffect(() => {
-    setCarouselIndex(0);
+    orbitAngleRef.current = 0;
+    orbitTargetRef.current = null;
+    frontIndexRef.current = 0;
+    setFrontSliceIndex(0);
   }, [featuredWheel?.id]);
 
-  // Auto-play suave do carrossel de imagens enquanto não está girando
+  // Loop 3D contínuo (60fps reais via DOM refs) com itens passando gradativamente para frente e recuando atrás
   useEffect(() => {
-    if (isLiveMode || carouselPaused || featuredSlices.length <= 1) return;
-    const timer = window.setInterval(() => {
-      setCarouselIndex((prev) => (prev + 1) % featuredSlices.length);
-    }, CAROUSEL_INTERVAL_MS);
-    return () => window.clearInterval(timer);
-  }, [isLiveMode, carouselPaused, featuredSlices.length]);
+    const count = featuredSlices.length;
+    if (isLiveMode || count === 0) return;
 
-  // Centraliza suavemente a miniatura ativa dentro da faixa (sem rolar a página)
-  useEffect(() => {
-    const strip = thumbsStripRef.current;
-    if (!strip || isLiveMode) return;
-    const activeBtn = strip.children[safeCarouselIndex] as HTMLElement | undefined;
-    if (!activeBtn) return;
-    const targetLeft =
-      activeBtn.offsetLeft - strip.clientWidth / 2 + activeBtn.clientWidth / 2;
-    strip.scrollTo({
-      left: Math.max(0, targetLeft),
-      behavior: 'smooth',
-    });
-  }, [safeCarouselIndex, isLiveMode]);
+    let rafId: number | null = null;
+    let lastTime = performance.now();
+    const twoPi = Math.PI * 2;
+    const stepAngle = twoPi / count;
+    // Cada item atravessa o destaque central em ~2,6s em fluxo contínuo
+    const baseOmega = twoPi / (Math.max(count, 3) * 2.6);
+
+    const tick = (now: number) => {
+      const dt = Math.min(0.05, Math.max(0, (now - lastTime) / 1000));
+      lastTime = now;
+
+      if (count > 1) {
+        if (orbitTargetRef.current !== null) {
+          const diff = orbitTargetRef.current - orbitAngleRef.current;
+          if (Math.abs(diff) < 0.004) {
+            orbitAngleRef.current = orbitTargetRef.current;
+            orbitTargetRef.current = null;
+          } else {
+            orbitAngleRef.current += diff * Math.min(1, dt * 7.5);
+          }
+        } else {
+          const targetFactor = orbitPausedRef.current ? 0 : 1;
+          orbitSpeedFactorRef.current +=
+            (targetFactor - orbitSpeedFactorRef.current) * Math.min(1, dt * 6);
+          orbitAngleRef.current += baseOmega * orbitSpeedFactorRef.current * dt;
+        }
+      }
+
+      const stageWidth = stageRef.current?.clientWidth || 320;
+      const radiusX = count === 1 ? 0 : Math.min(118, Math.max(78, stageWidth * 0.31));
+
+      let bestIdx = 0;
+      let bestCos = -2;
+
+      for (let i = 0; i < count; i++) {
+        const el = cardRefs.current[i];
+        if (!el) continue;
+
+        const rawAngle = i * stepAngle - orbitAngleRef.current;
+        const sinA = count === 1 ? 0 : Math.sin(rawAngle);
+        const cosA = count === 1 ? 1 : Math.cos(rawAngle);
+
+        if (cosA > bestCos) {
+          bestCos = cosA;
+          bestIdx = i;
+        }
+
+        // depth: 1.0 na frente, 0.0 totalmente atrás
+        const depth = (cosA + 1) / 2;
+        const tx = sinA * radiusX;
+        const ty = (1 - depth) * -18;
+        const tz = (depth - 1) * 180;
+        const scale = count === 1 ? 1 : 0.54 + depth * 0.46;
+        const rotY = count === 1 ? 0 : -sinA * 40;
+        const opacity = count === 1 ? 1 : 0.14 + Math.pow(depth, 1.45) * 0.86;
+        const brightness = count === 1 ? 1 : 0.38 + depth * 0.62;
+        const blurPx = count === 1 || depth >= 0.48 ? 0 : (0.48 - depth) * 3.2;
+
+        el.style.transform = `translate3d(-50%, -50%, 0) translate3d(${tx.toFixed(1)}px, ${ty.toFixed(1)}px, ${tz.toFixed(1)}px) rotateY(${rotY.toFixed(1)}deg) scale(${scale.toFixed(3)})`;
+        el.style.opacity = opacity.toFixed(3);
+        el.style.zIndex = String(Math.round(depth * 100));
+        el.style.filter =
+          blurPx > 0.1
+            ? `brightness(${brightness.toFixed(2)}) blur(${blurPx.toFixed(1)}px)`
+            : `brightness(${brightness.toFixed(2)})`;
+        el.style.pointerEvents = depth > 0.25 ? 'auto' : 'none';
+      }
+
+      if (bestIdx !== frontIndexRef.current) {
+        frontIndexRef.current = bestIdx;
+        setFrontSliceIndex(bestIdx);
+      }
+
+      rafId = requestAnimationFrame(tick);
+    };
+
+    rafId = requestAnimationFrame(tick);
+    return () => {
+      if (rafId !== null) cancelAnimationFrame(rafId);
+    };
+  }, [featuredSlices.length, featuredWheel?.id, isLiveMode]);
+
+  const handleFocusSlice = useCallback(
+    (idx: number) => {
+      const count = featuredSlices.length;
+      if (count <= 1) return;
+      const twoPi = Math.PI * 2;
+      const desiredMod = (idx * twoPi) / count;
+      const current = orbitAngleRef.current;
+      const currentMod = ((current % twoPi) + twoPi) % twoPi;
+      let diff = desiredMod - currentMod;
+      if (diff > Math.PI) diff -= twoPi;
+      if (diff < -Math.PI) diff += twoPi;
+      orbitTargetRef.current = current + diff;
+    },
+    [featuredSlices.length]
+  );
 
   const borderStyle = useMemo(() => {
     if (isDiamondReveal) {
@@ -729,29 +815,14 @@ export default function PointsShopWheelBlock({
           </h2>
         </div>
 
-        <div className="flex items-center gap-1.5 shrink-0">
-          {isLiveMode ? (
+        {isLiveMode && (
+          <div className="flex items-center gap-1.5 shrink-0">
             <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-lycoris-950/90 border border-lycoris-500/70 text-[10px] font-extrabold uppercase tracking-wider text-lycoris-200 animate-pulse">
               <Radio className="w-3 h-3 text-lycoris-400" />
               {revealedSpin ? 'Resultado!' : 'Girando!'}
             </span>
-          ) : (
-            <>
-              <span
-                title="Quando qualquer roleta girar na live, ela aparece aqui automaticamente"
-                className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-950/70 border border-emerald-500/40 text-[10px] font-bold text-emerald-300"
-              >
-                <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" />
-                Ao Vivo
-              </span>
-              {featuredWheel && (
-                <span className="text-[11px] font-semibold text-zinc-500">
-                  {featuredSlices.length} itens
-                </span>
-              )}
-            </>
-          )}
-        </div>
+          </div>
+        )}
       </div>
 
       {/* MODO 1: GIRO AO VIVO + EXIBIÇÃO DO RESULTADO */}
@@ -932,253 +1003,207 @@ export default function PointsShopWheelBlock({
               Nenhum item configurado nesta roleta ainda.
             </p>
           ) : (() => {
-            const currentSlice = featuredSlices[safeCarouselIndex];
-            const isDiamond = Boolean(currentSlice?.is_diamond_prize);
-            const isGold = !isDiamond && Boolean(currentSlice?.is_grand_prize);
-            const isBronze = !isDiamond && !isGold && Boolean(currentSlice?.is_bronze_prize);
-            const pointsDelta = Number(currentSlice?.points_delta || 0);
-            const sliceColor = currentSlice?.bg_color || activeAccent;
-
-            const cardBorderCls = isDiamond
-              ? 'border-cyan-400/70 shadow-[0_0_26px_-8px_rgba(34,211,238,0.55)]'
-              : isGold
-              ? 'border-gothic-gold/75 shadow-[0_0_26px_-8px_rgba(218,175,55,0.5)]'
-              : isBronze
-              ? 'border-amber-600/70 shadow-[0_0_24px_-8px_rgba(217,119,6,0.45)]'
-              : 'border-zinc-800/90';
-
-            const goPrev = () =>
-              setCarouselIndex(
-                (prev) => (prev - 1 + featuredSlices.length) % featuredSlices.length
-              );
-            const goNext = () =>
-              setCarouselIndex((prev) => (prev + 1) % featuredSlices.length);
+            const frontSlice = featuredSlices[safeFrontIndex];
+            const frontDiamond = Boolean(frontSlice?.is_diamond_prize);
+            const frontGold = !frontDiamond && Boolean(frontSlice?.is_grand_prize);
+            const frontBronze =
+              !frontDiamond && !frontGold && Boolean(frontSlice?.is_bronze_prize);
+            const frontPoints = Number(frontSlice?.points_delta || 0);
+            const frontGlowColor = frontDiamond
+              ? 'rgba(34, 211, 238, 0.35)'
+              : frontGold
+              ? 'rgba(218, 175, 55, 0.35)'
+              : frontBronze
+              ? 'rgba(217, 119, 6, 0.32)'
+              : `${frontSlice?.bg_color || activeAccent}44`;
 
             return (
               <div
-                className="flex-1 flex flex-col justify-between gap-3"
-                onMouseEnter={() => setCarouselPaused(true)}
-                onMouseLeave={() => setCarouselPaused(false)}
+                className="flex-1 flex flex-col justify-between gap-2 select-none"
+                onMouseEnter={() => {
+                  orbitPausedRef.current = true;
+                }}
+                onMouseLeave={() => {
+                  orbitPausedRef.current = false;
+                }}
               >
-                <style>{`
-                  @keyframes lycoris-carousel-progress {
-                    from { transform: scaleX(0); }
-                    to { transform: scaleX(1); }
-                  }
-                  @keyframes lycoris-carousel-fade {
-                    from { opacity: 0.25; transform: scale(1.03); }
-                    to { opacity: 1; transform: scale(1); }
-                  }
-                `}</style>
-
-                {/* Slide Principal em Destaque */}
+                {/* Palco 3D em Looping Contínuo */}
                 <div
-                  className={`relative w-full h-[270px] rounded-2xl overflow-hidden border bg-zinc-900/90 group transition-all duration-500 ${cardBorderCls}`}
+                  ref={stageRef}
+                  style={{
+                    perspective: '920px',
+                    perspectiveOrigin: '50% 48%',
+                  }}
+                  className="relative w-full h-[290px] overflow-hidden rounded-2xl"
                 >
-                  {/* Imagem ou Fundo Artístico da Fatia */}
+                  {/* Luz ambiente de palco acompanhando o item em primeiro plano */}
                   <div
-                    key={`slide-${safeCarouselIndex}-${currentSlice.id || currentSlice.label}`}
-                    style={{ animation: 'lycoris-carousel-fade 420ms ease-out' }}
-                    className="absolute inset-0"
-                  >
-                    {currentSlice.bg_image_url ? (
-                      <>
-                        {/* Fundo ambiente borrado para evitar bordas vazias */}
-                        <img
-                          src={currentSlice.bg_image_url}
-                          alt=""
-                          aria-hidden="true"
-                          className="absolute inset-0 w-full h-full object-cover blur-2xl scale-110 opacity-35"
-                        />
-                        <img
-                          src={currentSlice.bg_image_url}
-                          alt={currentSlice.label}
-                          className={`relative z-10 w-full h-full ${
-                            currentSlice.bg_image_fit === 'contain'
-                              ? 'object-contain p-5 pb-16'
-                              : 'object-cover'
-                          }`}
-                        />
-                      </>
-                    ) : (
-                      <div
-                        style={{
-                          background: `radial-gradient(circle at 50% 38%, ${sliceColor}66 0%, #12121a 68%, #09090d 100%)`,
-                        }}
-                        className="w-full h-full flex items-center justify-center pb-12"
-                      >
-                        <div
-                          style={{
-                            borderColor: `${sliceColor}88`,
-                            boxShadow: `0 0 36px -6px ${sliceColor}88`,
-                          }}
-                          className="w-20 h-20 rounded-2xl bg-black/55 border flex items-center justify-center backdrop-blur-sm"
-                        >
-                          {isDiamond ? (
-                            <Gem className="w-10 h-10 text-cyan-300 drop-shadow-[0_0_12px_rgba(34,211,238,0.8)]" />
-                          ) : isGold ? (
-                            <Trophy className="w-10 h-10 text-gothic-gold drop-shadow-[0_0_12px_rgba(218,175,55,0.8)]" />
-                          ) : isBronze ? (
-                            <Award className="w-10 h-10 text-amber-400 drop-shadow-[0_0_12px_rgba(217,119,6,0.8)]" />
-                          ) : (
-                            <Sparkles className="w-10 h-10 text-white/90" />
-                          )}
-                        </div>
-                      </div>
-                    )}
-                  </div>
+                    style={{
+                      background: `radial-gradient(ellipse at 50% 82%, ${frontGlowColor} 0%, transparent 70%)`,
+                    }}
+                    className="pointer-events-none absolute inset-0 transition-all duration-700"
+                  />
 
-                  {/* Gradiente inferior para legibilidade do título */}
-                  <div className="pointer-events-none absolute inset-x-0 bottom-0 h-32 bg-gradient-to-t from-black/95 via-black/65 to-transparent z-20" />
-
-                  {/* Selo Superior Esquerdo (Raridade) + Contador Superior Direito */}
-                  <div className="absolute top-3 inset-x-3 z-30 flex items-center justify-between gap-2">
-                    {isDiamond ? (
-                      <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-cyan-950/90 border border-cyan-400/70 text-[10px] font-extrabold uppercase tracking-wider text-cyan-200 backdrop-blur-md shadow">
-                        <Gem className="w-3 h-3" /> Diamond
-                      </span>
-                    ) : isGold ? (
-                      <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-amber-950/90 border border-gothic-gold/75 text-[10px] font-extrabold uppercase tracking-wider text-gothic-gold backdrop-blur-md shadow">
-                        <Trophy className="w-3 h-3" /> Ouro
-                      </span>
-                    ) : isBronze ? (
-                      <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-orange-950/90 border border-amber-600/75 text-[10px] font-extrabold uppercase tracking-wider text-amber-300 backdrop-blur-md shadow">
-                        <Award className="w-3 h-3" /> Bronze
-                      </span>
-                    ) : (
-                      <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-black/70 border border-white/15 text-[10px] font-bold text-zinc-200 backdrop-blur-md">
-                        <Sparkles className="w-3 h-3 text-lycoris-400" /> Prêmio
-                      </span>
-                    )}
-
-                    <span className="px-2 py-0.5 rounded-full bg-black/70 border border-white/15 text-[10px] font-mono font-bold text-zinc-300 backdrop-blur-md">
-                      {safeCarouselIndex + 1} / {featuredSlices.length}
-                    </span>
-                  </div>
-
-                  {/* Botões Anterior / Próximo */}
-                  {featuredSlices.length > 1 && (
-                    <>
-                      <button
-                        type="button"
-                        onClick={goPrev}
-                        aria-label="Item anterior"
-                        className="absolute left-2.5 top-1/2 -translate-y-1/2 z-30 w-8 h-8 rounded-full bg-black/65 hover:bg-black/90 border border-white/15 text-zinc-200 hover:text-white flex items-center justify-center backdrop-blur-md opacity-80 sm:opacity-0 sm:group-hover:opacity-100 transition-opacity"
-                      >
-                        <ChevronLeft className="w-4 h-4" />
-                      </button>
-                      <button
-                        type="button"
-                        onClick={goNext}
-                        aria-label="Próximo item"
-                        className="absolute right-2.5 top-1/2 -translate-y-1/2 z-30 w-8 h-8 rounded-full bg-black/65 hover:bg-black/90 border border-white/15 text-zinc-200 hover:text-white flex items-center justify-center backdrop-blur-md opacity-80 sm:opacity-0 sm:group-hover:opacity-100 transition-opacity"
-                      >
-                        <ChevronRight className="w-4 h-4" />
-                      </button>
-                    </>
-                  )}
-
-                  {/* Título e Pontos na Base do Slide */}
-                  <div className="absolute inset-x-0 bottom-0 z-30 px-4 pb-3.5 pt-4 space-y-1">
-                    <h3 className="font-serif text-lg font-black text-white leading-snug drop-shadow line-clamp-2">
-                      {currentSlice.label}
-                    </h3>
-                    {pointsDelta !== 0 && (
-                      <div
-                        className={`inline-flex items-center gap-1 text-xs font-mono font-bold ${
-                          pointsDelta > 0 ? 'text-emerald-300' : 'text-rose-400'
-                        }`}
-                      >
-                        {pointsDelta > 0 ? (
-                          <Coins className="w-3.5 h-3.5 text-gothic-gold" />
-                        ) : null}
-                        <span>
-                          {pointsDelta > 0 ? '+' : ''}
-                          {pointsDelta.toLocaleString('pt-BR')} {currency.currency_name}
-                        </span>
-                      </div>
-                    )}
-                  </div>
-
-                  {/* Barra de progresso do auto-play na borda inferior */}
-                  {featuredSlices.length > 1 && !carouselPaused && (
-                    <div className="absolute inset-x-0 bottom-0 h-[3px] bg-white/10 z-30 overflow-hidden">
-                      <div
-                        key={`prog-${safeCarouselIndex}`}
-                        style={{
-                          backgroundColor: isDiamond
-                            ? '#22D3EE'
-                            : isGold
-                            ? '#DAAF37'
-                            : isBronze
-                            ? '#F59E0B'
-                            : sliceColor,
-                          transformOrigin: 'left center',
-                          animation: `lycoris-carousel-progress ${CAROUSEL_INTERVAL_MS}ms linear forwards`,
-                        }}
-                        className="h-full w-full"
-                      />
-                    </div>
-                  )}
-                </div>
-
-                {/* Faixa de Miniaturas em Carrossel */}
-                {featuredSlices.length > 1 && (
+                  {/* Cards 3D orbitando em looping */}
                   <div
-                    ref={thumbsStripRef}
-                    className="flex items-center gap-2 overflow-x-auto py-1 px-0.5 scroll-smooth"
+                    style={{ transformStyle: 'preserve-3d' }}
+                    className="relative w-full h-full"
                   >
                     {featuredSlices.map((slice, idx) => {
-                      const isActive = idx === safeCarouselIndex;
-                      const sDiamond = Boolean(slice.is_diamond_prize);
-                      const sGold = !sDiamond && Boolean(slice.is_grand_prize);
-                      const sBronze = !sDiamond && !sGold && Boolean(slice.is_bronze_prize);
+                      const isDiamond = Boolean(slice.is_diamond_prize);
+                      const isGold = !isDiamond && Boolean(slice.is_grand_prize);
+                      const isBronze =
+                        !isDiamond && !isGold && Boolean(slice.is_bronze_prize);
+                      const sliceColor = slice.bg_color || activeAccent;
+                      const isFront = idx === safeFrontIndex;
 
-                      const activeRing = sDiamond
-                        ? 'ring-2 ring-cyan-400 border-cyan-300 scale-105 opacity-100'
-                        : sGold
-                        ? 'ring-2 ring-gothic-gold border-gothic-gold scale-105 opacity-100'
-                        : sBronze
-                        ? 'ring-2 ring-amber-500 border-amber-400 scale-105 opacity-100'
-                        : 'ring-2 ring-lycoris-500 border-lycoris-400 scale-105 opacity-100';
+                      const cardBorderCls = isDiamond
+                        ? isFront
+                          ? 'border-cyan-400/90 shadow-[0_14px_36px_-8px_rgba(34,211,238,0.55)]'
+                          : 'border-cyan-500/45'
+                        : isGold
+                        ? isFront
+                          ? 'border-gothic-gold/90 shadow-[0_14px_36px_-8px_rgba(218,175,55,0.5)]'
+                          : 'border-gothic-gold/45'
+                        : isBronze
+                        ? isFront
+                          ? 'border-amber-500/85 shadow-[0_14px_34px_-8px_rgba(217,119,6,0.45)]'
+                          : 'border-amber-600/45'
+                        : isFront
+                        ? 'border-lycoris-500/75 shadow-[0_14px_34px_-8px_rgba(225,29,72,0.45)]'
+                        : 'border-zinc-700/70';
 
                       return (
                         <button
-                          key={slice.id || `thumb-${idx}-${slice.label}`}
+                          key={slice.id || `orbit-${idx}-${slice.label}`}
+                          ref={(el) => {
+                            cardRefs.current[idx] = el;
+                          }}
                           type="button"
-                          title={slice.label}
-                          onClick={() => setCarouselIndex(idx)}
-                          className={`relative w-12 h-12 rounded-xl overflow-hidden border shrink-0 transition-all duration-300 ${
-                            isActive
-                              ? activeRing
-                              : 'border-zinc-800 opacity-55 hover:opacity-95 hover:border-zinc-600'
-                          }`}
+                          onClick={() => handleFocusSlice(idx)}
+                          style={{
+                            top: '53%',
+                            left: '50%',
+                            willChange: 'transform, opacity, filter',
+                            backfaceVisibility: 'hidden',
+                          }}
+                          className={`absolute w-[178px] h-[224px] sm:w-[188px] sm:h-[234px] rounded-2xl overflow-hidden border bg-zinc-950/95 text-left focus:outline-none ${cardBorderCls}`}
                         >
                           {slice.bg_image_url ? (
-                            <img
-                              src={slice.bg_image_url}
-                              alt={slice.label}
-                              className="w-full h-full object-cover"
-                            />
+                            <>
+                              <img
+                                src={slice.bg_image_url}
+                                alt=""
+                                aria-hidden="true"
+                                className="absolute inset-0 w-full h-full object-cover blur-2xl scale-125 opacity-35"
+                              />
+                              <img
+                                src={slice.bg_image_url}
+                                alt={slice.label}
+                                className="relative z-10 w-full h-full object-contain p-3 pb-12"
+                              />
+                            </>
                           ) : (
-                            <span
-                              style={{ backgroundColor: slice.bg_color || '#E11D48' }}
-                              className="w-full h-full flex items-center justify-center"
+                            <div
+                              style={{
+                                background: `radial-gradient(circle at 50% 38%, ${sliceColor}70 0%, #12121a 68%, #09090d 100%)`,
+                              }}
+                              className="w-full h-full flex items-center justify-center pb-10"
                             >
-                              {sDiamond ? (
-                                <Gem className="w-4 h-4 text-cyan-100" />
-                              ) : sGold ? (
-                                <Trophy className="w-4 h-4 text-amber-100" />
-                              ) : sBronze ? (
-                                <Award className="w-4 h-4 text-orange-100" />
-                              ) : (
-                                <Sparkles className="w-3.5 h-3.5 text-white/85" />
-                              )}
-                            </span>
+                              <div
+                                style={{
+                                  borderColor: `${sliceColor}88`,
+                                  boxShadow: `0 0 28px -6px ${sliceColor}88`,
+                                }}
+                                className="w-16 h-16 rounded-2xl bg-black/55 border flex items-center justify-center backdrop-blur-sm"
+                              >
+                                {isDiamond ? (
+                                  <Gem className="w-8 h-8 text-cyan-300" />
+                                ) : isGold ? (
+                                  <Trophy className="w-8 h-8 text-gothic-gold" />
+                                ) : isBronze ? (
+                                  <Award className="w-8 h-8 text-amber-400" />
+                                ) : (
+                                  <Sparkles className="w-8 h-8 text-white/90" />
+                                )}
+                              </div>
+                            </div>
                           )}
+
+                          {/* Reflexo sutil no topo do card */}
+                          <div className="pointer-events-none absolute inset-x-0 top-0 h-14 bg-gradient-to-b from-white/10 to-transparent z-20" />
+
+                          {/* Selo de raridade (somente para Superprêmios) */}
+                          {(isDiamond || isGold || isBronze) && (
+                            <div className="absolute top-2.5 left-2.5 z-30">
+                              {isDiamond ? (
+                                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-cyan-950/90 border border-cyan-400/70 text-[9px] font-extrabold uppercase tracking-wider text-cyan-200 backdrop-blur-md">
+                                  <Gem className="w-2.5 h-2.5" /> Diamond
+                                </span>
+                              ) : isGold ? (
+                                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-amber-950/90 border border-gothic-gold/75 text-[9px] font-extrabold uppercase tracking-wider text-gothic-gold backdrop-blur-md">
+                                  <Trophy className="w-2.5 h-2.5" /> Ouro
+                                </span>
+                              ) : (
+                                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-orange-950/90 border border-amber-600/75 text-[9px] font-extrabold uppercase tracking-wider text-amber-300 backdrop-blur-md">
+                                  <Award className="w-2.5 h-2.5" /> Bronze
+                                </span>
+                              )}
+                            </div>
+                          )}
+
+                          {/* Nome na base do card */}
+                          <div className="pointer-events-none absolute inset-x-0 bottom-0 h-20 bg-gradient-to-t from-black/95 via-black/75 to-transparent z-20" />
+                          <div className="absolute inset-x-0 bottom-0 z-30 px-3 pb-2.5 pt-4">
+                            <p className="font-serif text-xs sm:text-sm font-bold text-white leading-tight line-clamp-2 drop-shadow">
+                              {slice.label}
+                            </p>
+                          </div>
                         </button>
                       );
                     })}
+                  </div>
+                </div>
+
+                {/* Destaque sutil do item em primeiro plano */}
+                {frontSlice && (
+                  <div className="text-center px-2 space-y-1 min-h-[42px] flex flex-col items-center justify-center">
+                    <div className="flex flex-wrap items-center justify-center gap-1.5">
+                      {frontDiamond && (
+                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-cyan-950/85 border border-cyan-400/60 text-[10px] font-bold text-cyan-200">
+                          <Gem className="w-3 h-3" /> Diamond
+                        </span>
+                      )}
+                      {frontGold && (
+                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-amber-950/85 border border-gothic-gold/70 text-[10px] font-bold text-gothic-gold">
+                          <Trophy className="w-3 h-3" /> Ouro
+                        </span>
+                      )}
+                      {frontBronze && (
+                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-orange-950/85 border border-amber-600/70 text-[10px] font-bold text-amber-300">
+                          <Award className="w-3 h-3" /> Bronze
+                        </span>
+                      )}
+                      <span className="font-serif text-base font-bold text-white truncate max-w-[260px]">
+                        {frontSlice.label}
+                      </span>
+                    </div>
+
+                    {frontPoints !== 0 && (
+                      <div
+                        className={`inline-flex items-center gap-1 text-xs font-mono font-bold ${
+                          frontPoints > 0 ? 'text-emerald-300' : 'text-rose-400'
+                        }`}
+                      >
+                        {frontPoints > 0 ? (
+                          <Coins className="w-3.5 h-3.5 text-gothic-gold" />
+                        ) : null}
+                        <span>
+                          {frontPoints > 0 ? '+' : ''}
+                          {frontPoints.toLocaleString('pt-BR')} {currency.currency_name}
+                        </span>
+                      </div>
+                    )}
                   </div>
                 )}
               </div>
