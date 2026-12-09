@@ -717,16 +717,18 @@ export default function PointsShopWheelBlock({
         const depth = (cosA + 1) / 2;
         const tx = sinA * radiusX;
         const ty = (1 - depth) * -18;
-        const tz = (depth - 1) * 180;
-        const scale = count === 1 ? 1 : 0.54 + depth * 0.46;
-        const rotY = count === 1 ? 0 : -sinA * 40;
-        const opacity = count === 1 ? 1 : 0.14 + Math.pow(depth, 1.45) * 0.86;
-        const brightness = count === 1 ? 1 : 0.38 + depth * 0.62;
-        const blurPx = count === 1 || depth >= 0.48 ? 0 : (0.48 - depth) * 3.2;
+        const scale = count === 1 ? 1 : 0.56 + depth * 0.44;
+        const rotY = count === 1 ? 0 : -sinA * 38;
+        const opacity =
+          count === 1 ? 1 : depth >= 0.82 ? 1 : 0.12 + Math.pow(depth / 0.82, 1.45) * 0.88;
+        const brightness = count === 1 ? 1 : 0.36 + depth * 0.64;
+        const blurPx = count === 1 || depth >= 0.5 ? 0 : (0.5 - depth) * 3.0;
 
-        el.style.transform = `translate3d(-50%, -50%, 0) translate3d(${tx.toFixed(1)}px, ${ty.toFixed(1)}px, ${tz.toFixed(1)}px) rotateY(${rotY.toFixed(1)}deg) scale(${scale.toFixed(3)})`;
+        // Perspectiva aplicada individualmente em cada card (sem preserve-3d) para o z-index
+        // ordenar 100% corretamente sem um card atravessar ou cortar o outro no meio
+        el.style.transform = `translate3d(-50%, -50%, 0) translate3d(${tx.toFixed(1)}px, ${ty.toFixed(1)}px, 0) perspective(920px) rotateY(${rotY.toFixed(1)}deg) scale(${scale.toFixed(3)})`;
         el.style.opacity = opacity.toFixed(3);
-        el.style.zIndex = String(Math.round(depth * 100));
+        el.style.zIndex = String(10 + Math.round(depth * 1000));
         el.style.filter =
           blurPx > 0.1
             ? `brightness(${brightness.toFixed(2)}) blur(${blurPx.toFixed(1)}px)`
@@ -1030,11 +1032,7 @@ export default function PointsShopWheelBlock({
                 {/* Palco 3D em Looping Contínuo */}
                 <div
                   ref={stageRef}
-                  style={{
-                    perspective: '920px',
-                    perspectiveOrigin: '50% 48%',
-                  }}
-                  className="relative w-full h-[290px] overflow-hidden rounded-2xl"
+                  className="relative w-full h-[290px] overflow-hidden rounded-2xl isolate"
                 >
                   {/* Luz ambiente de palco acompanhando o item em primeiro plano */}
                   <div
@@ -1045,10 +1043,7 @@ export default function PointsShopWheelBlock({
                   />
 
                   {/* Cards 3D orbitando em looping */}
-                  <div
-                    style={{ transformStyle: 'preserve-3d' }}
-                    className="relative w-full h-full"
-                  >
+                  <div className="relative w-full h-full">
                     {featuredSlices.map((slice, idx) => {
                       const isDiamond = Boolean(slice.is_diamond_prize);
                       const isGold = !isDiamond && Boolean(slice.is_grand_prize);
@@ -1087,7 +1082,7 @@ export default function PointsShopWheelBlock({
                             willChange: 'transform, opacity, filter',
                             backfaceVisibility: 'hidden',
                           }}
-                          className={`absolute w-[178px] h-[224px] sm:w-[188px] sm:h-[234px] rounded-2xl overflow-hidden border bg-zinc-950/95 text-left focus:outline-none ${cardBorderCls}`}
+                          className={`absolute w-[178px] h-[224px] sm:w-[188px] sm:h-[234px] rounded-2xl overflow-hidden border bg-[#0b0b11] text-left focus:outline-none ${cardBorderCls}`}
                         >
                           {slice.bg_image_url ? (
                             <>
