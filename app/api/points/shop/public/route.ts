@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import { supabaseAdmin, isSupabaseConfigured } from '@/lib/supabase';
 import { getOrCreatePointsConfig } from '@/lib/points';
+import { syncLivePixForOwner } from '@/lib/livepixSync';
 
 export const dynamic = 'force-dynamic';
 
@@ -13,6 +14,56 @@ function normalizeLookup(str: string): string {
     .trim();
 }
 
+function buildLookupResult(
+  allSupporters: {
+    display_nick: string;
+    nick_normalized?: string | null;
+    balance: number | null;
+    total_earned: number | null;
+    total_spent: number | null;
+    pix_count: number | null;
+  }[],
+  nickQuery: string
+) {
+  if (!nickQuery) return null;
+  const normQ = normalizeLookup(nickQuery);
+  const matches: {
+    rank: number;
+    display_nick: string;
+    balance: number;
+    total_earned: number;
+    total_spent: number;
+    pix_count: number;
+  }[] = [];
+
+  allSupporters.forEach((s, idx) => {
+    const normName = normalizeLookup(s.display_nick || s.nick_normalized || '');
+    if (normQ && (normName === normQ || normName.includes(normQ))) {
+      matches.push({
+        rank: idx + 1,
+        display_nick: s.display_nick,
+        balance: Number(s.balance || 0),
+        total_earned: Number(s.total_earned || 0),
+        total_spent: Number(s.total_spent || 0),
+        pix_count: Number(s.pix_count || 0),
+      });
+    }
+  });
+
+  matches.sort((a, b) => {
+    const aExact = normalizeLookup(a.display_nick) === normQ ? 0 : 1;
+    const bExact = normalizeLookup(b.display_nick) === normQ ? 0 : 1;
+    if (aExact !== bExact) return aExact - bExact;
+    return a.rank - b.rank;
+  });
+
+  return {
+    found: matches.length > 0,
+    query: nickQuery,
+    matches: matches.slice(0, 5),
+  };
+}
+
 export async function GET(request: Request) {
   if (!isSupabaseConfigured || !supabaseAdmin) {
     return NextResponse.json({ error: 'Supabase não configurado.' }, { status: 503 });
@@ -22,6 +73,7 @@ export async function GET(request: Request) {
   const shopKey = (url.searchParams.get('key') || '').trim();
   const nickQuery = (url.searchParams.get('nick') || '').trim();
   const spinsOnly = url.searchParams.get('spins_only') === '1';
+  const rankOnly = url.searchParams.get('rank_only') === '1';
 
   if (!shopKey) {
     return NextResponse.json({ error: 'Chave da loja é obrigatória.' }, { status: 400 });
@@ -89,6 +141,95 @@ export async function GET(request: Request) {
       wheels,
       recentSpins,
     });
+  }
+
+  // Modo leve para atualização em tempo real do Rank de Pontos + Consulta de Saldo + Superprêmios
+  if (rankOnly) {
+    // Auto-sync LivePix com throttle interno de 6s por conta
+    await syncLivePixForOwner(ownerId).catch(() => {});
+
+    const [pointsConfig, supportersRes, wheelsRes] = await Promise.all([
+      getOrCreatePointsConfig(ownerId),
+      supabaseAdmin
+        .from('supporter_points')
+        .select('id, display_nick, nick_normalized, balance, total_earned, total_spent, pix_count')
+        .eq('owner_id', ownerId)
+        .order('balance', { ascending: false })
+        .order('total_earned', { ascending: false })
+        .limit(500),
+      shopConfig.show_super_wins
+        ? supabaseAdmin
+            .from('wheel_configs')
+            .select('id, title')
+            .eq('created_by_id', ownerId)
+        : Promise.resolve({ data: [] }),
+    ]);
+
+    const allSupporters = supportersRes.data || [];
+    const ranking = shopConfig.show_ranking
+      ? allSupporters.slice(0, 20).map((s, idx) => ({
+          rank: idx + 1,
+          display_nick: s.display_nick,
+          balance: Number(s.balance || 0),
+          total_earned: Number(s.total_earned || 0),
+          pix_count: Number(s.pix_count || 0),
+        }))
+      : [];
+
+    const lookupResult = buildLookupResult(allSupporters, nickQuery);
+
+    let superWins: {
+      id: string;
+      donor_name: string;
+      slice_label: string;
+      prize_tier: 'diamond' | 'gold' | 'bronze';
+      wheel_title: string;
+      created_at: string;
+    }[] = [];
+
+    if (shopConfig.show_super_wins) {
+      const ownerWheels = (wheelsRes.data || []) as { id: string; title: string }[];
+      const wheelMap = new Map<string, string>(ownerWheels.map((w) => [w.id, w.title]));
+      const wheelIds = ownerWheels.map((w) => w.id);
+      if (wheelIds.length > 0) {
+        const { data: spins } = await supabaseAdmin
+          .from('wheel_spins')
+          .select('id, wheel_id, donor_name, slice_label, prize_tier, created_at')
+          .in('wheel_id', wheelIds)
+          .in('prize_tier', ['diamond', 'gold', 'bronze'])
+          .order('created_at', { ascending: false })
+          .limit(20);
+
+        superWins = (spins || []).map((sp) => ({
+          id: sp.id,
+          donor_name: sp.donor_name || 'Giro na Live',
+          slice_label: sp.slice_label,
+          prize_tier: sp.prize_tier as 'diamond' | 'gold' | 'bronze',
+          wheel_title: wheelMap.get(sp.wheel_id) || 'Wheel of Fortune',
+          created_at: sp.created_at,
+        }));
+      }
+    }
+
+    return NextResponse.json({
+      currency: {
+        currency_name: pointsConfig.currency_name,
+        currency_symbol: pointsConfig.currency_symbol,
+        currency_icon_url: pointsConfig.currency_icon_url || null,
+        points_per_brl: pointsConfig.points_per_brl,
+      },
+      ranking,
+      superWins,
+      lookup: lookupResult,
+      stats: {
+        totalSupporters: allSupporters.length,
+      },
+    });
+  }
+
+  // Auto-sync LivePix (throttle 6s) na carga inicial para garantir pontos sempre atualizados
+  if (shopConfig.show_ranking || nickQuery) {
+    await syncLivePixForOwner(ownerId).catch(() => {});
   }
 
   // Todas as consultas estritamente isoladas pelo owner_id desta loja
@@ -269,6 +410,7 @@ export async function GET(request: Request) {
       show_super_wins: shopConfig.show_super_wins,
       show_wheel_showcase: shopConfig.show_wheel_showcase !== false,
       featured_wheel_id: shopConfig.featured_wheel_id || null,
+      realtime_owner_id: ownerId,
     },
     currency: {
       currency_name: pointsConfig.currency_name,

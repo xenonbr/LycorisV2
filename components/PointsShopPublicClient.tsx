@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ShoppingBag,
   Search,
@@ -18,6 +18,7 @@ import {
   ArrowUpDown,
   X,
 } from 'lucide-react';
+import { supabase } from '@/lib/supabase';
 import { PublicShopWheel, WheelSpinRecord } from '@/lib/types';
 import PointsShopWheelBlock from './PointsShopWheelBlock';
 
@@ -34,6 +35,7 @@ interface PublicShopData {
     show_super_wins: boolean;
     show_wheel_showcase: boolean;
     featured_wheel_id?: string | null;
+    realtime_owner_id?: string;
   };
   currency: {
     currency_name: string;
@@ -94,6 +96,7 @@ export default function PointsShopPublicClient({ shopKey }: { shopKey: string })
   const [searching, setSearching] = useState(false);
   const [lookupResult, setLookupResult] = useState<PublicShopData['lookup']>(null);
   const [tierFilter, setTierFilter] = useState<'all' | 'diamond' | 'gold' | 'bronze'>('all');
+  const [rankDeltas, setRankDeltas] = useState<Record<string, number>>({});
 
   // Filtros de busca, categoria, ordenação e paginação do catálogo
   const [catalogSearch, setCatalogSearch] = useState('');
@@ -103,9 +106,45 @@ export default function PointsShopPublicClient({ shopKey }: { shopKey: string })
   const [catalogPage, setCatalogPage] = useState(1);
   const PUBLIC_PAGE_SIZE = 9;
 
+  const prevBalancesRef = useRef<Map<string, number> | null>(null);
+  const lookupQueryRef = useRef<string>('');
+  const ownerWheelIdsRef = useRef<Set<string>>(new Set());
+  const realtimeDebounceRef = useRef<number | null>(null);
+  const deltaClearTimerRef = useRef<number | null>(null);
+
   useEffect(() => {
     setCatalogPage(1);
   }, [catalogSearch, selectedCategory, catalogSort, onlyAffordable]);
+
+  const trackRankChanges = useCallback((nextRanking: PublicShopData['ranking']) => {
+    const nextMap = new Map<string, number>();
+    for (const row of nextRanking) {
+      nextMap.set(row.display_nick, row.balance);
+    }
+
+    if (prevBalancesRef.current) {
+      const changed: Record<string, number> = {};
+      for (const row of nextRanking) {
+        const prev = prevBalancesRef.current.get(row.display_nick);
+        if (prev !== undefined && prev !== row.balance) {
+          changed[row.display_nick] = row.balance - prev;
+        } else if (prev === undefined && row.balance > 0) {
+          changed[row.display_nick] = row.balance;
+        }
+      }
+      if (Object.keys(changed).length > 0) {
+        setRankDeltas(changed);
+        if (deltaClearTimerRef.current) {
+          window.clearTimeout(deltaClearTimerRef.current);
+        }
+        deltaClearTimerRef.current = window.setTimeout(() => {
+          setRankDeltas({});
+        }, 2800);
+      }
+    }
+
+    prevBalancesRef.current = nextMap;
+  }, []);
 
   const fetchShop = useCallback(
     async (nick?: string) => {
@@ -121,6 +160,8 @@ export default function PointsShopPublicClient({ shopKey }: { shopKey: string })
         }
         if (!res.ok) return;
         const json: PublicShopData = await res.json();
+        ownerWheelIdsRef.current = new Set((json.wheels || []).map((w) => w.id));
+        trackRankChanges(json.ranking || []);
         setData(json);
         if (nick !== undefined) {
           setLookupResult(json.lookup);
@@ -132,16 +173,119 @@ export default function PointsShopPublicClient({ shopKey }: { shopKey: string })
         setSearching(false);
       }
     },
-    [shopKey]
+    [shopKey, trackRankChanges]
   );
+
+  // Atualização leve em tempo real apenas do Rank de Pontos, Saldo Consultado e Superprêmios
+  const fetchLiveRank = useCallback(async () => {
+    try {
+      const qs = new URLSearchParams({ key: shopKey, rank_only: '1' });
+      const activeNick = lookupQueryRef.current.trim();
+      if (activeNick) qs.set('nick', activeNick);
+
+      const res = await fetch(`/api/points/shop/public?${qs.toString()}`, {
+        cache: 'no-store',
+      });
+      if (!res.ok) return;
+      const json = await res.json();
+
+      if (Array.isArray(json?.ranking)) {
+        trackRankChanges(json.ranking);
+      }
+
+      setData((prev) => {
+        if (!prev) return prev;
+        return {
+          ...prev,
+          currency: json.currency || prev.currency,
+          ranking: Array.isArray(json.ranking) ? json.ranking : prev.ranking,
+          superWins: Array.isArray(json.superWins) ? json.superWins : prev.superWins,
+          stats: json.stats || prev.stats,
+        };
+      });
+
+      if (activeNick && json?.lookup !== undefined) {
+        setLookupResult(json.lookup);
+      }
+    } catch {
+      // ignora oscilação temporária de rede
+    }
+  }, [shopKey, trackRankChanges]);
 
   useEffect(() => {
     fetchShop();
   }, [fetchShop]);
 
+  // Supabase Realtime + fallback de 6s para o Rank de Pontos atualizar ao vivo na página
+  const realtimeOwnerId = data?.shop?.realtime_owner_id || '';
+  useEffect(() => {
+    if (!realtimeOwnerId) return;
+
+    const scheduleRefresh = () => {
+      if (realtimeDebounceRef.current) {
+        window.clearTimeout(realtimeDebounceRef.current);
+      }
+      realtimeDebounceRef.current = window.setTimeout(() => {
+        fetchLiveRank();
+      }, 220);
+    };
+
+    // Fallback periódico a cada 6s (também aciona auto-sync do LivePix no backend)
+    const interval = window.setInterval(fetchLiveRank, 6000);
+
+    let channel: ReturnType<NonNullable<typeof supabase>['channel']> | null = null;
+    if (supabase) {
+      channel = supabase
+        .channel(`points-shop-rank-${shopKey}-${realtimeOwnerId}`)
+        .on(
+          'postgres_changes',
+          {
+            event: '*',
+            schema: 'public',
+            table: 'supporter_points',
+            filter: `owner_id=eq.${realtimeOwnerId}`,
+          },
+          () => scheduleRefresh()
+        )
+        .on(
+          'postgres_changes',
+          {
+            event: '*',
+            schema: 'public',
+            table: 'points_config',
+            filter: `owner_id=eq.${realtimeOwnerId}`,
+          },
+          () => scheduleRefresh()
+        )
+        .on(
+          'postgres_changes',
+          {
+            event: 'INSERT',
+            schema: 'public',
+            table: 'wheel_spins',
+          },
+          (payload) => {
+            const row = payload.new as { wheel_id?: string; prize_tier?: string | null } | undefined;
+            if (row?.wheel_id && ownerWheelIdsRef.current.has(row.wheel_id) && row.prize_tier) {
+              scheduleRefresh();
+            }
+          }
+        )
+        .subscribe();
+    }
+
+    return () => {
+      window.clearInterval(interval);
+      if (realtimeDebounceRef.current) window.clearTimeout(realtimeDebounceRef.current);
+      if (deltaClearTimerRef.current) window.clearTimeout(deltaClearTimerRef.current);
+      if (supabase && channel) supabase.removeChannel(channel);
+    };
+  }, [shopKey, realtimeOwnerId, fetchLiveRank]);
+
   const handleLookup = async (e: React.FormEvent) => {
     e.preventDefault();
     const q = nickInput.trim();
+    lookupQueryRef.current = q;
     if (!q) {
       setLookupResult(null);
       return;
@@ -473,6 +617,7 @@ export default function PointsShopPublicClient({ shopKey }: { shopKey: string })
                   <div className="space-y-2 max-h-[440px] overflow-y-auto pr-1">
                     {ranking.map((row) => {
                       const isTop3 = row.rank <= 3;
+                      const delta = rankDeltas[row.display_nick] || 0;
                       const medalCls =
                         row.rank === 1
                           ? 'bg-amber-950/80 border-gothic-gold text-gothic-gold'
@@ -482,14 +627,19 @@ export default function PointsShopPublicClient({ shopKey }: { shopKey: string })
                           ? 'bg-orange-950/80 border-amber-600 text-amber-400'
                           : 'bg-zinc-900 border-zinc-800 text-zinc-400';
 
+                      const rowBgCls =
+                        delta > 0
+                          ? 'bg-emerald-950/35 border-emerald-400/70 shadow-[0_0_20px_-6px_rgba(16,185,129,0.55)]'
+                          : delta < 0
+                          ? 'bg-rose-950/35 border-rose-500/65 shadow-[0_0_20px_-6px_rgba(244,63,94,0.5)]'
+                          : row.rank === 1
+                          ? 'bg-amber-950/20 border-gothic-gold/50'
+                          : 'bg-zinc-900/60 border-zinc-800/80';
+
                       return (
                         <div
-                          key={`${row.rank}-${row.display_nick}`}
-                          className={`rounded-xl border px-3.5 py-2.5 flex items-center justify-between gap-3 ${
-                            row.rank === 1
-                              ? 'bg-amber-950/20 border-gothic-gold/50'
-                              : 'bg-zinc-900/60 border-zinc-800/80'
-                          }`}
+                          key={row.display_nick}
+                          className={`rounded-xl border px-3.5 py-2.5 flex items-center justify-between gap-3 transition-all duration-500 ${rowBgCls}`}
                         >
                           <div className="flex items-center gap-3 min-w-0">
                             <span
@@ -506,6 +656,18 @@ export default function PointsShopPublicClient({ shopKey }: { shopKey: string })
                             </span>
                           </div>
                           <div className="inline-flex items-center gap-1.5 font-mono text-sm font-bold text-gothic-gold shrink-0">
+                            {delta !== 0 && (
+                              <span
+                                className={`px-1.5 py-0.5 rounded-md text-[10px] font-mono font-extrabold animate-pulse ${
+                                  delta > 0
+                                    ? 'bg-emerald-950/90 border border-emerald-400/50 text-emerald-300'
+                                    : 'bg-rose-950/90 border border-rose-400/50 text-rose-300'
+                                }`}
+                              >
+                                {delta > 0 ? '+' : ''}
+                                {delta.toLocaleString('pt-BR')}
+                              </span>
+                            )}
                             {renderCurrencyIcon('w-4 h-4')}
                             <span>{row.balance.toLocaleString('pt-BR')}</span>
                           </div>
@@ -525,9 +687,7 @@ export default function PointsShopPublicClient({ shopKey }: { shopKey: string })
                 initialFeaturedWheelId={shop.featured_wheel_id || null}
                 initialRecentSpins={recentSpins}
                 currency={currency}
-                onSpinFinished={() =>
-                  fetchShop(activeLookupUser ? nickInput : undefined)
-                }
+                onSpinFinished={fetchLiveRank}
               />
             )}
 
