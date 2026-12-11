@@ -127,7 +127,7 @@ export async function GET(request: Request) {
       const { data: spins } = await supabaseAdmin
         .from('wheel_spins')
         .select(
-          'id, wheel_id, slice_index, slice_label, slice_color, trigger_source, donor_name, amount_brl, prize_tier, status, created_at'
+          'id, wheel_id, slice_index, slice_label, slice_color, trigger_source, donor_name, amount_brl, external_event_id, prize_tier, status, created_at'
         )
         .in('wheel_id', wheelIds)
         .order('created_at', { ascending: false })
@@ -377,7 +377,7 @@ export async function GET(request: Request) {
         ? supabaseAdmin
             .from('wheel_spins')
             .select(
-              'id, wheel_id, slice_index, slice_label, slice_color, trigger_source, donor_name, amount_brl, prize_tier, status, created_at'
+              'id, wheel_id, slice_index, slice_label, slice_color, trigger_source, donor_name, amount_brl, external_event_id, prize_tier, status, created_at'
             )
             .in('wheel_id', wheelIds)
             .order('created_at', { ascending: false })

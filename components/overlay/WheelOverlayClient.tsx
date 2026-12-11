@@ -6,6 +6,12 @@ import { Sparkles, Zap, Trophy, Crown, Gem, Coins, Award } from 'lucide-react';
 import { supabase } from '@/lib/supabase';
 import { WheelConfig, WheelSlice, WheelSpinRecord } from '@/lib/types';
 import { drawSliceImageInWedge } from '@/lib/wheelMath';
+import {
+  buildGachaBatchSummary,
+  GACHA_BATCH_COLLECT_MS,
+  GachaBatchSummary,
+  takeNextRunFromQueue,
+} from '@/lib/gachaBatch';
 
 const PRE_SPIN_HOLD_MS = 350;
 const WINDUP_DURATION_MS = 750;
@@ -15,6 +21,8 @@ const REVEAL_HOLD_MS = 4500;
 const BRONZE_PRIZE_HOLD_MS = 6000;
 const GRAND_PRIZE_HOLD_MS = 7500;
 const DIAMOND_PRIZE_HOLD_MS = 9000;
+const GACHA_REVEAL_HOLD_MS = 11500;
+const GACHA_SUPER_REVEAL_HOLD_MS = 13500;
 
 function hexToRgb(hex: string): string {
   const clean = hex.replace('#', '');
@@ -221,6 +229,8 @@ export default function WheelOverlayClient({ wheelId }: { wheelId: string }) {
   const [notFound, setNotFound] = useState(false);
   const [activeSpin, setActiveSpin] = useState<WheelSpinRecord | null>(null);
   const [revealedSpin, setRevealedSpin] = useState<WheelSpinRecord | null>(null);
+  const [activeBatch, setActiveBatch] = useState<GachaBatchSummary | null>(null);
+  const [revealedBatch, setRevealedBatch] = useState<GachaBatchSummary | null>(null);
   const [queueCount, setQueueCount] = useState(0);
   const [imagesVersion, setImagesVersion] = useState(0);
 
@@ -228,6 +238,7 @@ export default function WheelOverlayClient({ wheelId }: { wheelId: string }) {
   const rotationRef = useRef<number>(0);
   const animFrameRef = useRef<number | null>(null);
   const revealTimerRef = useRef<number | null>(null);
+  const collectTimerRef = useRef<number | null>(null);
 
   const initializedRef = useRef(false);
   const seenSpinIdsRef = useRef<Set<string>>(new Set());
@@ -426,22 +437,33 @@ export default function WheelOverlayClient({ wheelId }: { wheelId: string }) {
 
   const processNextInQueue = useCallback(() => {
     if (isBusyRef.current) return;
-    const next = queueRef.current.shift();
-    setQueueCount(queueRef.current.length);
-    if (!next) {
-      setActiveSpin(null);
-      return;
-    }
-
     const slices = wheelRef.current?.slices || [];
     if (slices.length === 0) {
-      processNextInQueue();
+      if (queueRef.current.length === 0) {
+        setActiveSpin(null);
+        setActiveBatch(null);
+      }
       return;
     }
 
+    const run = takeNextRunFromQueue(queueRef.current);
+    setQueueCount(queueRef.current.length);
+    if (run.spins.length === 0) {
+      setActiveSpin(null);
+      setActiveBatch(null);
+      return;
+    }
+
+    const batchSummary = run.isGachaBatch
+      ? buildGachaBatchSummary(run.spins, slices)
+      : null;
+    const next = batchSummary ? batchSummary.leadSpin : run.spins[0];
+
     isBusyRef.current = true;
+    setActiveBatch(batchSummary);
     setActiveSpin(next);
     setRevealedSpin(null);
+    setRevealedBatch(null);
 
     const count = slices.length;
     const targetIdx =
@@ -577,28 +599,49 @@ export default function WheelOverlayClient({ wheelId }: { wheelId: string }) {
         animFrameRef.current = null;
         rotationRef.current = finalAngle;
         drawWheel(finalAngle);
-        setRevealedSpin(next);
-        const winningSlice = (wheelRef.current?.slices || [])[targetIdx];
-        const isDiamond = Boolean(winningSlice?.is_diamond_prize);
-        const isGrand = !isDiamond && Boolean(winningSlice?.is_grand_prize);
-        const isBronze = !isDiamond && !isGrand && Boolean(winningSlice?.is_bronze_prize);
-        if (soundEnabled && soundRef.current) {
-          if (isDiamond) {
-            soundRef.current.diamondWin();
-          } else if (isGrand) {
-            soundRef.current.grandWin();
-          } else if (isBronze) {
-            soundRef.current.bronzeWin();
-          } else {
-            soundRef.current.win();
-          }
-        }
 
-        revealTimerRef.current = window.setTimeout(() => {
-          setRevealedSpin(null);
-          isBusyRef.current = false;
-          processNextInQueue();
-        }, isDiamond ? DIAMOND_PRIZE_HOLD_MS : isGrand ? GRAND_PRIZE_HOLD_MS : isBronze ? BRONZE_PRIZE_HOLD_MS : REVEAL_HOLD_MS);
+        if (batchSummary) {
+          setRevealedBatch(batchSummary);
+          const isDiamond = batchSummary.highestTier === 'diamond';
+          const isGrand = batchSummary.highestTier === 'gold';
+          const isBronze = batchSummary.highestTier === 'bronze';
+          if (soundEnabled && soundRef.current) {
+            if (isDiamond) soundRef.current.diamondWin();
+            else if (isGrand) soundRef.current.grandWin();
+            else if (isBronze) soundRef.current.bronzeWin();
+            else soundRef.current.win();
+          }
+
+          revealTimerRef.current = window.setTimeout(() => {
+            setRevealedBatch(null);
+            setActiveBatch(null);
+            isBusyRef.current = false;
+            processNextInQueue();
+          }, isDiamond || isGrand ? GACHA_SUPER_REVEAL_HOLD_MS : GACHA_REVEAL_HOLD_MS);
+        } else {
+          setRevealedSpin(next);
+          const winningSlice = (wheelRef.current?.slices || [])[targetIdx];
+          const isDiamond = Boolean(winningSlice?.is_diamond_prize);
+          const isGrand = !isDiamond && Boolean(winningSlice?.is_grand_prize);
+          const isBronze = !isDiamond && !isGrand && Boolean(winningSlice?.is_bronze_prize);
+          if (soundEnabled && soundRef.current) {
+            if (isDiamond) {
+              soundRef.current.diamondWin();
+            } else if (isGrand) {
+              soundRef.current.grandWin();
+            } else if (isBronze) {
+              soundRef.current.bronzeWin();
+            } else {
+              soundRef.current.win();
+            }
+          }
+
+          revealTimerRef.current = window.setTimeout(() => {
+            setRevealedSpin(null);
+            isBusyRef.current = false;
+            processNextInQueue();
+          }, isDiamond ? DIAMOND_PRIZE_HOLD_MS : isGrand ? GRAND_PRIZE_HOLD_MS : isBronze ? BRONZE_PRIZE_HOLD_MS : REVEAL_HOLD_MS);
+        }
       }
     };
 
@@ -608,11 +651,15 @@ export default function WheelOverlayClient({ wheelId }: { wheelId: string }) {
   const enqueueSpins = useCallback(
     (incoming: WheelSpinRecord[]) => {
       let added = false;
+      let looksLikeMultiBatch = incoming.length > 1;
       // Ordena do mais antigo para o mais recente
       const ordered = [...incoming].sort(
         (a, b) => Date.parse(a.created_at) - Date.parse(b.created_at)
       );
       for (const s of ordered) {
+        if (s.external_event_id && s.external_event_id.includes('#')) {
+          looksLikeMultiBatch = true;
+        }
         if (!seenSpinIdsRef.current.has(s.id)) {
           seenSpinIdsRef.current.add(s.id);
           queueRef.current.push(s);
@@ -621,7 +668,17 @@ export default function WheelOverlayClient({ wheelId }: { wheelId: string }) {
       }
       if (added) {
         setQueueCount(queueRef.current.length);
-        processNextInQueue();
+        if (!isBusyRef.current) {
+          if (looksLikeMultiBatch) {
+            if (collectTimerRef.current) window.clearTimeout(collectTimerRef.current);
+            collectTimerRef.current = window.setTimeout(() => {
+              collectTimerRef.current = null;
+              processNextInQueue();
+            }, GACHA_BATCH_COLLECT_MS);
+          } else {
+            processNextInQueue();
+          }
+        }
       }
     },
     [processNextInQueue]
@@ -700,6 +757,7 @@ export default function WheelOverlayClient({ wheelId }: { wheelId: string }) {
       if (supabase && channel) supabase.removeChannel(channel);
       if (animFrameRef.current) cancelAnimationFrame(animFrameRef.current);
       if (revealTimerRef.current) window.clearTimeout(revealTimerRef.current);
+      if (collectTimerRef.current) window.clearTimeout(collectTimerRef.current);
     };
   }, [wheelId, fetchWheelData, enqueueSpins]);
 
@@ -779,7 +837,7 @@ export default function WheelOverlayClient({ wheelId }: { wheelId: string }) {
     return <div className="w-full h-full bg-transparent" />;
   }
 
-  const isRunningOrRevealing = Boolean(activeSpin || revealedSpin);
+  const isRunningOrRevealing = Boolean(activeSpin || revealedSpin || activeBatch || revealedBatch);
   const shouldHide = hideIdle && !isRunningOrRevealing;
   const revealedSlice = revealedSpin ? wheel.slices[revealedSpin.slice_index] : undefined;
   const isDiamondPrizeReveal = Boolean(revealedSpin && revealedSlice?.is_diamond_prize);
@@ -792,6 +850,8 @@ export default function WheelOverlayClient({ wheelId }: { wheelId: string }) {
       !isGrandPrizeReveal &&
       revealedSlice?.is_bronze_prize
   );
+  const showDiamondRain = isDiamondPrizeReveal || revealedBatch?.highestTier === 'diamond';
+  const showGrandConfetti = isGrandPrizeReveal || revealedBatch?.highestTier === 'gold';
   const revealedImageUrl = revealedSlice?.bg_image_url?.trim() || '';
   const revealedPointsDelta = Number(revealedSlice?.points_delta || 0);
 
@@ -847,10 +907,19 @@ export default function WheelOverlayClient({ wheelId }: { wheelId: string }) {
           0%, 100% { opacity: 0.35; transform: scale(0.75) rotate(0deg); }
           50% { opacity: 1; transform: scale(1.25) rotate(45deg); }
         }
+        @keyframes lycoris-gacha-card-in {
+          0% { opacity: 0; transform: translateY(22px) scale(0.86); }
+          65% { opacity: 1; transform: translateY(-3px) scale(1.02); }
+          100% { opacity: 1; transform: translateY(0) scale(1); }
+        }
+        @keyframes lycoris-gacha-timer {
+          from { transform: scaleX(1); }
+          to { transform: scaleX(0); }
+        }
       `}</style>
 
       {/* Chuva de diamantes facetados e brilhos cristalinos para Ganho Diamond */}
-      {isDiamondPrizeReveal && (
+      {showDiamondRain && (
         <div className="pointer-events-none fixed inset-0 z-40 overflow-hidden">
           {diamondRain.map((d) => (
             <div
@@ -904,7 +973,7 @@ export default function WheelOverlayClient({ wheelId }: { wheelId: string }) {
       )}
 
       {/* Confetes em tela inteira quando cair em um item marcado como Grande Ganho */}
-      {isGrandPrizeReveal && (
+      {showGrandConfetti && (
         <div className="pointer-events-none fixed inset-0 z-40 overflow-hidden">
           {grandConfetti.map((c) => (
             <span
@@ -938,10 +1007,25 @@ export default function WheelOverlayClient({ wheelId }: { wheelId: string }) {
           borderColor: `rgba(${accentRgb}, 0.55)`,
           boxShadow: `0 0 28px -8px rgba(${accentRgb}, 0.5)`,
         }}
-        className="mb-3 px-5 py-2 rounded-2xl bg-[#09090d]/88 backdrop-blur-xl border flex items-center gap-3 max-w-[540px]"
+        className={`mb-3 px-5 py-2 rounded-2xl bg-[#09090d]/88 backdrop-blur-xl border flex flex-wrap items-center justify-center gap-2.5 max-w-[600px] transition-opacity duration-300 ${
+          revealedBatch ? 'opacity-0 pointer-events-none' : 'opacity-100'
+        }`}
       >
         <Sparkles className="w-4 h-4 shrink-0 text-gothic-gold" />
         <h1 className="font-serif text-base font-bold text-white truncate">{wheel.title}</h1>
+
+        {activeBatch && (
+          <span
+            style={{
+              backgroundImage: 'linear-gradient(90deg, #B45309, #FDE047, #E11D48, #FDE047, #B45309)',
+              backgroundSize: '220% 220%',
+              animation: 'lycoris-grand-shimmer 2.8s ease infinite',
+            }}
+            className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-zinc-950 text-[11px] font-black uppercase tracking-wider shrink-0 shadow-[0_0_16px_rgba(253,224,71,0.55)]"
+          >
+            ✦ MULTI-GIRO ×{activeBatch.totalSpins}
+          </span>
+        )}
 
         {activeSpin?.donor_name && (
           <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-emerald-950/85 border border-emerald-500/50 text-emerald-300 text-[11px] font-bold shrink-0">
@@ -1362,6 +1446,279 @@ export default function WheelOverlayClient({ wheelId }: { wheelId: string }) {
           </div>
         )}
       </div>
+
+      {/* Tela Gacha Multi-Pull (ativada automaticamente ao passar de 10 giros) */}
+      {revealedBatch && (() => {
+        const isDia = revealedBatch.highestTier === 'diamond';
+        const isGold = revealedBatch.highestTier === 'gold';
+        const isBrz = revealedBatch.highestTier === 'bronze';
+        const holdDurationMs = isDia || isGold ? GACHA_SUPER_REVEAL_HOLD_MS : GACHA_REVEAL_HOLD_MS;
+
+        const panelBorder = isDia
+          ? '#67E8F9'
+          : isGold
+          ? '#DAAF37'
+          : isBrz
+          ? '#D97706'
+          : accent;
+        const panelGlow = isDia
+          ? '0 0 80px -12px rgba(103, 232, 249, 0.7), 0 0 120px -20px rgba(168, 85, 247, 0.55)'
+          : isGold
+          ? '0 0 80px -12px rgba(218, 175, 55, 0.72), 0 0 120px -20px rgba(225, 29, 72, 0.5)'
+          : isBrz
+          ? '0 0 70px -12px rgba(217, 119, 6, 0.65)'
+          : `0 0 70px -14px rgba(${accentRgb}, 0.65)`;
+
+        const cards = revealedBatch.cards;
+        const gridColsCls =
+          cards.length <= 3
+            ? 'grid-cols-2 sm:grid-cols-3'
+            : cards.length === 4
+            ? 'grid-cols-2 sm:grid-cols-4'
+            : 'grid-cols-2 sm:grid-cols-3 md:grid-cols-5';
+
+        return (
+          <div className="fixed inset-0 z-50 flex items-center justify-center p-4 sm:p-6">
+            <div
+              style={{
+                borderColor: `${panelBorder}cc`,
+                boxShadow: panelGlow,
+              }}
+              className="relative w-full max-w-[980px] max-h-[92vh] overflow-hidden rounded-3xl bg-[#09090d]/94 backdrop-blur-2xl border-2 flex flex-col lycoris-podium-pop"
+            >
+              {/* Barra superior estilo Gacha */}
+              <div className="px-5 sm:px-6 py-4 border-b border-white/10 bg-gradient-to-r from-black/70 via-zinc-950/70 to-black/70 flex flex-wrap items-center justify-between gap-3">
+                <div className="flex flex-wrap items-center gap-2.5 min-w-0">
+                  <span
+                    style={{
+                      backgroundImage: isDia
+                        ? 'linear-gradient(90deg, #06B6D4, #E0F2FE, #67E8F9, #C084FC, #06B6D4)'
+                        : 'linear-gradient(90deg, #B45309, #FDE047, #DAAF37, #E11D48, #FDE047, #B45309)',
+                      backgroundSize: '240% 240%',
+                      animation: 'lycoris-grand-shimmer 2.8s ease infinite',
+                    }}
+                    className="inline-flex items-center gap-1.5 px-3.5 py-1 rounded-full text-zinc-950 font-black text-xs uppercase tracking-[0.18em] shadow"
+                  >
+                    <Sparkles className="w-3.5 h-3.5" />
+                    Multi-Giro ×{revealedBatch.totalSpins}
+                  </span>
+
+                  <h2 className="font-serif text-lg sm:text-xl font-black text-white truncate">
+                    {wheel.title}
+                  </h2>
+
+                  {revealedBatch.donorName && (
+                    <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-emerald-950/85 border border-emerald-500/50 text-emerald-300 text-xs font-bold">
+                      <Zap className="w-3.5 h-3.5" />
+                      {revealedBatch.donorName}
+                      {revealedBatch.amountBrl
+                        ? ` • R$ ${revealedBatch.amountBrl.toFixed(2).replace('.', ',')}`
+                        : ''}
+                    </span>
+                  )}
+                </div>
+
+                {/* Extra Rewards (Superprêmios & Pontos Totais) */}
+                <div className="flex flex-wrap items-center gap-2">
+                  {revealedBatch.tierCounts.diamond > 0 && (
+                    <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-xl bg-cyan-950/85 border border-cyan-400/65 text-cyan-200 text-xs font-extrabold">
+                      <Gem className="w-3.5 h-3.5" /> {revealedBatch.tierCounts.diamond}
+                    </span>
+                  )}
+                  {revealedBatch.tierCounts.gold > 0 && (
+                    <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-xl bg-amber-950/85 border border-gothic-gold/75 text-gothic-gold text-xs font-extrabold">
+                      <Trophy className="w-3.5 h-3.5" /> {revealedBatch.tierCounts.gold}
+                    </span>
+                  )}
+                  {revealedBatch.tierCounts.bronze > 0 && (
+                    <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-xl bg-orange-950/85 border border-amber-600/75 text-amber-300 text-xs font-extrabold">
+                      <Award className="w-3.5 h-3.5" /> {revealedBatch.tierCounts.bronze}
+                    </span>
+                  )}
+                  {revealedBatch.totalPointsDelta !== 0 && revealedBatch.donorName && (
+                    <span
+                      className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-xl border text-xs font-black font-mono ${
+                        revealedBatch.totalPointsDelta > 0
+                          ? 'bg-emerald-950/85 border-emerald-400/65 text-emerald-300'
+                          : 'bg-rose-950/85 border-rose-500/65 text-rose-300'
+                      }`}
+                    >
+                      <Coins className="w-3.5 h-3.5" />
+                      {revealedBatch.totalPointsDelta > 0 ? '+' : ''}
+                      {revealedBatch.totalPointsDelta.toLocaleString('pt-BR')} pts
+                    </span>
+                  )}
+                </div>
+              </div>
+
+              {/* Grade de Cards Gacha */}
+              <div className="p-4 sm:p-5 overflow-y-auto">
+                <div className={`grid ${gridColsCls} gap-3`}>
+                  {cards.map((card, idx) => {
+                    const cDia = card.tier === 'diamond';
+                    const cGold = card.tier === 'gold';
+                    const cBrz = card.tier === 'bronze';
+                    const starCount = cDia ? 5 : cGold ? 4 : cBrz ? 3 : 2;
+                    const barColor = cDia
+                      ? '#22D3EE'
+                      : cGold
+                      ? '#FDE047'
+                      : cBrz
+                      ? '#F59E0B'
+                      : card.color || '#E11D48';
+
+                    const cardCls = cDia
+                      ? 'border-cyan-300/90 bg-gradient-to-b from-cyan-950/75 via-[#0b1322] to-[#08121f] shadow-[0_0_32px_-6px_rgba(34,211,238,0.7)]'
+                      : cGold
+                      ? 'border-gothic-gold/95 bg-gradient-to-b from-amber-950/75 via-[#181207] to-[#0d0a06] shadow-[0_0_32px_-6px_rgba(250,204,21,0.72)]'
+                      : cBrz
+                      ? 'border-amber-600/85 bg-gradient-to-b from-orange-950/65 via-[#170f09] to-[#0d0907] shadow-[0_0_24px_-6px_rgba(217,119,6,0.55)]'
+                      : 'border-zinc-700/75 bg-gradient-to-b from-zinc-900/90 via-[#101018] to-[#09090d]';
+
+                    return (
+                      <div
+                        key={card.key}
+                        style={{
+                          animation: `lycoris-gacha-card-in 480ms cubic-bezier(0.22, 1, 0.36, 1) ${Math.min(
+                            idx * 65,
+                            650
+                          )}ms both`,
+                        }}
+                        className={`relative aspect-[3/4.1] rounded-2xl border overflow-hidden flex flex-col justify-between ${cardCls}`}
+                      >
+                        {/* Brilho superior/aura da raridade */}
+                        <div
+                          style={{
+                            background: `radial-gradient(circle at 50% 34%, ${barColor}45 0%, transparent 68%)`,
+                          }}
+                          className="pointer-events-none absolute inset-0"
+                        />
+
+                        {/* Shimmer varrendo cards Diamond e Ouro */}
+                        {(cDia || cGold) && (
+                          <div
+                            className="pointer-events-none absolute inset-y-0 -left-1/2 w-1/2 bg-gradient-to-r from-transparent via-white/25 to-transparent z-20"
+                            style={{ animation: 'lycoris-diamond-sweep 2.8s ease-in-out infinite' }}
+                          />
+                        )}
+
+                        {/* Topo do card: selo de raridade + quantidade ×N */}
+                        <div className="relative z-20 p-2 flex items-start justify-between gap-1">
+                          {cDia ? (
+                            <span className="inline-flex items-center gap-0.5 px-2 py-0.5 rounded-md bg-cyan-950/90 border border-cyan-300/80 text-[9px] font-black uppercase tracking-wider text-cyan-100">
+                              <Gem className="w-2.5 h-2.5" /> Diamond
+                            </span>
+                          ) : cGold ? (
+                            <span className="inline-flex items-center gap-0.5 px-2 py-0.5 rounded-md bg-amber-950/90 border border-gothic-gold/85 text-[9px] font-black uppercase tracking-wider text-amber-200">
+                              <Crown className="w-2.5 h-2.5" /> Ouro
+                            </span>
+                          ) : cBrz ? (
+                            <span className="inline-flex items-center gap-0.5 px-2 py-0.5 rounded-md bg-orange-950/90 border border-amber-600/80 text-[9px] font-black uppercase tracking-wider text-amber-300">
+                              <Award className="w-2.5 h-2.5" /> Bronze
+                            </span>
+                          ) : (
+                            <span />
+                          )}
+
+                          {card.count > 1 && (
+                            <span
+                              className={`px-2 py-0.5 rounded-lg border text-xs font-mono font-black shadow-md ${
+                                cDia
+                                  ? 'bg-cyan-400 text-slate-950 border-white/70'
+                                  : cGold
+                                  ? 'bg-gothic-gold text-zinc-950 border-amber-200'
+                                  : 'bg-black/80 text-white border-white/25'
+                              }`}
+                            >
+                              ×{card.count}
+                            </span>
+                          )}
+                        </div>
+
+                        {/* Centro do card: Imagem ou Emblema */}
+                        <div className="relative z-10 flex-1 flex items-center justify-center px-2.5 min-h-0">
+                          {card.imageUrl ? (
+                            <img
+                              src={card.imageUrl}
+                              alt={card.label}
+                              className="w-full h-full max-h-[145px] object-contain drop-shadow-[0_6px_14px_rgba(0,0,0,0.75)]"
+                            />
+                          ) : (
+                            <div
+                              style={{
+                                borderColor: `${barColor}90`,
+                                boxShadow: `0 0 28px -4px ${barColor}70`,
+                              }}
+                              className="w-14 h-14 rounded-2xl bg-black/55 border flex items-center justify-center"
+                            >
+                              {cDia ? (
+                                <Gem className="w-7 h-7 text-cyan-200" />
+                              ) : cGold ? (
+                                <Trophy className="w-7 h-7 text-gothic-gold" />
+                              ) : cBrz ? (
+                                <Award className="w-7 h-7 text-amber-400" />
+                              ) : (
+                                <Sparkles className="w-6 h-6 text-white/85" />
+                              )}
+                            </div>
+                          )}
+                        </div>
+
+                        {/* Base do card: Nome + Estrelas + Barra Luminosa */}
+                        <div className="relative z-20 px-2.5 pb-2.5 pt-3 bg-gradient-to-t from-black/95 via-black/75 to-transparent space-y-1">
+                          <p className="font-serif text-xs sm:text-[13px] font-bold text-white leading-tight line-clamp-2 drop-shadow">
+                            {card.label}
+                          </p>
+                          <div className="flex items-center justify-between gap-1">
+                            <span
+                              style={{ color: cDia ? '#67E8F9' : cGold ? '#FDE047' : cBrz ? '#F59E0B' : '#A1A1AA' }}
+                              className="text-[11px] tracking-widest leading-none drop-shadow"
+                            >
+                              {'✦'.repeat(starCount)}
+                            </span>
+                            {card.totalPointsDelta !== 0 && (
+                              <span
+                                className={`text-[10px] font-mono font-bold ${
+                                  card.totalPointsDelta > 0 ? 'text-emerald-300' : 'text-rose-300'
+                                }`}
+                              >
+                                {card.totalPointsDelta > 0 ? '+' : ''}
+                                {card.totalPointsDelta.toLocaleString('pt-BR')}
+                              </span>
+                            )}
+                          </div>
+                        </div>
+
+                        {/* Barra luminosa na borda inferior (assinatura Gacha) */}
+                        <div
+                          style={{
+                            backgroundColor: barColor,
+                            boxShadow: `0 0 14px ${barColor}`,
+                          }}
+                          className="h-[3px] w-full shrink-0"
+                        />
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+
+              {/* Barra sutil de tempo restante */}
+              <div className="h-[3px] w-full bg-white/10 overflow-hidden">
+                <div
+                  key={`gacha-timer-${revealedBatch.leadSpin.id}`}
+                  style={{
+                    backgroundColor: panelBorder,
+                    transformOrigin: 'left center',
+                    animation: `lycoris-gacha-timer ${holdDurationMs}ms linear forwards`,
+                  }}
+                  className="h-full w-full"
+                />
+              </div>
+            </div>
+          </div>
+        );
+      })()}
     </div>
   );
 }

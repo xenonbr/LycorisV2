@@ -15,6 +15,12 @@ import {
 import { supabase } from '@/lib/supabase';
 import { PublicShopWheel, WheelSlice, WheelSpinRecord } from '@/lib/types';
 import { drawSliceImageInWedge } from '@/lib/wheelMath';
+import {
+  buildGachaBatchSummary,
+  GACHA_BATCH_COLLECT_MS,
+  GachaBatchSummary,
+  takeNextRunFromQueue,
+} from '@/lib/gachaBatch';
 
 const PRE_SPIN_HOLD_MS = 300;
 const WINDUP_DURATION_MS = 700;
@@ -24,6 +30,8 @@ const REVEAL_HOLD_MS = 5000;
 const BRONZE_PRIZE_HOLD_MS = 6200;
 const GRAND_PRIZE_HOLD_MS = 7500;
 const DIAMOND_PRIZE_HOLD_MS = 8800;
+const GACHA_REVEAL_HOLD_MS = 11500;
+const GACHA_SUPER_REVEAL_HOLD_MS = 13500;
 
 interface PointsShopWheelBlockProps {
   shopKey: string;
@@ -85,6 +93,8 @@ export default function PointsShopWheelBlock({
   const [featuredWheelId, setFeaturedWheelId] = useState<string | null>(initialFeaturedWheelId);
   const [activeSpin, setActiveSpin] = useState<WheelSpinRecord | null>(null);
   const [revealedSpin, setRevealedSpin] = useState<WheelSpinRecord | null>(null);
+  const [activeBatch, setActiveBatch] = useState<GachaBatchSummary | null>(null);
+  const [revealedBatch, setRevealedBatch] = useState<GachaBatchSummary | null>(null);
   const [lastCompletedSpin, setLastCompletedSpin] = useState<{
     spin: WheelSpinRecord;
     wheelTitle: string;
@@ -113,6 +123,7 @@ export default function PointsShopWheelBlock({
   const rotationRef = useRef<number>(0);
   const animFrameRef = useRef<number | null>(null);
   const revealTimerRef = useRef<number | null>(null);
+  const collectTimerRef = useRef<number | null>(null);
 
   const initializedRef = useRef(false);
   const seenSpinIdsRef = useRef<Set<string>>(new Set());
@@ -340,25 +351,34 @@ export default function PointsShopWheelBlock({
 
   const processNextInQueue = useCallback(() => {
     if (isBusyRef.current) return;
-    const next = queueRef.current.shift();
+    const run = takeNextRunFromQueue(queueRef.current);
     setQueueCount(queueRef.current.length);
-    if (!next) {
+    if (run.spins.length === 0) {
       setActiveSpin(null);
+      setActiveBatch(null);
       return;
     }
 
-    const targetWheel = wheelsMapRef.current.get(next.wheel_id);
+    const firstSpin = run.spins[0];
+    const targetWheel = wheelsMapRef.current.get(firstSpin.wheel_id);
     if (!targetWheel || !Array.isArray(targetWheel.slices) || targetWheel.slices.length === 0) {
       processNextInQueue();
       return;
     }
 
+    const slices = targetWheel.slices;
+    const batchSummary = run.isGachaBatch
+      ? buildGachaBatchSummary(run.spins, slices)
+      : null;
+    const next = batchSummary ? batchSummary.leadSpin : firstSpin;
+
     isBusyRef.current = true;
     activeWheelRef.current = targetWheel;
+    setActiveBatch(batchSummary);
     setActiveSpin(next);
     setRevealedSpin(null);
+    setRevealedBatch(null);
 
-    const slices = targetWheel.slices;
     const count = slices.length;
     const targetIdx =
       next.slice_index >= 0 && next.slice_index < count ? next.slice_index : 0;
@@ -474,28 +494,41 @@ export default function PointsShopWheelBlock({
         animFrameRef.current = null;
         rotationRef.current = finalAngle;
         drawWheel(finalAngle, targetWheel);
-        setRevealedSpin(next);
         setLastCompletedSpin({ spin: next, wheelTitle: targetWheel.title });
         onSpinFinishedRef.current?.();
 
-        const winningSlice = targetWheel.slices[targetIdx];
-        const isDiamond = Boolean(winningSlice?.is_diamond_prize);
-        const isGrand = !isDiamond && Boolean(winningSlice?.is_grand_prize);
-        const isBronze = !isDiamond && !isGrand && Boolean(winningSlice?.is_bronze_prize);
+        if (batchSummary) {
+          setRevealedBatch(batchSummary);
+          const isSuper =
+            batchSummary.highestTier === 'diamond' || batchSummary.highestTier === 'gold';
+          revealTimerRef.current = window.setTimeout(() => {
+            setRevealedBatch(null);
+            setActiveBatch(null);
+            isBusyRef.current = false;
+            processNextInQueue();
+          }, isSuper ? GACHA_SUPER_REVEAL_HOLD_MS : GACHA_REVEAL_HOLD_MS);
+        } else {
+          setRevealedSpin(next);
 
-        const holdMs = isDiamond
-          ? DIAMOND_PRIZE_HOLD_MS
-          : isGrand
-          ? GRAND_PRIZE_HOLD_MS
-          : isBronze
-          ? BRONZE_PRIZE_HOLD_MS
-          : REVEAL_HOLD_MS;
+          const winningSlice = targetWheel.slices[targetIdx];
+          const isDiamond = Boolean(winningSlice?.is_diamond_prize);
+          const isGrand = !isDiamond && Boolean(winningSlice?.is_grand_prize);
+          const isBronze = !isDiamond && !isGrand && Boolean(winningSlice?.is_bronze_prize);
 
-        revealTimerRef.current = window.setTimeout(() => {
-          setRevealedSpin(null);
-          isBusyRef.current = false;
-          processNextInQueue();
-        }, holdMs);
+          const holdMs = isDiamond
+            ? DIAMOND_PRIZE_HOLD_MS
+            : isGrand
+            ? GRAND_PRIZE_HOLD_MS
+            : isBronze
+            ? BRONZE_PRIZE_HOLD_MS
+            : REVEAL_HOLD_MS;
+
+          revealTimerRef.current = window.setTimeout(() => {
+            setRevealedSpin(null);
+            isBusyRef.current = false;
+            processNextInQueue();
+          }, holdMs);
+        }
       }
     };
 
@@ -505,12 +538,16 @@ export default function PointsShopWheelBlock({
   const enqueueSpins = useCallback(
     (incoming: WheelSpinRecord[]) => {
       let added = false;
+      let looksLikeMultiBatch = incoming.length > 1;
       const ordered = [...incoming].sort(
         (a, b) => Date.parse(a.created_at) - Date.parse(b.created_at)
       );
       for (const s of ordered) {
         // Isolamento multi-tenant estrito: aceita APENAS giros de roletas pertencentes a esta loja
         if (!wheelsMapRef.current.has(s.wheel_id)) continue;
+        if (s.external_event_id && s.external_event_id.includes('#')) {
+          looksLikeMultiBatch = true;
+        }
         if (!seenSpinIdsRef.current.has(s.id)) {
           seenSpinIdsRef.current.add(s.id);
           queueRef.current.push(s);
@@ -519,7 +556,17 @@ export default function PointsShopWheelBlock({
       }
       if (added) {
         setQueueCount(queueRef.current.length);
-        processNextInQueue();
+        if (!isBusyRef.current) {
+          if (looksLikeMultiBatch) {
+            if (collectTimerRef.current) window.clearTimeout(collectTimerRef.current);
+            collectTimerRef.current = window.setTimeout(() => {
+              collectTimerRef.current = null;
+              processNextInQueue();
+            }, GACHA_BATCH_COLLECT_MS);
+          } else {
+            processNextInQueue();
+          }
+        }
       }
     },
     [processNextInQueue]
@@ -601,6 +648,7 @@ export default function PointsShopWheelBlock({
       if (supabase && channel) supabase.removeChannel(channel);
       if (animFrameRef.current) cancelAnimationFrame(animFrameRef.current);
       if (revealTimerRef.current) window.clearTimeout(revealTimerRef.current);
+      if (collectTimerRef.current) window.clearTimeout(collectTimerRef.current);
     };
   }, [shopKey, enqueueSpins]);
 
@@ -610,6 +658,8 @@ export default function PointsShopWheelBlock({
       revealTimerRef.current = null;
     }
     setRevealedSpin(null);
+    setRevealedBatch(null);
+    setActiveBatch(null);
     isBusyRef.current = false;
     processNextInQueue();
   };
@@ -625,7 +675,7 @@ export default function PointsShopWheelBlock({
       <span className="leading-none">{currency.currency_symbol || '🌸'}</span>
     );
 
-  const isLiveMode = Boolean(activeSpin || revealedSpin);
+  const isLiveMode = Boolean(activeSpin || revealedSpin || activeBatch || revealedBatch);
   const displayWheel = isLiveMode ? spinningWheel : featuredWheel;
   const activeAccent = displayWheel?.accent_color || '#E11D48';
 
@@ -635,18 +685,20 @@ export default function PointsShopWheelBlock({
   }, [revealedSpin, spinningWheel]);
 
   const isDiamondReveal = Boolean(
-    revealedSpin && (revealedSlice?.is_diamond_prize || revealedSpin.prize_tier === 'diamond')
+    (revealedSpin && (revealedSlice?.is_diamond_prize || revealedSpin.prize_tier === 'diamond')) ||
+      revealedBatch?.highestTier === 'diamond'
   );
   const isGoldReveal = Boolean(
-    revealedSpin &&
-      !isDiamondReveal &&
-      (revealedSlice?.is_grand_prize || revealedSpin.prize_tier === 'gold')
+    !isDiamondReveal &&
+      ((revealedSpin && (revealedSlice?.is_grand_prize || revealedSpin.prize_tier === 'gold')) ||
+        revealedBatch?.highestTier === 'gold')
   );
   const isBronzeReveal = Boolean(
-    revealedSpin &&
-      !isDiamondReveal &&
+    !isDiamondReveal &&
       !isGoldReveal &&
-      (revealedSlice?.is_bronze_prize || revealedSpin.prize_tier === 'bronze')
+      ((revealedSpin &&
+        (revealedSlice?.is_bronze_prize || revealedSpin.prize_tier === 'bronze')) ||
+        revealedBatch?.highestTier === 'bronze')
   );
 
   const featuredSlices = featuredWheel?.slices || [];
@@ -807,7 +859,7 @@ export default function PointsShopWheelBlock({
           <h2 className="font-serif text-xl font-bold text-white flex items-center gap-2 min-w-0">
             <Disc3
               className={`w-5 h-5 shrink-0 ${
-                isLiveMode && !revealedSpin ? 'animate-spin' : ''
+                isLiveMode && !revealedSpin && !revealedBatch ? 'animate-spin' : ''
               }`}
               style={{ color: activeAccent }}
             />
@@ -821,17 +873,179 @@ export default function PointsShopWheelBlock({
           <div className="flex items-center gap-1.5 shrink-0">
             <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-lycoris-950/90 border border-lycoris-500/70 text-[10px] font-extrabold uppercase tracking-wider text-lycoris-200 animate-pulse">
               <Radio className="w-3 h-3 text-lycoris-400" />
-              {revealedSpin ? 'Resultado!' : 'Girando!'}
+              {revealedBatch
+                ? `Multi ×${revealedBatch.totalSpins}`
+                : revealedSpin
+                ? 'Resultado!'
+                : activeBatch
+                ? `Multi ×${activeBatch.totalSpins}`
+                : 'Girando!'}
             </span>
           </div>
         )}
       </div>
 
-      {/* MODO 1: GIRO AO VIVO + EXIBIÇÃO DO RESULTADO */}
+      {/* MODO 1: GIRO AO VIVO + EXIBIÇÃO DO RESULTADO (INDIVIDUAL OU GACHA MULTI-PULL) */}
       {isLiveMode && spinningWheel ? (
+        revealedBatch ? (
+          <div className="flex-1 flex flex-col gap-3 min-h-0">
+            {/* Cabeçalho do Lote Gacha */}
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex flex-wrap items-center gap-1.5">
+                {revealedBatch.donorName && (
+                  <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-zinc-900 border border-gothic-gold/55 text-[11px] font-bold text-white">
+                    <Zap className="w-3 h-3 text-gothic-gold" />
+                    {revealedBatch.donorName}
+                    {revealedBatch.amountBrl
+                      ? ` • R$ ${revealedBatch.amountBrl.toLocaleString('pt-BR', {
+                          minimumFractionDigits: 2,
+                          maximumFractionDigits: 2,
+                        })}`
+                      : ''}
+                  </span>
+                )}
+              </div>
+
+              {revealedBatch.totalPointsDelta !== 0 && (
+                <span
+                  className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-lg border text-[11px] font-mono font-bold ${
+                    revealedBatch.totalPointsDelta > 0
+                      ? 'bg-emerald-950/80 border-emerald-400/50 text-emerald-300'
+                      : 'bg-rose-950/80 border-rose-500/50 text-rose-300'
+                  }`}
+                >
+                  {renderCurrencyIcon('w-3 h-3')}
+                  {revealedBatch.totalPointsDelta > 0 ? '+' : ''}
+                  {revealedBatch.totalPointsDelta.toLocaleString('pt-BR')}
+                </span>
+              )}
+            </div>
+
+            {/* Grade Gacha Compacta */}
+            <div className="grid grid-cols-2 gap-2.5 max-h-[345px] overflow-y-auto pr-1">
+              {revealedBatch.cards.map((card) => {
+                const cDia = card.tier === 'diamond';
+                const cGold = card.tier === 'gold';
+                const cBrz = card.tier === 'bronze';
+                const starCount = cDia ? 5 : cGold ? 4 : cBrz ? 3 : 2;
+                const barColor = cDia
+                  ? '#22D3EE'
+                  : cGold
+                  ? '#FDE047'
+                  : cBrz
+                  ? '#F59E0B'
+                  : card.color || activeAccent;
+
+                const cardCls = cDia
+                  ? 'border-cyan-400/80 bg-gradient-to-b from-cyan-950/70 to-[#08121f]'
+                  : cGold
+                  ? 'border-gothic-gold/85 bg-gradient-to-b from-amber-950/70 to-[#0e0b06]'
+                  : cBrz
+                  ? 'border-amber-600/80 bg-gradient-to-b from-orange-950/60 to-[#0e0907]'
+                  : 'border-zinc-800 bg-zinc-900/85';
+
+                return (
+                  <div
+                    key={card.key}
+                    className={`relative rounded-xl border overflow-hidden flex flex-col justify-between min-h-[138px] ${cardCls}`}
+                  >
+                    <div className="p-1.5 flex items-start justify-between gap-1 relative z-10">
+                      {cDia ? (
+                        <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded bg-cyan-950/90 border border-cyan-400/60 text-[8px] font-black uppercase text-cyan-200">
+                          <Gem className="w-2.5 h-2.5" /> Diamond
+                        </span>
+                      ) : cGold ? (
+                        <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded bg-amber-950/90 border border-gothic-gold/70 text-[8px] font-black uppercase text-gothic-gold">
+                          <Trophy className="w-2.5 h-2.5" /> Ouro
+                        </span>
+                      ) : cBrz ? (
+                        <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded bg-orange-950/90 border border-amber-600/70 text-[8px] font-black uppercase text-amber-300">
+                          <Award className="w-2.5 h-2.5" /> Bronze
+                        </span>
+                      ) : (
+                        <span />
+                      )}
+
+                      {card.count > 1 && (
+                        <span
+                          className={`px-1.5 py-0.5 rounded-md border text-[10px] font-mono font-black ${
+                            cDia
+                              ? 'bg-cyan-400 text-slate-950 border-white/60'
+                              : cGold
+                              ? 'bg-gothic-gold text-zinc-950 border-amber-200'
+                              : 'bg-black/80 text-white border-white/20'
+                          }`}
+                        >
+                          ×{card.count}
+                        </span>
+                      )}
+                    </div>
+
+                    <div className="flex-1 flex items-center justify-center px-2 py-1">
+                      {card.imageUrl ? (
+                        <img
+                          src={card.imageUrl}
+                          alt={card.label}
+                          className="w-16 h-16 object-contain drop-shadow"
+                        />
+                      ) : (
+                        <span
+                          style={{ backgroundColor: `${barColor}30`, borderColor: `${barColor}80` }}
+                          className="w-11 h-11 rounded-xl border flex items-center justify-center"
+                        >
+                          {cDia ? (
+                            <Gem className="w-5 h-5 text-cyan-200" />
+                          ) : cGold ? (
+                            <Trophy className="w-5 h-5 text-gothic-gold" />
+                          ) : cBrz ? (
+                            <Award className="w-5 h-5 text-amber-400" />
+                          ) : (
+                            <Sparkles className="w-4 h-4 text-white/85" />
+                          )}
+                        </span>
+                      )}
+                    </div>
+
+                    <div className="px-2 pb-1.5 pt-1 bg-gradient-to-t from-black/90 to-transparent">
+                      <p className="font-serif text-[11px] font-bold text-white leading-tight line-clamp-2">
+                        {card.label}
+                      </p>
+                      <span
+                        style={{
+                          color: cDia ? '#67E8F9' : cGold ? '#FDE047' : cBrz ? '#F59E0B' : '#A1A1AA',
+                        }}
+                        className="text-[9px] tracking-widest leading-none"
+                      >
+                        {'✦'.repeat(starCount)}
+                      </span>
+                    </div>
+
+                    <div style={{ backgroundColor: barColor }} className="h-[2.5px] w-full shrink-0" />
+                  </div>
+                );
+              })}
+            </div>
+
+            <div className="text-center pt-0.5">
+              <button
+                type="button"
+                onClick={handleDismissReveal}
+                className="inline-flex items-center gap-1 text-[11px] text-zinc-400 hover:text-white transition-colors"
+              >
+                <RotateCcw className="w-3 h-3" />
+                Voltar aos itens
+              </button>
+            </div>
+          </div>
+        ) : (
         <div className="flex-1 flex flex-col items-center justify-center gap-3 py-1">
           {/* Quem girou / fila */}
           <div className="flex flex-wrap items-center justify-center gap-1.5">
+            {activeBatch && (
+              <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-gradient-to-r from-amber-500 via-yellow-300 to-lycoris-500 text-zinc-950 text-[11px] font-black uppercase tracking-wider shadow">
+                ✦ Multi-Giro ×{activeBatch.totalSpins}
+              </span>
+            )}
             {(activeSpin || revealedSpin)?.donor_name && (
               <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-zinc-900/95 border border-gothic-gold/50 text-xs font-bold text-white shadow">
                 <Zap className="w-3.5 h-3.5 text-gothic-gold" />
@@ -950,10 +1164,21 @@ export default function PointsShopWheelBlock({
             </div>
           ) : (
             <p className="text-[11px] text-zinc-400 text-center">
-              Sorteando prêmio ao vivo na roleta <strong className="text-zinc-200">{spinningWheel.title}</strong>...
+              {activeBatch ? (
+                <>
+                  Revelando <strong className="text-gothic-gold">{activeBatch.totalSpins} prêmios</strong> em{' '}
+                  <strong className="text-zinc-200">{spinningWheel.title}</strong>...
+                </>
+              ) : (
+                <>
+                  Sorteando prêmio ao vivo na roleta{' '}
+                  <strong className="text-zinc-200">{spinningWheel.title}</strong>...
+                </>
+              )}
             </p>
           )}
         </div>
+        )
       ) : (
         /* MODO 2: VITRINE DE TODOS OS ITENS DA ROLETA ESCOLHIDA */
         <div className="flex-1 flex flex-col space-y-3 min-h-0">

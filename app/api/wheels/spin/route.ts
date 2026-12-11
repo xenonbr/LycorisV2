@@ -64,8 +64,6 @@ export async function POST(request: Request) {
       );
     }
 
-    const sliceIndex = pickWeightedSliceIndex(slices);
-    const chosen = slices[sliceIndex];
     const isTestLivePix = action === 'test_livepix';
 
     const donorName = isTestLivePix
@@ -77,9 +75,18 @@ export async function POST(request: Request) {
         ? Math.round(amountRaw * 100) / 100
         : null;
 
-    const { data: spin, error } = await supabaseAdmin
-      .from('wheel_spins')
-      .insert({
+    const minAmount = Number(wheel.livepix_min_amount ?? 0);
+    let spinsToQueue = 1;
+    if (isTestLivePix && wheel.livepix_multi_spin && amountBrl !== null && minAmount > 0) {
+      spinsToQueue = Math.max(1, Math.min(200, Math.floor(amountBrl / minAmount)));
+    }
+
+    const baseMs = Date.now();
+    const batchPrefix = isTestLivePix && spinsToQueue > 1 ? `test-${crypto.randomUUID()}` : null;
+    const rowsToInsert = Array.from({ length: spinsToQueue }, (_, seq) => {
+      const sliceIndex = pickWeightedSliceIndex(slices);
+      const chosen = slices[sliceIndex];
+      return {
         wheel_id,
         slice_index: sliceIndex,
         slice_label: chosen.label,
@@ -87,20 +94,29 @@ export async function POST(request: Request) {
         trigger_source: isTestLivePix ? 'test' : 'manual',
         donor_name: donorName,
         amount_brl: amountBrl,
+        external_event_id: batchPrefix ? `${batchPrefix}#${seq + 1}` : null,
         prize_tier: getSlicePrizeTier(chosen),
         status: 'queued',
-      })
-      .select('*')
-      .single();
+        created_at: new Date(baseMs + seq).toISOString(),
+      };
+    });
 
-    if (error) {
+    const { data: insertedSpins, error } = await supabaseAdmin
+      .from('wheel_spins')
+      .insert(rowsToInsert)
+      .select('*');
+
+    if (error || !insertedSpins || insertedSpins.length === 0) {
       return NextResponse.json(
-        { error: 'Erro ao disparar giro da roleta.', details: error.message },
+        { error: 'Erro ao disparar giro da roleta.', details: error?.message },
         { status: 500 }
       );
     }
 
-    return NextResponse.json({ spin }, { status: 201 });
+    return NextResponse.json(
+      { spin: insertedSpins[0], spins: insertedSpins, count: insertedSpins.length },
+      { status: 201 }
+    );
   } catch {
     return NextResponse.json({ error: 'Erro ao processar giro.' }, { status: 500 });
   }

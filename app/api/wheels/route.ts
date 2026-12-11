@@ -128,7 +128,7 @@ export async function GET(request: Request) {
   const { data: recentSpins } = await supabaseAdmin
     .from('wheel_spins')
     .select(
-      'id, wheel_id, slice_index, slice_label, slice_color, trigger_source, donor_name, amount_brl, prize_tier, status, created_at'
+      'id, wheel_id, slice_index, slice_label, slice_color, trigger_source, donor_name, amount_brl, external_event_id, prize_tier, status, created_at'
     )
     .eq('wheel_id', singleId)
     .order('created_at', { ascending: false })
