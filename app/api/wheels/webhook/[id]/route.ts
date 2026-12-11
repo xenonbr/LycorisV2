@@ -1,9 +1,8 @@
 import { NextResponse } from 'next/server';
 import { supabaseAdmin, isSupabaseConfigured } from '@/lib/supabase';
 import { safeEqual } from '@/lib/auth';
-import { getSlicePrizeTier, pickWeightedSliceIndex } from '@/lib/wheelMath';
 import { fetchLivePixMessages, recordPixMessage } from '@/lib/livepix';
-import { applyWheelPointsForSpin } from '@/lib/points';
+import { queueSpinsForSingleWheel } from '@/lib/wheelSpinQueue';
 import { WheelSlice } from '@/lib/types';
 
 export const dynamic = 'force-dynamic';
@@ -140,59 +139,22 @@ export async function POST(
     );
   }
 
-  // Quantos giros enfileirar (1 fixo ou proporcional ao valor do Pix, limitado a 10 por segurança)
-  let spinsToQueue = 1;
-  if (wheel.livepix_multi_spin && amountBrl !== null && minAmount > 0) {
-    spinsToQueue = Math.max(1, Math.min(10, Math.floor(amountBrl / minAmount)));
-  }
+  const { inserted: insertedSpins, duplicate } = await queueSpinsForSingleWheel({
+    wheel: {
+      id,
+      title: wheel.title,
+      slices,
+      livepix_min_amount: wheel.livepix_min_amount,
+      livepix_multi_spin: wheel.livepix_multi_spin,
+    },
+    ownerId: wheelOwnerId,
+    donorName: donorName || 'Apoio LivePix',
+    amountBrl,
+    externalId: resourceId,
+  });
 
-  const insertedSpins = [];
-  for (let seq = 0; seq < spinsToQueue; seq++) {
-    const sliceIndex = pickWeightedSliceIndex(slices);
-    const chosen = slices[sliceIndex];
-    const extId = resourceId
-      ? spinsToQueue > 1
-        ? `${resourceId}#${seq + 1}`
-        : resourceId
-      : null;
-
-    const { data: spin, error } = await supabaseAdmin
-      .from('wheel_spins')
-      .insert({
-        wheel_id: id,
-        slice_index: sliceIndex,
-        slice_label: chosen.label,
-        slice_color: chosen.bg_color || '#E11D48',
-        trigger_source: 'livepix',
-        donor_name: donorName || 'Apoio LivePix',
-        amount_brl: amountBrl,
-        external_event_id: extId,
-        prize_tier: getSlicePrizeTier(chosen),
-        status: 'queued',
-      })
-      .select('id, slice_index, slice_label')
-      .single();
-
-    if (error) {
-      if (error.code === '23505') {
-        // Webhook duplicado já processado anteriormente
-        return NextResponse.json({ received: true, duplicate: true }, { status: 200 });
-      }
-      continue;
-    }
-    if (spin) {
-      insertedSpins.push(spin);
-      if (chosen.points_delta) {
-        await applyWheelPointsForSpin({
-          ownerId: wheelOwnerId,
-          donorName: donorName || 'Apoio LivePix',
-          pointsDelta: chosen.points_delta,
-          spinId: spin.id,
-          wheelTitle: wheel.title,
-          sliceLabel: chosen.label,
-        });
-      }
-    }
+  if (duplicate && insertedSpins.length === 0) {
+    return NextResponse.json({ received: true, duplicate: true }, { status: 200 });
   }
 
   return NextResponse.json(

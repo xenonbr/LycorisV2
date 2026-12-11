@@ -71,7 +71,7 @@ export async function GET(request: Request) {
           .select('*')
           .in('wheel_id', ids)
           .order('created_at', { ascending: false })
-          .limit(100),
+          .limit(300),
         supabaseAdmin
           .from('wheel_spins')
           .select('*')
@@ -83,7 +83,7 @@ export async function GET(request: Request) {
 
       for (const s of recentSpins || []) {
         if (!spinsByWheel[s.wheel_id]) spinsByWheel[s.wheel_id] = [];
-        if (spinsByWheel[s.wheel_id].length < 25) {
+        if (spinsByWheel[s.wheel_id].length < 50) {
           spinsByWheel[s.wheel_id].push(s);
         }
       }
@@ -128,11 +128,11 @@ export async function GET(request: Request) {
   const { data: recentSpins } = await supabaseAdmin
     .from('wheel_spins')
     .select(
-      'id, wheel_id, slice_index, slice_label, slice_color, trigger_source, donor_name, amount_brl, status, created_at'
+      'id, wheel_id, slice_index, slice_label, slice_color, trigger_source, donor_name, amount_brl, prize_tier, status, created_at'
     )
     .eq('wheel_id', singleId)
     .order('created_at', { ascending: false })
-    .limit(20);
+    .limit(200);
 
   return NextResponse.json({
     wheel: {

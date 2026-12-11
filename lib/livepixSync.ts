@@ -1,9 +1,7 @@
 import { supabaseAdmin, isSupabaseConfigured } from '@/lib/supabase';
 import { ParsedLivePixMessage, recordPixMessage } from '@/lib/livepix';
 import { dispatchLivePixToOverlays } from '@/lib/livepixDispatch';
-import { applyWheelPointsForSpin } from '@/lib/points';
-import { getSlicePrizeTier, pickWeightedSliceIndex } from '@/lib/wheelMath';
-import { WheelSlice } from '@/lib/types';
+import { queueSpinsForSingleWheel } from '@/lib/wheelSpinQueue';
 
 const SYNC_THROTTLE_MS = 6000; // no máximo 1 consulta à API LivePix a cada 6s por conta
 const TOKEN_TTL_MS = 50 * 60 * 1000; // LivePix OAuth2 tokens duram 60 min (cache de 50 min)
@@ -240,54 +238,14 @@ async function dispatchWheelSpinsForPix(params: {
 
   let queued = 0;
   for (const w of activeWheels || []) {
-    const slices: WheelSlice[] = Array.isArray(w.slices) ? w.slices : [];
-    if (slices.length < 2) continue;
-
-    const minAmount = Number(w.livepix_min_amount ?? 0);
-    if (minAmount > 0 && params.amountBrl < minAmount) continue;
-
-    let spinsToQueue = 1;
-    if (w.livepix_multi_spin && minAmount > 0) {
-      spinsToQueue = Math.max(1, Math.min(10, Math.floor(params.amountBrl / minAmount)));
-    }
-
-    for (let seq = 0; seq < spinsToQueue; seq++) {
-      const sliceIndex = pickWeightedSliceIndex(slices);
-      const chosen = slices[sliceIndex];
-      const extId =
-        spinsToQueue > 1 ? `${params.externalId}#${seq + 1}` : params.externalId;
-
-      const { data: insertedSpin, error } = await supabaseAdmin
-        .from('wheel_spins')
-        .insert({
-          wheel_id: w.id,
-          slice_index: sliceIndex,
-          slice_label: chosen.label,
-          slice_color: chosen.bg_color || '#E11D48',
-          trigger_source: 'livepix',
-          donor_name: params.senderNick || 'Apoio LivePix',
-          amount_brl: params.amountBrl,
-          external_event_id: extId,
-          prize_tier: getSlicePrizeTier(chosen),
-          status: 'queued',
-        })
-        .select('id')
-        .maybeSingle();
-
-      if (!error) {
-        queued++;
-        if (insertedSpin?.id && chosen.points_delta) {
-          await applyWheelPointsForSpin({
-            ownerId: params.ownerId,
-            donorName: params.senderNick,
-            pointsDelta: chosen.points_delta,
-            spinId: insertedSpin.id,
-            wheelTitle: w.title,
-            sliceLabel: chosen.label,
-          });
-        }
-      }
-    }
+    const { inserted } = await queueSpinsForSingleWheel({
+      wheel: w,
+      ownerId: params.ownerId,
+      donorName: params.senderNick || 'Apoio LivePix',
+      amountBrl: params.amountBrl,
+      externalId: params.externalId,
+    });
+    queued += inserted.length;
   }
   return queued;
 }

@@ -131,7 +131,7 @@ export async function GET(request: Request) {
         )
         .in('wheel_id', wheelIds)
         .order('created_at', { ascending: false })
-        .limit(15);
+        .limit(100);
       recentSpins = (spins || []) as typeof recentSpins;
     }
 
@@ -381,7 +381,7 @@ export async function GET(request: Request) {
             )
             .in('wheel_id', wheelIds)
             .order('created_at', { ascending: false })
-            .limit(15)
+            .limit(100)
         : Promise.resolve({ data: [] }),
     ]);
 

@@ -3,9 +3,7 @@ import { supabaseAdmin, isSupabaseConfigured } from '@/lib/supabase';
 import { safeEqual } from '@/lib/auth';
 import { fetchLivePixMessages, recordPixMessage } from '@/lib/livepix';
 import { dispatchLivePixToOverlays } from '@/lib/livepixDispatch';
-import { applyWheelPointsForSpin } from '@/lib/points';
-import { getSlicePrizeTier, pickWeightedSliceIndex } from '@/lib/wheelMath';
-import { WheelSlice } from '@/lib/types';
+import { queueSpinsForSingleWheel } from '@/lib/wheelSpinQueue';
 
 export const dynamic = 'force-dynamic';
 
@@ -128,59 +126,14 @@ export async function POST(request: Request) {
 
   let totalQueued = 0;
   for (const w of activeWheels || []) {
-    const slices: WheelSlice[] = Array.isArray(w.slices) ? w.slices : [];
-    if (slices.length < 2) continue;
-
-    const minAmount = Number(w.livepix_min_amount ?? 0);
-    if (amountBrl !== null && minAmount > 0 && amountBrl < minAmount) {
-      continue;
-    }
-
-    let spinsToQueue = 1;
-    if (w.livepix_multi_spin && amountBrl !== null && minAmount > 0) {
-      spinsToQueue = Math.max(1, Math.min(10, Math.floor(amountBrl / minAmount)));
-    }
-
-    for (let seq = 0; seq < spinsToQueue; seq++) {
-      const sliceIndex = pickWeightedSliceIndex(slices);
-      const chosen = slices[sliceIndex];
-      const extId = resourceId
-        ? spinsToQueue > 1
-          ? `${resourceId}#${seq + 1}`
-          : resourceId
-        : null;
-
-      const { data: insertedSpin, error } = await supabaseAdmin
-        .from('wheel_spins')
-        .insert({
-          wheel_id: w.id,
-          slice_index: sliceIndex,
-          slice_label: chosen.label,
-          slice_color: chosen.bg_color || '#E11D48',
-          trigger_source: 'livepix',
-          donor_name: senderNick || 'Apoio LivePix',
-          amount_brl: amountBrl,
-          external_event_id: extId,
-          prize_tier: getSlicePrizeTier(chosen),
-          status: 'queued',
-        })
-        .select('id')
-        .maybeSingle();
-
-      if (!error) {
-        totalQueued++;
-        if (insertedSpin?.id && chosen.points_delta) {
-          await applyWheelPointsForSpin({
-            ownerId,
-            donorName: senderNick,
-            pointsDelta: chosen.points_delta,
-            spinId: insertedSpin.id,
-            wheelTitle: w.title,
-            sliceLabel: chosen.label,
-          });
-        }
-      }
-    }
+    const { inserted } = await queueSpinsForSingleWheel({
+      wheel: w,
+      ownerId,
+      donorName: senderNick || 'Apoio LivePix',
+      amountBrl,
+      externalId: resourceId,
+    });
+    totalQueued += inserted.length;
   }
 
   return NextResponse.json({ received: true, queuedWheelSpins: totalQueued }, { status: 200 });
