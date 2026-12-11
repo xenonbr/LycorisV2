@@ -245,6 +245,8 @@ export interface WheelConfig {
   created_at: string;
 }
 
+export type WheelDeliveryStatus = 'pending' | 'preparing' | 'shipped' | 'delivered';
+
 export interface WheelSpinRecord {
   id: string;
   wheel_id: string;
@@ -256,6 +258,8 @@ export interface WheelSpinRecord {
   amount_brl?: number | null;
   external_event_id?: string | null;
   prize_tier?: 'bronze' | 'gold' | 'diamond' | null;
+  delivery_status?: WheelDeliveryStatus | null;
+  delivery_updated_at?: string | null;
   status: 'queued' | 'completed' | 'cancelled';
   created_at: string;
 }

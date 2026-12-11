@@ -12,6 +12,8 @@ import {
   Info,
   CheckCircle2,
   Package,
+  Clock,
+  Truck,
   RefreshCw,
   AlertCircle,
   Tag,
@@ -19,7 +21,7 @@ import {
   X,
 } from 'lucide-react';
 import { supabase } from '@/lib/supabase';
-import { PublicShopWheel, WheelSpinRecord } from '@/lib/types';
+import { PublicShopWheel, WheelDeliveryStatus, WheelSpinRecord } from '@/lib/types';
 import PointsShopWheelBlock from './PointsShopWheelBlock';
 
 interface PublicShopData {
@@ -65,6 +67,8 @@ interface PublicShopData {
     donor_name: string;
     slice_label: string;
     prize_tier: 'diamond' | 'gold' | 'bronze';
+    delivery_status?: WheelDeliveryStatus | null;
+    delivery_updated_at?: string | null;
     wheel_title: string;
     created_at: string;
   }[];
@@ -260,12 +264,14 @@ export default function PointsShopPublicClient({ shopKey }: { shopKey: string })
         .on(
           'postgres_changes',
           {
-            event: 'INSERT',
+            event: '*',
             schema: 'public',
             table: 'wheel_spins',
           },
           (payload) => {
-            const row = payload.new as { wheel_id?: string; prize_tier?: string | null } | undefined;
+            const row = (payload.new || payload.old) as
+              | { wheel_id?: string; prize_tier?: string | null }
+              | undefined;
             if (row?.wheel_id && ownerWheelIdsRef.current.has(row.wheel_id) && row.prize_tier) {
               scheduleRefresh();
             }
@@ -734,34 +740,72 @@ export default function PointsShopPublicClient({ shopKey }: { shopKey: string })
                     {filteredSuperWins.map((sp) => {
                       const meta = tierMeta[sp.prize_tier] || tierMeta.gold;
                       const TierIcon = meta.Icon;
+                      const deliveryStatus = sp.delivery_status || 'pending';
+                      const deliveryMeta =
+                        deliveryStatus === 'delivered'
+                          ? {
+                              label: 'Entregue',
+                              cls: 'bg-emerald-950/80 border-emerald-500/45 text-emerald-300',
+                              Icon: CheckCircle2,
+                            }
+                          : deliveryStatus === 'shipped'
+                          ? {
+                              label: 'Enviado',
+                              cls: 'bg-violet-950/80 border-violet-500/45 text-violet-300',
+                              Icon: Truck,
+                            }
+                          : deliveryStatus === 'preparing'
+                          ? {
+                              label: 'Em preparo',
+                              cls: 'bg-sky-950/80 border-sky-500/45 text-sky-300',
+                              Icon: Package,
+                            }
+                          : {
+                              label: 'Pendente',
+                              cls: 'bg-amber-950/70 border-amber-500/40 text-amber-300',
+                              Icon: Clock,
+                            };
+                      const DeliveryIcon = deliveryMeta.Icon;
+
                       return (
                         <div
                           key={sp.id}
-                          className="rounded-xl bg-zinc-900/65 border border-zinc-800/85 px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs"
+                          className="rounded-xl bg-zinc-900/65 border border-zinc-800/85 px-3.5 py-2.5 space-y-1.5 text-xs"
                         >
-                          <div className="flex items-center gap-2 min-w-0">
+                          <div className="flex flex-wrap items-center justify-between gap-2">
+                            <div className="flex items-center gap-2 min-w-0">
+                              <span
+                                className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full border text-[10px] font-bold shrink-0 ${meta.cls}`}
+                              >
+                                <TierIcon className="w-3 h-3" />
+                                {meta.label}
+                              </span>
+                              <span className="font-bold text-white truncate">
+                                {sp.donor_name}
+                              </span>
+                              <span className="text-zinc-500">→</span>
+                              <span className="font-semibold text-gothic-gold truncate">
+                                {sp.slice_label}
+                              </span>
+                            </div>
+                          </div>
+
+                          <div className="flex flex-wrap items-center justify-between gap-2 pt-0.5">
                             <span
-                              className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full border text-[10px] font-bold shrink-0 ${meta.cls}`}
+                              className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full border text-[10px] font-semibold ${deliveryMeta.cls}`}
                             >
-                              <TierIcon className="w-3 h-3" />
-                              {meta.label}
+                              <DeliveryIcon className="w-3 h-3 shrink-0" />
+                              Entrega: {deliveryMeta.label}
                             </span>
-                            <span className="font-bold text-white truncate">
-                              {sp.donor_name}
-                            </span>
-                            <span className="text-zinc-500">→</span>
-                            <span className="font-semibold text-gothic-gold truncate">
-                              {sp.slice_label}
+                            <span className="text-[10px] text-zinc-500 shrink-0">
+                              {new Date(sp.created_at).toLocaleDateString('pt-BR', {
+                                day: '2-digit',
+                                month: '2-digit',
+                                hour: '2-digit',
+                                minute: '2-digit',
+                              })}
                             </span>
                           </div>
-                          <span className="text-[10px] text-zinc-500 shrink-0">
-                            {new Date(sp.created_at).toLocaleDateString('pt-BR', {
-                              day: '2-digit',
-                              month: '2-digit',
-                              hour: '2-digit',
-                              minute: '2-digit',
-                            })}
-                          </span>
                         </div>
                       );
                     })}

@@ -222,6 +222,8 @@ export async function GET(request: Request) {
       donor_name: string;
       slice_label: string;
       prize_tier: 'diamond' | 'gold' | 'bronze';
+      delivery_status: 'pending' | 'preparing' | 'shipped' | 'delivered';
+      delivery_updated_at: string | null;
       wheel_title: string;
       created_at: string;
     }[] = [];
@@ -233,7 +235,9 @@ export async function GET(request: Request) {
       if (wheelIds.length > 0) {
         const { data: spins } = await supabaseAdmin
           .from('wheel_spins')
-          .select('id, wheel_id, donor_name, slice_label, prize_tier, created_at')
+          .select(
+            'id, wheel_id, donor_name, slice_label, prize_tier, delivery_status, delivery_updated_at, created_at'
+          )
           .in('wheel_id', wheelIds)
           .in('prize_tier', ['diamond', 'gold', 'bronze'])
           .order('created_at', { ascending: false })
@@ -244,6 +248,9 @@ export async function GET(request: Request) {
           donor_name: sp.donor_name || 'Giro na Live',
           slice_label: sp.slice_label,
           prize_tier: sp.prize_tier as 'diamond' | 'gold' | 'bronze',
+          delivery_status:
+            (sp.delivery_status as 'pending' | 'preparing' | 'shipped' | 'delivered') || 'pending',
+          delivery_updated_at: sp.delivery_updated_at || null,
           wheel_title: wheelMap.get(sp.wheel_id) || 'Wheel of Fortune',
           created_at: sp.created_at,
         }));
@@ -383,6 +390,8 @@ export async function GET(request: Request) {
     donor_name: string;
     slice_label: string;
     prize_tier: 'diamond' | 'gold' | 'bronze';
+    delivery_status: 'pending' | 'preparing' | 'shipped' | 'delivered';
+    delivery_updated_at: string | null;
     wheel_title: string;
     created_at: string;
   }[] = [];
@@ -406,7 +415,9 @@ export async function GET(request: Request) {
       shopConfig.show_super_wins
         ? supabaseAdmin
             .from('wheel_spins')
-            .select('id, wheel_id, donor_name, slice_label, prize_tier, created_at')
+            .select(
+              'id, wheel_id, donor_name, slice_label, prize_tier, delivery_status, delivery_updated_at, created_at'
+            )
             .in('wheel_id', wheelIds)
             .in('prize_tier', ['diamond', 'gold', 'bronze'])
             .order('created_at', { ascending: false })
@@ -429,6 +440,9 @@ export async function GET(request: Request) {
       donor_name: sp.donor_name || 'Giro na Live',
       slice_label: sp.slice_label,
       prize_tier: sp.prize_tier as 'diamond' | 'gold' | 'bronze',
+      delivery_status:
+        (sp.delivery_status as 'pending' | 'preparing' | 'shipped' | 'delivered') || 'pending',
+      delivery_updated_at: sp.delivery_updated_at || null,
       wheel_title: wheelMap.get(sp.wheel_id) || 'Wheel of Fortune',
       created_at: sp.created_at,
     }));

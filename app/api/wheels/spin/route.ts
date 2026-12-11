@@ -56,6 +56,41 @@ export async function POST(request: Request) {
       return NextResponse.json({ clearedSuperWins: true });
     }
 
+    if (action === 'update_delivery_status') {
+      const spinId = String(body.spin_id || '').trim();
+      const rawStatus = String(body.delivery_status || '').trim();
+      const validStatuses = ['pending', 'preparing', 'shipped', 'delivered'] as const;
+      if (!spinId) {
+        return NextResponse.json({ error: 'ID do superganho é obrigatório.' }, { status: 400 });
+      }
+      if (!validStatuses.includes(rawStatus as (typeof validStatuses)[number])) {
+        return NextResponse.json(
+          { error: 'Status de entrega inválido.' },
+          { status: 400 }
+        );
+      }
+
+      const { data: updatedSpin, error: updateErr } = await supabaseAdmin
+        .from('wheel_spins')
+        .update({
+          delivery_status: rawStatus,
+          delivery_updated_at: new Date().toISOString(),
+        })
+        .eq('id', spinId)
+        .eq('wheel_id', wheel_id)
+        .select('*')
+        .maybeSingle();
+
+      if (updateErr || !updatedSpin) {
+        return NextResponse.json(
+          { error: 'Não foi possível atualizar o status de entrega.', details: updateErr?.message },
+          { status: updateErr ? 500 : 404 }
+        );
+      }
+
+      return NextResponse.json({ spin: updatedSpin });
+    }
+
     const slices: WheelSlice[] = Array.isArray(wheel.slices) ? wheel.slices : [];
     if (slices.length < 2) {
       return NextResponse.json(

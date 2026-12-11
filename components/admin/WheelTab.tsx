@@ -35,8 +35,18 @@ import {
   Shuffle,
   Award,
   FlaskConical,
+  Clock,
+  Package,
+  Truck,
+  CheckCircle2,
 } from 'lucide-react';
-import { PixIntegrationConfig, WheelConfig, WheelSlice, WheelSpinRecord } from '@/lib/types';
+import {
+  PixIntegrationConfig,
+  WheelConfig,
+  WheelDeliveryStatus,
+  WheelSlice,
+  WheelSpinRecord,
+} from '@/lib/types';
 import { supabase } from '@/lib/supabase';
 import { drawSliceImageInWedge, pickWeightedSliceIndex } from '@/lib/wheelMath';
 import { api, compressImageFile } from './adminApi';
@@ -478,6 +488,7 @@ export default function WheelTab({
   const [draggedIdx, setDraggedIdx] = useState<number | null>(null);
   const [dragOverIdx, setDragOverIdx] = useState<number | null>(null);
   const [superWinFilter, setSuperWinFilter] = useState<'all' | 'diamond' | 'gold' | 'bronze'>('all');
+  const [updatingDeliveryId, setUpdatingDeliveryId] = useState<string | null>(null);
   const [internalTestReport, setInternalTestReport] = useState<{
     wheelId: string;
     totalSpins: number;
@@ -826,6 +837,67 @@ export default function WheelTab({
       showToast('Erro de conexão.');
     } finally {
       setSpinning(false);
+    }
+  };
+
+  const handleUpdateDeliveryStatus = async (
+    wheelId: string,
+    spinId: string,
+    deliveryStatus: WheelDeliveryStatus
+  ) => {
+    const labelMap: Record<WheelDeliveryStatus, string> = {
+      pending: 'Pendente',
+      preparing: 'Em preparo',
+      shipped: 'Enviado',
+      delivered: 'Entregue',
+    };
+
+    const nowIso = new Date().toISOString();
+    setUpdatingDeliveryId(spinId);
+    setWheels((prev) =>
+      prev.map((w) =>
+        w.id !== wheelId
+          ? w
+          : {
+              ...w,
+              super_wins: (w.super_wins || []).map((sp) =>
+                sp.id === spinId
+                  ? { ...sp, delivery_status: deliveryStatus, delivery_updated_at: nowIso }
+                  : sp
+              ),
+              spins: (w.spins || []).map((sp) =>
+                sp.id === spinId
+                  ? { ...sp, delivery_status: deliveryStatus, delivery_updated_at: nowIso }
+                  : sp
+              ),
+            }
+      )
+    );
+
+    try {
+      const res = await api('/api/wheels/spin', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          wheel_id: wheelId,
+          action: 'update_delivery_status',
+          spin_id: spinId,
+          delivery_status: deliveryStatus,
+        }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (res.ok) {
+        showToast(`Andamento atualizado para: ${labelMap[deliveryStatus]}.`);
+        await refreshWheels();
+      } else {
+        showToast(data?.error || 'Erro ao atualizar andamento da entrega.');
+        await refreshWheels();
+      }
+    } catch {
+      showToast('Erro de conexão ao atualizar andamento.');
+      await refreshWheels();
+    } finally {
+      setUpdatingDeliveryId(null);
     }
   };
 
@@ -1926,47 +1998,110 @@ export default function WheelTab({
                       Nenhum vencedor de Superganho registrado ainda neste filtro.
                     </p>
                   ) : (
-                    <div className="rounded-xl bg-black/45 border border-zinc-800/80 divide-y divide-zinc-800/60 max-h-64 overflow-y-auto">
+                    <div className="rounded-xl bg-black/45 border border-zinc-800/80 divide-y divide-zinc-800/60 max-h-80 overflow-y-auto">
                       {filteredSuperWins.map((sp) => {
                         const meta =
                           sp.prize_tier && sp.prize_tier in tierMeta
                             ? tierMeta[sp.prize_tier as keyof typeof tierMeta]
                             : tierMeta.gold;
                         const TierIcon = meta.Icon;
+                        const deliveryStatus: WheelDeliveryStatus = sp.delivery_status || 'pending';
+                        const deliveryMeta =
+                          deliveryStatus === 'delivered'
+                            ? {
+                                cls: 'bg-emerald-950/80 border-emerald-500/50 text-emerald-300',
+                                Icon: CheckCircle2,
+                              }
+                            : deliveryStatus === 'shipped'
+                            ? {
+                                cls: 'bg-violet-950/80 border-violet-500/50 text-violet-300',
+                                Icon: Truck,
+                              }
+                            : deliveryStatus === 'preparing'
+                            ? {
+                                cls: 'bg-sky-950/80 border-sky-500/50 text-sky-300',
+                                Icon: Package,
+                              }
+                            : {
+                                cls: 'bg-amber-950/75 border-amber-500/45 text-amber-300',
+                                Icon: Clock,
+                              };
+                        const DeliveryIcon = deliveryMeta.Icon;
+                        const isUpdating = updatingDeliveryId === sp.id;
+
                         return (
                           <div
                             key={sp.id}
-                            className="px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs"
+                            className="px-3.5 py-2.5 space-y-2 text-xs"
                           >
-                            <div className="flex items-center gap-2 min-w-0">
-                              <span
-                                className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full border text-[10px] font-bold shrink-0 ${meta.cls}`}
-                              >
-                                <TierIcon className="w-3 h-3" />
-                                {meta.label}
-                              </span>
-                              <span className="font-bold text-white truncate">
-                                {sp.donor_name || 'Giro Manual'}
-                              </span>
-                              <span className="text-zinc-500">→</span>
-                              <span className="text-gothic-gold font-semibold truncate">
-                                {sp.slice_label}
-                              </span>
-                            </div>
-                            <div className="flex items-center gap-2 shrink-0 text-[11px] text-zinc-400">
-                              {sp.amount_brl != null && (
-                                <span className="font-mono text-emerald-300 font-semibold">
-                                  R$ {Number(sp.amount_brl).toFixed(2).replace('.', ',')}
+                            <div className="flex flex-wrap items-center justify-between gap-2">
+                              <div className="flex items-center gap-2 min-w-0">
+                                <span
+                                  className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full border text-[10px] font-bold shrink-0 ${meta.cls}`}
+                                >
+                                  <TierIcon className="w-3 h-3" />
+                                  {meta.label}
                                 </span>
-                              )}
-                              <span>
-                                {new Date(sp.created_at).toLocaleString('pt-BR', {
-                                  day: '2-digit',
-                                  month: '2-digit',
-                                  hour: '2-digit',
-                                  minute: '2-digit',
-                                })}
-                              </span>
+                                <span className="font-bold text-white truncate">
+                                  {sp.donor_name || 'Giro Manual'}
+                                </span>
+                                <span className="text-zinc-500">→</span>
+                                <span className="text-gothic-gold font-semibold truncate">
+                                  {sp.slice_label}
+                                </span>
+                              </div>
+                            </div>
+
+                            <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-zinc-400">
+                              <div className="flex items-center gap-2 shrink-0">
+                                {sp.amount_brl != null && (
+                                  <span className="font-mono text-emerald-300 font-semibold">
+                                    R$ {Number(sp.amount_brl).toFixed(2).replace('.', ',')}
+                                  </span>
+                                )}
+                                <span>
+                                  {new Date(sp.created_at).toLocaleString('pt-BR', {
+                                    day: '2-digit',
+                                    month: '2-digit',
+                                    hour: '2-digit',
+                                    minute: '2-digit',
+                                  })}
+                                </span>
+                              </div>
+
+                              <label
+                                className={`inline-flex items-center gap-1.5 pl-2 pr-1.5 py-0.5 rounded-full border text-[11px] font-semibold transition-colors ${
+                                  deliveryMeta.cls
+                                } ${isUpdating ? 'opacity-60 pointer-events-none' : ''}`}
+                              >
+                                <DeliveryIcon className="w-3 h-3 shrink-0" />
+                                <select
+                                  aria-label={`Andamento da entrega para ${sp.donor_name || 'vencedor'}`}
+                                  value={deliveryStatus}
+                                  disabled={isUpdating}
+                                  onChange={(e) =>
+                                    handleUpdateDeliveryStatus(
+                                      selectedWheel.id,
+                                      sp.id,
+                                      e.target.value as WheelDeliveryStatus
+                                    )
+                                  }
+                                  className="bg-transparent text-inherit text-[11px] font-semibold focus:outline-none cursor-pointer pr-1"
+                                >
+                                  <option value="pending" className="bg-zinc-950 text-amber-300">
+                                    Pendente
+                                  </option>
+                                  <option value="preparing" className="bg-zinc-950 text-sky-300">
+                                    Em preparo
+                                  </option>
+                                  <option value="shipped" className="bg-zinc-950 text-violet-300">
+                                    Enviado
+                                  </option>
+                                  <option value="delivered" className="bg-zinc-950 text-emerald-300">
+                                    Entregue
+                                  </option>
+                                </select>
+                              </label>
                             </div>
                           </div>
                         );
