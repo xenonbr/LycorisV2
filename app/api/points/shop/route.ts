@@ -1,8 +1,12 @@
-import { randomBytes } from 'crypto';
 import { NextResponse } from 'next/server';
 import { supabaseAdmin, isSupabaseConfigured } from '@/lib/supabase';
 import { resolveAdminSession, forbiddenMaster } from '@/lib/auth';
-import { adjustSupporterPoints } from '@/lib/points';
+import { adjustSupporterPoints, getOrCreatePointsConfig } from '@/lib/points';
+import {
+  isLegacyRandomShopKey,
+  resolveUniqueShopKeyForCurrency,
+  syncShopKeyWithCurrency,
+} from '@/lib/pointsShopKey';
 import { PointsShopConfig } from '@/lib/types';
 
 export const dynamic = 'force-dynamic';
@@ -30,9 +34,20 @@ async function getOrCreateShopConfig(ownerId: string): Promise<PointsShopConfig 
     .eq('owner_id', ownerId)
     .maybeSingle();
 
-  if (existing) return existing as PointsShopConfig;
+  const pointsConfig = await getOrCreatePointsConfig(ownerId);
 
-  const shopKey = `lyc-${randomBytes(5).toString('hex')}`;
+  if (existing) {
+    // Migra automaticamente links antigos aleatórios ("lyc-xxxxxxxxxx") para o slug da moeda
+    if (isLegacyRandomShopKey(existing.shop_key)) {
+      const migratedKey = await syncShopKeyWithCurrency(ownerId, pointsConfig.currency_name);
+      if (migratedKey) {
+        return { ...existing, shop_key: migratedKey } as PointsShopConfig;
+      }
+    }
+    return existing as PointsShopConfig;
+  }
+
+  const shopKey = await resolveUniqueShopKeyForCurrency(ownerId, pointsConfig.currency_name);
   const { data: created } = await supabaseAdmin
     .from('points_shop_config')
     .insert({

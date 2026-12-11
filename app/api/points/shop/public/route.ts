@@ -70,20 +70,59 @@ export async function GET(request: Request) {
   }
 
   const url = new URL(request.url);
-  const shopKey = (url.searchParams.get('key') || '').trim();
+  const rawShopKey = (url.searchParams.get('key') || '').trim();
   const nickQuery = (url.searchParams.get('nick') || '').trim();
   const spinsOnly = url.searchParams.get('spins_only') === '1';
   const rankOnly = url.searchParams.get('rank_only') === '1';
 
-  if (!shopKey) {
+  if (!rawShopKey) {
     return NextResponse.json({ error: 'Chave da loja é obrigatória.' }, { status: 400 });
   }
 
-  const { data: shopConfig } = await supabaseAdmin
-    .from('points_shop_config')
-    .select('*')
-    .eq('shop_key', shopKey)
-    .maybeSingle();
+  let decodedKey = rawShopKey;
+  try {
+    decodedKey = decodeURIComponent(rawShopKey).trim();
+  } catch {
+    decodedKey = rawShopKey;
+  }
+  const lowerKey = decodedKey.toLowerCase();
+  const slugKey = decodedKey
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '');
+
+  const candidates = Array.from(new Set([lowerKey, slugKey, decodedKey].filter(Boolean)));
+
+  // 1) Busca exata pelo shop_key atual (usa índice único e aceita variações de maiúsculas/acentos)
+  let shopConfig = null;
+  for (const cand of candidates) {
+    const { data } = await supabaseAdmin
+      .from('points_shop_config')
+      .select('*')
+      .eq('shop_key', cand)
+      .maybeSingle();
+    if (data) {
+      shopConfig = data;
+      break;
+    }
+  }
+
+  // 2) Fallback: links antigos salvos em previous_shop_key continuam funcionando sem 404
+  if (!shopConfig) {
+    for (const cand of candidates) {
+      const { data } = await supabaseAdmin
+        .from('points_shop_config')
+        .select('*')
+        .eq('previous_shop_key', cand)
+        .limit(1);
+      if (data && data.length > 0) {
+        shopConfig = data[0];
+        break;
+      }
+    }
+  }
 
   if (!shopConfig) {
     return NextResponse.json({ error: 'Loja não encontrada.' }, { status: 404 });

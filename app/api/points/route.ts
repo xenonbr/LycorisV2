@@ -7,6 +7,7 @@ import {
   backfillPointsFromPixHistory,
   getOrCreatePointsConfig,
 } from '@/lib/points';
+import { syncShopKeyWithCurrency } from '@/lib/pointsShopKey';
 
 export const dynamic = 'force-dynamic';
 
@@ -142,7 +143,11 @@ export async function POST(request: Request) {
       );
     }
 
-    return NextResponse.json({ config: data });
+    const syncedShopKey = await syncShopKeyWithCurrency(ownerId, currency_name);
+    return NextResponse.json({
+      config: data,
+      ...(syncedShopKey ? { shop_key: syncedShopKey } : {}),
+    });
   }
 
   if (action === 'adjust') {

@@ -214,7 +214,7 @@ export default function PointsShopManager({
 
   useEffect(() => {
     loadShop();
-  }, [loadShop]);
+  }, [loadShop, pointsConfig.currency_name]);
 
   const origin = typeof window !== 'undefined' ? window.location.origin : '';
   const publicShopUrl = shopConfig?.shop_key
@@ -669,9 +669,10 @@ export default function PointsShopManager({
         </div>
 
         <p className="text-[11px] text-zinc-400">
-          Esta página é <strong>exclusiva da sua conta</strong> (acessível apenas por este link) e
-          mostra seu catálogo de itens, consulta de pontos, ranking e últimos ganhadores de
-          superprêmios. O resgate é sempre feito por você no botão <strong>Registrar Resgate</strong>.
+          Esta página é <strong>exclusiva da sua conta</strong> (o final do link acompanha
+          automaticamente o nome da sua moeda) e mostra seu catálogo de itens, consulta de pontos,
+          ranking e últimos ganhadores de superprêmios. O resgate é sempre feito por você no botão{' '}
+          <strong>Registrar Resgate</strong>.
         </p>
 
         <div className="flex flex-wrap items-center gap-2">
