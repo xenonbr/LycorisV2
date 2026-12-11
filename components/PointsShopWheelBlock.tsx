@@ -1385,29 +1385,12 @@ export default function PointsShopWheelBlock({
                   </div>
                 </div>
 
-                {/* Destaque sutil do item em primeiro plano */}
+                {/* Destaque sutil do item em primeiro plano (somente nome) */}
                 {frontSlice && (
                   <div className="text-center px-2 space-y-1 min-h-[42px] flex flex-col items-center justify-center">
-                    <div className="flex flex-wrap items-center justify-center gap-1.5">
-                      {frontDiamond && (
-                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-cyan-950/85 border border-cyan-400/60 text-[10px] font-bold text-cyan-200">
-                          <Gem className="w-3 h-3" /> Diamond
-                        </span>
-                      )}
-                      {frontGold && (
-                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-amber-950/85 border border-gothic-gold/70 text-[10px] font-bold text-gothic-gold">
-                          <Trophy className="w-3 h-3" /> Ouro
-                        </span>
-                      )}
-                      {frontBronze && (
-                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-orange-950/85 border border-amber-600/70 text-[10px] font-bold text-amber-300">
-                          <Award className="w-3 h-3" /> Bronze
-                        </span>
-                      )}
-                      <span className="font-serif text-base font-bold text-white truncate max-w-[260px]">
-                        {frontSlice.label}
-                      </span>
-                    </div>
+                    <span className="font-serif text-base font-bold text-white truncate max-w-full">
+                      {frontSlice.label}
+                    </span>
 
                     {frontPoints !== 0 && (
                       <div
