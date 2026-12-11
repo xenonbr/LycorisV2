@@ -270,7 +270,7 @@ export default function GoalOverlayClient({ goalId }: { goalId: string }) {
   const isAlmostThere = !isCompleted && rawPct >= 85;
 
   return (
-    <div className="w-full h-full flex items-center justify-center p-3 bg-transparent">
+    <div className="w-full h-full flex items-center justify-center px-3 pb-3 pt-9 bg-transparent">
       <style>{`
         @keyframes lycoris-goal-shimmer {
           0% { transform: translateX(-120%) skewX(-18deg); }
@@ -297,11 +297,11 @@ export default function GoalOverlayClient({ goalId }: { goalId: string }) {
           50% { filter: brightness(1.22); }
         }
         @keyframes lycoris-goal-enter-bar {
-          0% { transform: translate3d(-50%, -22px, 0) scale(0.72); opacity: 0; }
-          16% { transform: translate3d(-50%, -4px, 0) scale(1.06); opacity: 1; }
-          62% { transform: translate3d(-50%, -2px, 0) scale(1); opacity: 1; }
-          88% { transform: translate3d(-50%, 14px, 0) scale(0.88); opacity: 0.85; }
-          100% { transform: translate3d(-50%, 24px, 0) scale(0.5); opacity: 0; }
+          0% { transform: translate3d(-50%, 10px, 0) scale(0.75); opacity: 0; }
+          14% { transform: translate3d(-50%, -4px, 0) scale(1.06); opacity: 1; }
+          24% { transform: translate3d(-50%, 0px, 0) scale(1); opacity: 1; }
+          80% { transform: translate3d(-50%, -2px, 0) scale(1); opacity: 1; }
+          100% { transform: translate3d(-50%, -14px, 0) scale(0.88); opacity: 0; }
         }
         @keyframes lycoris-goal-bar-surge {
           0% { transform: translateX(-100%); opacity: 0.9; }
@@ -326,6 +326,29 @@ export default function GoalOverlayClient({ goalId }: { goalId: string }) {
             : 'opacity-0 translate-y-3 scale-95 pointer-events-none'
         }`}
       >
+        {/* Balão flutuante "+R$ X (Nome)" posicionado bem no topo da borda do overlay para máxima visibilidade */}
+        {incomingPop && (
+          <div
+            key={incomingPop.key}
+            style={{
+              left: `${Math.min(78, Math.max(22, barPct))}%`,
+              backgroundColor: 'rgba(9, 9, 13, 0.94)',
+              borderColor: theme.secondary_color,
+              color: theme.secondary_color,
+              boxShadow: `0 0 24px -2px rgba(${secondaryRgb}, 0.8), 0 6px 18px rgba(0,0,0,0.75)`,
+              animation: 'lycoris-goal-enter-bar 3.3s cubic-bezier(0.22, 1, 0.36, 1) forwards',
+            }}
+            className="pointer-events-none absolute -top-6 z-40 whitespace-nowrap px-3.5 py-1.5 rounded-full border-2 backdrop-blur-xl text-xs font-black tracking-wide inline-flex items-center gap-1.5"
+          >
+            <span>+{formatCompactBrl(incomingPop.amount)}</span>
+            {incomingPop.donor && (
+              <span style={{ color: theme.text_primary }} className="font-bold">
+                ({incomingPop.donor})
+              </span>
+            )}
+          </div>
+        )}
+
         {/* Partículas celebratórias quando a meta é batida */}
         {isCompleted && (
           <div className="pointer-events-none absolute inset-0 overflow-hidden rounded-2xl">
@@ -400,27 +423,6 @@ export default function GoalOverlayClient({ goalId }: { goalId: string }) {
 
         {/* Barra de progresso horizontal fluida com animação de valor entrando + shimmer */}
         <div className="relative z-10">
-          {incomingPop && (
-            <div
-              key={incomingPop.key}
-              style={{
-                left: `${Math.min(82, Math.max(18, barPct))}%`,
-                backgroundColor: `rgba(${secondaryRgb}, 0.24)`,
-                borderColor: theme.secondary_color,
-                color: theme.secondary_color,
-                boxShadow: `0 0 22px -2px rgba(${secondaryRgb}, 0.75), 0 4px 14px rgba(0,0,0,0.6)`,
-                animation: 'lycoris-goal-enter-bar 3.3s cubic-bezier(0.22, 1, 0.36, 1) forwards',
-              }}
-              className="pointer-events-none absolute -top-8 z-30 whitespace-nowrap px-3 py-1 rounded-full border backdrop-blur-xl text-xs font-black tracking-wide inline-flex items-center gap-1"
-            >
-              <span>+{formatCompactBrl(incomingPop.amount)}</span>
-              {incomingPop.donor && (
-                <span style={{ color: theme.text_primary }} className="font-bold opacity-95">
-                  ({incomingPop.donor})
-                </span>
-              )}
-            </div>
-          )}
 
           <div
             style={{

@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import {
   Disc3,
   Plus,
@@ -468,6 +469,9 @@ export default function WheelTab({
 
   const [selectedId, setSelectedId] = useState<string | null>(wheels[0]?.id || null);
   const [spinning, setSpinning] = useState(false);
+  const [simModalOpen, setSimModalOpen] = useState(false);
+  const [simNick, setSimNick] = useState('Apoiador_Teste');
+  const [simAmount, setSimAmount] = useState('10');
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
   const [obsSound, setObsSound] = useState(true);
   const [obsHideIdle, setObsHideIdle] = useState(false);
@@ -770,7 +774,8 @@ export default function WheelTab({
 
   const handleSpin = async (
     wheelId: string,
-    action: 'spin' | 'test_livepix' | 'clear_history' | 'clear_super_wins'
+    action: 'spin' | 'test_livepix' | 'clear_history' | 'clear_super_wins',
+    simParams?: { donor_name: string; amount_brl: number }
   ) => {
     if (
       action === 'clear_super_wins' &&
@@ -788,8 +793,9 @@ export default function WheelTab({
           action,
           ...(action === 'test_livepix'
             ? {
-                donor_name: 'Teste_LivePix',
-                amount_brl: selectedWheel?.livepix_min_amount || 5,
+                donor_name: (simParams?.donor_name || 'Apoiador_Teste').trim() || 'Apoiador_Teste',
+                amount_brl:
+                  simParams?.amount_brl ?? (selectedWheel?.livepix_min_amount || 10),
               }
             : {}),
         }),
@@ -801,7 +807,14 @@ export default function WheelTab({
         } else if (action === 'clear_super_wins') {
           showToast('Histórico de vencedores de Superganhos limpo.');
         } else if (action === 'test_livepix') {
-          showToast('Pix simulado! A roleta está girando no overlay OBS.');
+          const cnt = Number(data?.count || 1);
+          showToast(
+            cnt > 10
+              ? `PIX simulado! Multi-Giro Gacha (×${cnt}) disparado no overlay OBS.`
+              : cnt > 1
+              ? `PIX simulado! ${cnt} giros disparados no overlay OBS.`
+              : 'PIX simulado! A roleta está girando no overlay OBS.'
+          );
         } else {
           showToast('Play disparado! A roleta está girando ao vivo no OBS.');
         }
@@ -814,6 +827,32 @@ export default function WheelTab({
     } finally {
       setSpinning(false);
     }
+  };
+
+  const openSimModal = () => {
+    if (!selectedWheel) return;
+    const defaultVal =
+      selectedWheel.livepix_min_amount && selectedWheel.livepix_min_amount > 0
+        ? String(selectedWheel.livepix_min_amount)
+        : '10';
+    setSimAmount(defaultVal);
+    if (!simNick.trim()) setSimNick('Apoiador_Teste');
+    setSimModalOpen(true);
+  };
+
+  const handleConfirmSimulate = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!selectedWheel) return;
+    const parsed = Number(String(simAmount).replace(',', '.'));
+    if (!Number.isFinite(parsed) || parsed <= 0) {
+      showToast('Informe um valor válido em R$.');
+      return;
+    }
+    setSimModalOpen(false);
+    await handleSpin(selectedWheel.id, 'test_livepix', {
+      donor_name: simNick.trim() || 'Apoiador_Teste',
+      amount_brl: parsed,
+    });
   };
 
   const handleCopy = async (key: string, text: string, msg: string) => {
@@ -1591,7 +1630,7 @@ export default function WheelTab({
                 <button
                   type="button"
                   disabled={spinning}
-                  onClick={() => handleSpin(selectedWheel.id, 'test_livepix')}
+                  onClick={openSimModal}
                   className="py-3 px-4 rounded-xl bg-emerald-950/60 hover:bg-emerald-900/70 disabled:opacity-50 border border-emerald-500/50 text-emerald-200 font-semibold text-xs flex items-center justify-center gap-1.5"
                 >
                   <Zap className="w-4 h-4 text-emerald-400" />
@@ -2010,6 +2049,149 @@ export default function WheelTab({
           </>
         )}
       </div>
+
+      {/* Modal Portal: Simular PIX na Roleta (Nome + Valor em R$) */}
+      {simModalOpen &&
+        selectedWheel &&
+        typeof document !== 'undefined' &&
+        createPortal(
+          <div
+            onClick={() => setSimModalOpen(false)}
+            className="fixed inset-0 z-[9999] bg-black/80 backdrop-blur-md flex items-center justify-center p-4"
+          >
+            <div
+              onClick={(e) => e.stopPropagation()}
+              className="w-full max-w-md rounded-2xl bg-[#0d0d12] border border-emerald-500/40 shadow-[0_0_50px_-10px_rgba(16,185,129,0.45)] p-6 space-y-5"
+            >
+              <div className="flex items-start justify-between gap-3">
+                <div>
+                  <span className="inline-flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-widest text-emerald-400">
+                    <Zap className="w-3.5 h-3.5" /> Simulador ao vivo OBS
+                  </span>
+                  <h3 className="font-serif text-lg font-bold text-white mt-0.5">
+                    Simular PIX — {selectedWheel.title}
+                  </h3>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setSimModalOpen(false)}
+                  className="p-1.5 rounded-lg bg-zinc-900 border border-zinc-800 text-zinc-400 hover:text-white"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+
+              <form onSubmit={handleConfirmSimulate} className="space-y-4">
+                <div>
+                  <label className="block text-xs font-semibold text-zinc-300 mb-1.5">
+                    Nome do doador
+                  </label>
+                  <input
+                    type="text"
+                    required
+                    maxLength={60}
+                    autoFocus
+                    value={simNick}
+                    onChange={(e) => setSimNick(e.target.value)}
+                    placeholder="Ex: Tales, Lontsu, Apoiador..."
+                    className="w-full px-3.5 py-2.5 rounded-xl bg-zinc-900 border border-zinc-700 text-sm text-white focus:outline-none focus:border-emerald-500"
+                  />
+                </div>
+
+                <div className="space-y-2">
+                  <label className="block text-xs font-semibold text-zinc-300">
+                    Valor do PIX (R$)
+                  </label>
+                  <input
+                    type="number"
+                    required
+                    step="0.50"
+                    min="0.50"
+                    max="100000"
+                    value={simAmount}
+                    onChange={(e) => setSimAmount(e.target.value)}
+                    className="w-full px-3.5 py-2.5 rounded-xl bg-zinc-900 border border-zinc-700 text-sm font-mono font-bold text-gothic-gold focus:outline-none focus:border-gothic-gold"
+                  />
+                  <div className="flex flex-wrap gap-1.5">
+                    {['5', '10', '20', '50', '120', '260'].map((preset) => (
+                      <button
+                        key={preset}
+                        type="button"
+                        onClick={() => setSimAmount(preset)}
+                        className={`px-2.5 py-1 rounded-lg border text-[11px] font-mono font-bold transition-colors ${
+                          simAmount === preset
+                            ? 'bg-emerald-950/80 border-emerald-500 text-emerald-300'
+                            : 'bg-zinc-900 border-zinc-800 text-zinc-400 hover:text-white'
+                        }`}
+                      >
+                        R$ {preset}
+                      </button>
+                    ))}
+                  </div>
+
+                  {/* Prévia instantânea de quantos giros serão disparados */}
+                  {(() => {
+                    const parsedVal = Number(String(simAmount).replace(',', '.'));
+                    const minAmt = Number(selectedWheel.livepix_min_amount ?? 0);
+                    const estSpins =
+                      selectedWheel.livepix_multi_spin &&
+                      Number.isFinite(parsedVal) &&
+                      parsedVal > 0 &&
+                      minAmt > 0
+                        ? Math.max(1, Math.min(200, Math.floor(parsedVal / minAmt)))
+                        : 1;
+                    return (
+                      <div className="rounded-xl bg-zinc-900/80 border border-zinc-800 px-3 py-2 text-[11px] text-zinc-300 flex items-center justify-between gap-2">
+                        <span>
+                          {estSpins > 10 ? (
+                            <>
+                              Disparará{' '}
+                              <strong className="text-gothic-gold">×{estSpins} giros</strong>{' '}
+                              <span className="text-emerald-300 font-bold">(Modo Gacha ✦)</span>
+                            </>
+                          ) : estSpins > 1 ? (
+                            <>
+                              Disparará <strong className="text-white">{estSpins} giros</strong> em
+                              sequência
+                            </>
+                          ) : (
+                            <>
+                              Disparará <strong className="text-white">1 giro</strong> de teste
+                            </>
+                          )}
+                        </span>
+                        {minAmt > 0 && (
+                          <span className="text-[10px] font-mono text-zinc-500 shrink-0">
+                            R$ {minAmt}/giro
+                          </span>
+                        )}
+                      </div>
+                    );
+                  })()}
+                </div>
+
+                <div className="flex items-center justify-end gap-2 pt-2">
+                  <button
+                    type="button"
+                    onClick={() => setSimModalOpen(false)}
+                    className="px-4 py-2 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-zinc-700 text-xs font-semibold text-zinc-300"
+                  >
+                    Cancelar
+                  </button>
+                  <button
+                    type="submit"
+                    disabled={spinning}
+                    className="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 text-white text-xs font-bold inline-flex items-center gap-1.5 shadow-lg"
+                  >
+                    <Zap className="w-3.5 h-3.5" />
+                    {spinning ? 'Disparando...' : 'Disparar Simulação'}
+                  </button>
+                </div>
+              </form>
+            </div>
+          </div>,
+          document.body
+        )}
     </div>
   );
 }
