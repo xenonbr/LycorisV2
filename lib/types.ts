@@ -582,6 +582,7 @@ export interface PublicShopWheel {
 export interface PointsShopConfig {
   owner_id: string;
   shop_key: string;
+  previous_shop_key?: string | null;
   shop_title: string;
   shop_subtitle: string;
   redeem_instructions: string;
@@ -592,6 +593,11 @@ export interface PointsShopConfig {
   show_super_wins: boolean;
   show_wheel_showcase?: boolean;
   featured_wheel_id?: string | null;
+  transfers_enabled?: boolean;
+  self_redeem_enabled?: boolean;
+  transfer_min_amount?: number;
+  transfer_daily_limit?: number;
+  transfer_fee_percent?: number;
   created_at?: string;
   updated_at?: string;
 }
@@ -623,7 +629,59 @@ export interface PointsShopRedemption {
   price_points: number;
   status: PointsShopRedemptionStatus;
   note?: string | null;
+  account_id?: string | null;
+  supporter_id?: string | null;
+  source?: 'admin' | 'self_service';
+  refunded_at?: string | null;
   delivered_at?: string | null;
   created_at: string;
   updated_at?: string;
+}
+
+export type SupporterLinkStatus = 'unlinked' | 'pending' | 'linked' | 'rejected';
+
+export interface SupporterAccountAdminItem {
+  id: string;
+  owner_id: string;
+  username: string;
+  display_name: string;
+  supporter_id?: string | null;
+  linked_nick?: string | null;
+  linked_balance?: number | null;
+  requested_supporter_id?: string | null;
+  requested_nick?: string | null;
+  requested_balance?: number | null;
+  link_status: SupporterLinkStatus;
+  is_blocked: boolean;
+  last_login_at?: string | null;
+  created_at: string;
+}
+
+export interface SupporterLinkCodeRecord {
+  id: string;
+  owner_id: string;
+  supporter_id: string;
+  supporter_nick?: string | null;
+  code: string;
+  used_by_account_id?: string | null;
+  expires_at: string;
+  used_at?: string | null;
+  created_at: string;
+}
+
+export interface PointsTransferRecord {
+  id: string;
+  owner_id: string;
+  from_supporter_id: string;
+  to_supporter_id: string;
+  from_account_id?: string | null;
+  from_nick: string;
+  to_nick: string;
+  gross_amount: number;
+  fee_amount: number;
+  net_amount: number;
+  message: string;
+  status: 'completed' | 'reversed';
+  reversed_at?: string | null;
+  created_at: string;
 }

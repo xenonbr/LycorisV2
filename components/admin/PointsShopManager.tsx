@@ -23,6 +23,7 @@ import {
   Clock,
   XCircle,
   Disc3,
+  RotateCcw,
 } from 'lucide-react';
 import {
   PointsConfig,
@@ -33,6 +34,7 @@ import {
   SupporterPointsRecord,
 } from '@/lib/types';
 import { api, compressImageFile } from './adminApi';
+import PointsAccountsSection from './PointsAccountsSection';
 
 interface AdminShopWheelOption {
   id: string;
@@ -516,8 +518,20 @@ export default function PointsShopManager({
 
   const handleUpdateRedemptionStatus = async (
     redemption: PointsShopRedemption,
-    status: PointsShopRedemptionStatus
+    status: PointsShopRedemptionStatus,
+    refund = false
   ) => {
+    if (
+      status === 'cancelled' &&
+      refund &&
+      !confirm(
+        `Cancelar e estornar ${Number(redemption.price_points || 0).toLocaleString('pt-BR')} ${
+          pointsConfig.currency_name
+        } para ${redemption.supporter_nick} (e devolver +1 ao estoque se controlado)?`
+      )
+    ) {
+      return;
+    }
     setUpdatingRedemptionId(redemption.id);
     try {
       const res = await api('/api/points/shop', {
@@ -527,6 +541,7 @@ export default function PointsShopManager({
           action: 'update_redemption_status',
           id: redemption.id,
           status,
+          ...(refund ? { refund: true } : {}),
         }),
       });
       const data = await res.json().catch(() => ({}));
@@ -534,13 +549,24 @@ export default function PointsShopManager({
         setRedemptions((prev) =>
           prev.map((r) => (r.id === redemption.id ? data.redemption : r))
         );
-        const label =
-          status === 'delivered'
-            ? 'Entregue / Concluído'
-            : status === 'cancelled'
-            ? 'Cancelado'
-            : 'Pendente';
-        notify('success', `Resgate de ${redemption.supporter_nick} marcado como ${label}.`);
+        if (refund) {
+          notify(
+            'success',
+            `Resgate cancelado e estornado (${Number(data.refunded_points || 0).toLocaleString(
+              'pt-BR'
+            )} ${pointsConfig.currency_name} devolvidos${data.restocked ? ' + estoque reposto' : ''}).`
+          );
+          await loadShop();
+          await onRefreshPoints();
+        } else {
+          const label =
+            status === 'delivered'
+              ? 'Entregue / Concluído'
+              : status === 'cancelled'
+              ? 'Cancelado'
+              : 'Pendente';
+          notify('success', `Resgate de ${redemption.supporter_nick} marcado como ${label}.`);
+        }
       } else {
         notify('error', data?.error || 'Erro ao atualizar status.');
       }
@@ -1628,6 +1654,17 @@ export default function PointsShopManager({
         </div>
       </div>
 
+      {/* Contas de Apoiadores, Transferências P2P e Regras de Auto-Resgate */}
+      <PointsAccountsSection
+        pointsConfig={pointsConfig}
+        supporters={supporters}
+        onRefreshParent={async () => {
+          await loadShop();
+          await onRefreshPoints();
+        }}
+        notify={notify}
+      />
+
       {/* Histórico de Resgates (Controle de Entrega / Conclusão) */}
       <div className="rounded-2xl bg-zinc-950/90 border border-zinc-800 p-5 space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-3">
@@ -1751,6 +1788,16 @@ export default function PointsShopManager({
                           <StatusIcon className="w-3 h-3" />
                           {statusBadge.label}
                         </span>
+                        {rec.source === 'self_service' && (
+                          <span className="px-2 py-0.5 rounded-full bg-lycoris-950/80 border border-lycoris-500/45 text-lycoris-200 text-[10px] font-bold shrink-0">
+                            Auto-resgate
+                          </span>
+                        )}
+                        {rec.refunded_at && (
+                          <span className="px-2 py-0.5 rounded-full bg-emerald-950/70 border border-emerald-500/40 text-emerald-300 text-[10px] font-bold shrink-0">
+                            Estornado
+                          </span>
+                        )}
                       </div>
 
                       <div className="flex flex-wrap items-center gap-2 text-[11px] text-zinc-400">
@@ -1805,24 +1852,36 @@ export default function PointsShopManager({
                         Entregue
                       </button>
                     )}
-                    {rec.status !== 'pending' && (
+                    {rec.status !== 'pending' && !rec.refunded_at && (
                       <button
                         type="button"
                         disabled={isBusy}
                         onClick={() => handleUpdateRedemptionStatus(rec, 'pending')}
                         title="Voltar para Pendente"
-                        className="px-2 py-1.5 rounded-lg bg-zinc-900 hover:bg-zinc-800 disabled:opacity-40 border border-zinc-700 text-amber-300 text-[11px] font-semibold inline-flex items-center gap-1"
+                        className="px-2.5 py-1.5 rounded-lg bg-zinc-900 hover:bg-zinc-800 disabled:opacity-40 border border-zinc-700 text-amber-300 text-[11px] font-semibold inline-flex items-center gap-1"
                       >
                         <Clock className="w-3 h-3" />
                         Pendente
+                      </button>
+                    )}
+                    {rec.status !== 'cancelled' && !rec.refunded_at && (
+                      <button
+                        type="button"
+                        disabled={isBusy}
+                        onClick={() => handleUpdateRedemptionStatus(rec, 'cancelled', true)}
+                        title="Cancelar e estornar pontos + estoque"
+                        className="px-2 py-1.5 rounded-lg bg-zinc-900 hover:bg-red-950/70 disabled:opacity-40 border border-zinc-700 hover:border-red-500/50 text-zinc-300 hover:text-red-300 text-[11px] font-semibold inline-flex items-center gap-1"
+                      >
+                        <RotateCcw className="w-3 h-3" />
+                        Estornar
                       </button>
                     )}
                     {rec.status !== 'cancelled' && (
                       <button
                         type="button"
                         disabled={isBusy}
-                        onClick={() => handleUpdateRedemptionStatus(rec, 'cancelled')}
-                        title="Marcar como Cancelado"
+                        onClick={() => handleUpdateRedemptionStatus(rec, 'cancelled', false)}
+                        title="Apenas marcar como Cancelado (sem estornar)"
                         className="p-1.5 rounded-lg bg-zinc-900 hover:bg-red-950/60 disabled:opacity-40 border border-zinc-800 text-zinc-400 hover:text-red-300"
                       >
                         <XCircle className="w-3.5 h-3.5" />

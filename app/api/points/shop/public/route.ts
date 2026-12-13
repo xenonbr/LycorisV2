@@ -450,6 +450,11 @@ export async function GET(request: Request) {
     recentSpins = (recentSpinsRes.data || []) as typeof recentSpins;
   }
 
+  const walletDirectory = allSupporters.map((s) => ({
+    id: s.id,
+    display_nick: s.display_nick,
+  }));
+
   return NextResponse.json({
     shop: {
       shop_key: shopConfig.shop_key,
@@ -463,6 +468,11 @@ export async function GET(request: Request) {
       show_super_wins: shopConfig.show_super_wins,
       show_wheel_showcase: shopConfig.show_wheel_showcase !== false,
       featured_wheel_id: shopConfig.featured_wheel_id || null,
+      transfers_enabled: shopConfig.transfers_enabled !== false,
+      self_redeem_enabled: shopConfig.self_redeem_enabled !== false,
+      transfer_min_amount: Number(shopConfig.transfer_min_amount ?? 10),
+      transfer_daily_limit: Number(shopConfig.transfer_daily_limit ?? 5000),
+      transfer_fee_percent: Number(shopConfig.transfer_fee_percent ?? 0),
       realtime_owner_id: ownerId,
     },
     currency: {
@@ -473,6 +483,7 @@ export async function GET(request: Request) {
     },
     items: itemsRes.data || [],
     ranking,
+    walletDirectory,
     superWins,
     wheels: publicWheels,
     recentSpins,

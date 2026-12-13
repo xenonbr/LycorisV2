@@ -19,10 +19,18 @@ import {
   Tag,
   ArrowUpDown,
   X,
+  Wallet,
+  Send,
 } from 'lucide-react';
 import { supabase } from '@/lib/supabase';
 import { PublicShopWheel, WheelDeliveryStatus, WheelSpinRecord } from '@/lib/types';
 import PointsShopWheelBlock from './PointsShopWheelBlock';
+import {
+  PointsShopWalletModal,
+  RedeemConfirmModal,
+  WalletDirectoryEntry,
+  WalletMeResponse,
+} from './PointsShopWalletModal';
 
 interface PublicShopData {
   shop: {
@@ -37,6 +45,11 @@ interface PublicShopData {
     show_super_wins: boolean;
     show_wheel_showcase: boolean;
     featured_wheel_id?: string | null;
+    transfers_enabled?: boolean;
+    self_redeem_enabled?: boolean;
+    transfer_min_amount?: number;
+    transfer_daily_limit?: number;
+    transfer_fee_percent?: number;
     realtime_owner_id?: string;
   };
   currency: {
@@ -62,6 +75,7 @@ interface PublicShopData {
     total_earned: number;
     pix_count: number;
   }[];
+  walletDirectory?: WalletDirectoryEntry[];
   superWins: {
     id: string;
     donor_name: string;
@@ -109,6 +123,30 @@ export default function PointsShopPublicClient({ shopKey }: { shopKey: string })
   const [onlyAffordable, setOnlyAffordable] = useState(false);
   const [catalogPage, setCatalogPage] = useState(1);
   const PUBLIC_PAGE_SIZE = 9;
+
+  // Carteira autenticada do apoiador (Transferências P2P + Auto-Resgate)
+  const [walletMe, setWalletMe] = useState<WalletMeResponse | null>(null);
+  const [walletModalOpen, setWalletModalOpen] = useState(false);
+  const [walletModalTab, setWalletModalTab] = useState<'transfer' | 'redemptions' | 'ledger'>('transfer');
+  const [redeemTarget, setRedeemTarget] = useState<PublicShopData['items'][number] | null>(null);
+  const [redeemToast, setRedeemToast] = useState<string | null>(null);
+
+  const fetchWalletMe = useCallback(async () => {
+    try {
+      const qs = new URLSearchParams({ key: shopKey });
+      const res = await fetch(`/api/points/wallet/me?${qs.toString()}`, { cache: 'no-store' });
+      if (res.ok) {
+        const json: WalletMeResponse = await res.json();
+        setWalletMe(json);
+      }
+    } catch {
+      // silencioso
+    }
+  }, [shopKey]);
+
+  useEffect(() => {
+    fetchWalletMe();
+  }, [fetchWalletMe]);
 
   const prevBalancesRef = useRef<Map<string, number> | null>(null);
   const lookupQueryRef = useRef<string>('');
@@ -211,10 +249,12 @@ export default function PointsShopPublicClient({ shopKey }: { shopKey: string })
       if (activeNick && json?.lookup !== undefined) {
         setLookupResult(json.lookup);
       }
+
+      fetchWalletMe();
     } catch {
       // ignora oscilação temporária de rede
     }
-  }, [shopKey, trackRankChanges]);
+  }, [shopKey, trackRankChanges, fetchWalletMe]);
 
   useEffect(() => {
     fetchShop();
@@ -314,7 +354,19 @@ export default function PointsShopPublicClient({ shopKey }: { shopKey: string })
   };
 
   const allItems = data?.items || [];
-  const activeLookupUser = lookupResult?.found ? lookupResult.matches[0] : null;
+  const linkedWallet = walletMe?.authenticated && walletMe.wallet ? walletMe.wallet : null;
+  const activeLookupUser =
+    (lookupResult?.found ? lookupResult.matches[0] : null) ||
+    (linkedWallet
+      ? {
+          rank: linkedWallet.rank || 0,
+          display_nick: linkedWallet.display_nick,
+          balance: linkedWallet.balance,
+          total_earned: linkedWallet.total_earned,
+          total_spent: linkedWallet.total_spent,
+          pix_count: linkedWallet.pix_count,
+        }
+      : null);
 
   const categories = useMemo(() => {
     const map = new Map<string, { key: string; label: string; count: number }>();
@@ -503,6 +555,113 @@ export default function PointsShopPublicClient({ shopKey }: { shopKey: string })
                 </div>
               </div>
             </div>
+
+            {/* Barra de Conta / Carteira do Apoiador */}
+            <div className="rounded-2xl bg-gradient-to-r from-lycoris-950/65 via-zinc-900/85 to-zinc-900/85 border border-lycoris-500/35 px-4 py-3 flex flex-wrap items-center justify-between gap-3">
+              {walletMe?.authenticated && walletMe.account ? (
+                <>
+                  <div className="flex items-center gap-3 min-w-0">
+                    <div className="w-9 h-9 rounded-xl bg-lycoris-950 border border-lycoris-500/45 flex items-center justify-center shrink-0">
+                      <Wallet className="w-4 h-4 text-lycoris-300" />
+                    </div>
+                    <div className="min-w-0">
+                      <p className="text-xs font-bold text-white truncate">
+                        @{walletMe.account.username}
+                        {walletMe.wallet ? (
+                          <span className="ml-2 font-mono text-gothic-gold">
+                            {walletMe.wallet.balance.toLocaleString('pt-BR')} {currency.currency_name}
+                          </span>
+                        ) : walletMe.account.link_status === 'pending' ? (
+                          <span className="ml-2 px-2 py-0.5 rounded-full bg-amber-950/80 border border-amber-500/40 text-amber-300 text-[10px]">
+                            Vínculo pendente
+                          </span>
+                        ) : (
+                          <span className="ml-2 px-2 py-0.5 rounded-full bg-zinc-800 text-zinc-300 text-[10px]">
+                            Sem carteira vinculada
+                          </span>
+                        )}
+                      </p>
+                      <p className="text-[11px] text-zinc-400">
+                        {walletMe.wallet
+                          ? `Carteira "${walletMe.wallet.display_nick}" conectada — envie pontos ou resgate prêmios abaixo!`
+                          : 'Clique em Minha Carteira para vincular seu nick de pontos.'}
+                      </p>
+                    </div>
+                  </div>
+                  <div className="flex flex-wrap items-center gap-2 shrink-0">
+                    {walletMe.wallet && shop.transfers_enabled !== false && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setWalletModalTab('transfer');
+                          setWalletModalOpen(true);
+                        }}
+                        className="px-3.5 py-2 rounded-xl bg-lycoris-600 hover:bg-lycoris-500 text-white text-xs font-bold inline-flex items-center gap-1.5 shadow-md transition-colors"
+                      >
+                        <Send className="w-3.5 h-3.5" />
+                        Enviar {currency.currency_name}
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setWalletModalTab(walletMe.wallet ? 'redemptions' : 'transfer');
+                        setWalletModalOpen(true);
+                      }}
+                      className="px-3.5 py-2 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-zinc-700 text-zinc-100 text-xs font-semibold inline-flex items-center gap-1.5 transition-colors"
+                    >
+                      <Wallet className="w-3.5 h-3.5 text-gothic-gold" />
+                      Minha Carteira
+                    </button>
+                  </div>
+                </>
+              ) : (
+                <>
+                  <div className="flex items-center gap-3 min-w-0">
+                    <div className="w-9 h-9 rounded-xl bg-lycoris-950/80 border border-lycoris-500/40 flex items-center justify-center shrink-0">
+                      <Wallet className="w-4 h-4 text-lycoris-400" />
+                    </div>
+                    <div className="min-w-0">
+                      <p className="text-xs font-bold text-white">
+                        Acesse sua Carteira de {currency.currency_name}
+                      </p>
+                      <p className="text-[11px] text-zinc-400">
+                        Entre ou crie sua conta para enviar pontos para amigos, ver seu extrato e
+                        resgatar prêmios direto na loja.
+                      </p>
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setWalletModalTab('transfer');
+                      setWalletModalOpen(true);
+                    }}
+                    style={{ backgroundColor: accent }}
+                    className="px-4 py-2 rounded-xl hover:brightness-110 text-white text-xs font-bold inline-flex items-center gap-1.5 shadow-lg transition-all shrink-0"
+                  >
+                    <Wallet className="w-3.5 h-3.5" />
+                    Entrar / Criar Conta
+                  </button>
+                </>
+              )}
+            </div>
+
+            {redeemToast && (
+              <div className="rounded-2xl bg-emerald-950/60 border border-emerald-500/45 px-4 py-3 text-xs text-emerald-200 flex items-center justify-between gap-2">
+                <div className="flex items-center gap-2">
+                  <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />
+                  <span>{redeemToast}</span>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setRedeemToast(null)}
+                  className="text-emerald-300/70 hover:text-white"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+            )}
 
             {shop.redeem_instructions && (
               <div className="rounded-2xl bg-black/50 border border-zinc-800/90 px-4 py-3 flex items-start gap-3 text-xs text-zinc-300">
@@ -1031,7 +1190,53 @@ export default function PointsShopPublicClient({ shopKey }: { shopKey: string })
                         <span>{Number(item.price_points || 0).toLocaleString('pt-BR')}</span>
                       </div>
 
-                      {canAfford ? (
+                      {isSoldOut ? (
+                        <span className="px-2.5 py-1 rounded-full bg-red-950/70 border border-red-500/40 text-[10px] font-bold text-red-300">
+                          Esgotado
+                        </span>
+                      ) : shop.self_redeem_enabled !== false ? (
+                        linkedWallet ? (
+                          linkedWallet.balance >= item.price_points ? (
+                            <button
+                              type="button"
+                              onClick={() => setRedeemTarget(item)}
+                              style={{ backgroundColor: accent }}
+                              className="px-3 py-1.5 rounded-xl hover:brightness-110 text-white text-[11px] font-bold inline-flex items-center gap-1 shadow-md transition-all"
+                            >
+                              <ShoppingBag className="w-3.5 h-3.5" />
+                              Resgatar agora
+                            </button>
+                          ) : (
+                            <span className="text-[10px] font-mono text-zinc-400">
+                              Faltam{' '}
+                              {(item.price_points - linkedWallet.balance).toLocaleString('pt-BR')}
+                            </span>
+                          )
+                        ) : walletMe?.authenticated ? (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setWalletModalTab('transfer');
+                              setWalletModalOpen(true);
+                            }}
+                            className="px-2.5 py-1 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-amber-500/40 text-[10px] font-semibold text-amber-300"
+                          >
+                            Vincular para resgatar
+                          </button>
+                        ) : (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setWalletModalTab('transfer');
+                              setWalletModalOpen(true);
+                            }}
+                            className="px-2.5 py-1.5 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-zinc-700 hover:border-lycoris-500/50 text-[11px] font-semibold text-zinc-200 inline-flex items-center gap-1 transition-colors"
+                          >
+                            <Wallet className="w-3 h-3 text-gothic-gold" />
+                            Entrar para resgatar
+                          </button>
+                        )
+                      ) : canAfford ? (
                         <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-emerald-950/80 border border-emerald-500/50 text-[10px] font-bold text-emerald-300">
                           <CheckCircle2 className="w-3 h-3" /> Você pode resgatar!
                         </span>
@@ -1084,6 +1289,40 @@ export default function PointsShopPublicClient({ shopKey }: { shopKey: string })
           )}
         </section>
       </div>
+
+      {/* Modal Minha Carteira (Login / Cadastro / Vínculo / Enviar Pontos / Resgates / Extrato) */}
+      <PointsShopWalletModal
+        open={walletModalOpen}
+        initialTab={walletModalTab}
+        onClose={() => setWalletModalOpen(false)}
+        shopKey={shopKey}
+        currency={currency}
+        rules={{
+          transfers_enabled: shop.transfers_enabled !== false,
+          self_redeem_enabled: shop.self_redeem_enabled !== false,
+          transfer_min_amount: Number(shop.transfer_min_amount ?? 10),
+          transfer_daily_limit: Number(shop.transfer_daily_limit ?? 5000),
+          transfer_fee_percent: Number(shop.transfer_fee_percent ?? 0),
+        }}
+        walletMe={walletMe}
+        walletDirectory={data.walletDirectory || []}
+        onRefreshAll={async () => {
+          await Promise.all([fetchWalletMe(), fetchShop(lookupQueryRef.current || undefined)]);
+        }}
+      />
+
+      {/* Modal Confirmação de Auto-Resgate */}
+      <RedeemConfirmModal
+        item={redeemTarget}
+        onClose={() => setRedeemTarget(null)}
+        shopKey={shopKey}
+        currency={currency}
+        balance={linkedWallet?.balance ?? 0}
+        onRedeemed={async (msg) => {
+          setRedeemToast(msg);
+          await Promise.all([fetchWalletMe(), fetchShop(lookupQueryRef.current || undefined)]);
+        }}
+      />
     </div>
   );
 }

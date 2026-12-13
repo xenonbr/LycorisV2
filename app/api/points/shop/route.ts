@@ -410,12 +410,54 @@ export async function POST(request: Request) {
     });
   }
 
-  // 6) Atualizar status de entrega/conclusão de um resgate
+  // 6) Atualizar status de entrega/conclusão de um resgate (com suporte a estorno atômico)
   if (action === 'update_redemption_status') {
     const id = String(body?.id || '').trim();
     const status = String(body?.status || '').trim();
+    const shouldRefund = Boolean(body?.refund);
     if (!id || !['pending', 'delivered', 'cancelled'].includes(status)) {
       return NextResponse.json({ error: 'ID ou status inválido.' }, { status: 400 });
+    }
+
+    if (status === 'cancelled' && shouldRefund) {
+      const { data: rpcRes, error: rpcErr } = await supabaseAdmin.rpc(
+        'cancel_redemption_with_refund',
+        {
+          p_owner_id: ownerId,
+          p_redemption_id: id,
+        }
+      );
+
+      if (rpcErr) {
+        return NextResponse.json({ error: rpcErr.message }, { status: 500 });
+      }
+      const resObj = rpcRes as {
+        ok?: boolean;
+        error?: string;
+        refunded_points?: number;
+        restocked?: boolean;
+      } | null;
+
+      if (!resObj?.ok) {
+        return NextResponse.json(
+          { error: resObj?.error || 'Não foi possível estornar este resgate.' },
+          { status: 400 }
+        );
+      }
+
+      const { data: refreshed } = await supabaseAdmin
+        .from('points_shop_redemptions')
+        .select('*')
+        .eq('id', id)
+        .eq('owner_id', ownerId)
+        .maybeSingle();
+
+      return NextResponse.json({
+        ok: true,
+        redemption: refreshed,
+        refunded_points: resObj.refunded_points || 0,
+        restocked: Boolean(resObj.restocked),
+      });
     }
 
     const nowIso = new Date().toISOString();

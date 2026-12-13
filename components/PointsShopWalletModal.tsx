@@ -1,0 +1,1491 @@
+"use client";
+
+import React, { useEffect, useMemo, useState } from 'react';
+import { createPortal } from 'react-dom';
+import {
+  Wallet,
+  X,
+  LogIn,
+  UserPlus,
+  KeyRound,
+  Send,
+  ShoppingBag,
+  ReceiptText,
+  Link2,
+  CheckCircle2,
+  Clock,
+  XCircle,
+  AlertCircle,
+  LogOut,
+  RefreshCw,
+  ArrowUpRight,
+  ArrowDownLeft,
+  Sparkles,
+  ShieldCheck,
+  Search,
+} from 'lucide-react';
+import { SupporterLinkStatus } from '@/lib/types';
+
+export interface WalletMeResponse {
+  authenticated: boolean;
+  account: {
+    id: string;
+    username: string;
+    display_name: string;
+    supporter_id: string | null;
+    requested_supporter_id: string | null;
+    requested_nick: string | null;
+    link_status: SupporterLinkStatus;
+    is_blocked: boolean;
+  } | null;
+  wallet: {
+    id: string;
+    display_nick: string;
+    balance: number;
+    total_earned: number;
+    total_spent: number;
+    pix_count: number;
+    rank: number | null;
+  } | null;
+  ledger: {
+    id: string;
+    delta: number;
+    reason: string;
+    note: string;
+    amount_brl?: number | null;
+    created_at: string;
+  }[];
+  redemptions: {
+    id: string;
+    item_name: string;
+    item_image_url?: string | null;
+    price_points: number;
+    status: string;
+    note?: string | null;
+    source?: string;
+    delivered_at?: string | null;
+    refunded_at?: string | null;
+    created_at: string;
+  }[];
+  dailyTransferred: number;
+}
+
+export interface WalletDirectoryEntry {
+  id: string;
+  display_nick: string;
+}
+
+interface CurrencyMeta {
+  currency_name: string;
+  currency_symbol: string;
+  currency_icon_url?: string | null;
+}
+
+interface ShopWalletRules {
+  transfers_enabled: boolean;
+  self_redeem_enabled: boolean;
+  transfer_min_amount: number;
+  transfer_daily_limit: number;
+  transfer_fee_percent: number;
+}
+
+interface PointsShopWalletModalProps {
+  open: boolean;
+  initialTab?: 'transfer' | 'redemptions' | 'ledger';
+  onClose: () => void;
+  shopKey: string;
+  currency: CurrencyMeta;
+  rules: ShopWalletRules;
+  walletMe: WalletMeResponse | null;
+  walletDirectory: WalletDirectoryEntry[];
+  onRefreshAll: () => Promise<void>;
+}
+
+const REASON_LABELS: Record<string, { label: string; color: string }> = {
+  pix: { label: 'PIX', color: 'text-emerald-300 bg-emerald-950/70 border-emerald-500/35' },
+  backfill: { label: 'PIX', color: 'text-emerald-300 bg-emerald-950/70 border-emerald-500/35' },
+  transfer_in: { label: 'Recebido', color: 'text-sky-300 bg-sky-950/70 border-sky-500/35' },
+  transfer_out: { label: 'Enviado', color: 'text-rose-300 bg-rose-950/70 border-rose-500/35' },
+  transfer_reversal: { label: 'Estorno', color: 'text-amber-300 bg-amber-950/70 border-amber-500/35' },
+  shop_redeem: { label: 'Resgate', color: 'text-purple-300 bg-purple-950/70 border-purple-500/35' },
+  shop_refund: { label: 'Reembolso', color: 'text-emerald-300 bg-emerald-950/70 border-emerald-500/35' },
+  manual_add: { label: 'Bônus', color: 'text-gothic-gold bg-amber-950/70 border-gothic-gold/40' },
+  manual_remove: { label: 'Ajuste', color: 'text-zinc-300 bg-zinc-900 border-zinc-700' },
+};
+
+export function PointsShopWalletModal({
+  open,
+  initialTab = 'transfer',
+  onClose,
+  shopKey,
+  currency,
+  rules,
+  walletMe,
+  walletDirectory,
+  onRefreshAll,
+}: PointsShopWalletModalProps) {
+  const [mounted, setMounted] = useState(false);
+  const [authMode, setAuthMode] = useState<'login' | 'register' | 'reset'>('login');
+  const [walletTab, setWalletTab] = useState<'transfer' | 'redemptions' | 'ledger'>(initialTab);
+
+  // Auth form fields
+  const [username, setUsername] = useState('');
+  const [displayName, setDisplayName] = useState('');
+  const [password, setPassword] = useState('');
+  const [confirmPassword, setConfirmPassword] = useState('');
+  const [regLinkMode, setRegLinkMode] = useState<'none' | 'nick' | 'code'>('nick');
+  const [regSupporterId, setRegSupporterId] = useState('');
+  const [regNickText, setRegNickText] = useState('');
+  const [regLinkCode, setRegLinkCode] = useState('');
+  const [resetCode, setResetCode] = useState('');
+
+  // Link wallet fields (when logged in but unlinked)
+  const [linkSearch, setLinkSearch] = useState('');
+  const [selectedLinkId, setSelectedLinkId] = useState('');
+  const [linkCodeInput, setLinkCodeInput] = useState('');
+
+  // Transfer fields
+  const [recipientSearch, setRecipientSearch] = useState('');
+  const [recipientId, setRecipientId] = useState('');
+  const [transferAmount, setTransferAmount] = useState('');
+  const [transferMsg, setTransferMsg] = useState('');
+
+  const [busy, setBusy] = useState(false);
+  const [feedback, setFeedback] = useState<{ type: 'error' | 'success'; text: string } | null>(null);
+
+  useEffect(() => {
+    setMounted(true);
+  }, []);
+
+  useEffect(() => {
+    if (open) {
+      setWalletTab(initialTab);
+      setFeedback(null);
+    }
+  }, [open, initialTab]);
+
+  const ownSupporterId = walletMe?.wallet?.id || null;
+
+  const filteredLinkOptions = useMemo(() => {
+    const q = linkSearch.trim().toLowerCase();
+    return walletDirectory
+      .filter((w) => !q || w.display_nick.toLowerCase().includes(q))
+      .slice(0, 12);
+  }, [walletDirectory, linkSearch]);
+
+  const recipientOptions = useMemo(() => {
+    const q = recipientSearch.trim().toLowerCase();
+    return walletDirectory
+      .filter((w) => w.id !== ownSupporterId)
+      .filter((w) => !q || w.display_nick.toLowerCase().includes(q))
+      .slice(0, 10);
+  }, [walletDirectory, ownSupporterId, recipientSearch]);
+
+  const selectedRecipient = useMemo(
+    () => walletDirectory.find((w) => w.id === recipientId) || null,
+    [walletDirectory, recipientId]
+  );
+
+  if (!open || !mounted) return null;
+
+  const isAuth = Boolean(walletMe?.authenticated && walletMe.account);
+  const account = walletMe?.account || null;
+  const wallet = walletMe?.wallet || null;
+  const balance = Number(wallet?.balance || 0);
+  const parsedAmount = Math.max(0, Math.trunc(Number(transferAmount) || 0));
+  const feeAmount =
+    rules.transfer_fee_percent > 0
+      ? Math.floor((parsedAmount * rules.transfer_fee_percent) / 100)
+      : 0;
+  const netAmount = Math.max(0, parsedAmount - feeAmount);
+  const remainingDaily =
+    rules.transfer_daily_limit > 0
+      ? Math.max(0, rules.transfer_daily_limit - Number(walletMe?.dailyTransferred || 0))
+      : null;
+
+  const handleLogin = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setBusy(true);
+    setFeedback(null);
+    try {
+      const res = await fetch('/api/points/wallet/login', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ shop_key: shopKey, username, password }),
+      });
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        setFeedback({ type: 'error', text: json?.error || 'Erro ao entrar.' });
+      } else {
+        setPassword('');
+        setFeedback({ type: 'success', text: 'Login realizado com sucesso!' });
+        await onRefreshAll();
+      }
+    } catch {
+      setFeedback({ type: 'error', text: 'Erro de conexão.' });
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleRegister = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (password !== confirmPassword) {
+      setFeedback({ type: 'error', text: 'As senhas não conferem.' });
+      return;
+    }
+    setBusy(true);
+    setFeedback(null);
+    try {
+      const res = await fetch('/api/points/wallet/register', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          shop_key: shopKey,
+          username,
+          display_name: displayName || username,
+          password,
+          ...(regLinkMode === 'code' && regLinkCode.trim()
+            ? { link_code: regLinkCode.trim() }
+            : regLinkMode === 'nick'
+            ? {
+                requested_supporter_id: regSupporterId || undefined,
+                requested_nick: regNickText.trim() || undefined,
+              }
+            : {}),
+        }),
+      });
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        setFeedback({ type: 'error', text: json?.error || 'Erro ao criar conta.' });
+      } else {
+        setPassword('');
+        setConfirmPassword('');
+        setFeedback({ type: 'success', text: json?.message || 'Conta criada!' });
+        await onRefreshAll();
+      }
+    } catch {
+      setFeedback({ type: 'error', text: 'Erro de conexão.' });
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleResetPassword = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (password !== confirmPassword) {
+      setFeedback({ type: 'error', text: 'As senhas não conferem.' });
+      return;
+    }
+    setBusy(true);
+    setFeedback(null);
+    try {
+      const res = await fetch('/api/points/wallet/reset-password', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          shop_key: shopKey,
+          username,
+          reset_code: resetCode.trim(),
+          new_password: password,
+        }),
+      });
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        setFeedback({ type: 'error', text: json?.error || 'Erro ao redefinir senha.' });
+      } else {
+        setPassword('');
+        setConfirmPassword('');
+        setResetCode('');
+        setFeedback({ type: 'success', text: json?.message || 'Senha redefinida!' });
+        await onRefreshAll();
+      }
+    } catch {
+      setFeedback({ type: 'error', text: 'Erro de conexão.' });
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleLogout = async () => {
+    setBusy(true);
+    setFeedback(null);
+    try {
+      await fetch('/api/points/wallet/logout', { method: 'POST' });
+      await onRefreshAll();
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleLinkByCode = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!linkCodeInput.trim()) return;
+    setBusy(true);
+    setFeedback(null);
+    try {
+      const res = await fetch('/api/points/wallet/link', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ shop_key: shopKey, link_code: linkCodeInput.trim() }),
+      });
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        setFeedback({ type: 'error', text: json?.error || 'Código inválido.' });
+      } else {
+        setLinkCodeInput('');
+        setFeedback({ type: 'success', text: json?.message || 'Carteira vinculada!' });
+        await onRefreshAll();
+      }
+    } catch {
+      setFeedback({ type: 'error', text: 'Erro de conexão.' });
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleRequestLink = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!selectedLinkId && !linkSearch.trim()) {
+      setFeedback({ type: 'error', text: 'Digite ou selecione seu nick do ranking.' });
+      return;
+    }
+    setBusy(true);
+    setFeedback(null);
+    try {
+      const res = await fetch('/api/points/wallet/link', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          shop_key: shopKey,
+          supporter_id: selectedLinkId || undefined,
+          nick: linkSearch.trim() || undefined,
+        }),
+      });
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        setFeedback({ type: 'error', text: json?.error || 'Erro ao solicitar vínculo.' });
+      } else {
+        setFeedback({ type: 'success', text: json?.message || 'Pedido enviado!' });
+        await onRefreshAll();
+      }
+    } catch {
+      setFeedback({ type: 'error', text: 'Erro de conexão.' });
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleTransfer = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!recipientId && !recipientSearch.trim()) {
+      setFeedback({ type: 'error', text: 'Selecione ou digite o nick do destinatário.' });
+      return;
+    }
+    if (parsedAmount <= 0) {
+      setFeedback({ type: 'error', text: 'Informe a quantidade de pontos.' });
+      return;
+    }
+    setBusy(true);
+    setFeedback(null);
+    try {
+      const res = await fetch('/api/points/wallet/transfer', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          shop_key: shopKey,
+          to_supporter_id: recipientId || undefined,
+          to_nick: !recipientId ? recipientSearch.trim() : undefined,
+          amount: parsedAmount,
+          message: transferMsg.trim(),
+        }),
+      });
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        setFeedback({ type: 'error', text: json?.error || 'Erro ao transferir pontos.' });
+      } else {
+        setTransferAmount('');
+        setTransferMsg('');
+        setRecipientId('');
+        setRecipientSearch('');
+        setFeedback({ type: 'success', text: json?.message || 'Transferência concluída!' });
+        await onRefreshAll();
+      }
+    } catch {
+      setFeedback({ type: 'error', text: 'Erro de conexão.' });
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const modalContent = (
+    <div
+      className="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-black/80 backdrop-blur-md"
+      onClick={(e) => {
+        if (e.target === e.currentTarget) onClose();
+      }}
+    >
+      <div className="w-full max-w-xl max-h-[90vh] overflow-y-auto rounded-3xl bg-[#0b0b12] border border-lycoris-500/35 shadow-[0_0_50px_rgba(225,29,72,0.25)] p-5 sm:p-6 space-y-5 text-zinc-100">
+        {/* Header */}
+        <div className="flex items-center justify-between gap-3 border-b border-zinc-800/80 pb-3.5">
+          <div className="flex items-center gap-2.5 min-w-0">
+            <div className="w-9 h-9 rounded-xl bg-lycoris-950/90 border border-lycoris-500/40 flex items-center justify-center shrink-0">
+              <Wallet className="w-4 h-4 text-lycoris-400" />
+            </div>
+            <div className="min-w-0">
+              <h3 className="font-serif text-lg font-bold text-white truncate">
+                {isAuth ? `Minha Carteira · @${account?.username}` : 'Carteira de Apoiador'}
+              </h3>
+              <p className="text-[11px] text-zinc-400">
+                {isAuth
+                  ? `Envie ${currency.currency_name}, acompanhe seu extrato e resgate prêmios.`
+                  : `Entre ou crie sua conta para transferir ${currency.currency_name} e resgatar prêmios.`}
+              </p>
+            </div>
+          </div>
+
+          <div className="flex items-center gap-1.5 shrink-0">
+            {isAuth && (
+              <button
+                type="button"
+                onClick={handleLogout}
+                disabled={busy}
+                title="Sair da conta"
+                className="px-2.5 py-1.5 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-zinc-700 text-[11px] font-semibold text-zinc-300 inline-flex items-center gap-1"
+              >
+                <LogOut className="w-3.5 h-3.5" />
+                Sair
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={onClose}
+              aria-label="Fechar modal"
+              className="p-2 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-zinc-800 text-zinc-400 hover:text-white"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          </div>
+        </div>
+
+        {/* Feedback banner */}
+        {feedback && (
+          <div
+            className={`rounded-2xl px-3.5 py-2.5 text-xs border flex items-start gap-2 ${
+              feedback.type === 'error'
+                ? 'bg-red-950/50 border-red-500/45 text-red-200'
+                : 'bg-emerald-950/50 border-emerald-500/45 text-emerald-200'
+            }`}
+          >
+            {feedback.type === 'error' ? (
+              <AlertCircle className="w-4 h-4 shrink-0 mt-0.5 text-red-400" />
+            ) : (
+              <CheckCircle2 className="w-4 h-4 shrink-0 mt-0.5 text-emerald-400" />
+            )}
+            <span>{feedback.text}</span>
+          </div>
+        )}
+
+        {/* ESTADO 1: DESLOGADO */}
+        {!isAuth && (
+          <div className="space-y-4">
+            <div className="grid grid-cols-3 gap-1.5 p-1 rounded-2xl bg-zinc-950 border border-zinc-800/90">
+              {(
+                [
+                  { id: 'login', label: 'Entrar', Icon: LogIn },
+                  { id: 'register', label: 'Criar Conta', Icon: UserPlus },
+                  { id: 'reset', label: 'Resetar Senha', Icon: KeyRound },
+                ] as const
+              ).map((tab) => {
+                const TabIcon = tab.Icon;
+                return (
+                  <button
+                    key={tab.id}
+                    type="button"
+                    onClick={() => {
+                      setAuthMode(tab.id);
+                      setFeedback(null);
+                    }}
+                    className={`py-2 px-2 rounded-xl text-xs font-bold inline-flex items-center justify-center gap-1.5 transition-colors ${
+                      authMode === tab.id
+                        ? 'bg-lycoris-600 text-white shadow'
+                        : 'text-zinc-400 hover:text-white'
+                    }`}
+                  >
+                    <TabIcon className="w-3.5 h-3.5" />
+                    {tab.label}
+                  </button>
+                );
+              })}
+            </div>
+
+            {authMode === 'login' && (
+              <form onSubmit={handleLogin} className="space-y-3">
+                <div className="space-y-1">
+                  <label className="text-[11px] font-semibold text-zinc-300">Nome de usuário</label>
+                  <input
+                    type="text"
+                    required
+                    value={username}
+                    onChange={(e) => setUsername(e.target.value)}
+                    placeholder="Ex.: lupratu"
+                    className="w-full px-3.5 py-2.5 rounded-xl bg-black/70 border border-zinc-800 text-sm text-white focus:outline-none focus:border-lycoris-500"
+                  />
+                </div>
+                <div className="space-y-1">
+                  <label className="text-[11px] font-semibold text-zinc-300">Senha</label>
+                  <input
+                    type="password"
+                    required
+                    value={password}
+                    onChange={(e) => setPassword(e.target.value)}
+                    placeholder="Sua senha"
+                    className="w-full px-3.5 py-2.5 rounded-xl bg-black/70 border border-zinc-800 text-sm text-white focus:outline-none focus:border-lycoris-500"
+                  />
+                </div>
+                <button
+                  type="submit"
+                  disabled={busy}
+                  className="w-full py-2.5 rounded-xl bg-lycoris-600 hover:bg-lycoris-500 disabled:opacity-50 text-white text-sm font-bold inline-flex items-center justify-center gap-2 transition-colors"
+                >
+                  {busy ? <RefreshCw className="w-4 h-4 animate-spin" /> : <LogIn className="w-4 h-4" />}
+                  Entrar na minha carteira
+                </button>
+              </form>
+            )}
+
+            {authMode === 'register' && (
+              <form onSubmit={handleRegister} className="space-y-3">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div className="space-y-1">
+                    <label className="text-[11px] font-semibold text-zinc-300">
+                      Usuário (para login) *
+                    </label>
+                    <input
+                      type="text"
+                      required
+                      value={username}
+                      onChange={(e) => setUsername(e.target.value)}
+                      placeholder="Ex.: lupratu"
+                      className="w-full px-3 py-2 rounded-xl bg-black/70 border border-zinc-800 text-sm text-white focus:outline-none focus:border-lycoris-500"
+                    />
+                  </div>
+                  <div className="space-y-1">
+                    <label className="text-[11px] font-semibold text-zinc-300">
+                      Nome de exibição
+                    </label>
+                    <input
+                      type="text"
+                      value={displayName}
+                      onChange={(e) => setDisplayName(e.target.value)}
+                      placeholder="Como quer aparecer"
+                      className="w-full px-3 py-2 rounded-xl bg-black/70 border border-zinc-800 text-sm text-white focus:outline-none focus:border-lycoris-500"
+                    />
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div className="space-y-1">
+                    <label className="text-[11px] font-semibold text-zinc-300">
+                      Senha (mín. 6) *
+                    </label>
+                    <input
+                      type="password"
+                      required
+                      minLength={6}
+                      value={password}
+                      onChange={(e) => setPassword(e.target.value)}
+                      placeholder="••••••"
+                      className="w-full px-3 py-2 rounded-xl bg-black/70 border border-zinc-800 text-sm text-white focus:outline-none focus:border-lycoris-500"
+                    />
+                  </div>
+                  <div className="space-y-1">
+                    <label className="text-[11px] font-semibold text-zinc-300">
+                      Confirmar senha *
+                    </label>
+                    <input
+                      type="password"
+                      required
+                      minLength={6}
+                      value={confirmPassword}
+                      onChange={(e) => setConfirmPassword(e.target.value)}
+                      placeholder="••••••"
+                      className="w-full px-3 py-2 rounded-xl bg-black/70 border border-zinc-800 text-sm text-white focus:outline-none focus:border-lycoris-500"
+                    />
+                  </div>
+                </div>
+
+                {/* Vínculo opcional já no cadastro */}
+                <div className="rounded-2xl bg-zinc-950/80 border border-zinc-800 p-3.5 space-y-2.5">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="text-[11px] font-bold text-gothic-gold inline-flex items-center gap-1.5">
+                      <Link2 className="w-3.5 h-3.5" />
+                      Vincular minha carteira de {currency.currency_name}
+                    </span>
+                    <div className="flex gap-1">
+                      {(
+                        [
+                          { id: 'nick', label: 'Por Nick' },
+                          { id: 'code', label: 'Código' },
+                          { id: 'none', label: 'Depois' },
+                        ] as const
+                      ).map((m) => (
+                        <button
+                          key={m.id}
+                          type="button"
+                          onClick={() => setRegLinkMode(m.id)}
+                          className={`px-2 py-0.5 rounded-lg text-[10px] font-bold border ${
+                            regLinkMode === m.id
+                              ? 'bg-lycoris-600 border-lycoris-500 text-white'
+                              : 'bg-zinc-900 border-zinc-800 text-zinc-400'
+                          }`}
+                        >
+                          {m.label}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+
+                  {regLinkMode === 'nick' && (
+                    <div className="space-y-1.5">
+                      <select
+                        value={regSupporterId}
+                        onChange={(e) => {
+                          setRegSupporterId(e.target.value);
+                          const found = walletDirectory.find((w) => w.id === e.target.value);
+                          if (found) setRegNickText(found.display_nick);
+                        }}
+                        className="w-full px-3 py-2 rounded-xl bg-black/70 border border-zinc-800 text-xs text-white focus:outline-none focus:border-lycoris-500"
+                      >
+                        <option value="">Selecione seu nick no ranking (ou digite abaixo)...</option>
+                        {walletDirectory.map((w) => (
+                          <option key={w.id} value={w.id}>
+                            {w.display_nick}
+                          </option>
+                        ))}
+                      </select>
+                      <input
+                        type="text"
+                        value={regNickText}
+                        onChange={(e) => {
+                          setRegNickText(e.target.value);
+                          setRegSupporterId('');
+                        }}
+                        placeholder="Ou digite seu nick usado no LivePix"
+                        className="w-full px-3 py-2 rounded-xl bg-black/70 border border-zinc-800 text-xs text-white focus:outline-none focus:border-lycoris-500"
+                      />
+                      <p className="text-[10px] text-zinc-400">
+                        O streamer aprova o vínculo em 1 clique para proteger seu saldo.
+                      </p>
+                    </div>
+                  )}
+
+                  {regLinkMode === 'code' && (
+                    <div className="space-y-1">
+                      <input
+                        type="text"
+                        value={regLinkCode}
+                        onChange={(e) => setRegLinkCode(e.target.value.toUpperCase())}
+                        placeholder="Ex.: LYC-7K9P"
+                        className="w-full px-3 py-2 rounded-xl bg-black/70 border border-zinc-800 text-xs font-mono uppercase text-white focus:outline-none focus:border-lycoris-500"
+                      />
+                      <p className="text-[10px] text-zinc-400">
+                        Código fornecido pelo streamer — vincula sua carteira na hora!
+                      </p>
+                    </div>
+                  )}
+                </div>
+
+                <button
+                  type="submit"
+                  disabled={busy}
+                  className="w-full py-2.5 rounded-xl bg-lycoris-600 hover:bg-lycoris-500 disabled:opacity-50 text-white text-sm font-bold inline-flex items-center justify-center gap-2 transition-colors"
+                >
+                  {busy ? (
+                    <RefreshCw className="w-4 h-4 animate-spin" />
+                  ) : (
+                    <UserPlus className="w-4 h-4" />
+                  )}
+                  Criar Conta
+                </button>
+              </form>
+            )}
+
+            {authMode === 'reset' && (
+              <form onSubmit={handleResetPassword} className="space-y-3">
+                <p className="text-xs text-zinc-400">
+                  Esqueceu sua senha? Peça um <strong>código de redefinição</strong> ao streamer no
+                  Discord/live e preencha abaixo.
+                </p>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div className="space-y-1">
+                    <label className="text-[11px] font-semibold text-zinc-300">Seu usuário</label>
+                    <input
+                      type="text"
+                      required
+                      value={username}
+                      onChange={(e) => setUsername(e.target.value)}
+                      placeholder="Ex.: lupratu"
+                      className="w-full px-3 py-2 rounded-xl bg-black/70 border border-zinc-800 text-sm text-white focus:outline-none focus:border-lycoris-500"
+                    />
+                  </div>
+                  <div className="space-y-1">
+                    <label className="text-[11px] font-semibold text-zinc-300">
+                      Código do streamer
+                    </label>
+                    <input
+                      type="text"
+                      required
+                      value={resetCode}
+                      onChange={(e) => setResetCode(e.target.value.toUpperCase())}
+                      placeholder="RST-XXXXXX"
+                      className="w-full px-3 py-2 rounded-xl bg-black/70 border border-zinc-800 text-sm font-mono uppercase text-white focus:outline-none focus:border-lycoris-500"
+                    />
+                  </div>
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div className="space-y-1">
+                    <label className="text-[11px] font-semibold text-zinc-300">Nova senha</label>
+                    <input
+                      type="password"
+                      required
+                      minLength={6}
+                      value={password}
+                      onChange={(e) => setPassword(e.target.value)}
+                      placeholder="Mínimo 6 caracteres"
+                      className="w-full px-3 py-2 rounded-xl bg-black/70 border border-zinc-800 text-sm text-white focus:outline-none focus:border-lycoris-500"
+                    />
+                  </div>
+                  <div className="space-y-1">
+                    <label className="text-[11px] font-semibold text-zinc-300">
+                      Confirmar nova senha
+                    </label>
+                    <input
+                      type="password"
+                      required
+                      minLength={6}
+                      value={confirmPassword}
+                      onChange={(e) => setConfirmPassword(e.target.value)}
+                      placeholder="Repita a nova senha"
+                      className="w-full px-3 py-2 rounded-xl bg-black/70 border border-zinc-800 text-sm text-white focus:outline-none focus:border-lycoris-500"
+                    />
+                  </div>
+                </div>
+                <button
+                  type="submit"
+                  disabled={busy}
+                  className="w-full py-2.5 rounded-xl bg-lycoris-600 hover:bg-lycoris-500 disabled:opacity-50 text-white text-sm font-bold inline-flex items-center justify-center gap-2"
+                >
+                  {busy ? (
+                    <RefreshCw className="w-4 h-4 animate-spin" />
+                  ) : (
+                    <KeyRound className="w-4 h-4" />
+                  )}
+                  Atualizar Senha e Entrar
+                </button>
+              </form>
+            )}
+          </div>
+        )}
+
+        {/* ESTADO 2: LOGADO MAS AINDA SEM VÍNCULO APROVADO */}
+        {isAuth && account && account.link_status !== 'linked' && (
+          <div className="space-y-4">
+            {account.link_status === 'pending' && (
+              <div className="rounded-2xl bg-amber-950/35 border border-amber-500/40 p-4 space-y-1.5">
+                <div className="flex items-center gap-2 text-amber-300 font-bold text-xs">
+                  <Clock className="w-4 h-4" />
+                  Pedido de vínculo aguardando aprovação
+                </div>
+                <p className="text-xs text-zinc-300">
+                  Você solicitou vínculo com a carteira{' '}
+                  <strong className="text-white">{account.requested_nick || 'selecionada'}</strong>.
+                  Avise o streamer no chat/Discord para aprovar em 1 clique — ou use um código de
+                  vínculo abaixo para liberar imediatamente.
+                </p>
+              </div>
+            )}
+
+            {account.link_status === 'rejected' && (
+              <div className="rounded-2xl bg-red-950/35 border border-red-500/40 p-3.5 text-xs text-red-200 flex items-center gap-2">
+                <XCircle className="w-4 h-4 shrink-0 text-red-400" />
+                Seu pedido anterior foi recusado. Selecione seu nick correto ou use um código do
+                streamer abaixo.
+              </div>
+            )}
+
+            {/* Vínculo imediato por código */}
+            <form
+              onSubmit={handleLinkByCode}
+              className="rounded-2xl bg-zinc-950/90 border border-gothic-gold/35 p-4 space-y-2.5"
+            >
+              <div className="text-xs font-bold text-gothic-gold flex items-center gap-1.5">
+                <ShieldCheck className="w-4 h-4" />
+                Tenho um código de vínculo do streamer (libera na hora)
+              </div>
+              <div className="flex gap-2">
+                <input
+                  type="text"
+                  value={linkCodeInput}
+                  onChange={(e) => setLinkCodeInput(e.target.value.toUpperCase())}
+                  placeholder="Ex.: LYC-7K9P"
+                  className="flex-1 px-3 py-2 rounded-xl bg-black/70 border border-zinc-800 text-xs font-mono uppercase text-white focus:outline-none focus:border-gothic-gold"
+                />
+                <button
+                  type="submit"
+                  disabled={busy || !linkCodeInput.trim()}
+                  className="px-4 py-2 rounded-xl bg-gothic-gold hover:bg-amber-400 disabled:opacity-50 text-black text-xs font-bold shrink-0"
+                >
+                  Vincular
+                </button>
+              </div>
+            </form>
+
+            {/* Solicitar aprovação pelo nick */}
+            <form
+              onSubmit={handleRequestLink}
+              className="rounded-2xl bg-zinc-950/90 border border-zinc-800 p-4 space-y-3"
+            >
+              <div className="text-xs font-bold text-white flex items-center gap-1.5">
+                <Link2 className="w-4 h-4 text-lycoris-400" />
+                Ou solicite vínculo ao seu nick do LivePix
+              </div>
+              <div className="relative">
+                <Search className="w-3.5 h-3.5 text-zinc-500 absolute left-3 top-1/2 -translate-y-1/2" />
+                <input
+                  type="text"
+                  value={linkSearch}
+                  onChange={(e) => {
+                    setLinkSearch(e.target.value);
+                    setSelectedLinkId('');
+                  }}
+                  placeholder="Busque seu nick do ranking..."
+                  className="w-full pl-9 pr-3 py-2 rounded-xl bg-black/70 border border-zinc-800 text-xs text-white focus:outline-none focus:border-lycoris-500"
+                />
+              </div>
+
+              {filteredLinkOptions.length > 0 && (
+                <div className="flex flex-wrap gap-1.5 max-h-28 overflow-y-auto">
+                  {filteredLinkOptions.map((w) => (
+                    <button
+                      key={w.id}
+                      type="button"
+                      onClick={() => {
+                        setSelectedLinkId(w.id);
+                        setLinkSearch(w.display_nick);
+                      }}
+                      className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold border transition-colors ${
+                        selectedLinkId === w.id
+                          ? 'bg-lycoris-600 border-lycoris-400 text-white'
+                          : 'bg-zinc-900 border-zinc-800 text-zinc-300 hover:border-zinc-600'
+                      }`}
+                    >
+                      {w.display_nick}
+                    </button>
+                  ))}
+                </div>
+              )}
+
+              <button
+                type="submit"
+                disabled={busy || (!selectedLinkId && !linkSearch.trim())}
+                className="w-full py-2 rounded-xl bg-lycoris-600 hover:bg-lycoris-500 disabled:opacity-50 text-white text-xs font-bold"
+              >
+                {account.link_status === 'pending'
+                  ? 'Atualizar Pedido de Vínculo'
+                  : 'Solicitar Aprovação de Vínculo'}
+              </button>
+            </form>
+          </div>
+        )}
+
+        {/* ESTADO 3: LOGADO E VINCULADO */}
+        {isAuth && account && account.link_status === 'linked' && wallet && (
+          <div className="space-y-4">
+            {/* Card de Saldo */}
+            <div className="rounded-2xl bg-gradient-to-br from-lycoris-950/60 via-zinc-950 to-zinc-950 border border-lycoris-500/35 p-4 flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <p className="text-[11px] text-zinc-400">
+                  Carteira vinculada: <strong className="text-white">{wallet.display_nick}</strong>
+                  {wallet.rank ? (
+                    <span className="ml-1.5 px-1.5 py-0.5 rounded bg-gothic-gold/15 border border-gothic-gold/40 text-gothic-gold text-[10px] font-bold">
+                      #{wallet.rank} no Rank
+                    </span>
+                  ) : null}
+                </p>
+                <div className="mt-1 flex items-center gap-2">
+                  {currency.currency_icon_url ? (
+                    <img
+                      src={currency.currency_icon_url}
+                      alt={currency.currency_name}
+                      className="w-6 h-6 rounded object-contain"
+                    />
+                  ) : (
+                    <span className="text-xl">{currency.currency_symbol}</span>
+                  )}
+                  <span className="font-mono text-2xl font-black text-white">
+                    {balance.toLocaleString('pt-BR')}
+                  </span>
+                  <span className="text-xs font-semibold text-zinc-400">
+                    {currency.currency_name}
+                  </span>
+                </div>
+              </div>
+              <div className="text-right text-[11px] text-zinc-400 space-y-0.5">
+                <div>
+                  Acumulado:{' '}
+                  <span className="font-mono text-emerald-300 font-semibold">
+                    +{wallet.total_earned.toLocaleString('pt-BR')}
+                  </span>
+                </div>
+                <div>
+                  Gasto em prêmios:{' '}
+                  <span className="font-mono text-zinc-200 font-semibold">
+                    {wallet.total_spent.toLocaleString('pt-BR')}
+                  </span>
+                </div>
+              </div>
+            </div>
+
+            {/* Abas internas */}
+            <div className="grid grid-cols-3 gap-1.5 p-1 rounded-2xl bg-zinc-950 border border-zinc-800/90">
+              {(
+                [
+                  { id: 'transfer', label: 'Enviar Pontos', Icon: Send },
+                  {
+                    id: 'redemptions',
+                    label: `Resgates (${walletMe?.redemptions?.length || 0})`,
+                    Icon: ShoppingBag,
+                  },
+                  { id: 'ledger', label: 'Extrato', Icon: ReceiptText },
+                ] as const
+              ).map((t) => {
+                const TabIcon = t.Icon;
+                return (
+                  <button
+                    key={t.id}
+                    type="button"
+                    onClick={() => {
+                      setWalletTab(t.id);
+                      setFeedback(null);
+                    }}
+                    className={`py-2 px-2 rounded-xl text-xs font-bold inline-flex items-center justify-center gap-1.5 transition-colors ${
+                      walletTab === t.id
+                        ? 'bg-lycoris-600 text-white shadow'
+                        : 'text-zinc-400 hover:text-white'
+                    }`}
+                  >
+                    <TabIcon className="w-3.5 h-3.5 shrink-0" />
+                    <span className="truncate">{t.label}</span>
+                  </button>
+                );
+              })}
+            </div>
+
+            {/* ABA 1: TRANSFERIR PONTOS P2P */}
+            {walletTab === 'transfer' && (
+              <div className="space-y-3">
+                {!rules.transfers_enabled ? (
+                  <div className="rounded-2xl bg-zinc-950 border border-zinc-800 p-5 text-center text-xs text-zinc-400">
+                    Transferências entre apoiadores estão desativadas pelo streamer no momento.
+                  </div>
+                ) : (
+                  <form onSubmit={handleTransfer} className="space-y-3.5">
+                    <div className="space-y-1.5">
+                      <label className="text-[11px] font-semibold text-zinc-300">
+                        Para quem deseja enviar?
+                      </label>
+                      <div className="relative">
+                        <Search className="w-3.5 h-3.5 text-zinc-500 absolute left-3 top-1/2 -translate-y-1/2" />
+                        <input
+                          type="text"
+                          value={recipientSearch}
+                          onChange={(e) => {
+                            setRecipientSearch(e.target.value);
+                            setRecipientId('');
+                          }}
+                          placeholder="Busque ou digite o nick do amigo..."
+                          className="w-full pl-9 pr-3 py-2.5 rounded-xl bg-black/70 border border-zinc-800 text-sm text-white focus:outline-none focus:border-lycoris-500"
+                        />
+                      </div>
+
+                      {selectedRecipient ? (
+                        <div className="flex items-center justify-between px-3 py-1.5 rounded-xl bg-lycoris-950/50 border border-lycoris-500/40 text-xs">
+                          <span>
+                            Destinatário selecionado:{' '}
+                            <strong className="text-white">{selectedRecipient.display_nick}</strong>
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setRecipientId('');
+                              setRecipientSearch('');
+                            }}
+                            className="text-zinc-400 hover:text-white"
+                          >
+                            <X className="w-3.5 h-3.5" />
+                          </button>
+                        </div>
+                      ) : (
+                        recipientOptions.length > 0 && (
+                          <div className="flex flex-wrap gap-1.5 max-h-24 overflow-y-auto pt-0.5">
+                            {recipientOptions.map((w) => (
+                              <button
+                                key={w.id}
+                                type="button"
+                                onClick={() => {
+                                  setRecipientId(w.id);
+                                  setRecipientSearch(w.display_nick);
+                                }}
+                                className="px-2.5 py-1 rounded-lg bg-zinc-900 hover:bg-zinc-800 border border-zinc-800 text-[11px] font-semibold text-zinc-200 transition-colors"
+                              >
+                                {w.display_nick}
+                              </button>
+                            ))}
+                          </div>
+                        )
+                      )}
+                    </div>
+
+                    <div className="space-y-1.5">
+                      <div className="flex items-center justify-between text-[11px]">
+                        <label className="font-semibold text-zinc-300">
+                          Quantidade de {currency.currency_name}
+                        </label>
+                        <span className="text-zinc-400">
+                          Mín: {rules.transfer_min_amount}
+                          {remainingDaily !== null
+                            ? ` · Restante hoje: ${remainingDaily.toLocaleString('pt-BR')}`
+                            : ''}
+                        </span>
+                      </div>
+                      <input
+                        type="number"
+                        min={rules.transfer_min_amount}
+                        max={balance}
+                        required
+                        value={transferAmount}
+                        onChange={(e) => setTransferAmount(e.target.value)}
+                        placeholder={`Ex.: ${Math.max(rules.transfer_min_amount, 50)}`}
+                        className="w-full px-3.5 py-2.5 rounded-xl bg-black/70 border border-zinc-800 text-sm font-mono text-white focus:outline-none focus:border-lycoris-500"
+                      />
+                      <div className="flex flex-wrap gap-1.5">
+                        {[50, 100, 250, 500].map((v) => (
+                          <button
+                            key={v}
+                            type="button"
+                            onClick={() => setTransferAmount(String(Math.min(balance, v)))}
+                            className="px-2.5 py-1 rounded-lg bg-zinc-900 hover:bg-zinc-800 border border-zinc-800 text-[11px] font-mono text-zinc-300"
+                          >
+                            {v}
+                          </button>
+                        ))}
+                        {balance > 0 && (
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setTransferAmount(
+                                String(
+                                  remainingDaily !== null
+                                    ? Math.min(balance, remainingDaily)
+                                    : balance
+                                )
+                              )
+                            }
+                            className="px-2.5 py-1 rounded-lg bg-zinc-900 hover:bg-zinc-800 border border-gothic-gold/40 text-[11px] font-semibold text-gothic-gold"
+                          >
+                            Máx
+                          </button>
+                        )}
+                      </div>
+                    </div>
+
+                    <div className="space-y-1">
+                      <label className="text-[11px] font-semibold text-zinc-300">
+                        Recado de presente (opcional)
+                      </label>
+                      <input
+                        type="text"
+                        maxLength={120}
+                        value={transferMsg}
+                        onChange={(e) => setTransferMsg(e.target.value)}
+                        placeholder="Ex.: Pra ajudar a pegar a caneca!"
+                        className="w-full px-3.5 py-2 rounded-xl bg-black/70 border border-zinc-800 text-xs text-white focus:outline-none focus:border-lycoris-500"
+                      />
+                    </div>
+
+                    {parsedAmount > 0 && (
+                      <div className="rounded-xl bg-zinc-950 border border-zinc-800/90 px-3.5 py-2.5 text-xs flex flex-wrap items-center justify-between gap-2">
+                        <span className="text-zinc-400">
+                          {feeAmount > 0 ? (
+                            <>
+                              Taxa ({rules.transfer_fee_percent}%):{' '}
+                              <strong className="text-amber-300">-{feeAmount}</strong> · Destinatário
+                              recebe:
+                            </>
+                          ) : (
+                            <>Destinatário recebe (sem taxa):</>
+                          )}
+                        </span>
+                        <span className="font-mono font-black text-emerald-300">
+                          +{netAmount.toLocaleString('pt-BR')} {currency.currency_name}
+                        </span>
+                      </div>
+                    )}
+
+                    <button
+                      type="submit"
+                      disabled={busy || parsedAmount <= 0 || parsedAmount > balance}
+                      className="w-full py-2.5 rounded-xl bg-lycoris-600 hover:bg-lycoris-500 disabled:opacity-50 text-white text-sm font-bold inline-flex items-center justify-center gap-2 transition-colors"
+                    >
+                      {busy ? (
+                        <RefreshCw className="w-4 h-4 animate-spin" />
+                      ) : (
+                        <Send className="w-4 h-4" />
+                      )}
+                      Confirmar Envio
+                    </button>
+                  </form>
+                )}
+              </div>
+            )}
+
+            {/* ABA 2: MEUS RESGATES */}
+            {walletTab === 'redemptions' && (
+              <div className="space-y-2 max-h-72 overflow-y-auto pr-1">
+                {!walletMe?.redemptions?.length ? (
+                  <p className="text-xs text-zinc-500 text-center py-8">
+                    Você ainda não resgatou nenhum item na loja.
+                  </p>
+                ) : (
+                  walletMe.redemptions.map((r) => {
+                    const badge =
+                      r.status === 'delivered'
+                        ? {
+                            label: 'Entregue',
+                            cls: 'bg-emerald-950/80 border-emerald-500/45 text-emerald-300',
+                            Icon: CheckCircle2,
+                          }
+                        : r.status === 'cancelled'
+                        ? {
+                            label: r.refunded_at ? 'Cancelado (Estornado)' : 'Cancelado',
+                            cls: 'bg-red-950/80 border-red-500/45 text-red-300',
+                            Icon: XCircle,
+                          }
+                        : {
+                            label: 'Pendente',
+                            cls: 'bg-amber-950/80 border-amber-500/45 text-amber-300',
+                            Icon: Clock,
+                          };
+                    const StatusIcon = badge.Icon;
+
+                    return (
+                      <div
+                        key={r.id}
+                        className="rounded-xl bg-zinc-950/90 border border-zinc-800/90 p-3 flex items-center justify-between gap-3 text-xs"
+                      >
+                        <div className="flex items-center gap-2.5 min-w-0">
+                          {r.item_image_url ? (
+                            <img
+                              src={r.item_image_url}
+                              alt={r.item_name}
+                              className="w-10 h-10 rounded-lg object-cover border border-zinc-800 shrink-0"
+                            />
+                          ) : (
+                            <div className="w-10 h-10 rounded-lg bg-zinc-900 border border-zinc-800 flex items-center justify-center shrink-0">
+                              <ShoppingBag className="w-4 h-4 text-zinc-500" />
+                            </div>
+                          )}
+                          <div className="min-w-0">
+                            <p className="font-bold text-white truncate">{r.item_name}</p>
+                            <p className="text-[11px] text-zinc-400 font-mono">
+                              -{r.price_points.toLocaleString('pt-BR')} {currency.currency_name}
+                            </p>
+                            {r.note && (
+                              <p className="text-[10px] text-zinc-500 truncate mt-0.5">
+                                Obs: {r.note}
+                              </p>
+                            )}
+                          </div>
+                        </div>
+                        <div className="text-right shrink-0 space-y-1">
+                          <span
+                            className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full border text-[10px] font-bold ${badge.cls}`}
+                          >
+                            <StatusIcon className="w-3 h-3" />
+                            {badge.label}
+                          </span>
+                          <p className="text-[10px] text-zinc-500">
+                            {new Date(r.created_at).toLocaleDateString('pt-BR', {
+                              day: '2-digit',
+                              month: '2-digit',
+                              hour: '2-digit',
+                              minute: '2-digit',
+                            })}
+                          </p>
+                        </div>
+                      </div>
+                    );
+                  })
+                )}
+              </div>
+            )}
+
+            {/* ABA 3: EXTRATO */}
+            {walletTab === 'ledger' && (
+              <div className="space-y-1.5 max-h-72 overflow-y-auto pr-1">
+                {!walletMe?.ledger?.length ? (
+                  <p className="text-xs text-zinc-500 text-center py-8">
+                    Nenhuma movimentação registrada ainda.
+                  </p>
+                ) : (
+                  walletMe.ledger.map((entry) => {
+                    const isPositive = entry.delta >= 0;
+                    const meta = REASON_LABELS[entry.reason] || {
+                      label: entry.reason,
+                      color: 'text-zinc-300 bg-zinc-900 border-zinc-700',
+                    };
+                    return (
+                      <div
+                        key={entry.id}
+                        className="rounded-xl bg-zinc-950/90 border border-zinc-800/80 px-3 py-2 flex items-center justify-between gap-2 text-xs"
+                      >
+                        <div className="flex items-center gap-2 min-w-0">
+                          <div
+                            className={`w-6 h-6 rounded-lg flex items-center justify-center shrink-0 ${
+                              isPositive
+                                ? 'bg-emerald-950/80 text-emerald-300'
+                                : 'bg-rose-950/80 text-rose-300'
+                            }`}
+                          >
+                            {isPositive ? (
+                              <ArrowDownLeft className="w-3.5 h-3.5" />
+                            ) : (
+                              <ArrowUpRight className="w-3.5 h-3.5" />
+                            )}
+                          </div>
+                          <div className="min-w-0">
+                            <div className="flex items-center gap-1.5">
+                              <span
+                                className={`px-1.5 py-0.5 rounded border text-[9px] font-bold uppercase ${meta.color}`}
+                              >
+                                {meta.label}
+                              </span>
+                              <span className="text-[11px] text-zinc-200 truncate">
+                                {entry.note || meta.label}
+                              </span>
+                            </div>
+                            <p className="text-[10px] text-zinc-500 mt-0.5">
+                              {new Date(entry.created_at).toLocaleString('pt-BR', {
+                                day: '2-digit',
+                                month: '2-digit',
+                                hour: '2-digit',
+                                minute: '2-digit',
+                              })}
+                            </p>
+                          </div>
+                        </div>
+                        <span
+                          className={`font-mono font-bold shrink-0 ${
+                            isPositive ? 'text-emerald-300' : 'text-rose-300'
+                          }`}
+                        >
+                          {isPositive ? '+' : ''}
+                          {entry.delta.toLocaleString('pt-BR')}
+                        </span>
+                      </div>
+                    );
+                  })
+                )}
+              </div>
+            )}
+          </div>
+        )}
+      </div>
+    </div>
+  );
+
+  return createPortal(modalContent, document.body);
+}
+
+interface RedeemConfirmModalProps {
+  item: {
+    id: string;
+    name: string;
+    description: string;
+    price_points: number;
+    image_url?: string | null;
+    stock?: number | null;
+  } | null;
+  onClose: () => void;
+  shopKey: string;
+  currency: CurrencyMeta;
+  balance: number;
+  onRedeemed: (message: string) => Promise<void>;
+}
+
+export function RedeemConfirmModal({
+  item,
+  onClose,
+  shopKey,
+  currency,
+  balance,
+  onRedeemed,
+}: RedeemConfirmModalProps) {
+  const [mounted, setMounted] = useState(false);
+  const [note, setNote] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    setMounted(true);
+  }, []);
+
+  useEffect(() => {
+    if (item) {
+      setNote('');
+      setError(null);
+    }
+  }, [item]);
+
+  if (!item || !mounted) return null;
+
+  const afterBalance = balance - item.price_points;
+
+  const handleConfirm = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setBusy(true);
+    setError(null);
+    try {
+      const res = await fetch('/api/points/wallet/redeem', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          shop_key: shopKey,
+          item_id: item.id,
+          note: note.trim(),
+        }),
+      });
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        setError(json?.error || 'Não foi possível concluir o resgate.');
+      } else {
+        await onRedeemed(json?.message || `Resgate de "${item.name}" confirmado!`);
+        onClose();
+      }
+    } catch {
+      setError('Erro de conexão ao resgatar.');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return createPortal(
+    <div
+      className="fixed inset-0 z-[110] flex items-center justify-center p-4 bg-black/80 backdrop-blur-md"
+      onClick={(e) => {
+        if (e.target === e.currentTarget && !busy) onClose();
+      }}
+    >
+      <form
+        onSubmit={handleConfirm}
+        className="w-full max-w-md rounded-3xl bg-[#0b0b12] border border-gothic-gold/45 shadow-[0_0_50px_rgba(218,175,55,0.22)] p-6 space-y-4 text-zinc-100"
+      >
+        <div className="flex items-start justify-between gap-3">
+          <div className="flex items-center gap-2">
+            <Sparkles className="w-5 h-5 text-gothic-gold" />
+            <h3 className="font-serif text-lg font-bold text-white">Confirmar Resgate</h3>
+          </div>
+          <button
+            type="button"
+            onClick={onClose}
+            disabled={busy}
+            className="p-1.5 rounded-xl bg-zinc-900 hover:bg-zinc-800 text-zinc-400 hover:text-white"
+          >
+            <X className="w-4 h-4" />
+          </button>
+        </div>
+
+        <div className="flex items-center gap-3 rounded-2xl bg-zinc-950 border border-zinc-800 p-3">
+          {item.image_url ? (
+            <img
+              src={item.image_url}
+              alt={item.name}
+              className="w-16 h-16 rounded-xl object-cover border border-zinc-800 shrink-0"
+            />
+          ) : (
+            <div className="w-16 h-16 rounded-xl bg-zinc-900 border border-zinc-800 flex items-center justify-center shrink-0">
+              <ShoppingBag className="w-6 h-6 text-zinc-500" />
+            </div>
+          )}
+          <div className="min-w-0">
+            <p className="font-serif font-bold text-white truncate">{item.name}</p>
+            <p className="text-xs font-mono font-bold text-gothic-gold mt-0.5">
+              {item.price_points.toLocaleString('pt-BR')} {currency.currency_name}
+            </p>
+            {item.stock !== null && item.stock !== undefined && (
+              <p className="text-[10px] text-zinc-400 mt-0.5">
+                Restam {item.stock} unidade(s) em estoque
+              </p>
+            )}
+          </div>
+        </div>
+
+        <div className="rounded-xl bg-zinc-950/90 border border-zinc-800/80 px-3.5 py-2.5 text-xs flex items-center justify-between">
+          <span className="text-zinc-400">Seu saldo após o resgate:</span>
+          <span className="font-mono font-bold text-white">
+            {balance.toLocaleString('pt-BR')} →{' '}
+            <span className={afterBalance >= 0 ? 'text-emerald-300' : 'text-red-400'}>
+              {afterBalance.toLocaleString('pt-BR')}
+            </span>
+          </span>
+        </div>
+
+        <div className="space-y-1">
+          <label className="text-[11px] font-semibold text-zinc-300">
+            Seu Discord / contato ou observação para entrega (opcional)
+          </label>
+          <input
+            type="text"
+            maxLength={160}
+            value={note}
+            onChange={(e) => setNote(e.target.value)}
+            placeholder="Ex.: Discord @seunick — detalhes da entrega"
+            className="w-full px-3.5 py-2.5 rounded-xl bg-black/70 border border-zinc-800 text-xs text-white focus:outline-none focus:border-gothic-gold"
+          />
+        </div>
+
+        {error && (
+          <div className="rounded-xl bg-red-950/50 border border-red-500/45 px-3 py-2 text-xs text-red-200 flex items-center gap-2">
+            <AlertCircle className="w-4 h-4 shrink-0 text-red-400" />
+            {error}
+          </div>
+        )}
+
+        <div className="flex items-center justify-end gap-2 pt-1">
+          <button
+            type="button"
+            onClick={onClose}
+            disabled={busy}
+            className="px-4 py-2 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-zinc-700 text-xs font-semibold text-zinc-300"
+          >
+            Cancelar
+          </button>
+          <button
+            type="submit"
+            disabled={busy || afterBalance < 0}
+            className="px-5 py-2 rounded-xl bg-lycoris-600 hover:bg-lycoris-500 disabled:opacity-50 text-white text-xs font-bold inline-flex items-center gap-1.5"
+          >
+            {busy ? (
+              <RefreshCw className="w-3.5 h-3.5 animate-spin" />
+            ) : (
+              <CheckCircle2 className="w-3.5 h-3.5" />
+            )}
+            Confirmar Resgate
+          </button>
+        </div>
+      </form>
+    </div>,
+    document.body
+  );
+}
