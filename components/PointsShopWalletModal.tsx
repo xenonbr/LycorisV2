@@ -166,20 +166,43 @@ export function PointsShopWalletModal({
 
   const ownSupporterId = walletMe?.wallet?.id || null;
 
-  const filteredLinkOptions = useMemo(() => {
-    const q = linkSearch.trim().toLowerCase();
-    return walletDirectory
-      .filter((w) => !q || w.display_nick.toLowerCase().includes(q))
-      .slice(0, 12);
-  }, [walletDirectory, linkSearch]);
+  const normalizeQ = (raw: string) =>
+    String(raw || '')
+      .trim()
+      .toLowerCase()
+      .normalize('NFD')
+      .replace(/[\u0300-\u036f]/g, '');
 
-  const recipientOptions = useMemo(() => {
-    const q = recipientSearch.trim().toLowerCase();
-    return walletDirectory
-      .filter((w) => w.id !== ownSupporterId)
-      .filter((w) => !q || w.display_nick.toLowerCase().includes(q))
-      .slice(0, 10);
+  const filterDirectory = (list: WalletDirectoryEntry[], rawQuery: string, limit = 15) => {
+    const q = normalizeQ(rawQuery);
+    if (!q) return { items: list.slice(0, limit), total: list.length };
+    const starts: WalletDirectoryEntry[] = [];
+    const contains: WalletDirectoryEntry[] = [];
+    for (const w of list) {
+      const nick = normalizeQ(w.display_nick);
+      if (nick.startsWith(q)) starts.push(w);
+      else if (nick.includes(q)) contains.push(w);
+    }
+    const all = [...starts, ...contains];
+    return { items: all.slice(0, limit), total: all.length };
+  };
+
+  const regNickSearchRes = useMemo(
+    () => filterDirectory(walletDirectory, regNickText, 12),
+    [walletDirectory, regNickText]
+  );
+
+  const filteredLinkOptions = useMemo(
+    () => filterDirectory(walletDirectory, linkSearch, 15).items,
+    [walletDirectory, linkSearch]
+  );
+
+  const recipientSearchRes = useMemo(() => {
+    const others = walletDirectory.filter((w) => w.id !== ownSupporterId);
+    return filterDirectory(others, recipientSearch, 15);
   }, [walletDirectory, ownSupporterId, recipientSearch]);
+
+  const recipientOptions = recipientSearchRes.items;
 
   const selectedRecipient = useMemo(
     () => walletDirectory.find((w) => w.id === recipientId) || null,
@@ -648,33 +671,56 @@ export function PointsShopWalletModal({
 
                   {regLinkMode === 'nick' && (
                     <div className="space-y-1.5">
-                      <select
-                        value={regSupporterId}
-                        onChange={(e) => {
-                          setRegSupporterId(e.target.value);
-                          const found = walletDirectory.find((w) => w.id === e.target.value);
-                          if (found) setRegNickText(found.display_nick);
-                        }}
-                        className="w-full px-3 py-2 rounded-xl bg-black/70 border border-zinc-800 text-xs text-white focus:outline-none focus:border-lycoris-500"
-                      >
-                        <option value="">Selecione seu nick no ranking (ou digite abaixo)...</option>
-                        {walletDirectory.map((w) => (
-                          <option key={w.id} value={w.id}>
-                            {w.display_nick}
-                          </option>
-                        ))}
-                      </select>
-                      <input
-                        type="text"
-                        value={regNickText}
-                        onChange={(e) => {
-                          setRegNickText(e.target.value);
-                          setRegSupporterId('');
-                        }}
-                        placeholder="Ou digite seu nick usado no LivePix"
-                        className="w-full px-3 py-2 rounded-xl bg-black/70 border border-zinc-800 text-xs text-white focus:outline-none focus:border-lycoris-500"
-                      />
+                      <div className="relative">
+                        <Search className="w-3.5 h-3.5 text-zinc-500 absolute left-3 top-1/2 -translate-y-1/2" />
+                        <input
+                          type="text"
+                          value={regNickText}
+                          onChange={(e) => {
+                            setRegNickText(e.target.value);
+                            setRegSupporterId('');
+                          }}
+                          placeholder="Digite ou busque seu nick do LivePix..."
+                          className="w-full pl-9 pr-8 py-2 rounded-xl bg-black/70 border border-zinc-800 text-xs text-white focus:outline-none focus:border-lycoris-500"
+                        />
+                        {regNickText && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setRegNickText('');
+                              setRegSupporterId('');
+                            }}
+                            className="absolute right-2.5 top-1/2 -translate-y-1/2 text-zinc-400 hover:text-white"
+                          >
+                            <X className="w-3.5 h-3.5" />
+                          </button>
+                        )}
+                      </div>
+                      {regNickSearchRes.items.length > 0 && (
+                        <div className="flex flex-wrap gap-1.5 max-h-24 overflow-y-auto pt-0.5">
+                          {regNickSearchRes.items.map((w) => (
+                            <button
+                              key={w.id}
+                              type="button"
+                              onClick={() => {
+                                setRegSupporterId(w.id);
+                                setRegNickText(w.display_nick);
+                              }}
+                              className={`px-2 py-0.5 rounded-lg text-[11px] font-semibold border transition-colors ${
+                                regSupporterId === w.id
+                                  ? 'bg-lycoris-600 border-lycoris-400 text-white'
+                                  : 'bg-zinc-900 border-zinc-800 text-zinc-300 hover:border-zinc-600'
+                              }`}
+                            >
+                              {w.display_nick}
+                            </button>
+                          ))}
+                        </div>
+                      )}
                       <p className="text-[10px] text-zinc-400">
+                        {regNickSearchRes.total > regNickSearchRes.items.length
+                          ? `Mostrando ${regNickSearchRes.items.length} de ${regNickSearchRes.total} nicks — digite para filtrar. `
+                          : ''}
                         O streamer aprova o vínculo em 1 clique para proteger seu saldo.
                       </p>
                     </div>
@@ -1004,9 +1050,33 @@ export function PointsShopWalletModal({
                             setRecipientSearch(e.target.value);
                             setRecipientId('');
                           }}
-                          placeholder="Busque ou digite o nick do amigo..."
-                          className="w-full pl-9 pr-3 py-2.5 rounded-xl bg-black/70 border border-zinc-800 text-sm text-white focus:outline-none focus:border-lycoris-500"
+                          onKeyDown={(e) => {
+                            if (
+                              e.key === 'Enter' &&
+                              !recipientId &&
+                              recipientSearch.trim() &&
+                              recipientOptions.length > 0
+                            ) {
+                              e.preventDefault();
+                              setRecipientId(recipientOptions[0].id);
+                              setRecipientSearch(recipientOptions[0].display_nick);
+                            }
+                          }}
+                          placeholder="Digite o nick do destinatário para filtrar..."
+                          className="w-full pl-9 pr-8 py-2.5 rounded-xl bg-black/70 border border-zinc-800 text-sm text-white focus:outline-none focus:border-lycoris-500"
                         />
+                        {(recipientSearch || recipientId) && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setRecipientSearch('');
+                              setRecipientId('');
+                            }}
+                            className="absolute right-2.5 top-1/2 -translate-y-1/2 text-zinc-400 hover:text-white"
+                          >
+                            <X className="w-3.5 h-3.5" />
+                          </button>
+                        )}
                       </div>
 
                       {selectedRecipient ? (
@@ -1028,20 +1098,28 @@ export function PointsShopWalletModal({
                         </div>
                       ) : (
                         recipientOptions.length > 0 && (
-                          <div className="flex flex-wrap gap-1.5 max-h-24 overflow-y-auto pt-0.5">
-                            {recipientOptions.map((w) => (
-                              <button
-                                key={w.id}
-                                type="button"
-                                onClick={() => {
-                                  setRecipientId(w.id);
-                                  setRecipientSearch(w.display_nick);
-                                }}
-                                className="px-2.5 py-1 rounded-lg bg-zinc-900 hover:bg-zinc-800 border border-zinc-800 text-[11px] font-semibold text-zinc-200 transition-colors"
-                              >
-                                {w.display_nick}
-                              </button>
-                            ))}
+                          <div className="space-y-1">
+                            <div className="flex flex-wrap gap-1.5 max-h-28 overflow-y-auto pt-0.5">
+                              {recipientOptions.map((w) => (
+                                <button
+                                  key={w.id}
+                                  type="button"
+                                  onClick={() => {
+                                    setRecipientId(w.id);
+                                    setRecipientSearch(w.display_nick);
+                                  }}
+                                  className="px-2.5 py-1 rounded-lg bg-zinc-900 hover:bg-zinc-800 border border-zinc-800 hover:border-lycoris-500/45 text-[11px] font-semibold text-zinc-200 transition-colors"
+                                >
+                                  {w.display_nick}
+                                </button>
+                              ))}
+                            </div>
+                            {recipientSearchRes.total > recipientOptions.length && (
+                              <p className="text-[10px] text-zinc-500">
+                                Exibindo {recipientOptions.length} de {recipientSearchRes.total}{' '}
+                                apoiadores — digite o nick para filtrar mais rápido.
+                              </p>
+                            )}
                           </div>
                         )
                       )}

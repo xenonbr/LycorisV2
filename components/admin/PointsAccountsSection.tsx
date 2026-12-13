@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Users,
   Link2,
@@ -19,6 +19,9 @@ import {
   Clock,
   ShieldAlert,
   Sparkles,
+  Search,
+  X,
+  ChevronDown,
 } from 'lucide-react';
 import {
   PointsConfig,
@@ -28,6 +31,187 @@ import {
   SupporterPointsRecord,
 } from '@/lib/types';
 import { api } from './adminApi';
+
+function normalizeSearchText(raw: string): string {
+  return String(raw || '')
+    .trim()
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '');
+}
+
+interface SupporterSearchComboboxProps {
+  options: SupporterPointsRecord[];
+  value: string;
+  onChange: (id: string) => void;
+  placeholder?: string;
+  currencyName: string;
+  compact?: boolean;
+}
+
+function SupporterSearchCombobox({
+  options,
+  value,
+  onChange,
+  placeholder = 'Buscar apoiador por nick...',
+  currencyName,
+  compact = false,
+}: SupporterSearchComboboxProps) {
+  const [open, setOpen] = useState(false);
+  const [query, setQuery] = useState('');
+  const [highlightIdx, setHighlightIdx] = useState(0);
+  const containerRef = useRef<HTMLDivElement | null>(null);
+
+  const selected = useMemo(
+    () => options.find((o) => o.id === value) || null,
+    [options, value]
+  );
+
+  useEffect(() => {
+    const handleOutside = (e: MouseEvent) => {
+      if (containerRef.current && !containerRef.current.contains(e.target as Node)) {
+        setOpen(false);
+      }
+    };
+    document.addEventListener('mousedown', handleOutside);
+    return () => document.removeEventListener('mousedown', handleOutside);
+  }, []);
+
+  const filtered = useMemo(() => {
+    const q = normalizeSearchText(query);
+    if (!q) return options;
+    const starts: SupporterPointsRecord[] = [];
+    const contains: SupporterPointsRecord[] = [];
+    for (const item of options) {
+      const nick = normalizeSearchText(item.display_nick);
+      if (nick.startsWith(q)) starts.push(item);
+      else if (nick.includes(q)) contains.push(item);
+    }
+    return [...starts, ...contains];
+  }, [options, query]);
+
+  const visible = filtered.slice(0, 30);
+
+  useEffect(() => {
+    setHighlightIdx(0);
+  }, [query, open]);
+
+  const handleSelect = (item: SupporterPointsRecord) => {
+    onChange(item.id);
+    setQuery('');
+    setOpen(false);
+  };
+
+  return (
+    <div
+      ref={containerRef}
+      className={`relative ${compact ? 'w-56 sm:w-60' : 'w-64 sm:w-72'}`}
+    >
+      <div className="relative flex items-center">
+        <Search className="w-3.5 h-3.5 text-zinc-500 absolute left-2.5 pointer-events-none" />
+        <input
+          type="text"
+          value={open ? query : selected ? `${selected.display_nick} (${Number(selected.balance || 0).toLocaleString('pt-BR')})` : query}
+          onFocus={() => {
+            setOpen(true);
+            if (selected) setQuery('');
+          }}
+          onChange={(e) => {
+            setQuery(e.target.value);
+            if (!open) setOpen(true);
+            if (value) onChange('');
+          }}
+          onKeyDown={(e) => {
+            if (!open && (e.key === 'ArrowDown' || e.key === 'Enter')) {
+              setOpen(true);
+              return;
+            }
+            if (e.key === 'ArrowDown') {
+              e.preventDefault();
+              setHighlightIdx((i) => Math.min(Math.max(visible.length - 1, 0), i + 1));
+            } else if (e.key === 'ArrowUp') {
+              e.preventDefault();
+              setHighlightIdx((i) => Math.max(0, i - 1));
+            } else if (e.key === 'Enter' && open && visible[highlightIdx]) {
+              e.preventDefault();
+              handleSelect(visible[highlightIdx]);
+            } else if (e.key === 'Escape') {
+              setOpen(false);
+            }
+          }}
+          placeholder={placeholder}
+          className={`w-full pl-8 pr-7 ${
+            compact ? 'py-1.5 text-[11px] rounded-lg' : 'py-1.5 text-xs rounded-xl'
+          } bg-zinc-950 border ${
+            selected ? 'border-gothic-gold/55 text-white' : 'border-zinc-700 text-zinc-200'
+          } placeholder-zinc-500 focus:outline-none focus:border-lycoris-500`}
+        />
+        {value || query ? (
+          <button
+            type="button"
+            onClick={() => {
+              onChange('');
+              setQuery('');
+              setOpen(true);
+            }}
+            className="absolute right-2 text-zinc-400 hover:text-white"
+            title="Limpar seleção"
+          >
+            <X className="w-3.5 h-3.5" />
+          </button>
+        ) : (
+          <ChevronDown className="w-3.5 h-3.5 text-zinc-500 absolute right-2 pointer-events-none" />
+        )}
+      </div>
+
+      {open && (
+        <div className="absolute left-0 right-0 mt-1.5 z-50 rounded-xl bg-[#0d0d14] border border-zinc-700/90 shadow-[0_12px_36px_rgba(0,0,0,0.85)] overflow-hidden">
+          <div className="max-h-56 overflow-y-auto divide-y divide-zinc-800/60">
+            {visible.length === 0 ? (
+              <div className="px-3 py-3 text-[11px] text-zinc-500 text-center">
+                Nenhum apoiador encontrado para “{query}”.
+              </div>
+            ) : (
+              visible.map((item, idx) => {
+                const isActive = idx === highlightIdx;
+                const isSelected = item.id === value;
+                return (
+                  <button
+                    key={item.id}
+                    type="button"
+                    onMouseEnter={() => setHighlightIdx(idx)}
+                    onMouseDown={(e) => {
+                      e.preventDefault();
+                      handleSelect(item);
+                    }}
+                    className={`w-full px-3 py-2 text-left text-xs flex items-center justify-between gap-2 transition-colors ${
+                      isActive
+                        ? 'bg-lycoris-600/25 text-white'
+                        : isSelected
+                        ? 'bg-zinc-900 text-gothic-gold'
+                        : 'text-zinc-200 hover:bg-zinc-900/80'
+                    }`}
+                  >
+                    <span className="font-semibold truncate">{item.display_nick}</span>
+                    <span className="font-mono text-[11px] text-gothic-gold shrink-0">
+                      {Number(item.balance || 0).toLocaleString('pt-BR')}
+                    </span>
+                  </button>
+                );
+              })
+            )}
+          </div>
+          {filtered.length > visible.length && (
+            <div className="px-3 py-1.5 bg-zinc-950/90 border-t border-zinc-800 text-[10px] text-zinc-400 text-center">
+              Exibindo {visible.length} de {filtered.length} carteiras ({currencyName}) — digite
+              para refinar
+            </div>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
 
 interface PointsAccountsSectionProps {
   pointsConfig: PointsConfig;
@@ -48,6 +232,7 @@ export default function PointsAccountsSection({
   const [activeCodes, setActiveCodes] = useState<SupporterLinkCodeRecord[]>([]);
   const [transfers, setTransfers] = useState<PointsTransferRecord[]>([]);
   const [activeTab, setActiveTab] = useState<'accounts' | 'transfers'>('accounts');
+  const [listSearch, setListSearch] = useState('');
   const [showSettings, setShowSettings] = useState(false);
 
   // Settings form
@@ -113,6 +298,26 @@ export default function PointsAccountsSection({
     () => supporters.filter((s) => !linkedSupporterIds.has(s.id)),
     [supporters, linkedSupporterIds]
   );
+
+  const filteredAccounts = useMemo(() => {
+    const q = normalizeSearchText(listSearch);
+    if (!q) return accounts;
+    return accounts.filter((a) => {
+      const hay = normalizeSearchText(
+        `${a.username} ${a.display_name} ${a.linked_nick || ''} ${a.requested_nick || ''}`
+      );
+      return hay.includes(q);
+    });
+  }, [accounts, listSearch]);
+
+  const filteredTransfers = useMemo(() => {
+    const q = normalizeSearchText(listSearch);
+    if (!q) return transfers;
+    return transfers.filter((t) => {
+      const hay = normalizeSearchText(`${t.from_nick} ${t.to_nick} ${t.message || ''}`);
+      return hay.includes(q);
+    });
+  }, [transfers, listSearch]);
 
   const copyText = (text: string) => {
     navigator.clipboard.writeText(text).catch(() => {});
@@ -406,20 +611,16 @@ export default function PointsAccountsSection({
                   </div>
 
                   <div className="flex flex-wrap items-center gap-1.5">
-                    <select
+                    <SupporterSearchCombobox
+                      options={unlinkedSupporters}
                       value={selectedWalletId}
-                      onChange={(e) =>
-                        setApproveWalletMap((prev) => ({ ...prev, [acc.id]: e.target.value }))
+                      onChange={(id) =>
+                        setApproveWalletMap((prev) => ({ ...prev, [acc.id]: id }))
                       }
-                      className="px-2.5 py-1.5 rounded-lg bg-zinc-950 border border-zinc-700 text-[11px] text-white max-w-[180px]"
-                    >
-                      <option value="">Selecionar carteira...</option>
-                      {unlinkedSupporters.map((s) => (
-                        <option key={s.id} value={s.id}>
-                          {s.display_nick} ({Number(s.balance || 0).toLocaleString('pt-BR')})
-                        </option>
-                      ))}
-                    </select>
+                      placeholder="Buscar carteira livre..."
+                      currencyName={pointsConfig.currency_name}
+                      compact
+                    />
 
                     <button
                       type="button"
@@ -465,18 +666,13 @@ export default function PointsAccountsSection({
           <span>Gerar código de vínculo rápido (1 uso) para enviar no privado:</span>
         </div>
         <div className="flex flex-wrap items-center gap-2">
-          <select
+          <SupporterSearchCombobox
+            options={unlinkedSupporters}
             value={codeWalletId}
-            onChange={(e) => setCodeWalletId(e.target.value)}
-            className="px-3 py-1.5 rounded-xl bg-zinc-950 border border-zinc-700 text-xs text-white max-w-[220px]"
-          >
-            <option value="">Escolher carteira livre...</option>
-            {unlinkedSupporters.map((s) => (
-              <option key={s.id} value={s.id}>
-                {s.display_nick} ({Number(s.balance || 0).toLocaleString('pt-BR')})
-              </option>
-            ))}
-          </select>
+            onChange={setCodeWalletId}
+            placeholder={`Buscar entre ${unlinkedSupporters.length} carteiras livres...`}
+            currencyName={pointsConfig.currency_name}
+          />
           <button
             type="button"
             disabled={!codeWalletId || busyId === 'gen-code'}
@@ -525,43 +721,71 @@ export default function PointsAccountsSection({
         </div>
       )}
 
-      {/* Abas: Contas | Transferências P2P */}
-      <div className="flex items-center gap-1.5 border-b border-zinc-800/80 pb-2">
-        <button
-          type="button"
-          onClick={() => setActiveTab('accounts')}
-          className={`px-3 py-1.5 rounded-xl text-xs font-bold inline-flex items-center gap-1.5 ${
-            activeTab === 'accounts'
-              ? 'bg-lycoris-600 text-white'
-              : 'bg-zinc-900 text-zinc-400 hover:text-white'
-          }`}
-        >
-          <Users className="w-3.5 h-3.5" />
-          Contas ({accounts.length})
-        </button>
-        <button
-          type="button"
-          onClick={() => setActiveTab('transfers')}
-          className={`px-3 py-1.5 rounded-xl text-xs font-bold inline-flex items-center gap-1.5 ${
-            activeTab === 'transfers'
-              ? 'bg-lycoris-600 text-white'
-              : 'bg-zinc-900 text-zinc-400 hover:text-white'
-          }`}
-        >
-          <ArrowRightLeft className="w-3.5 h-3.5" />
-          Transferências P2P ({transfers.length})
-        </button>
+      {/* Abas: Contas | Transferências P2P + Busca Rápida */}
+      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-zinc-800/80 pb-2.5">
+        <div className="flex items-center gap-1.5">
+          <button
+            type="button"
+            onClick={() => setActiveTab('accounts')}
+            className={`px-3 py-1.5 rounded-xl text-xs font-bold inline-flex items-center gap-1.5 ${
+              activeTab === 'accounts'
+                ? 'bg-lycoris-600 text-white'
+                : 'bg-zinc-900 text-zinc-400 hover:text-white'
+            }`}
+          >
+            <Users className="w-3.5 h-3.5" />
+            Contas ({accounts.length})
+          </button>
+          <button
+            type="button"
+            onClick={() => setActiveTab('transfers')}
+            className={`px-3 py-1.5 rounded-xl text-xs font-bold inline-flex items-center gap-1.5 ${
+              activeTab === 'transfers'
+                ? 'bg-lycoris-600 text-white'
+                : 'bg-zinc-900 text-zinc-400 hover:text-white'
+            }`}
+          >
+            <ArrowRightLeft className="w-3.5 h-3.5" />
+            Transferências P2P ({transfers.length})
+          </button>
+        </div>
+
+        <div className="relative w-full sm:w-60">
+          <Search className="w-3.5 h-3.5 text-zinc-500 absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+          <input
+            type="text"
+            value={listSearch}
+            onChange={(e) => setListSearch(e.target.value)}
+            placeholder={
+              activeTab === 'accounts'
+                ? 'Filtrar por @usuário ou nick...'
+                : 'Filtrar por remetente ou destino...'
+            }
+            className="w-full pl-8 pr-7 py-1.5 rounded-xl bg-zinc-950 border border-zinc-800 text-xs text-white placeholder-zinc-500 focus:outline-none focus:border-lycoris-500"
+          />
+          {listSearch && (
+            <button
+              type="button"
+              onClick={() => setListSearch('')}
+              className="absolute right-2 top-1/2 -translate-y-1/2 text-zinc-400 hover:text-white"
+            >
+              <X className="w-3.5 h-3.5" />
+            </button>
+          )}
+        </div>
       </div>
 
       {/* Lista de Contas */}
       {activeTab === 'accounts' && (
         <div className="space-y-2 max-h-72 overflow-y-auto pr-1">
-          {accounts.length === 0 ? (
+          {filteredAccounts.length === 0 ? (
             <p className="text-xs text-zinc-500 text-center py-6">
-              Nenhuma conta de apoiador criada nesta loja ainda.
+              {listSearch
+                ? `Nenhuma conta encontrada para “${listSearch}”.`
+                : 'Nenhuma conta de apoiador criada nesta loja ainda.'}
             </p>
           ) : (
-            accounts.map((acc) => (
+            filteredAccounts.map((acc) => (
               <div
                 key={acc.id}
                 className="rounded-xl bg-black/45 border border-zinc-800/80 px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs"
@@ -670,12 +894,14 @@ export default function PointsAccountsSection({
       {/* Histórico de Transferências P2P */}
       {activeTab === 'transfers' && (
         <div className="space-y-2 max-h-72 overflow-y-auto pr-1">
-          {transfers.length === 0 ? (
+          {filteredTransfers.length === 0 ? (
             <p className="text-xs text-zinc-500 text-center py-6">
-              Nenhuma transferência entre apoiadores registrada ainda.
+              {listSearch
+                ? `Nenhuma transferência encontrada para “${listSearch}”.`
+                : 'Nenhuma transferência entre apoiadores registrada ainda.'}
             </p>
           ) : (
-            transfers.map((tr) => (
+            filteredTransfers.map((tr) => (
               <div
                 key={tr.id}
                 className="rounded-xl bg-black/45 border border-zinc-800/80 px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs"
