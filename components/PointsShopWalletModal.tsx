@@ -23,6 +23,7 @@ import {
   Sparkles,
   ShieldCheck,
   Search,
+  Disc3,
 } from 'lucide-react';
 import { SupporterLinkStatus } from '@/lib/types';
 
@@ -1394,12 +1395,16 @@ interface RedeemConfirmModalProps {
     price_points: number;
     image_url?: string | null;
     stock?: number | null;
+    reward_type?: 'item' | 'wheel_spin';
+    wheel_id?: string | null;
+    spin_count?: number;
+    wheel_title?: string | null;
   } | null;
   onClose: () => void;
   shopKey: string;
   currency: CurrencyMeta;
   balance: number;
-  onRedeemed: (message: string) => Promise<void>;
+  onRedeemed: (message: string, isWheelSpin?: boolean) => Promise<void>;
 }
 
 export function RedeemConfirmModal({
@@ -1428,6 +1433,8 @@ export function RedeemConfirmModal({
 
   if (!item || !mounted) return null;
 
+  const isWheelSpin = item.reward_type === 'wheel_spin';
+  const spinCount = Math.max(1, Number(item.spin_count || 1));
   const afterBalance = balance - item.price_points;
 
   const handleConfirm = async (e: React.FormEvent) => {
@@ -1441,14 +1448,17 @@ export function RedeemConfirmModal({
         body: JSON.stringify({
           shop_key: shopKey,
           item_id: item.id,
-          note: note.trim(),
+          note: isWheelSpin ? '' : note.trim(),
         }),
       });
       const json = await res.json().catch(() => ({}));
       if (!res.ok) {
         setError(json?.error || 'Não foi possível concluir o resgate.');
       } else {
-        await onRedeemed(json?.message || `Resgate de "${item.name}" confirmado!`);
+        await onRedeemed(
+          json?.message || `Resgate de "${item.name}" confirmado!`,
+          Boolean(json?.wheelSpin || isWheelSpin)
+        );
         onClose();
       }
     } catch {
@@ -1471,8 +1481,14 @@ export function RedeemConfirmModal({
       >
         <div className="flex items-start justify-between gap-3">
           <div className="flex items-center gap-2">
-            <Sparkles className="w-5 h-5 text-gothic-gold" />
-            <h3 className="font-serif text-lg font-bold text-white">Confirmar Resgate</h3>
+            {isWheelSpin ? (
+              <Disc3 className="w-5 h-5 text-lycoris-400 animate-spin" style={{ animationDuration: '6s' }} />
+            ) : (
+              <Sparkles className="w-5 h-5 text-gothic-gold" />
+            )}
+            <h3 className="font-serif text-lg font-bold text-white">
+              {isWheelSpin ? 'Confirmar Giro na Roleta' : 'Confirmar Resgate'}
+            </h3>
           </div>
           <button
             type="button"
@@ -1493,7 +1509,11 @@ export function RedeemConfirmModal({
             />
           ) : (
             <div className="w-16 h-16 rounded-xl bg-zinc-900 border border-zinc-800 flex items-center justify-center shrink-0">
-              <ShoppingBag className="w-6 h-6 text-zinc-500" />
+              {isWheelSpin ? (
+                <Disc3 className="w-7 h-7 text-lycoris-400" />
+              ) : (
+                <ShoppingBag className="w-6 h-6 text-zinc-500" />
+              )}
             </div>
           )}
           <div className="min-w-0">
@@ -1501,13 +1521,35 @@ export function RedeemConfirmModal({
             <p className="text-xs font-mono font-bold text-gothic-gold mt-0.5">
               {item.price_points.toLocaleString('pt-BR')} {currency.currency_name}
             </p>
-            {item.stock !== null && item.stock !== undefined && (
-              <p className="text-[10px] text-zinc-400 mt-0.5">
-                Restam {item.stock} unidade(s) em estoque
+            {isWheelSpin ? (
+              <p className="text-[11px] text-lycoris-300 font-semibold mt-0.5">
+                ×{spinCount} {spinCount > 1 ? 'giros' : 'giro'} em{' '}
+                {item.wheel_title || 'Wheel of Fortune'}
               </p>
+            ) : (
+              item.stock !== null &&
+              item.stock !== undefined && (
+                <p className="text-[10px] text-zinc-400 mt-0.5">
+                  Restam {item.stock} unidade(s) em estoque
+                </p>
+              )
             )}
           </div>
         </div>
+
+        {isWheelSpin && (
+          <div className="rounded-xl bg-lycoris-950/45 border border-lycoris-500/40 px-3.5 py-2.5 text-xs text-lycoris-100 flex items-start gap-2">
+            <Disc3 className="w-4 h-4 text-lycoris-400 shrink-0 mt-0.5" />
+            <span>
+              Ao confirmar, a roleta{' '}
+              <strong className="text-white">{item.wheel_title || 'vinculada'}</strong> girará{' '}
+              <strong>
+                {spinCount > 1 ? `${spinCount} vezes` : '1 vez'} automaticamente ao vivo
+              </strong>{' '}
+              na live e no bloco da roleta desta página!
+            </span>
+          </div>
+        )}
 
         <div className="rounded-xl bg-zinc-950/90 border border-zinc-800/80 px-3.5 py-2.5 text-xs flex items-center justify-between">
           <span className="text-zinc-400">Seu saldo após o resgate:</span>
@@ -1519,19 +1561,21 @@ export function RedeemConfirmModal({
           </span>
         </div>
 
-        <div className="space-y-1">
-          <label className="text-[11px] font-semibold text-zinc-300">
-            Seu Discord / contato ou observação para entrega (opcional)
-          </label>
-          <input
-            type="text"
-            maxLength={160}
-            value={note}
-            onChange={(e) => setNote(e.target.value)}
-            placeholder="Ex.: Discord @seunick — detalhes da entrega"
-            className="w-full px-3.5 py-2.5 rounded-xl bg-black/70 border border-zinc-800 text-xs text-white focus:outline-none focus:border-gothic-gold"
-          />
-        </div>
+        {!isWheelSpin && (
+          <div className="space-y-1">
+            <label className="text-[11px] font-semibold text-zinc-300">
+              Seu Discord / contato ou observação para entrega (opcional)
+            </label>
+            <input
+              type="text"
+              maxLength={160}
+              value={note}
+              onChange={(e) => setNote(e.target.value)}
+              placeholder="Ex.: Discord @seunick — detalhes da entrega"
+              className="w-full px-3.5 py-2.5 rounded-xl bg-black/70 border border-zinc-800 text-xs text-white focus:outline-none focus:border-gothic-gold"
+            />
+          </div>
+        )}
 
         {error && (
           <div className="rounded-xl bg-red-950/50 border border-red-500/45 px-3 py-2 text-xs text-red-200 flex items-center gap-2">
@@ -1556,10 +1600,16 @@ export function RedeemConfirmModal({
           >
             {busy ? (
               <RefreshCw className="w-3.5 h-3.5 animate-spin" />
+            ) : isWheelSpin ? (
+              <Disc3 className="w-3.5 h-3.5" />
             ) : (
               <CheckCircle2 className="w-3.5 h-3.5" />
             )}
-            Confirmar Resgate
+            {isWheelSpin
+              ? spinCount > 1
+                ? `Girar ${spinCount}x Agora`
+                : 'Girar Roleta Agora'
+              : 'Confirmar Resgate'}
           </button>
         </div>
       </form>

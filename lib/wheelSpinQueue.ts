@@ -164,3 +164,121 @@ export async function queueSpinsForSingleWheel(
     duplicate: insertedRows.length === 0 && existingSet.size > 0,
   };
 }
+
+export async function queueShopRedeemWheelSpins(params: {
+  ownerId: string;
+  wheelId: string;
+  supporterNick: string;
+  spinCount: number;
+  redemptionId?: string | null;
+}): Promise<{
+  ok: boolean;
+  error?: string;
+  wheelTitle?: string;
+  inserted: QueuedSpinSummary[];
+}> {
+  if (!supabaseAdmin) {
+    return { ok: false, error: 'Supabase não configurado.', inserted: [] };
+  }
+
+  const cleanOwner = (params.ownerId || 'master').trim();
+  const safeCount = Math.max(1, Math.min(50, Math.trunc(Number(params.spinCount || 1))));
+  const safeDonor = (params.supporterNick || 'Resgate Loja').trim().slice(0, 60) || 'Resgate Loja';
+
+  const { data: wheel } = await supabaseAdmin
+    .from('wheel_configs')
+    .select('id, title, slices, created_by_id')
+    .eq('id', params.wheelId)
+    .maybeSingle();
+
+  if (!wheel || (wheel.created_by_id || 'master') !== cleanOwner) {
+    return { ok: false, error: 'Roleta vinculada não encontrada nesta conta.', inserted: [] };
+  }
+
+  const slices: WheelSlice[] = Array.isArray(wheel.slices) ? wheel.slices : [];
+  if (slices.length < 2) {
+    return {
+      ok: false,
+      error: 'A roleta vinculada precisa ter pelo menos 2 fatias configuradas.',
+      inserted: [],
+    };
+  }
+
+  const baseMs = Date.now();
+  const batchKey = params.redemptionId
+    ? `shop-redeem-${params.redemptionId}`
+    : `shop-redeem-${crypto.randomUUID()}`;
+
+  const rowsToInsert = Array.from({ length: safeCount }, (_, seq) => {
+    const sliceIndex = pickWeightedSliceIndex(slices);
+    const chosen = slices[sliceIndex];
+    return {
+      wheel_id: wheel.id,
+      slice_index: sliceIndex,
+      slice_label: chosen.label,
+      slice_color: chosen.bg_color || '#E11D48',
+      trigger_source: 'shop_redeem' as const,
+      donor_name: safeDonor,
+      amount_brl: null,
+      external_event_id: safeCount > 1 ? `${batchKey}#${seq + 1}` : batchKey,
+      prize_tier: getSlicePrizeTier(chosen),
+      status: 'queued' as const,
+      created_at: new Date(baseMs + seq).toISOString(),
+    };
+  });
+
+  const { data: insertedData, error: insertErr } = await supabaseAdmin
+    .from('wheel_spins')
+    .insert(rowsToInsert)
+    .select('id, slice_index, slice_label');
+
+  if (insertErr || !insertedData || insertedData.length === 0) {
+    return {
+      ok: false,
+      error: insertErr?.message || 'Não foi possível enfileirar o giro na roleta.',
+      inserted: [],
+    };
+  }
+
+  // Aplica bônus/penalidade de pontos das fatias sorteadas (se configuradas)
+  for (const sp of insertedData) {
+    const sliceObj = slices[sp.slice_index];
+    const pointsDelta = Number(sliceObj?.points_delta || 0);
+    if (pointsDelta !== 0) {
+      await applyWheelPointsForSpin({
+        ownerId: cleanOwner,
+        donorName: safeDonor,
+        pointsDelta,
+        spinId: sp.id,
+        wheelTitle: wheel.title,
+        sliceLabel: sp.slice_label,
+      });
+    }
+  }
+
+  // Marca automaticamente o resgate como entregue/concluído com resumo do giro disparado
+  if (params.redemptionId) {
+    const nowIso = new Date().toISOString();
+    const spinNote =
+      safeCount === 1
+        ? `Giro disparado na roleta "${wheel.title}"`
+        : `${safeCount} giros disparados na roleta "${wheel.title}"`;
+    await supabaseAdmin
+      .from('points_shop_redemptions')
+      .update({
+        status: 'delivered',
+        delivered_at: nowIso,
+        note: spinNote,
+        updated_at: nowIso,
+      })
+      .eq('id', params.redemptionId)
+      .eq('owner_id', cleanOwner);
+  }
+
+  return {
+    ok: true,
+    wheelTitle: wheel.title,
+    inserted: insertedData as QueuedSpinSummary[],
+  };
+}
+

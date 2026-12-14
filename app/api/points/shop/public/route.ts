@@ -154,7 +154,7 @@ export async function GET(request: Request) {
       slice_index: number;
       slice_label: string;
       slice_color: string;
-      trigger_source: 'manual' | 'livepix' | 'test';
+      trigger_source: 'manual' | 'livepix' | 'test' | 'shop_redeem';
       donor_name?: string | null;
       amount_brl?: number | null;
       prize_tier?: 'bronze' | 'gold' | 'diamond' | null;
@@ -283,7 +283,9 @@ export async function GET(request: Request) {
     getOrCreatePointsConfig(ownerId),
     supabaseAdmin
       .from('points_shop_items')
-      .select('id, name, description, price_points, image_url, badge_label, stock, is_active, sort_order')
+      .select(
+        'id, name, description, price_points, image_url, badge_label, stock, reward_type, wheel_id, spin_count, is_active, sort_order'
+      )
       .eq('owner_id', ownerId)
       .eq('is_active', true)
       .order('sort_order', { ascending: true })
@@ -402,7 +404,7 @@ export async function GET(request: Request) {
     slice_index: number;
     slice_label: string;
     slice_color: string;
-    trigger_source: 'manual' | 'livepix' | 'test';
+    trigger_source: 'manual' | 'livepix' | 'test' | 'shop_redeem';
     donor_name?: string | null;
     amount_brl?: number | null;
     prize_tier?: 'bronze' | 'gold' | 'diamond' | null;
@@ -455,6 +457,14 @@ export async function GET(request: Request) {
     display_nick: s.display_nick,
   }));
 
+  const enrichedItems = (itemsRes.data || []).map((it) => ({
+    ...it,
+    reward_type: it.reward_type === 'wheel_spin' ? 'wheel_spin' : 'item',
+    wheel_id: it.wheel_id || null,
+    spin_count: Number(it.spin_count || 1),
+    wheel_title: it.wheel_id ? wheelMap.get(it.wheel_id) || null : null,
+  }));
+
   return NextResponse.json({
     shop: {
       shop_key: shopConfig.shop_key,
@@ -481,7 +491,7 @@ export async function GET(request: Request) {
       currency_icon_url: pointsConfig.currency_icon_url || null,
       points_per_brl: pointsConfig.points_per_brl,
     },
-    items: itemsRes.data || [],
+    items: enrichedItems,
     ranking,
     walletDirectory,
     superWins,

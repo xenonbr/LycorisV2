@@ -8,6 +8,7 @@ import {
   syncShopKeyWithCurrency,
 } from '@/lib/pointsShopKey';
 import { PointsShopConfig } from '@/lib/types';
+import { queueShopRedeemWheelSpins } from '@/lib/wheelSpinQueue';
 
 export const dynamic = 'force-dynamic';
 
@@ -219,12 +220,40 @@ export async function POST(request: Request) {
         ? null
         : Math.max(0, Math.trunc(Number(rawStock)));
     const isActive = body?.is_active !== false;
+    const rewardType = body?.reward_type === 'wheel_spin' ? 'wheel_spin' : 'item';
+    let wheelId: string | null = null;
+    const spinCount =
+      rewardType === 'wheel_spin'
+        ? Math.max(1, Math.min(50, Math.trunc(Number(body?.spin_count ?? 1) || 1)))
+        : 1;
 
     if (!name) {
       return NextResponse.json({ error: 'Informe o nome do item.' }, { status: 400 });
     }
     if (!Number.isFinite(pricePoints) || pricePoints < 0) {
       return NextResponse.json({ error: 'Informe um preço válido em pontos.' }, { status: 400 });
+    }
+
+    if (rewardType === 'wheel_spin') {
+      const rawWheelId = String(body?.wheel_id || '').trim();
+      if (!rawWheelId) {
+        return NextResponse.json(
+          { error: 'Selecione qual roleta será girada neste resgate.' },
+          { status: 400 }
+        );
+      }
+      const { data: ownedWheel } = await supabaseAdmin
+        .from('wheel_configs')
+        .select('id, created_by_id')
+        .eq('id', rawWheelId)
+        .maybeSingle();
+      if (!ownedWheel || (ownedWheel.created_by_id || 'master') !== ownerId) {
+        return NextResponse.json(
+          { error: 'Roleta selecionada não encontrada nesta conta.' },
+          { status: 400 }
+        );
+      }
+      wheelId = ownedWheel.id;
     }
 
     const { data: item, error } = await supabaseAdmin
@@ -237,6 +266,9 @@ export async function POST(request: Request) {
         image_url: imageUrl,
         badge_label: badgeLabel,
         stock: stock !== null && Number.isFinite(stock) ? stock : null,
+        reward_type: rewardType,
+        wheel_id: wheelId,
+        spin_count: spinCount,
         is_active: isActive,
       })
       .select('*')
@@ -291,6 +323,37 @@ export async function POST(request: Request) {
     if (typeof body?.is_active === 'boolean') {
       patch.is_active = body.is_active;
     }
+    if (body?.reward_type === 'item' || body?.reward_type === 'wheel_spin') {
+      patch.reward_type = body.reward_type;
+      if (body.reward_type === 'item') {
+        patch.wheel_id = null;
+        patch.spin_count = 1;
+      } else {
+        const rawWheelId = String(body?.wheel_id || '').trim();
+        if (!rawWheelId) {
+          return NextResponse.json(
+            { error: 'Selecione qual roleta será girada neste resgate.' },
+            { status: 400 }
+          );
+        }
+        const { data: ownedWheel } = await supabaseAdmin
+          .from('wheel_configs')
+          .select('id, created_by_id')
+          .eq('id', rawWheelId)
+          .maybeSingle();
+        if (!ownedWheel || (ownedWheel.created_by_id || 'master') !== ownerId) {
+          return NextResponse.json(
+            { error: 'Roleta selecionada não encontrada nesta conta.' },
+            { status: 400 }
+          );
+        }
+        patch.wheel_id = ownedWheel.id;
+        patch.spin_count = Math.max(
+          1,
+          Math.min(50, Math.trunc(Number(body?.spin_count ?? 1) || 1))
+        );
+      }
+    }
 
     const { data: item, error } = await supabaseAdmin
       .from('points_shop_items')
@@ -324,7 +387,7 @@ export async function POST(request: Request) {
     return NextResponse.json({ ok: true });
   }
 
-  // 5) Resgate pelo Streamer/User (desconta pontos da carteira + decrementa estoque)
+  // 5) Resgate pelo Streamer/User (desconta pontos da carteira + decrementa estoque + gira roleta se wheel_spin)
   if (action === 'redeem_item') {
     const itemId = String(body?.item_id || '').trim();
     const supporterNick = String(body?.supporter_nick || '').trim();
@@ -351,6 +414,14 @@ export async function POST(request: Request) {
 
     if (item.stock !== null && Number(item.stock) <= 0) {
       return NextResponse.json({ error: `O item "${item.name}" está sem estoque.` }, { status: 400 });
+    }
+
+    const isWheelSpinItem = item.reward_type === 'wheel_spin' && Boolean(item.wheel_id);
+    if (item.reward_type === 'wheel_spin' && !item.wheel_id) {
+      return NextResponse.json(
+        { error: 'Este item de giro ainda não possui uma roleta vinculada.' },
+        { status: 400 }
+      );
     }
 
     const price = Number(item.price_points || 0);
@@ -385,6 +456,7 @@ export async function POST(request: Request) {
     }
 
     const nowIso = new Date().toISOString();
+    const effectiveStatus = isWheelSpinItem ? 'delivered' : initialStatus;
     const { data: redemption } = await supabaseAdmin
       .from('points_shop_redemptions')
       .insert({
@@ -394,13 +466,55 @@ export async function POST(request: Request) {
         item_name: item.name,
         item_image_url: item.image_url || null,
         price_points: price,
-        status: initialStatus,
+        status: effectiveStatus,
         note: extraNote || null,
-        delivered_at: initialStatus === 'delivered' ? nowIso : null,
+        delivered_at: effectiveStatus === 'delivered' ? nowIso : null,
         updated_at: nowIso,
       })
       .select('*')
       .single();
+
+    if (isWheelSpinItem && item.wheel_id) {
+      const spinCount = Math.max(1, Math.min(50, Number(item.spin_count || 1)));
+      const spinRes = await queueShopRedeemWheelSpins({
+        ownerId,
+        wheelId: item.wheel_id,
+        supporterNick,
+        spinCount,
+        redemptionId: redemption?.id || null,
+      });
+
+      if (!spinRes.ok) {
+        return NextResponse.json(
+          {
+            error:
+              spinRes.error ||
+              'Pontos descontados, mas houve erro ao disparar o giro na roleta.',
+          },
+          { status: 500 }
+        );
+      }
+
+      const { data: refreshedRedemption } = redemption?.id
+        ? await supabaseAdmin
+            .from('points_shop_redemptions')
+            .select('*')
+            .eq('id', redemption.id)
+            .maybeSingle()
+        : { data: redemption };
+
+      return NextResponse.json({
+        ok: true,
+        item: updatedItem,
+        redemption: refreshedRedemption || redemption || null,
+        wheelSpin: {
+          wheelId: item.wheel_id,
+          wheelTitle: spinRes.wheelTitle,
+          spinCount: spinRes.inserted.length,
+        },
+        message: `🎡 ${spinRes.inserted.length > 1 ? `${spinRes.inserted.length} giros` : '1 giro'} na roleta "${spinRes.wheelTitle}" disparado para ${supporterNick}!`,
+      });
+    }
 
     return NextResponse.json({
       ok: true,

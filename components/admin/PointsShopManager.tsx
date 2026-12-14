@@ -83,6 +83,9 @@ export default function PointsShopManager({
   const [itemStock, setItemStock] = useState('');
   const [itemImageUrl, setItemImageUrl] = useState('');
   const [itemActive, setItemActive] = useState(true);
+  const [itemRewardType, setItemRewardType] = useState<'item' | 'wheel_spin'>('item');
+  const [itemWheelId, setItemWheelId] = useState('');
+  const [itemSpinCount, setItemSpinCount] = useState('1');
   const [savingItem, setSavingItem] = useState(false);
   const [duplicatingId, setDuplicatingId] = useState<string | null>(null);
   const [uploadingItemImg, setUploadingItemImg] = useState(false);
@@ -361,6 +364,9 @@ export default function PointsShopManager({
     setItemStock('');
     setItemImageUrl('');
     setItemActive(true);
+    setItemRewardType('item');
+    setItemWheelId('');
+    setItemSpinCount('1');
   };
 
   const handleStartEditItem = (item: PointsShopItem) => {
@@ -372,10 +378,17 @@ export default function PointsShopManager({
     setItemStock(item.stock !== null && item.stock !== undefined ? String(item.stock) : '');
     setItemImageUrl(item.image_url || '');
     setItemActive(item.is_active !== false);
+    setItemRewardType(item.reward_type === 'wheel_spin' ? 'wheel_spin' : 'item');
+    setItemWheelId(item.wheel_id || '');
+    setItemSpinCount(String(Math.max(1, Number(item.spin_count || 1))));
   };
 
   const handleSaveItem = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (itemRewardType === 'wheel_spin' && !itemWheelId) {
+      notify('error', 'Selecione qual roleta será girada neste resgate.');
+      return;
+    }
     setSavingItem(true);
     try {
       const res = await api('/api/points/shop', {
@@ -391,6 +404,12 @@ export default function PointsShopManager({
           stock: itemStock.trim() === '' ? null : Number(itemStock),
           image_url: itemImageUrl,
           is_active: itemActive,
+          reward_type: itemRewardType,
+          wheel_id: itemRewardType === 'wheel_spin' ? itemWheelId : null,
+          spin_count:
+            itemRewardType === 'wheel_spin'
+              ? Math.max(1, Math.min(50, Math.trunc(Number(itemSpinCount) || 1)))
+              : 1,
         }),
       });
       const data = await res.json().catch(() => ({}));
@@ -446,6 +465,9 @@ export default function PointsShopManager({
           stock: item.stock !== undefined ? item.stock : null,
           image_url: item.image_url || '',
           is_active: item.is_active !== false,
+          reward_type: item.reward_type === 'wheel_spin' ? 'wheel_spin' : 'item',
+          wheel_id: item.reward_type === 'wheel_spin' ? item.wheel_id || null : null,
+          spin_count: item.reward_type === 'wheel_spin' ? Number(item.spin_count || 1) : 1,
         }),
       });
       const data = await res.json().catch(() => ({}));
@@ -1282,12 +1304,108 @@ export default function PointsShopManager({
             )}
           </div>
 
+          {/* Tipo de Recompensa: Produto Comum vs Giro na Roleta */}
+          <div className="space-y-2">
+            <label className="block text-[11px] text-zinc-400">Tipo de Recompensa</label>
+            <div className="grid grid-cols-2 gap-2">
+              <button
+                type="button"
+                onClick={() => setItemRewardType('item')}
+                className={`px-3 py-2 rounded-xl border text-xs font-bold inline-flex items-center justify-center gap-1.5 transition-colors ${
+                  itemRewardType === 'item'
+                    ? 'bg-zinc-800 border-gothic-gold/60 text-white'
+                    : 'bg-zinc-950 border-zinc-800 text-zinc-400 hover:text-zinc-200'
+                }`}
+              >
+                <Gift className="w-3.5 h-3.5 text-gothic-gold" />
+                Prêmio / Produto
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setItemRewardType('wheel_spin');
+                  if (!itemWheelId && wheels.length > 0) {
+                    setItemWheelId(wheels[0].id);
+                  }
+                  if (!itemBadge.trim()) {
+                    setItemBadge('Roleta');
+                  }
+                }}
+                className={`px-3 py-2 rounded-xl border text-xs font-bold inline-flex items-center justify-center gap-1.5 transition-colors ${
+                  itemRewardType === 'wheel_spin'
+                    ? 'bg-lycoris-950/80 border-lycoris-500 text-lycoris-100 shadow-[0_0_16px_-4px_rgba(225,29,72,0.55)]'
+                    : 'bg-zinc-950 border-zinc-800 text-zinc-400 hover:text-zinc-200'
+                }`}
+              >
+                <Disc3 className="w-3.5 h-3.5 text-lycoris-400" />
+                Giro na Roleta
+              </button>
+            </div>
+
+            {itemRewardType === 'wheel_spin' && (
+              <div className="rounded-xl bg-lycoris-950/30 border border-lycoris-500/40 p-3 space-y-2.5">
+                {wheels.length === 0 ? (
+                  <p className="text-[11px] text-amber-300">
+                    Você ainda não criou nenhuma roleta na aba Wheel of Fortune. Crie uma roleta
+                    primeiro para vincular aqui.
+                  </p>
+                ) : (
+                  <>
+                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                      <div className="sm:col-span-2">
+                        <label className="block text-[10px] text-lycoris-200 font-semibold mb-1">
+                          Qual roleta girar? *
+                        </label>
+                        <select
+                          required
+                          value={itemWheelId}
+                          onChange={(e) => setItemWheelId(e.target.value)}
+                          className="w-full px-2.5 py-2 rounded-lg bg-zinc-950 border border-lycoris-500/40 text-xs text-white focus:outline-none focus:border-lycoris-400"
+                        >
+                          <option value="">Selecione uma roleta...</option>
+                          {wheels.map((w) => (
+                            <option key={w.id} value={w.id}>
+                              {w.title} ({w.slice_count} fatias)
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+                      <div>
+                        <label className="block text-[10px] text-lycoris-200 font-semibold mb-1">
+                          Giros (1–50)
+                        </label>
+                        <input
+                          type="number"
+                          min={1}
+                          max={50}
+                          required
+                          value={itemSpinCount}
+                          onChange={(e) => setItemSpinCount(e.target.value)}
+                          className="w-full px-2.5 py-2 rounded-lg bg-zinc-950 border border-lycoris-500/40 text-xs font-mono text-gothic-gold focus:outline-none focus:border-gothic-gold"
+                        />
+                      </div>
+                    </div>
+                    <p className="text-[10px] text-zinc-300 leading-relaxed">
+                      Ao resgatar este item (pelo usuário na loja ou no botão Resgatar), a roleta
+                      escolhida <strong>gira automaticamente ao vivo</strong> com o nick do
+                      apoiador (acima de 10 giros ativa o Multi-Giro Gacha!).
+                    </p>
+                  </>
+                )}
+              </div>
+            )}
+          </div>
+
           <div>
             <label className="block text-[11px] text-zinc-400 mb-1">Nome do Item *</label>
             <input
               required
               maxLength={90}
-              placeholder="Ex: Caneca Exclusiva, VIP 1 Mês, Escolher Jogo..."
+              placeholder={
+                itemRewardType === 'wheel_spin'
+                  ? 'Ex: 1 Giro na Roleta de Prêmios, Pacote 5 Giros...'
+                  : 'Ex: Caneca Exclusiva, VIP 1 Mês, Escolher Jogo...'
+              }
               value={itemName}
               onChange={(e) => setItemName(e.target.value)}
               className="w-full px-3 py-2 rounded-xl bg-zinc-950 border border-zinc-800 text-xs text-white placeholder-zinc-600 focus:outline-none focus:border-lycoris-500"
@@ -1520,7 +1638,11 @@ export default function PointsShopManager({
                         />
                       ) : (
                         <div className="w-16 h-16 rounded-xl bg-zinc-900 border border-zinc-800 flex items-center justify-center text-zinc-600 shrink-0">
-                          <ShoppingBag className="w-6 h-6" />
+                          {item.reward_type === 'wheel_spin' ? (
+                            <Disc3 className="w-6 h-6 text-lycoris-400" />
+                          ) : (
+                            <ShoppingBag className="w-6 h-6" />
+                          )}
                         </div>
                       )}
                       <div className="min-w-0 flex-1 space-y-1">
@@ -1532,6 +1654,16 @@ export default function PointsShopManager({
                             </span>
                           )}
                         </div>
+                        {item.reward_type === 'wheel_spin' && (
+                          <div className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-lycoris-950/75 border border-lycoris-500/45 text-[10px] font-semibold text-lycoris-200">
+                            <Disc3 className="w-3 h-3 text-gothic-gold shrink-0" />
+                            <span className="truncate">
+                              ×{Math.max(1, Number(item.spin_count || 1))}{' '}
+                              {Number(item.spin_count || 1) > 1 ? 'Giros' : 'Giro'} ·{' '}
+                              {wheels.find((w) => w.id === item.wheel_id)?.title || 'Roleta'}
+                            </span>
+                          </div>
+                        )}
                         {item.description && (
                           <p className="text-[11px] text-zinc-400 line-clamp-2 leading-snug">
                             {item.description}

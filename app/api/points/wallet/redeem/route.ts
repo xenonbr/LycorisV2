@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import { supabaseAdmin, isSupabaseConfigured } from '@/lib/supabase';
 import { resolveAuthenticatedSupporter, resolveShopConfigByKey } from '@/lib/supporterAuth';
+import { queueShopRedeemWheelSpins } from '@/lib/wheelSpinQueue';
 
 export const dynamic = 'force-dynamic';
 
@@ -59,6 +60,10 @@ export async function POST(request: Request) {
       redemption_id?: string;
       item_id?: string;
       item_name?: string;
+      reward_type?: 'item' | 'wheel_spin';
+      wheel_id?: string | null;
+      spin_count?: number;
+      supporter_nick?: string;
       price_points?: number;
       new_balance?: number;
       new_stock?: number | null;
@@ -69,6 +74,45 @@ export async function POST(request: Request) {
         { error: result?.error || 'Não foi possível concluir o resgate.' },
         { status: 400 }
       );
+    }
+
+    // Se o item for do tipo "Giro na Roleta", dispara o(s) giro(s) ao vivo automaticamente!
+    if (result.reward_type === 'wheel_spin' && result.wheel_id) {
+      const spinCount = Math.max(1, Math.min(50, Number(result.spin_count || 1)));
+      const spinRes = await queueShopRedeemWheelSpins({
+        ownerId: shop.owner_id,
+        wheelId: result.wheel_id,
+        supporterNick: result.supporter_nick || account.display_name || account.username,
+        spinCount,
+        redemptionId: result.redemption_id || null,
+      });
+
+      if (!spinRes.ok) {
+        // Estorna automaticamente caso falhe ao enfileirar o giro
+        if (result.redemption_id) {
+          await supabaseAdmin.rpc('cancel_redemption_with_refund', {
+            p_owner_id: shop.owner_id,
+            p_redemption_id: result.redemption_id,
+          });
+        }
+        return NextResponse.json(
+          { error: spinRes.error || 'Falha ao disparar o giro na roleta. Seus pontos foram devolvidos.' },
+          { status: 500 }
+        );
+      }
+
+      const countLabel =
+        spinRes.inserted.length > 1 ? `${spinRes.inserted.length} giros` : '1 giro';
+      return NextResponse.json({
+        ok: true,
+        redemption: result,
+        wheelSpin: {
+          wheelId: result.wheel_id,
+          wheelTitle: spinRes.wheelTitle || 'Roleta',
+          spinCount: spinRes.inserted.length,
+        },
+        message: `🎡 ${countLabel} na roleta "${spinRes.wheelTitle}" disparado ao vivo! Confira o resultado na roleta acima.`,
+      });
     }
 
     return NextResponse.json({

@@ -254,7 +254,7 @@ export interface WheelSpinRecord {
   slice_index: number;
   slice_label: string;
   slice_color: string;
-  trigger_source: 'manual' | 'livepix' | 'test';
+  trigger_source: 'manual' | 'livepix' | 'test' | 'shop_redeem';
   donor_name?: string | null;
   amount_brl?: number | null;
   external_event_id?: string | null;
@@ -612,6 +612,9 @@ export interface PointsShopItem {
   image_url?: string | null;
   badge_label?: string | null;
   stock?: number | null;
+  reward_type?: 'item' | 'wheel_spin';
+  wheel_id?: string | null;
+  spin_count?: number;
   is_active: boolean;
   sort_order: number;
   created_at?: string;

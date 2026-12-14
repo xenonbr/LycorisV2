@@ -2253,6 +2253,11 @@ export default function WheelTab({
                             Teste
                           </span>
                         )}
+                        {sp.trigger_source === 'shop_redeem' && (
+                          <span className="px-1.5 py-0.5 rounded bg-lycoris-950/80 border border-lycoris-500/50 text-[10px] text-lycoris-200 font-bold shrink-0">
+                            Loja
+                          </span>
+                        )}
                       </div>
                       <div className="flex items-center gap-2 shrink-0 text-[11px] text-zinc-400">
                         {sp.donor_name && (
