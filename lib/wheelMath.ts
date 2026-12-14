@@ -60,6 +60,7 @@ export function sanitizeSlices(raw: unknown): WheelSlice[] {
     const is_diamond_prize = Boolean(item.is_diamond_prize);
     const is_grand_prize = !is_diamond_prize && Boolean(item.is_grand_prize);
     const is_bronze_prize = !is_diamond_prize && !is_grand_prize && Boolean(item.is_bronze_prize);
+    const locked = Boolean(item.locked);
     const rawPtsDelta = Number(item.points_delta);
     const points_delta =
       Number.isFinite(rawPtsDelta) && Math.trunc(rawPtsDelta) !== 0
@@ -78,6 +79,7 @@ export function sanitizeSlices(raw: unknown): WheelSlice[] {
       ...(is_diamond_prize ? { is_diamond_prize: true } : {}),
       ...(is_grand_prize ? { is_grand_prize: true } : {}),
       ...(is_bronze_prize ? { is_bronze_prize: true } : {}),
+      ...(locked ? { locked: true } : {}),
       ...(points_delta !== 0 ? { points_delta } : {}),
       ...(bg_image_url
         ? {

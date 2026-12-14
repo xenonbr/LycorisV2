@@ -227,6 +227,7 @@ export interface WheelSlice {
   is_grand_prize?: boolean; // Ganho Ouro
   is_diamond_prize?: boolean;
   points_delta?: number; // pontos ganhos (+) ou perdidos (-) quando cair via PIX
+  locked?: boolean; // trava a % da fatia ao usar Nivelar %
 }
 
 export interface WheelConfig {

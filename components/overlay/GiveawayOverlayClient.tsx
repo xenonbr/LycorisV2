@@ -6,7 +6,8 @@ import { Crown, Gift, Sparkles, Users } from 'lucide-react';
 import { supabase } from '@/lib/supabase';
 import { Giveaway, GiveawayEntry } from '@/lib/types';
 
-const SPIN_DURATION_MS = 6000;
+const SPIN_DURATION_MS = 10500;
+const REVEAL_PAUSE_MS = 650;
 
 function hexToRgb(hex: string): string {
   const clean = hex.replace('#', '');
@@ -18,16 +19,58 @@ function hexToRgb(hex: string): string {
   return `${r}, ${g}, ${b}`;
 }
 
-function deterministicTurnsFromSpinId(spinId: string): number {
-  let hash = 0;
+function hashSpinSeed(spinId: string, salt = 0): number {
+  let hash = (2166136261 ^ salt) >>> 0;
   for (let i = 0; i < spinId.length; i++) {
-    hash = (hash * 31 + spinId.charCodeAt(i)) >>> 0;
+    hash ^= spinId.charCodeAt(i);
+    hash = Math.imul(hash, 16777619) >>> 0;
   }
-  return 5 + (hash % 3); // 5, 6 ou 7 voltas completas
+  return hash >>> 0;
 }
 
-function easeOutQuint(t: number): number {
-  return 1 - Math.pow(1 - t, 5);
+function deterministicSpinProfile(spinId: string, sliceCount: number): {
+  fullTurns: number;
+  landingFrac: number;
+  pegBounce: boolean;
+} {
+  const h1 = hashSpinSeed(spinId, 11);
+  const h2 = hashSpinSeed(spinId, 37);
+  const h3 = hashSpinSeed(spinId, 73);
+
+  const fullTurns = 7 + (h1 % 4); // 7 a 10 voltas completas
+  const roll = h2 % 100;
+
+  if (sliceCount <= 1) {
+    return { fullTurns, landingFrac: 0.5, pegBounce: false };
+  }
+
+  // Como a roleta gira em sentido horário (angleRad crescente), o ponteiro no topo percorre cada fatia
+  // de 1.00 -> 0.00 (entra por ~0.99 vindo do vizinho anterior e sai por ~0.00 para o próximo vizinho).
+  if (roll < 50) {
+    // 50%: "Virada no último centímetro" — entra na fatia vencedora quase parando no limite da anterior!
+    const frac = 0.86 + (h3 % 8) / 100; // 0.86..0.93
+    return { fullTurns, landingFrac: frac, pegBounce: false };
+  }
+  if (roll < 85) {
+    // 35%: "Quase escapou pro vizinho!" — percorre quase toda a fatia e trava milímetros antes de trocar!
+    const frac = 0.06 + (h3 % 8) / 100; // 0.06..0.13
+    return { fullTurns, landingFrac: frac, pegBounce: (h3 & 1) === 1 && sliceCount >= 3 };
+  }
+  // 15%: Parada clássica com leve variação natural
+  const frac = 0.32 + (h3 % 37) / 100; // 0.32..0.68
+  return { fullTurns, landingFrac: frac, pegBounce: false };
+}
+
+/**
+ * Curva de desaceleração dramática com arrasto gradual nos últimos ~3 segundos:
+ * mantém ~45° nos últimos 2s e ~10° no último 1s para criar suspense real na borda das fatias.
+ */
+function dramaticSuspenseEase(t: number): number {
+  const x = Math.min(1, Math.max(0, t));
+  // Leve ganho de embalo no primeiro 4% + desaceleração combinada longa e suave
+  const oneMinus = 1 - x;
+  const decel = 0.75 * (1 - Math.pow(oneMinus, 3.4)) + 0.25 * (1 - Math.pow(oneMinus, 1.9));
+  return decel;
 }
 
 // Web Audio API leve (apenas quando ?sound=1)
@@ -49,21 +92,26 @@ class SubtleWheelAudio {
     return this.ctx;
   }
 
-  playTick() {
+  playTick(progress = 0) {
     try {
       const ctx = this.ensureContext();
       if (!ctx) return;
       const osc = ctx.createOscillator();
       const gain = ctx.createGain();
+      // Tom fica mais grave e marcante durante o arrasto final de suspense
+      const suspenseFactor = Math.min(1, Math.max(0, (progress - 0.55) / 0.45));
+      const startFreq = 720 - suspenseFactor * 240;
+      const endFreq = 240 - suspenseFactor * 90;
+      const volume = 0.055 + suspenseFactor * 0.04;
       osc.type = 'triangle';
-      osc.frequency.setValueAtTime(680, ctx.currentTime);
-      osc.frequency.exponentialRampToValueAtTime(220, ctx.currentTime + 0.035);
-      gain.gain.setValueAtTime(0.06, ctx.currentTime);
-      gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.04);
+      osc.frequency.setValueAtTime(startFreq, ctx.currentTime);
+      osc.frequency.exponentialRampToValueAtTime(endFreq, ctx.currentTime + 0.04);
+      gain.gain.setValueAtTime(volume, ctx.currentTime);
+      gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.05);
       osc.connect(gain);
       gain.connect(ctx.destination);
       osc.start();
-      osc.stop(ctx.currentTime + 0.045);
+      osc.stop(ctx.currentTime + 0.055);
     } catch {
       // ignora restrição de autoplay do navegador
     }
@@ -104,8 +152,12 @@ export default function GiveawayOverlayClient({ giveawayId }: { giveawayId: stri
   const [revealedWinner, setRevealedWinner] = useState<string | null>(null);
 
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const pointerRef = useRef<HTMLDivElement | null>(null);
   const rotationRef = useRef<number>(0);
+  const pointerTiltRef = useRef<number>(0);
+  const highlightSliceRef = useRef<number | null>(null);
   const animFrameRef = useRef<number | null>(null);
+  const revealTimeoutRef = useRef<number | null>(null);
   const activeSpinIdRef = useRef<string | null>(null);
   const audioRef = useRef<SubtleWheelAudio | null>(null);
 
@@ -183,7 +235,7 @@ export default function GiveawayOverlayClient({ giveawayId }: { giveawayId: stri
 
   // Desenha a roleta no Canvas com suporte HiDPI e legibilidade adaptativa
   const drawWheel = useCallback(
-    (angleRad: number) => {
+    (angleRad: number, highlightedIdx: number | null = highlightSliceRef.current) => {
       const canvas = canvasRef.current;
       if (!canvas) return;
       const ctx = canvas.getContext('2d');
@@ -252,6 +304,7 @@ export default function GiveawayOverlayClient({ giveawayId }: { giveawayId: stri
         for (let i = 0; i < count; i++) {
           const startA = angleRad + i * sliceAngle;
           const endA = startA + sliceAngle;
+          const isWinnerHighlight = highlightedIdx === i;
           let fillColor = palette[i % palette.length];
           // Evita fatia 0 e última fatia com a mesma cor
           if (i === count - 1 && count > 1 && fillColor === palette[0]) {
@@ -265,10 +318,32 @@ export default function GiveawayOverlayClient({ giveawayId }: { giveawayId: stri
           ctx.fillStyle = fillColor;
           ctx.fill();
 
-          // Linha divisória
-          ctx.strokeStyle = 'rgba(255, 255, 255, 0.14)';
-          ctx.lineWidth = count > 40 ? 0.7 : 1.3;
-          ctx.stroke();
+          if (isWinnerHighlight) {
+            ctx.save();
+            ctx.fillStyle = 'rgba(218, 175, 55, 0.28)';
+            ctx.fill();
+            ctx.strokeStyle = '#FACC15';
+            ctx.lineWidth = 3;
+            ctx.shadowColor = 'rgba(250, 204, 21, 0.9)';
+            ctx.shadowBlur = 14;
+            ctx.stroke();
+            ctx.restore();
+          } else {
+            // Linha divisória
+            ctx.strokeStyle = 'rgba(255, 255, 255, 0.14)';
+            ctx.lineWidth = count > 40 ? 0.7 : 1.3;
+            ctx.stroke();
+          }
+
+          // Pinos metálicos na borda externa entre fatias (realça visualmente a passagem pelo ponteiro)
+          if (count <= 48) {
+            const pegX = cx + Math.cos(startA) * (radius - 4);
+            const pegY = cy + Math.sin(startA) * (radius - 4);
+            ctx.beginPath();
+            ctx.arc(pegX, pegY, count > 24 ? 2.1 : 3, 0, Math.PI * 2);
+            ctx.fillStyle = '#FDE68A';
+            ctx.fill();
+          }
 
           // Texto do participante adaptado à quantidade de fatias
           const midA = startA + sliceAngle / 2;
@@ -289,7 +364,7 @@ export default function GiveawayOverlayClient({ giveawayId }: { giveawayId: stri
             const label =
               rawNick.length > maxChars ? `${rawNick.slice(0, maxChars - 1)}…` : rawNick;
 
-            ctx.fillStyle = '#ffffff';
+            ctx.fillStyle = isWinnerHighlight ? '#FEF08A' : '#ffffff';
             ctx.shadowColor = 'rgba(0, 0, 0, 0.85)';
             ctx.shadowBlur = 4;
             ctx.fillText(label, radius - 14, 0);
@@ -345,9 +420,18 @@ export default function GiveawayOverlayClient({ giveawayId }: { giveawayId: stri
         cancelAnimationFrame(animFrameRef.current);
         animFrameRef.current = null;
       }
+      if (revealTimeoutRef.current) {
+        window.clearTimeout(revealTimeoutRef.current);
+        revealTimeoutRef.current = null;
+      }
       activeSpinIdRef.current = null;
+      highlightSliceRef.current = null;
+      pointerTiltRef.current = 0;
+      if (pointerRef.current) {
+        pointerRef.current.style.transform = 'translateX(-50%) rotate(0deg)';
+      }
       setRevealedWinner(null);
-      drawWheel(rotationRef.current);
+      drawWheel(rotationRef.current, null);
       return;
     }
 
@@ -380,31 +464,42 @@ export default function GiveawayOverlayClient({ giveawayId }: { giveawayId: stri
         eligibleEntries[targetIdx]?.participant_nick || giveaway.winner_nick || 'Vencedor';
 
       activeSpinIdRef.current = giveaway.spin_id;
+      highlightSliceRef.current = null;
       setRevealedWinner(null);
 
       const twoPi = Math.PI * 2;
       const sliceAngle = twoPi / count;
       const startAngle = rotationRef.current;
       const startMod = ((startAngle % twoPi) + twoPi) % twoPi;
+
+      const { fullTurns, landingFrac, pegBounce } = deterministicSpinProfile(
+        giveaway.spin_id,
+        count
+      );
+
       const targetMod =
-        (((-Math.PI / 2 - (targetIdx + 0.5) * sliceAngle) % twoPi) + twoPi) % twoPi;
+        (((-Math.PI / 2 - (targetIdx + landingFrac) * sliceAngle) % twoPi) + twoPi) % twoPi;
       let delta = targetMod - startMod;
       if (delta <= 0) delta += twoPi;
 
-      const fullTurns = deterministicTurnsFromSpinId(giveaway.spin_id);
       const finalAngle = startAngle + fullTurns * twoPi + delta;
 
-      // Se o OBS abriu depois de o giro já ter terminado (> 6s atrás), vai direto ao resultado
+      // Se o OBS abriu depois de o giro já ter terminado, vai direto ao resultado
       const startedMs = giveaway.spin_started_at ? Date.parse(giveaway.spin_started_at) : NaN;
       const alreadyElapsed = !Number.isNaN(startedMs) ? Math.max(0, Date.now() - startedMs) : 0;
-      if (alreadyElapsed >= SPIN_DURATION_MS) {
+      if (alreadyElapsed >= SPIN_DURATION_MS + REVEAL_PAUSE_MS) {
         rotationRef.current = finalAngle;
-        drawWheel(finalAngle);
+        highlightSliceRef.current = targetIdx;
+        drawWheel(finalAngle, targetIdx);
         setRevealedWinner(winnerNick);
         return;
       }
 
       if (animFrameRef.current) cancelAnimationFrame(animFrameRef.current);
+      if (revealTimeoutRef.current) {
+        window.clearTimeout(revealTimeoutRef.current);
+        revealTimeoutRef.current = null;
+      }
 
       const animStart = performance.now() - alreadyElapsed;
       let lastSlicePassed = -1;
@@ -412,32 +507,62 @@ export default function GiveawayOverlayClient({ giveawayId }: { giveawayId: stri
       const tick = (now: number) => {
         const elapsed = now - animStart;
         const progress = Math.min(1, Math.max(0, elapsed / SPIN_DURATION_MS));
-        const eased = easeOutQuint(progress);
-        const currentAngle = startAngle + (finalAngle - startAngle) * eased;
+        const eased = dramaticSuspenseEase(progress);
+        let currentAngle = startAngle + (finalAngle - startAngle) * eased;
+
+        // Micro-recuo sutil de tensão contra o pino na reta final (sem sair da fatia vencedora)
+        if (pegBounce && progress > 0.88 && progress < 1) {
+          const bouncePhase = (progress - 0.88) / 0.12;
+          const nudge = Math.sin(bouncePhase * Math.PI) * sliceAngle * 0.032;
+          currentAngle += nudge;
+        }
 
         rotationRef.current = currentAngle;
-        drawWheel(currentAngle);
+        drawWheel(currentAngle, null);
 
-        if (soundEnabled && audioRef.current) {
-          const currentSlice = Math.floor(
-            (((-Math.PI / 2 - currentAngle) % twoPi) + twoPi) % twoPi / sliceAngle
-          );
-          if (currentSlice !== lastSlicePassed) {
-            lastSlicePassed = currentSlice;
-            audioRef.current.playTick();
+        const currentSlice = Math.floor(
+          ((((-Math.PI / 2 - currentAngle) % twoPi) + twoPi) % twoPi) / sliceAngle
+        );
+        if (currentSlice !== lastSlicePassed) {
+          if (lastSlicePassed !== -1) {
+            // Deflexão física do ponteiro ao bater no pino divisor da fatia
+            const kickStrength = progress > 0.72 ? -18 : -13;
+            pointerTiltRef.current = kickStrength;
+            if (soundEnabled && audioRef.current) {
+              audioRef.current.playTick(progress);
+            }
           }
+          lastSlicePassed = currentSlice;
+        } else {
+          // Retorno elástico suave do ponteiro
+          pointerTiltRef.current *= 0.84;
+          if (Math.abs(pointerTiltRef.current) < 0.15) pointerTiltRef.current = 0;
+        }
+
+        if (pointerRef.current) {
+          pointerRef.current.style.transform = `translateX(-50%) rotate(${pointerTiltRef.current.toFixed(1)}deg)`;
         }
 
         if (progress < 1) {
           animFrameRef.current = requestAnimationFrame(tick);
         } else {
           animFrameRef.current = null;
-          rotationRef.current = finalAngle;
-          drawWheel(finalAngle);
-          setRevealedWinner(winnerNick);
-          if (soundEnabled && audioRef.current) {
-            audioRef.current.playWinChime();
+          pointerTiltRef.current = 0;
+          if (pointerRef.current) {
+            pointerRef.current.style.transform = 'translateX(-50%) rotate(0deg)';
           }
+          rotationRef.current = finalAngle;
+          highlightSliceRef.current = targetIdx;
+          drawWheel(finalAngle, targetIdx);
+
+          // Breve pausa de suspense mostrando a fatia vencedora destacada sob o ponteiro antes do card central
+          revealTimeoutRef.current = window.setTimeout(() => {
+            revealTimeoutRef.current = null;
+            setRevealedWinner(winnerNick);
+            if (soundEnabled && audioRef.current) {
+              audioRef.current.playWinChime();
+            }
+          }, REVEAL_PAUSE_MS);
         }
       };
 
@@ -448,6 +573,7 @@ export default function GiveawayOverlayClient({ giveawayId }: { giveawayId: stri
   useEffect(() => {
     return () => {
       if (animFrameRef.current) cancelAnimationFrame(animFrameRef.current);
+      if (revealTimeoutRef.current) window.clearTimeout(revealTimeoutRef.current);
     };
   }, []);
 
@@ -521,8 +647,12 @@ export default function GiveawayOverlayClient({ giveawayId }: { giveawayId: stri
 
       {/* Container da Roleta + Ponteiro Fixo no Topo */}
       <div className="relative flex items-center justify-center w-[520px] h-[520px] max-w-[92vmin] max-h-[78vmin]">
-        {/* Ponteiro fixo no topo (12h) */}
-        <div className="pointer-events-none absolute -top-2 left-1/2 -translate-x-1/2 z-20 flex flex-col items-center">
+        {/* Ponteiro fixo no topo (12h) com deflexão física ao passar pelos pinos */}
+        <div
+          ref={pointerRef}
+          style={{ transformOrigin: '50% 6px', transform: 'translateX(-50%) rotate(0deg)' }}
+          className="pointer-events-none absolute -top-2 left-1/2 z-20 flex flex-col items-center will-change-transform"
+        >
           <svg
             width="38"
             height="42"

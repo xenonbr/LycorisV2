@@ -155,18 +155,31 @@ export function buildGachaBatchSummary(
     const ptsEach = Number(slice?.points_delta || 0);
     totalPointsDelta += ptsEach;
 
-    const key = `${sp.slice_index}::${sp.slice_label}`;
+    const normalizedLabel = String(sp.slice_label || '')
+      .trim()
+      .replace(/\s+/g, ' ')
+      .normalize('NFD')
+      .replace(/[\u0300-\u036f]/g, '')
+      .toLowerCase();
+    const key = normalizedLabel || `slice-${sp.slice_index}`;
+    const imgUrl = slice?.bg_image_url?.trim() || '';
     const existing = cardMap.get(key);
     if (existing) {
       existing.count += 1;
       existing.totalPointsDelta += ptsEach;
+      if (tierRank(tier) > tierRank(existing.tier)) {
+        existing.tier = tier;
+      }
+      if (!existing.imageUrl && imgUrl) {
+        existing.imageUrl = imgUrl;
+      }
     } else {
       cardMap.set(key, {
         key,
         sliceIndex: sp.slice_index,
-        label: sp.slice_label,
+        label: String(sp.slice_label || '').trim(),
         color: slice?.bg_color || sp.slice_color || '#E11D48',
-        imageUrl: slice?.bg_image_url?.trim() || '',
+        imageUrl: imgUrl,
         tier,
         count: 1,
         pointsDeltaEach: ptsEach,

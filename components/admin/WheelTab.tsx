@@ -39,6 +39,8 @@ import {
   Package,
   Truck,
   CheckCircle2,
+  Lock,
+  Unlock,
 } from 'lucide-react';
 import {
   PixIntegrationConfig,
@@ -689,9 +691,61 @@ export default function WheelTab({
 
   const handleEqualizeWeights = () => {
     if (slices.length === 0) return;
-    const each = Math.round((100 / slices.length) * 100) / 100;
-    setSlices((prev) => prev.map((s) => ({ ...s, weight: each })));
-    showToast('Chances equilibradas igualmente!');
+
+    const unlockedIndices: number[] = [];
+    let lockedSum = 0;
+    slices.forEach((s, idx) => {
+      if (s.locked) {
+        lockedSum += Math.max(0, Number(s.weight) || 0);
+      } else {
+        unlockedIndices.push(idx);
+      }
+    });
+
+    if (unlockedIndices.length === 0) {
+      showToast('Todas as fatias estão travadas! Destrave pelo menos uma para nivelar.');
+      return;
+    }
+
+    const lockedCount = slices.length - unlockedIndices.length;
+    const remaining = Math.max(0, Math.round((100 - lockedSum) * 10000) / 10000);
+
+    if (lockedSum >= 100) {
+      setSlices((prev) => prev.map((s) => (s.locked ? s : { ...s, weight: 0 })));
+      showToast(
+        `As fatias travadas já somam ${Number(lockedSum.toFixed(2))}%. As demais foram zeradas.`
+      );
+      return;
+    }
+
+    // Distribui o restante igualmente (com ajuste fino na última fatia destravada para fechar em 100%)
+    const useHighPrecision = remaining / unlockedIndices.length < 0.1;
+    const scale = useHighPrecision ? 10000 : 100;
+    const baseEach = Math.floor((remaining / unlockedIndices.length) * scale) / scale;
+    const usedByOthers = baseEach * (unlockedIndices.length - 1);
+    const lastEach = Math.max(
+      0,
+      Math.round((remaining - usedByOthers) * scale) / scale
+    );
+    const lastUnlockedIdx = unlockedIndices[unlockedIndices.length - 1];
+
+    setSlices((prev) =>
+      prev.map((s, idx) => {
+        if (s.locked) return s;
+        return {
+          ...s,
+          weight: idx === lastUnlockedIdx ? lastEach : baseEach,
+        };
+      })
+    );
+
+    if (lockedCount > 0) {
+      showToast(
+        `Porcentagens niveladas entre ${unlockedIndices.length} fatia(s) destravada(s) (${lockedCount} travada(s) mantida(s))!`
+      );
+    } else {
+      showToast('Chances niveladas igualmente!');
+    }
   };
 
   const handleUploadSliceImage = async (idx: number, file: File) => {
@@ -1042,9 +1096,16 @@ export default function WheelTab({
               <button
                 type="button"
                 onClick={handleEqualizeWeights}
+                title="Distribui o restante até 100% entre as fatias destravadas (mantém as fatias com cadeado intactas)"
                 className="px-2.5 py-1 rounded-lg bg-zinc-900 hover:bg-zinc-800 border border-zinc-700 text-[11px] text-zinc-300 inline-flex items-center gap-1"
               >
-                <Scale className="w-3 h-3 text-gothic-gold" /> Equilibrar %
+                <Scale className="w-3 h-3 text-gothic-gold" /> Nivelar %
+                {slices.some((s) => s.locked) && (
+                  <span className="ml-0.5 px-1.5 py-0.2 rounded bg-amber-950/80 border border-gothic-gold/50 text-[9px] font-bold text-gothic-gold inline-flex items-center gap-0.5">
+                    <Lock className="w-2.5 h-2.5" />
+                    {slices.filter((s) => s.locked).length}
+                  </span>
+                )}
               </button>
               <button
                 type="button"
@@ -1146,14 +1207,23 @@ export default function WheelTab({
                       onChange={(e) => handleUpdateSlice(idx, { label: e.target.value })}
                       className="flex-1 px-2.5 py-1.5 text-xs rounded-lg bg-zinc-950 border border-zinc-800 text-white placeholder-zinc-500 focus:outline-none focus:border-lycoris-500"
                     />
-                    <div className="flex items-center gap-1 shrink-0" title="Chance em % (aceita 0% absoluto ou frações como 0.01%)">
+                    <div
+                      className="flex items-center gap-1 shrink-0"
+                      title={
+                        slice.locked
+                          ? 'Porcentagem travada (não será alterada ao clicar em Nivelar %)'
+                          : 'Chance em % (aceita 0% absoluto ou frações como 0.01%)'
+                      }
+                    >
                       <input
                         type="number"
                         step="any"
                         min="0"
                         max="1000"
                         value={slice.weight}
+                        disabled={Boolean(slice.locked)}
                         onChange={(e) => {
+                          if (slice.locked) return;
                           const raw = e.target.value;
                           if (raw === '') {
                             handleUpdateSlice(idx, { weight: 0 });
@@ -1167,9 +1237,33 @@ export default function WheelTab({
                                 : 0,
                           });
                         }}
-                        className="w-20 px-2 py-1.5 text-xs font-mono text-right rounded-lg bg-zinc-950 border border-zinc-800 text-gothic-gold focus:outline-none focus:border-gothic-gold"
+                        className={`w-20 px-2 py-1.5 text-xs font-mono text-right rounded-lg bg-zinc-950 border focus:outline-none ${
+                          slice.locked
+                            ? 'border-gothic-gold/55 text-gothic-gold/90 opacity-85 cursor-not-allowed'
+                            : 'border-zinc-800 text-gothic-gold focus:border-gothic-gold'
+                        }`}
                       />
                       <span className="text-[10px] text-zinc-400 font-mono">%</span>
+                      <button
+                        type="button"
+                        onClick={() => handleUpdateSlice(idx, { locked: !slice.locked })}
+                        title={
+                          slice.locked
+                            ? 'Porcentagem travada — clique para destravar'
+                            : 'Travar % desta fatia (protege ao usar Nivelar %)'
+                        }
+                        className={`p-1.5 rounded-lg border transition-colors ${
+                          slice.locked
+                            ? 'bg-amber-950/75 border-gothic-gold/65 text-gothic-gold hover:bg-amber-900/70'
+                            : 'bg-zinc-950 border-zinc-800 text-zinc-500 hover:text-zinc-200 hover:border-zinc-600'
+                        }`}
+                      >
+                        {slice.locked ? (
+                          <Lock className="w-3.5 h-3.5" />
+                        ) : (
+                          <Unlock className="w-3.5 h-3.5" />
+                        )}
+                      </button>
                     </div>
                     {slices.length > 2 && (
                       <button
