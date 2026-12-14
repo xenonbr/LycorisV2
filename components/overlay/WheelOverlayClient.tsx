@@ -1471,24 +1471,26 @@ export default function WheelOverlayClient({ wheelId }: { wheelId: string }) {
 
         const cards = revealedBatch.cards;
         const gridColsCls =
-          cards.length <= 3
+          cards.length === 1
+            ? 'grid-cols-1 max-w-[200px] mx-auto'
+            : cards.length === 2
+            ? 'grid-cols-2 max-w-[360px] mx-auto'
+            : cards.length <= 6
             ? 'grid-cols-2 sm:grid-cols-3'
-            : cards.length === 4
-            ? 'grid-cols-2 sm:grid-cols-4'
-            : 'grid-cols-2 sm:grid-cols-3 md:grid-cols-5';
+            : 'grid-cols-3 sm:grid-cols-4';
 
         return (
-          <div className="fixed inset-0 z-50 flex items-center justify-center p-4 sm:p-6">
+          <div className="fixed inset-0 z-50 flex items-center justify-center p-2.5 sm:p-4">
             <div
               style={{
                 borderColor: `${panelBorder}cc`,
                 boxShadow: panelGlow,
               }}
-              className="relative w-full max-w-[980px] max-h-[92vh] overflow-hidden rounded-3xl bg-[#09090d]/94 backdrop-blur-2xl border-2 flex flex-col lycoris-podium-pop"
+              className="relative w-full max-w-[min(540px,94vw)] max-h-[86vh] overflow-hidden rounded-2xl bg-[#09090d]/95 backdrop-blur-2xl border-2 flex flex-col lycoris-podium-pop"
             >
-              {/* Barra superior estilo Gacha */}
-              <div className="px-5 sm:px-6 py-4 border-b border-white/10 bg-gradient-to-r from-black/70 via-zinc-950/70 to-black/70 flex flex-wrap items-center justify-between gap-3">
-                <div className="flex flex-wrap items-center gap-2.5 min-w-0">
+              {/* Barra superior compacta estilo Gacha (compatível com modo retrato) */}
+              <div className="px-3.5 py-2.5 border-b border-white/10 bg-gradient-to-r from-black/70 via-zinc-950/70 to-black/70 flex flex-wrap items-center justify-between gap-2">
+                <div className="flex flex-wrap items-center gap-1.5 min-w-0">
                   <span
                     style={{
                       backgroundImage: isDia
@@ -1497,19 +1499,19 @@ export default function WheelOverlayClient({ wheelId }: { wheelId: string }) {
                       backgroundSize: '240% 240%',
                       animation: 'lycoris-grand-shimmer 2.8s ease infinite',
                     }}
-                    className="inline-flex items-center gap-1.5 px-3.5 py-1 rounded-full text-zinc-950 font-black text-xs uppercase tracking-[0.18em] shadow"
+                    className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-zinc-950 font-black text-[10px] uppercase tracking-[0.14em] shadow"
                   >
-                    <Sparkles className="w-3.5 h-3.5" />
+                    <Sparkles className="w-3 h-3" />
                     Multi-Giro ×{revealedBatch.totalSpins}
                   </span>
 
-                  <h2 className="font-serif text-lg sm:text-xl font-black text-white truncate">
+                  <h2 className="font-serif text-sm sm:text-base font-black text-white truncate">
                     {wheel.title}
                   </h2>
 
                   {revealedBatch.donorName && (
-                    <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-emerald-950/85 border border-emerald-500/50 text-emerald-300 text-xs font-bold">
-                      <Zap className="w-3.5 h-3.5" />
+                    <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-950/85 border border-emerald-500/50 text-emerald-300 text-[10px] font-bold">
+                      <Zap className="w-3 h-3" />
                       {revealedBatch.donorName}
                       {revealedBatch.amountBrl
                         ? ` • R$ ${revealedBatch.amountBrl.toFixed(2).replace('.', ',')}`
@@ -1519,31 +1521,31 @@ export default function WheelOverlayClient({ wheelId }: { wheelId: string }) {
                 </div>
 
                 {/* Extra Rewards (Superprêmios & Pontos Totais) */}
-                <div className="flex flex-wrap items-center gap-2">
+                <div className="flex flex-wrap items-center gap-1.5">
                   {revealedBatch.tierCounts.diamond > 0 && (
-                    <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-xl bg-cyan-950/85 border border-cyan-400/65 text-cyan-200 text-xs font-extrabold">
-                      <Gem className="w-3.5 h-3.5" /> {revealedBatch.tierCounts.diamond}
+                    <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-cyan-950/85 border border-cyan-400/65 text-cyan-200 text-[11px] font-extrabold">
+                      <Gem className="w-3 h-3" /> {revealedBatch.tierCounts.diamond}
                     </span>
                   )}
                   {revealedBatch.tierCounts.gold > 0 && (
-                    <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-xl bg-amber-950/85 border border-gothic-gold/75 text-gothic-gold text-xs font-extrabold">
-                      <Trophy className="w-3.5 h-3.5" /> {revealedBatch.tierCounts.gold}
+                    <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-amber-950/85 border border-gothic-gold/75 text-gothic-gold text-[11px] font-extrabold">
+                      <Trophy className="w-3 h-3" /> {revealedBatch.tierCounts.gold}
                     </span>
                   )}
                   {revealedBatch.tierCounts.bronze > 0 && (
-                    <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-xl bg-orange-950/85 border border-amber-600/75 text-amber-300 text-xs font-extrabold">
-                      <Award className="w-3.5 h-3.5" /> {revealedBatch.tierCounts.bronze}
+                    <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-orange-950/85 border border-amber-600/75 text-amber-300 text-[11px] font-extrabold">
+                      <Award className="w-3 h-3" /> {revealedBatch.tierCounts.bronze}
                     </span>
                   )}
                   {revealedBatch.totalPointsDelta !== 0 && revealedBatch.donorName && (
                     <span
-                      className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-xl border text-xs font-black font-mono ${
+                      className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-lg border text-[11px] font-black font-mono ${
                         revealedBatch.totalPointsDelta > 0
                           ? 'bg-emerald-950/85 border-emerald-400/65 text-emerald-300'
                           : 'bg-rose-950/85 border-rose-500/65 text-rose-300'
                       }`}
                     >
-                      <Coins className="w-3.5 h-3.5" />
+                      <Coins className="w-3 h-3" />
                       {revealedBatch.totalPointsDelta > 0 ? '+' : ''}
                       {revealedBatch.totalPointsDelta.toLocaleString('pt-BR')} pts
                     </span>
@@ -1551,9 +1553,9 @@ export default function WheelOverlayClient({ wheelId }: { wheelId: string }) {
                 </div>
               </div>
 
-              {/* Grade de Cards Gacha */}
-              <div className="p-4 sm:p-5 overflow-y-auto">
-                <div className={`grid ${gridColsCls} gap-3`}>
+              {/* Grade compacta de Cards Gacha */}
+              <div className="p-3 overflow-y-auto">
+                <div className={`grid ${gridColsCls} gap-2`}>
                   {cards.map((card, idx) => {
                     const cDia = card.tier === 'diamond';
                     const cGold = card.tier === 'gold';
@@ -1568,11 +1570,11 @@ export default function WheelOverlayClient({ wheelId }: { wheelId: string }) {
                       : card.color || '#E11D48';
 
                     const cardCls = cDia
-                      ? 'border-cyan-300/90 bg-gradient-to-b from-cyan-950/75 via-[#0b1322] to-[#08121f] shadow-[0_0_32px_-6px_rgba(34,211,238,0.7)]'
+                      ? 'border-cyan-300/90 bg-gradient-to-b from-cyan-950/75 via-[#0b1322] to-[#08121f] shadow-[0_0_24px_-6px_rgba(34,211,238,0.7)]'
                       : cGold
-                      ? 'border-gothic-gold/95 bg-gradient-to-b from-amber-950/75 via-[#181207] to-[#0d0a06] shadow-[0_0_32px_-6px_rgba(250,204,21,0.72)]'
+                      ? 'border-gothic-gold/95 bg-gradient-to-b from-amber-950/75 via-[#181207] to-[#0d0a06] shadow-[0_0_24px_-6px_rgba(250,204,21,0.72)]'
                       : cBrz
-                      ? 'border-amber-600/85 bg-gradient-to-b from-orange-950/65 via-[#170f09] to-[#0d0907] shadow-[0_0_24px_-6px_rgba(217,119,6,0.55)]'
+                      ? 'border-amber-600/85 bg-gradient-to-b from-orange-950/65 via-[#170f09] to-[#0d0907] shadow-[0_0_18px_-6px_rgba(217,119,6,0.55)]'
                       : 'border-zinc-700/75 bg-gradient-to-b from-zinc-900/90 via-[#101018] to-[#09090d]';
 
                     return (
@@ -1584,7 +1586,7 @@ export default function WheelOverlayClient({ wheelId }: { wheelId: string }) {
                             650
                           )}ms both`,
                         }}
-                        className={`relative aspect-[3/4.1] rounded-2xl border overflow-hidden flex flex-col justify-between ${cardCls}`}
+                        className={`relative aspect-[3/3.7] rounded-xl border overflow-hidden flex flex-col justify-between ${cardCls}`}
                       >
                         {/* Brilho superior/aura da raridade */}
                         <div
@@ -1603,17 +1605,17 @@ export default function WheelOverlayClient({ wheelId }: { wheelId: string }) {
                         )}
 
                         {/* Topo do card: selo de raridade + quantidade ×N */}
-                        <div className="relative z-20 p-2 flex items-start justify-between gap-1">
+                        <div className="relative z-20 p-1.5 flex items-start justify-between gap-1">
                           {cDia ? (
-                            <span className="inline-flex items-center gap-0.5 px-2 py-0.5 rounded-md bg-cyan-950/90 border border-cyan-300/80 text-[9px] font-black uppercase tracking-wider text-cyan-100">
+                            <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded bg-cyan-950/90 border border-cyan-300/80 text-[8px] font-black uppercase tracking-wider text-cyan-100">
                               <Gem className="w-2.5 h-2.5" /> Diamond
                             </span>
                           ) : cGold ? (
-                            <span className="inline-flex items-center gap-0.5 px-2 py-0.5 rounded-md bg-amber-950/90 border border-gothic-gold/85 text-[9px] font-black uppercase tracking-wider text-amber-200">
+                            <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded bg-amber-950/90 border border-gothic-gold/85 text-[8px] font-black uppercase tracking-wider text-amber-200">
                               <Crown className="w-2.5 h-2.5" /> Ouro
                             </span>
                           ) : cBrz ? (
-                            <span className="inline-flex items-center gap-0.5 px-2 py-0.5 rounded-md bg-orange-950/90 border border-amber-600/80 text-[9px] font-black uppercase tracking-wider text-amber-300">
+                            <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded bg-orange-950/90 border border-amber-600/80 text-[8px] font-black uppercase tracking-wider text-amber-300">
                               <Award className="w-2.5 h-2.5" /> Bronze
                             </span>
                           ) : (
@@ -1622,7 +1624,7 @@ export default function WheelOverlayClient({ wheelId }: { wheelId: string }) {
 
                           {card.count > 1 && (
                             <span
-                              className={`px-2 py-0.5 rounded-lg border text-xs font-mono font-black shadow-md ${
+                              className={`px-1.5 py-0.5 rounded-md border text-[10px] font-mono font-black shadow-md ${
                                 cDia
                                   ? 'bg-cyan-400 text-slate-950 border-white/70'
                                   : cGold
@@ -1636,49 +1638,49 @@ export default function WheelOverlayClient({ wheelId }: { wheelId: string }) {
                         </div>
 
                         {/* Centro do card: Imagem ou Emblema */}
-                        <div className="relative z-10 flex-1 flex items-center justify-center px-2.5 min-h-0">
+                        <div className="relative z-10 flex-1 flex items-center justify-center px-2 min-h-0">
                           {card.imageUrl ? (
                             <img
                               src={card.imageUrl}
                               alt={card.label}
-                              className="w-full h-full max-h-[145px] object-contain drop-shadow-[0_6px_14px_rgba(0,0,0,0.75)]"
+                              className="w-full h-full max-h-[96px] object-contain drop-shadow-[0_6px_12px_rgba(0,0,0,0.75)]"
                             />
                           ) : (
                             <div
                               style={{
                                 borderColor: `${barColor}90`,
-                                boxShadow: `0 0 28px -4px ${barColor}70`,
+                                boxShadow: `0 0 22px -4px ${barColor}70`,
                               }}
-                              className="w-14 h-14 rounded-2xl bg-black/55 border flex items-center justify-center"
+                              className="w-11 h-11 rounded-xl bg-black/55 border flex items-center justify-center"
                             >
                               {cDia ? (
-                                <Gem className="w-7 h-7 text-cyan-200" />
+                                <Gem className="w-5 h-5 text-cyan-200" />
                               ) : cGold ? (
-                                <Trophy className="w-7 h-7 text-gothic-gold" />
+                                <Trophy className="w-5 h-5 text-gothic-gold" />
                               ) : cBrz ? (
-                                <Award className="w-7 h-7 text-amber-400" />
+                                <Award className="w-5 h-5 text-amber-400" />
                               ) : (
-                                <Sparkles className="w-6 h-6 text-white/85" />
+                                <Sparkles className="w-5 h-5 text-white/85" />
                               )}
                             </div>
                           )}
                         </div>
 
                         {/* Base do card: Nome + Estrelas + Barra Luminosa */}
-                        <div className="relative z-20 px-2.5 pb-2.5 pt-3 bg-gradient-to-t from-black/95 via-black/75 to-transparent space-y-1">
-                          <p className="font-serif text-xs sm:text-[13px] font-bold text-white leading-tight line-clamp-2 drop-shadow">
+                        <div className="relative z-20 px-2 pb-2 pt-2.5 bg-gradient-to-t from-black/95 via-black/75 to-transparent space-y-0.5">
+                          <p className="font-serif text-[11px] font-bold text-white leading-tight line-clamp-2 drop-shadow">
                             {card.label}
                           </p>
                           <div className="flex items-center justify-between gap-1">
                             <span
                               style={{ color: cDia ? '#67E8F9' : cGold ? '#FDE047' : cBrz ? '#F59E0B' : '#A1A1AA' }}
-                              className="text-[11px] tracking-widest leading-none drop-shadow"
+                              className="text-[10px] tracking-widest leading-none drop-shadow"
                             >
                               {'✦'.repeat(starCount)}
                             </span>
                             {card.totalPointsDelta !== 0 && (
                               <span
-                                className={`text-[10px] font-mono font-bold ${
+                                className={`text-[9px] font-mono font-bold ${
                                   card.totalPointsDelta > 0 ? 'text-emerald-300' : 'text-rose-300'
                                 }`}
                               >
@@ -1693,7 +1695,7 @@ export default function WheelOverlayClient({ wheelId }: { wheelId: string }) {
                         <div
                           style={{
                             backgroundColor: barColor,
-                            boxShadow: `0 0 14px ${barColor}`,
+                            boxShadow: `0 0 12px ${barColor}`,
                           }}
                           className="h-[3px] w-full shrink-0"
                         />
