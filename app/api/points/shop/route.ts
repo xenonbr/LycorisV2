@@ -76,7 +76,7 @@ export async function GET(request: Request) {
     return NextResponse.json({ error: 'Erro ao carregar configuração da loja.' }, { status: 500 });
   }
 
-  const [itemsRes, redemptionsRes, wheelsRes] = await Promise.all([
+  const [itemsRes, redemptionsRes, wheelsRes, feedbacksRes] = await Promise.all([
     supabaseAdmin
       .from('points_shop_items')
       .select('*')
@@ -94,6 +94,12 @@ export async function GET(request: Request) {
       .select('id, title, accent_color, slices, livepix_enabled, livepix_min_amount, created_at')
       .eq('created_by_id', ownerId)
       .order('created_at', { ascending: false }),
+    supabaseAdmin
+      .from('points_shop_feedbacks')
+      .select('*')
+      .eq('owner_id', ownerId)
+      .order('created_at', { ascending: false })
+      .limit(80),
   ]);
 
   if (itemsRes.error) {
@@ -113,6 +119,7 @@ export async function GET(request: Request) {
     shopConfig,
     items: itemsRes.data || [],
     redemptions: redemptionsRes.data || [],
+    feedbacks: feedbacksRes.data || [],
     wheels,
   });
 }
@@ -155,6 +162,7 @@ export async function POST(request: Request) {
     const show_ranking = body?.show_ranking !== false;
     const show_super_wins = body?.show_super_wins !== false;
     const show_wheel_showcase = body?.show_wheel_showcase !== false;
+    const show_feedbacks = body?.show_feedbacks !== false;
     const featured_wheel_id = await resolveOwnedWheelId(body?.featured_wheel_id);
 
     const { data: updated, error } = await supabaseAdmin
@@ -169,6 +177,7 @@ export async function POST(request: Request) {
         show_ranking,
         show_super_wins,
         show_wheel_showcase,
+        show_feedbacks,
         featured_wheel_id,
         updated_at: new Date().toISOString(),
       })
@@ -606,6 +615,139 @@ export async function POST(request: Request) {
     }
     const { error } = await supabaseAdmin
       .from('points_shop_redemptions')
+      .delete()
+      .eq('id', id)
+      .eq('owner_id', ownerId);
+
+    if (error) {
+      return NextResponse.json({ error: error.message }, { status: 500 });
+    }
+    return NextResponse.json({ ok: true });
+  }
+
+  // 8) Alternar exibição do bloco de Feedbacks na loja pública
+  if (action === 'toggle_show_feedbacks') {
+    const showFeedbacks = Boolean(body?.show_feedbacks);
+    const { data: updated, error } = await supabaseAdmin
+      .from('points_shop_config')
+      .update({
+        show_feedbacks: showFeedbacks,
+        updated_at: new Date().toISOString(),
+      })
+      .eq('owner_id', ownerId)
+      .select('*')
+      .single();
+
+    if (error) {
+      return NextResponse.json({ error: error.message }, { status: 500 });
+    }
+    return NextResponse.json({ ok: true, shopConfig: updated });
+  }
+
+  // 9) Anexar novo feedback de prêmio recebido (Roleta / Loja)
+  if (action === 'create_feedback') {
+    const winnerNick = String(body?.winner_nick || '').trim().slice(0, 80);
+    const prizeName = String(body?.prize_name || '').trim().slice(0, 100);
+    const comment = String(body?.comment || '').trim().slice(0, 260);
+    const imageUrl = sanitizeImageUrl(body?.image_url);
+    const rawTier = String(body?.prize_tier || '').trim();
+    const prizeTier = ['diamond', 'gold', 'bronze', 'shop'].includes(rawTier) ? rawTier : null;
+    const isActive = body?.is_active !== false;
+
+    if (!winnerNick) {
+      return NextResponse.json({ error: 'Informe o nome/nick do ganhador.' }, { status: 400 });
+    }
+    if (!prizeName) {
+      return NextResponse.json({ error: 'Informe o nome do prêmio recebido.' }, { status: 400 });
+    }
+    if (!imageUrl) {
+      return NextResponse.json(
+        { error: 'Anexe uma foto/print do feedback ou informe uma URL válida.' },
+        { status: 400 }
+      );
+    }
+
+    const nowIso = new Date().toISOString();
+    const { data: feedback, error } = await supabaseAdmin
+      .from('points_shop_feedbacks')
+      .insert({
+        owner_id: ownerId,
+        winner_nick: winnerNick,
+        prize_name: prizeName,
+        prize_tier: prizeTier,
+        comment,
+        image_url: imageUrl,
+        is_active: isActive,
+        created_at: nowIso,
+        updated_at: nowIso,
+      })
+      .select('*')
+      .single();
+
+    if (error) {
+      return NextResponse.json({ error: error.message }, { status: 500 });
+    }
+    return NextResponse.json({ ok: true, feedback });
+  }
+
+  // 10) Editar feedback existente
+  if (action === 'update_feedback') {
+    const id = String(body?.id || '').trim();
+    if (!id) {
+      return NextResponse.json({ error: 'ID do feedback é obrigatório.' }, { status: 400 });
+    }
+
+    const patch: Record<string, unknown> = { updated_at: new Date().toISOString() };
+    if (typeof body?.winner_nick === 'string') {
+      const clean = body.winner_nick.trim().slice(0, 80);
+      if (!clean) return NextResponse.json({ error: 'Nome do ganhador inválido.' }, { status: 400 });
+      patch.winner_nick = clean;
+    }
+    if (typeof body?.prize_name === 'string') {
+      const clean = body.prize_name.trim().slice(0, 100);
+      if (!clean) return NextResponse.json({ error: 'Nome do prêmio inválido.' }, { status: 400 });
+      patch.prize_name = clean;
+    }
+    if (typeof body?.comment === 'string') {
+      patch.comment = body.comment.trim().slice(0, 260);
+    }
+    if (body?.image_url !== undefined) {
+      const cleanUrl = sanitizeImageUrl(body.image_url);
+      if (!cleanUrl) {
+        return NextResponse.json({ error: 'Imagem inválida.' }, { status: 400 });
+      }
+      patch.image_url = cleanUrl;
+    }
+    if (body?.prize_tier !== undefined) {
+      const rawTier = String(body.prize_tier || '').trim();
+      patch.prize_tier = ['diamond', 'gold', 'bronze', 'shop'].includes(rawTier) ? rawTier : null;
+    }
+    if (typeof body?.is_active === 'boolean') {
+      patch.is_active = body.is_active;
+    }
+
+    const { data: feedback, error } = await supabaseAdmin
+      .from('points_shop_feedbacks')
+      .update(patch)
+      .eq('id', id)
+      .eq('owner_id', ownerId)
+      .select('*')
+      .single();
+
+    if (error) {
+      return NextResponse.json({ error: error.message }, { status: 500 });
+    }
+    return NextResponse.json({ ok: true, feedback });
+  }
+
+  // 11) Excluir feedback
+  if (action === 'delete_feedback') {
+    const id = String(body?.id || '').trim();
+    if (!id) {
+      return NextResponse.json({ error: 'ID do feedback é obrigatório.' }, { status: 400 });
+    }
+    const { error } = await supabaseAdmin
+      .from('points_shop_feedbacks')
       .delete()
       .eq('id', id)
       .eq('owner_id', ownerId);

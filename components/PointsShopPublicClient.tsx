@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import {
   ShoppingBag,
   Search,
@@ -22,6 +23,8 @@ import {
   Wallet,
   Send,
   Disc3,
+  MessageSquareHeart,
+  ZoomIn,
 } from 'lucide-react';
 import { supabase } from '@/lib/supabase';
 import { PublicShopWheel, WheelDeliveryStatus, WheelSpinRecord } from '@/lib/types';
@@ -32,6 +35,16 @@ import {
   WalletDirectoryEntry,
   WalletMeResponse,
 } from './PointsShopWalletModal';
+
+interface PublicShopFeedback {
+  id: string;
+  winner_nick: string;
+  prize_name: string;
+  prize_tier?: 'diamond' | 'gold' | 'bronze' | 'shop' | null;
+  comment: string;
+  image_url: string;
+  created_at: string;
+}
 
 interface PublicShopData {
   shop: {
@@ -45,6 +58,7 @@ interface PublicShopData {
     show_ranking: boolean;
     show_super_wins: boolean;
     show_wheel_showcase: boolean;
+    show_feedbacks?: boolean;
     featured_wheel_id?: string | null;
     transfers_enabled?: boolean;
     self_redeem_enabled?: boolean;
@@ -73,6 +87,7 @@ interface PublicShopData {
     wheel_title?: string | null;
     is_active: boolean;
   }[];
+  feedbacks?: PublicShopFeedback[];
   ranking: {
     rank: number;
     display_nick: string;
@@ -135,6 +150,7 @@ export default function PointsShopPublicClient({ shopKey }: { shopKey: string })
   const [walletModalTab, setWalletModalTab] = useState<'transfer' | 'redemptions' | 'ledger'>('transfer');
   const [redeemTarget, setRedeemTarget] = useState<PublicShopData['items'][number] | null>(null);
   const [redeemToast, setRedeemToast] = useState<string | null>(null);
+  const [lightboxFeedback, setLightboxFeedback] = useState<PublicShopFeedback | null>(null);
 
   const fetchWalletMe = useCallback(async () => {
     try {
@@ -980,6 +996,118 @@ export default function PointsShopPublicClient({ shopKey }: { shopKey: string })
           </section>
         )}
 
+        {/* Feedbacks de Prêmios Recebidos (Roleta & Loja) */}
+        {shop.show_feedbacks !== false && (data.feedbacks?.length ?? 0) > 0 && (
+          <section className="rounded-3xl bg-zinc-950/90 border border-gothic-gold/30 p-6 sm:p-7 space-y-4 backdrop-blur-xl">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <h2 className="font-serif text-xl sm:text-2xl font-bold text-white flex items-center gap-2">
+                  <MessageSquareHeart className="w-5 h-5 text-gothic-gold" />
+                  Feedbacks de Prêmios Recebidos
+                </h2>
+                <p className="text-xs text-zinc-400 mt-0.5">
+                  Confira fotos e depoimentos da galera que ganhou na roleta e recebeu seus prêmios!
+                </p>
+              </div>
+              <span className="px-2.5 py-1 rounded-full bg-zinc-900/90 border border-gothic-gold/35 text-[11px] font-mono text-gothic-gold font-bold">
+                {data.feedbacks!.length}{' '}
+                {data.feedbacks!.length === 1 ? 'registro' : 'registros'}
+              </span>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+              {data.feedbacks!.map((fb) => {
+                const fbBadge =
+                  fb.prize_tier === 'diamond'
+                    ? {
+                        label: 'Diamond',
+                        cls: 'bg-cyan-950/90 border-cyan-400/70 text-cyan-200',
+                        Icon: Gem,
+                      }
+                    : fb.prize_tier === 'gold'
+                    ? {
+                        label: 'Ouro',
+                        cls: 'bg-amber-950/90 border-gothic-gold/80 text-gothic-gold',
+                        Icon: Trophy,
+                      }
+                    : fb.prize_tier === 'bronze'
+                    ? {
+                        label: 'Bronze',
+                        cls: 'bg-orange-950/90 border-amber-600/80 text-amber-300',
+                        Icon: Award,
+                      }
+                    : fb.prize_tier === 'shop'
+                    ? {
+                        label: 'Loja',
+                        cls: 'bg-lycoris-950/90 border-lycoris-500/70 text-lycoris-200',
+                        Icon: ShoppingBag,
+                      }
+                    : null;
+                const FbIcon = fbBadge?.Icon;
+
+                return (
+                  <div
+                    key={fb.id}
+                    className="group rounded-2xl bg-zinc-900/70 border border-zinc-800/90 hover:border-gothic-gold/55 overflow-hidden flex flex-col justify-between transition-all hover:shadow-[0_0_26px_-10px_rgba(218,175,55,0.45)]"
+                  >
+                    <div>
+                      <button
+                        type="button"
+                        onClick={() => setLightboxFeedback(fb)}
+                        className="relative w-full h-48 bg-black/75 overflow-hidden block text-left focus:outline-none"
+                      >
+                        <img
+                          src={fb.image_url}
+                          alt={`${fb.winner_nick} - ${fb.prize_name}`}
+                          className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
+                        />
+                        <div className="absolute inset-0 bg-gradient-to-t from-black/70 via-transparent to-black/20 opacity-80 group-hover:opacity-60 transition-opacity" />
+                        {fbBadge && FbIcon && (
+                          <span
+                            className={`absolute top-2.5 left-2.5 inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full border text-[10px] font-bold backdrop-blur-sm ${fbBadge.cls}`}
+                          >
+                            <FbIcon className="w-3 h-3" />
+                            {fbBadge.label}
+                          </span>
+                        )}
+                        <span className="absolute bottom-2.5 right-2.5 p-1.5 rounded-lg bg-black/70 border border-white/15 text-zinc-200 opacity-85 group-hover:opacity-100 transition-opacity">
+                          <ZoomIn className="w-3.5 h-3.5" />
+                        </span>
+                      </button>
+
+                      <div className="p-4 space-y-1.5">
+                        <div className="flex flex-wrap items-center gap-1.5 text-xs">
+                          <span className="font-bold text-white">{fb.winner_nick}</span>
+                          <span className="text-zinc-500">→</span>
+                          <span className="font-semibold text-gothic-gold">{fb.prize_name}</span>
+                        </div>
+                        {fb.comment && (
+                          <p className="text-xs text-zinc-300 leading-relaxed italic">
+                            “{fb.comment}”
+                          </p>
+                        )}
+                      </div>
+                    </div>
+
+                    <div className="px-4 pb-3 pt-1 flex items-center justify-between text-[10px] text-zinc-500">
+                      <span className="inline-flex items-center gap-1 text-emerald-400/90 font-semibold">
+                        <CheckCircle2 className="w-3 h-3" /> Prêmio entregue
+                      </span>
+                      <span>
+                        {new Date(fb.created_at).toLocaleDateString('pt-BR', {
+                          day: '2-digit',
+                          month: '2-digit',
+                          year: '2-digit',
+                        })}
+                      </span>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          </section>
+        )}
+
         {/* Catálogo da Loja */}
         <section className="space-y-4">
           <div className="flex flex-wrap items-center justify-between gap-2">
@@ -1355,6 +1483,55 @@ export default function PointsShopPublicClient({ shopKey }: { shopKey: string })
           }
         }}
       />
+
+      {/* Lightbox para ampliar foto/print de Feedback */}
+      {lightboxFeedback &&
+        typeof document !== 'undefined' &&
+        createPortal(
+          <div
+            className="fixed inset-0 z-[120] flex items-center justify-center p-4 bg-black/85 backdrop-blur-md"
+            onClick={(e) => {
+              if (e.target === e.currentTarget) setLightboxFeedback(null);
+            }}
+          >
+            <div className="relative w-full max-w-2xl max-h-[90vh] overflow-y-auto rounded-3xl bg-[#0b0b12] border border-gothic-gold/45 shadow-[0_0_55px_rgba(218,175,55,0.28)] p-4 sm:p-5 space-y-3">
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex flex-wrap items-center gap-1.5 text-sm min-w-0">
+                  <MessageSquareHeart className="w-4 h-4 text-gothic-gold shrink-0" />
+                  <span className="font-bold text-white truncate">
+                    {lightboxFeedback.winner_nick}
+                  </span>
+                  <span className="text-zinc-500">→</span>
+                  <span className="font-semibold text-gothic-gold truncate">
+                    {lightboxFeedback.prize_name}
+                  </span>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setLightboxFeedback(null)}
+                  className="p-1.5 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-zinc-700 text-zinc-300 hover:text-white shrink-0"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+
+              <div className="rounded-2xl overflow-hidden bg-black/75 border border-zinc-800 flex items-center justify-center max-h-[68vh]">
+                <img
+                  src={lightboxFeedback.image_url}
+                  alt={`${lightboxFeedback.winner_nick} - ${lightboxFeedback.prize_name}`}
+                  className="max-h-[68vh] w-auto max-w-full object-contain"
+                />
+              </div>
+
+              {lightboxFeedback.comment && (
+                <p className="text-sm text-zinc-200 italic text-center px-2">
+                  “{lightboxFeedback.comment}”
+                </p>
+              )}
+            </div>
+          </div>,
+          document.body
+        )}
     </div>
   );
 }

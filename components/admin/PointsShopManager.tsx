@@ -28,6 +28,7 @@ import {
 import {
   PointsConfig,
   PointsShopConfig,
+  PointsShopFeedback,
   PointsShopItem,
   PointsShopRedemption,
   PointsShopRedemptionStatus,
@@ -35,6 +36,7 @@ import {
 } from '@/lib/types';
 import { api, compressImageFile } from './adminApi';
 import PointsAccountsSection from './PointsAccountsSection';
+import PointsFeedbacksSection from './PointsFeedbacksSection';
 
 interface AdminShopWheelOption {
   id: string;
@@ -62,6 +64,7 @@ export default function PointsShopManager({
   const [shopConfig, setShopConfig] = useState<PointsShopConfig | null>(null);
   const [items, setItems] = useState<PointsShopItem[]>([]);
   const [redemptions, setRedemptions] = useState<PointsShopRedemption[]>([]);
+  const [feedbacks, setFeedbacks] = useState<PointsShopFeedback[]>([]);
   const [wheels, setWheels] = useState<AdminShopWheelOption[]>([]);
   const [savingWheelSelect, setSavingWheelSelect] = useState(false);
   const [redemptionFilter, setRedemptionFilter] = useState<'all' | PointsShopRedemptionStatus>('all');
@@ -208,6 +211,7 @@ export default function PointsShopManager({
         if (data?.shopConfig) setShopConfig(data.shopConfig);
         if (Array.isArray(data?.items)) setItems(data.items);
         if (Array.isArray(data?.redemptions)) setRedemptions(data.redemptions);
+        if (Array.isArray(data?.feedbacks)) setFeedbacks(data.feedbacks);
         if (Array.isArray(data?.wheels)) setWheels(data.wheels);
       }
     } catch {
@@ -300,6 +304,7 @@ export default function PointsShopManager({
           show_ranking: shopConfig.show_ranking,
           show_super_wins: shopConfig.show_super_wins,
           show_wheel_showcase: shopConfig.show_wheel_showcase !== false,
+          show_feedbacks: shopConfig.show_feedbacks !== false,
           featured_wheel_id: shopConfig.featured_wheel_id || null,
         }),
       });
@@ -1785,6 +1790,14 @@ export default function PointsShopManager({
           )}
         </div>
       </div>
+
+      {/* Feedbacks de Prêmios Recebidos (Roleta & Loja) */}
+      <PointsFeedbacksSection
+        feedbacks={feedbacks}
+        showFeedbacks={shopConfig?.show_feedbacks !== false}
+        onReload={loadShop}
+        notify={notify}
+      />
 
       {/* Contas de Apoiadores, Transferências P2P e Regras de Auto-Resgate */}
       <PointsAccountsSection

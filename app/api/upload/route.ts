@@ -22,6 +22,7 @@ const ALLOWED_FOLDERS = new Set([
   'giveaways',
   'wheels',
   'overlays',
+  'points',
 ]);
 // Cada pasta de upload só pode ser usada por quem tem o módulo correspondente liberado
 const FOLDER_MODULE: Record<string, AdminModuleKey> = {
@@ -34,6 +35,7 @@ const FOLDER_MODULE: Record<string, AdminModuleKey> = {
   giveaways: 'giveaways',
   wheels: 'wheels',
   overlays: 'overlays',
+  points: 'points',
 };
 
 function detectMediaFormat(

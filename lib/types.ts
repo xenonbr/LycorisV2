@@ -593,6 +593,7 @@ export interface PointsShopConfig {
   show_ranking: boolean;
   show_super_wins: boolean;
   show_wheel_showcase?: boolean;
+  show_feedbacks?: boolean;
   featured_wheel_id?: string | null;
   transfers_enabled?: boolean;
   self_redeem_enabled?: boolean;
@@ -600,6 +601,19 @@ export interface PointsShopConfig {
   transfer_daily_limit?: number;
   transfer_fee_percent?: number;
   created_at?: string;
+  updated_at?: string;
+}
+
+export interface PointsShopFeedback {
+  id: string;
+  owner_id: string;
+  winner_nick: string;
+  prize_name: string;
+  prize_tier?: 'diamond' | 'gold' | 'bronze' | 'shop' | null;
+  comment: string;
+  image_url: string;
+  is_active: boolean;
+  created_at: string;
   updated_at?: string;
 }
 

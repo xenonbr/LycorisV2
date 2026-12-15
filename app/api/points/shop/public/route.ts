@@ -279,7 +279,7 @@ export async function GET(request: Request) {
   }
 
   // Todas as consultas estritamente isoladas pelo owner_id desta loja
-  const [pointsConfig, itemsRes, supportersRes, wheelsRes] = await Promise.all([
+  const [pointsConfig, itemsRes, supportersRes, wheelsRes, feedbacksRes] = await Promise.all([
     getOrCreatePointsConfig(ownerId),
     supabaseAdmin
       .from('points_shop_items')
@@ -302,6 +302,15 @@ export async function GET(request: Request) {
       .select('id, title, accent_color, slices, livepix_enabled, livepix_min_amount, created_at')
       .eq('created_by_id', ownerId)
       .order('created_at', { ascending: false }),
+    shopConfig.show_feedbacks !== false
+      ? supabaseAdmin
+          .from('points_shop_feedbacks')
+          .select('id, winner_nick, prize_name, prize_tier, comment, image_url, created_at')
+          .eq('owner_id', ownerId)
+          .eq('is_active', true)
+          .order('created_at', { ascending: false })
+          .limit(30)
+      : Promise.resolve({ data: [] }),
   ]);
 
   const allSupporters = supportersRes.data || [];
@@ -477,6 +486,7 @@ export async function GET(request: Request) {
       show_ranking: shopConfig.show_ranking,
       show_super_wins: shopConfig.show_super_wins,
       show_wheel_showcase: shopConfig.show_wheel_showcase !== false,
+      show_feedbacks: shopConfig.show_feedbacks !== false,
       featured_wheel_id: shopConfig.featured_wheel_id || null,
       transfers_enabled: shopConfig.transfers_enabled !== false,
       self_redeem_enabled: shopConfig.self_redeem_enabled !== false,
@@ -492,6 +502,7 @@ export async function GET(request: Request) {
       points_per_brl: pointsConfig.points_per_brl,
     },
     items: enrichedItems,
+    feedbacks: feedbacksRes.data || [],
     ranking,
     walletDirectory,
     superWins,
