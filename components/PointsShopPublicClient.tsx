@@ -191,6 +191,69 @@ export default function PointsShopPublicClient({ shopKey }: { shopKey: string })
     setCatalogPage(1);
   }, [catalogSearch, selectedCategory, catalogSort, onlyAffordable]);
 
+  // Trava o scroll da página por trás (desktop + mobile/iOS) quando a foto de depoimento estiver aberta
+  useEffect(() => {
+    if (!lightboxFeedback || typeof window === 'undefined' || typeof document === 'undefined') {
+      return;
+    }
+
+    const html = document.documentElement;
+    const body = document.body;
+    const scrollY = window.scrollY;
+    const scrollbarWidth = window.innerWidth - html.clientWidth;
+
+    const prevHtmlOverflow = html.style.overflow;
+    const prevHtmlOverscroll = html.style.overscrollBehavior;
+    const prevHtmlScrollBehavior = html.style.scrollBehavior;
+    const prevBodyOverflow = body.style.overflow;
+    const prevBodyOverscroll = body.style.overscrollBehavior;
+    const prevBodyPosition = body.style.position;
+    const prevBodyTop = body.style.top;
+    const prevBodyLeft = body.style.left;
+    const prevBodyRight = body.style.right;
+    const prevBodyWidth = body.style.width;
+    const prevBodyPaddingRight = body.style.paddingRight;
+
+    html.style.overflow = 'hidden';
+    html.style.overscrollBehavior = 'none';
+    body.style.overflow = 'hidden';
+    body.style.overscrollBehavior = 'none';
+    body.style.position = 'fixed';
+    body.style.top = `-${scrollY}px`;
+    body.style.left = '0';
+    body.style.right = '0';
+    body.style.width = '100%';
+    if (scrollbarWidth > 0) {
+      body.style.paddingRight = `${scrollbarWidth}px`;
+    }
+
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setLightboxFeedback(null);
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+
+    return () => {
+      window.removeEventListener('keydown', handleKeyDown);
+      html.style.overflow = prevHtmlOverflow;
+      html.style.overscrollBehavior = prevHtmlOverscroll;
+      body.style.overflow = prevBodyOverflow;
+      body.style.overscrollBehavior = prevBodyOverscroll;
+      body.style.position = prevBodyPosition;
+      body.style.top = prevBodyTop;
+      body.style.left = prevBodyLeft;
+      body.style.right = prevBodyRight;
+      body.style.width = prevBodyWidth;
+      body.style.paddingRight = prevBodyPaddingRight;
+
+      // Restaura a posição exata instantaneamente (sem animar por causa de scroll-smooth no <html>)
+      html.style.scrollBehavior = 'auto';
+      window.scrollTo(0, scrollY);
+      html.style.scrollBehavior = prevHtmlScrollBehavior;
+    };
+  }, [lightboxFeedback]);
+
   const trackRankChanges = useCallback((nextRanking: PublicShopData['ranking']) => {
     const nextMap = new Map<string, number>();
     for (const row of nextRanking) {
@@ -1673,12 +1736,14 @@ export default function PointsShopPublicClient({ shopKey }: { shopKey: string })
         typeof document !== 'undefined' &&
         createPortal(
           <div
-            className="fixed inset-0 z-[120] flex items-center justify-center p-4 bg-black/85 backdrop-blur-md"
+            role="dialog"
+            aria-modal="true"
+            className="fixed inset-0 z-[120] flex items-center justify-center p-4 bg-black/85 backdrop-blur-md overscroll-none touch-none"
             onClick={(e) => {
               if (e.target === e.currentTarget) setLightboxFeedback(null);
             }}
           >
-            <div className="relative w-full max-w-2xl max-h-[90vh] overflow-y-auto rounded-3xl bg-[#0b0b12] border border-gothic-gold/45 shadow-[0_0_55px_rgba(218,175,55,0.28)] p-4 sm:p-5 space-y-3">
+            <div className="relative w-full max-w-2xl max-h-[90vh] overflow-y-auto overscroll-contain touch-pan-y rounded-3xl bg-[#0b0b12] border border-gothic-gold/45 shadow-[0_0_55px_rgba(218,175,55,0.28)] p-4 sm:p-5 space-y-3">
               <div className="flex items-center justify-between gap-2">
                 <div className="flex flex-wrap items-center gap-1.5 text-sm min-w-0">
                   <MessageSquareHeart className="w-4 h-4 text-gothic-gold shrink-0" />
