@@ -352,6 +352,17 @@ export async function POST(request: Request) {
       wheelId = ownedWheel.id;
     }
 
+    const { data: existingOrderRows } = await supabaseAdmin
+      .from('points_shop_items')
+      .select('sort_order')
+      .eq('owner_id', ownerId)
+      .order('sort_order', { ascending: false })
+      .limit(1);
+    const nextSortOrder =
+      existingOrderRows && existingOrderRows.length > 0
+        ? Math.trunc(Number(existingOrderRows[0].sort_order ?? 0)) + 1
+        : 0;
+
     const { data: item, error } = await supabaseAdmin
       .from('points_shop_items')
       .insert({
@@ -368,6 +379,7 @@ export async function POST(request: Request) {
         wheel_id: wheelId,
         spin_count: spinCount,
         is_active: isActive,
+        sort_order: nextSortOrder,
       })
       .select('*')
       .single();
@@ -496,6 +508,69 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: error.message }, { status: 500 });
     }
     return NextResponse.json({ ok: true });
+  }
+
+  // 4.5) Reordenar ordem de exposição dos itens no catálogo (estritamente do mesmo owner_id)
+  if (action === 'reorder_items') {
+    const rawIds = Array.isArray(body?.ordered_ids) ? body.ordered_ids : [];
+    const requestedIds = rawIds
+      .map((v: unknown) => String(v || '').trim())
+      .filter(Boolean);
+
+    if (requestedIds.length === 0) {
+      return NextResponse.json(
+        { error: 'Informe a ordem dos itens para salvar.' },
+        { status: 400 }
+      );
+    }
+
+    const { data: ownedRows, error: fetchErr } = await supabaseAdmin
+      .from('points_shop_items')
+      .select('id')
+      .eq('owner_id', ownerId)
+      .order('sort_order', { ascending: true })
+      .order('created_at', { ascending: false });
+
+    if (fetchErr) {
+      return NextResponse.json({ error: fetchErr.message }, { status: 500 });
+    }
+
+    const ownedIds = (ownedRows || []).map((r) => String(r.id));
+    const ownedSet = new Set(ownedIds);
+    const seen = new Set<string>();
+    const finalOrder: string[] = [];
+
+    for (const id of requestedIds) {
+      if (ownedSet.has(id) && !seen.has(id)) {
+        seen.add(id);
+        finalOrder.push(id);
+      }
+    }
+    for (const id of ownedIds) {
+      if (!seen.has(id)) {
+        seen.add(id);
+        finalOrder.push(id);
+      }
+    }
+
+    const db = supabaseAdmin;
+    const nowIso = new Date().toISOString();
+    const results = await Promise.all(
+      finalOrder.map((id, idx) =>
+        db
+          .from('points_shop_items')
+          .update({ sort_order: idx, updated_at: nowIso })
+          .eq('id', id)
+          .eq('owner_id', ownerId)
+      )
+    );
+
+    const failed = results.find((r) => r.error);
+    if (failed?.error) {
+      return NextResponse.json({ error: failed.error.message }, { status: 500 });
+    }
+
+    return NextResponse.json({ ok: true, ordered_ids: finalOrder });
   }
 
   // 5) Resgate pelo Streamer/User (desconta pontos + decrementa estoque/variação + respeita limite diário + gira roleta se wheel_spin)

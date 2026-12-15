@@ -25,6 +25,12 @@ import {
   Disc3,
   RotateCcw,
   Layers,
+  ArrowUpDown,
+  ArrowUp,
+  ArrowDown,
+  ArrowUpToLine,
+  GripVertical,
+  Save,
 } from 'lucide-react';
 import {
   PointsConfig,
@@ -217,6 +223,13 @@ export default function PointsShopManager({
   const [adminCategory, setAdminCategory] = useState<string>('all');
   const [adminPage, setAdminPage] = useState(1);
   const ADMIN_PAGE_SIZE = 6;
+
+  // Modo de reordenação da ordem de exposição dos itens no catálogo
+  const [reorderMode, setReorderMode] = useState(false);
+  const [reorderDraftIds, setReorderDraftIds] = useState<string[]>([]);
+  const [savingOrder, setSavingOrder] = useState(false);
+  const [draggingItemId, setDraggingItemId] = useState<string | null>(null);
+  const [dragOverItemId, setDragOverItemId] = useState<string | null>(null);
 
   useEffect(() => {
     setAdminPage(1);
@@ -657,6 +670,115 @@ export default function PointsShopManager({
       notify('error', 'Erro ao excluir item.');
     }
   };
+
+  const handleEnterReorderMode = () => {
+    setReorderDraftIds(items.map((it) => it.id));
+    setDraggingItemId(null);
+    setDragOverItemId(null);
+    setReorderMode(true);
+  };
+
+  const handleCancelReorderMode = () => {
+    setReorderMode(false);
+    setDraggingItemId(null);
+    setDragOverItemId(null);
+  };
+
+  const moveDraftItem = (id: string, direction: 'up' | 'down' | 'top') => {
+    setReorderDraftIds((prev) => {
+      const idx = prev.indexOf(id);
+      if (idx === -1) return prev;
+      const next = [...prev];
+      if (direction === 'top') {
+        if (idx === 0) return prev;
+        next.splice(idx, 1);
+        next.unshift(id);
+        return next;
+      }
+      const targetIdx = direction === 'up' ? idx - 1 : idx + 1;
+      if (targetIdx < 0 || targetIdx >= next.length) return prev;
+      [next[idx], next[targetIdx]] = [next[targetIdx], next[idx]];
+      return next;
+    });
+  };
+
+  const moveDraftItemByDrag = (sourceId: string, targetId: string) => {
+    if (!sourceId || !targetId || sourceId === targetId) return;
+    setReorderDraftIds((prev) => {
+      const fromIdx = prev.indexOf(sourceId);
+      const toIdx = prev.indexOf(targetId);
+      if (fromIdx === -1 || toIdx === -1) return prev;
+      const next = [...prev];
+      const [moved] = next.splice(fromIdx, 1);
+      next.splice(toIdx, 0, moved);
+      return next;
+    });
+  };
+
+  const handleSaveOrder = async () => {
+    if (reorderDraftIds.length === 0) {
+      setReorderMode(false);
+      return;
+    }
+    setSavingOrder(true);
+    try {
+      const res = await api('/api/points/shop', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          action: 'reorder_items',
+          ordered_ids: reorderDraftIds,
+        }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (res.ok) {
+        await loadShop();
+        setReorderMode(false);
+        setDraggingItemId(null);
+        setDragOverItemId(null);
+        notify('success', 'Ordem de exposição da loja atualizada!');
+      } else {
+        notify('error', data?.error || 'Erro ao salvar ordem dos itens.');
+      }
+    } catch {
+      notify('error', 'Erro de conexão ao salvar ordem dos itens.');
+    } finally {
+      setSavingOrder(false);
+    }
+  };
+
+  const reorderDraftItems = useMemo(() => {
+    if (!reorderMode) return [];
+    const byId = new Map(items.map((it) => [it.id, it]));
+    const ordered: PointsShopItem[] = [];
+    const seen = new Set<string>();
+    for (const id of reorderDraftIds) {
+      const found = byId.get(id);
+      if (found && !seen.has(id)) {
+        seen.add(id);
+        ordered.push(found);
+      }
+    }
+    for (const it of items) {
+      if (!seen.has(it.id)) {
+        seen.add(it.id);
+        ordered.push(it);
+      }
+    }
+    return ordered;
+  }, [reorderMode, reorderDraftIds, items]);
+
+  const hasOrderChanged = useMemo(() => {
+    if (!reorderMode) return false;
+    if (reorderDraftItems.length !== items.length) return true;
+    return reorderDraftItems.some((it, idx) => items[idx]?.id !== it.id);
+  }, [reorderMode, reorderDraftItems, items]);
+
+  const itemPositionMap = useMemo(() => {
+    const map = new Map<string, number>();
+    items.forEach((it, idx) => map.set(it.id, idx + 1));
+    return map;
+  }, [items]);
 
   const handleRedeem = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -1900,12 +2022,28 @@ export default function PointsShopManager({
         {/* Lista de Itens Cadastrados */}
         <div className="lg:col-span-7 space-y-3">
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <h3 className="font-serif text-sm font-bold text-white flex items-center gap-2">
-              <Package className="w-4 h-4 text-gothic-gold" />
-              Itens no Catálogo ({filteredAdminItems.length}
-              {filteredAdminItems.length !== items.length ? ` de ${items.length}` : ''})
-            </h3>
-            {items.length > 0 && (
+            <div className="flex flex-wrap items-center gap-2">
+              <h3 className="font-serif text-sm font-bold text-white flex items-center gap-2">
+                <Package className="w-4 h-4 text-gothic-gold" />
+                Itens no Catálogo ({reorderMode ? items.length : filteredAdminItems.length}
+                {!reorderMode && filteredAdminItems.length !== items.length
+                  ? ` de ${items.length}`
+                  : ''}
+                )
+              </h3>
+              {items.length > 1 && !reorderMode && (
+                <button
+                  type="button"
+                  onClick={handleEnterReorderMode}
+                  className="px-2.5 py-1 rounded-lg bg-zinc-900 hover:bg-zinc-800 border border-gothic-gold/40 hover:border-gothic-gold/70 text-gothic-gold text-[11px] font-semibold inline-flex items-center gap-1.5 transition-colors"
+                >
+                  <ArrowUpDown className="w-3.5 h-3.5" />
+                  Mudar Ordem
+                </button>
+              )}
+            </div>
+
+            {items.length > 0 && !reorderMode && (
               <div className="relative flex-1 min-w-[180px] max-w-xs">
                 <Search className="w-3.5 h-3.5 text-zinc-500 absolute left-2.5 top-1/2 -translate-y-1/2" />
                 <input
@@ -1928,7 +2066,7 @@ export default function PointsShopManager({
             )}
           </div>
 
-          {adminCategories.length > 0 && (
+          {!reorderMode && adminCategories.length > 0 && (
             <div className="flex flex-wrap items-center gap-1.5">
               <button
                 type="button"
@@ -1958,7 +2096,194 @@ export default function PointsShopManager({
             </div>
           )}
 
-          {items.length === 0 ? (
+          {reorderMode ? (
+            <div className="rounded-2xl bg-zinc-950/90 border border-gothic-gold/40 p-3.5 sm:p-4 space-y-3">
+              <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2.5 pb-3 border-b border-zinc-800/80">
+                <div className="space-y-0.5">
+                  <p className="text-xs font-bold text-gothic-gold flex items-center gap-1.5">
+                    <ArrowUpDown className="w-3.5 h-3.5" />
+                    Ordem de Exposição na Loja
+                  </p>
+                  <p className="text-[11px] text-zinc-400">
+                    Use as setas <span className="text-zinc-200 font-semibold">↑ ↓</span> (ou arraste no PC) para definir quais itens aparecem primeiro.
+                  </p>
+                </div>
+                <div className="flex items-center justify-end gap-2 shrink-0">
+                  <button
+                    type="button"
+                    disabled={savingOrder}
+                    onClick={handleCancelReorderMode}
+                    className="px-3 py-1.5 rounded-lg bg-zinc-900 hover:bg-zinc-800 disabled:opacity-40 border border-zinc-700 text-zinc-300 text-xs font-semibold"
+                  >
+                    Cancelar
+                  </button>
+                  <button
+                    type="button"
+                    disabled={savingOrder || !hasOrderChanged}
+                    onClick={handleSaveOrder}
+                    className="px-3.5 py-1.5 rounded-lg bg-gradient-to-r from-lycoris-600 to-rose-600 hover:brightness-110 disabled:opacity-40 text-white text-xs font-bold inline-flex items-center gap-1.5 shadow-sm"
+                  >
+                    <Save className="w-3.5 h-3.5" />
+                    {savingOrder ? 'Salvando...' : 'Salvar Ordem'}
+                  </button>
+                </div>
+              </div>
+
+              <div className="space-y-2">
+                {reorderDraftItems.map((item, idx) => {
+                  const isFirst = idx === 0;
+                  const isLast = idx === reorderDraftItems.length - 1;
+                  const isDragging = draggingItemId === item.id;
+                  const isDragOver = dragOverItemId === item.id && draggingItemId !== item.id;
+                  const variants =
+                    item.reward_type !== 'wheel_spin' && Array.isArray(item.variants)
+                      ? item.variants
+                      : [];
+                  const hasVariants = variants.length > 0;
+                  const minPrice = hasVariants
+                    ? Math.min(...variants.map((v) => Number(v.price_points || 0)))
+                    : Number(item.price_points || 0);
+                  const maxPrice = hasVariants
+                    ? Math.max(...variants.map((v) => Number(v.price_points || 0)))
+                    : minPrice;
+
+                  return (
+                    <div
+                      key={item.id}
+                      draggable={!savingOrder}
+                      onDragStart={(e) => {
+                        setDraggingItemId(item.id);
+                        e.dataTransfer.effectAllowed = 'move';
+                        e.dataTransfer.setData('text/plain', item.id);
+                      }}
+                      onDragOver={(e) => {
+                        e.preventDefault();
+                        e.dataTransfer.dropEffect = 'move';
+                        if (dragOverItemId !== item.id) {
+                          setDragOverItemId(item.id);
+                        }
+                      }}
+                      onDragLeave={() => {
+                        if (dragOverItemId === item.id) {
+                          setDragOverItemId(null);
+                        }
+                      }}
+                      onDrop={(e) => {
+                        e.preventDefault();
+                        const sourceId = draggingItemId || e.dataTransfer.getData('text/plain');
+                        if (sourceId && sourceId !== item.id) {
+                          moveDraftItemByDrag(sourceId, item.id);
+                        }
+                        setDraggingItemId(null);
+                        setDragOverItemId(null);
+                      }}
+                      onDragEnd={() => {
+                        setDraggingItemId(null);
+                        setDragOverItemId(null);
+                      }}
+                      className={`rounded-xl border p-2.5 flex items-center justify-between gap-2.5 transition-all select-none ${
+                        isDragging
+                          ? 'opacity-45 border-lycoris-500 bg-lycoris-950/30'
+                          : isDragOver
+                          ? 'border-gothic-gold bg-amber-950/25 shadow-[0_0_16px_rgba(218,175,55,0.2)]'
+                          : 'border-zinc-800 bg-black/50 hover:border-zinc-700'
+                      }`}
+                    >
+                      <div className="flex items-center gap-2.5 min-w-0 flex-1">
+                        <div className="hidden sm:flex items-center text-zinc-600 cursor-grab active:cursor-grabbing shrink-0">
+                          <GripVertical className="w-4 h-4" />
+                        </div>
+
+                        <span
+                          className={`w-7 h-7 rounded-lg border flex items-center justify-center font-mono text-[11px] font-extrabold shrink-0 ${
+                            idx === 0
+                              ? 'bg-amber-950/80 border-gothic-gold/60 text-gothic-gold'
+                              : idx < 3
+                              ? 'bg-lycoris-950/70 border-lycoris-500/45 text-lycoris-200'
+                              : 'bg-zinc-900 border-zinc-800 text-zinc-400'
+                          }`}
+                        >
+                          #{idx + 1}
+                        </span>
+
+                        {item.image_url ? (
+                          <img
+                            src={item.image_url}
+                            alt={item.name}
+                            className="w-10 h-10 rounded-lg object-cover border border-zinc-800 shrink-0"
+                          />
+                        ) : (
+                          <div className="w-10 h-10 rounded-lg bg-zinc-900 border border-zinc-800 flex items-center justify-center text-zinc-600 shrink-0">
+                            {item.reward_type === 'wheel_spin' ? (
+                              <Disc3 className="w-4 h-4 text-lycoris-400" />
+                            ) : (
+                              <ShoppingBag className="w-4 h-4" />
+                            )}
+                          </div>
+                        )}
+
+                        <div className="min-w-0 flex-1">
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <span className="text-xs font-bold text-white truncate">
+                              {item.name}
+                            </span>
+                            {!item.is_active && (
+                              <span className="px-1.5 py-0.5 rounded bg-zinc-900 border border-zinc-700 text-[9px] font-semibold text-zinc-400 shrink-0">
+                                Oculto
+                              </span>
+                            )}
+                          </div>
+                          <div className="flex flex-wrap items-center gap-2 text-[10px] text-zinc-400 mt-0.5">
+                            <span className="inline-flex items-center gap-1 font-mono font-bold text-gothic-gold">
+                              {renderCurrencyIcon('w-3 h-3')}
+                              {hasVariants && maxPrice > minPrice
+                                ? `${minPrice.toLocaleString('pt-BR')} – ${maxPrice.toLocaleString('pt-BR')}`
+                                : minPrice.toLocaleString('pt-BR')}
+                            </span>
+                            {item.badge_label && (
+                              <span className="text-lycoris-300/90 font-semibold truncate">
+                                • {item.badge_label}
+                              </span>
+                            )}
+                          </div>
+                        </div>
+                      </div>
+
+                      <div className="flex items-center gap-1 shrink-0">
+                        <button
+                          type="button"
+                          disabled={isFirst || savingOrder}
+                          onClick={() => moveDraftItem(item.id, 'top')}
+                          title="Enviar para 1º lugar"
+                          className="p-2 sm:p-1.5 rounded-lg bg-zinc-900 hover:bg-amber-950/60 disabled:opacity-25 border border-zinc-800 hover:border-gothic-gold/50 text-zinc-300 hover:text-gothic-gold transition-colors"
+                        >
+                          <ArrowUpToLine className="w-3.5 h-3.5" />
+                        </button>
+                        <button
+                          type="button"
+                          disabled={isFirst || savingOrder}
+                          onClick={() => moveDraftItem(item.id, 'up')}
+                          title="Subir 1 posição"
+                          className="p-2 sm:p-1.5 rounded-lg bg-zinc-900 hover:bg-zinc-800 disabled:opacity-25 border border-zinc-700 text-zinc-200 hover:text-white transition-colors"
+                        >
+                          <ArrowUp className="w-3.5 h-3.5" />
+                        </button>
+                        <button
+                          type="button"
+                          disabled={isLast || savingOrder}
+                          onClick={() => moveDraftItem(item.id, 'down')}
+                          title="Descer 1 posição"
+                          className="p-2 sm:p-1.5 rounded-lg bg-zinc-900 hover:bg-zinc-800 disabled:opacity-25 border border-zinc-700 text-zinc-200 hover:text-white transition-colors"
+                        >
+                          <ArrowDown className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          ) : items.length === 0 ? (
             <div className="rounded-2xl bg-zinc-900/50 border border-dashed border-zinc-800 p-8 text-center space-y-2">
               <ShoppingBag className="w-7 h-7 text-zinc-600 mx-auto" />
               <p className="text-xs text-zinc-400">
@@ -2004,6 +2329,7 @@ export default function PointsShopManager({
                     ? Number(item.daily_limit)
                     : null;
                 const dailyUsed = Number(item.daily_used_today || 0);
+                const positionNum = itemPositionMap.get(item.id) ?? 0;
 
                 return (
                   <div
@@ -2015,21 +2341,31 @@ export default function PointsShopManager({
                     }`}
                   >
                     <div className="flex gap-3">
-                      {item.image_url ? (
-                        <img
-                          src={item.image_url}
-                          alt={item.name}
-                          className="w-16 h-16 rounded-xl object-cover border border-zinc-800 shrink-0"
-                        />
-                      ) : (
-                        <div className="w-16 h-16 rounded-xl bg-zinc-900 border border-zinc-800 flex items-center justify-center text-zinc-600 shrink-0">
-                          {item.reward_type === 'wheel_spin' ? (
-                            <Disc3 className="w-6 h-6 text-lycoris-400" />
-                          ) : (
-                            <ShoppingBag className="w-6 h-6" />
-                          )}
-                        </div>
-                      )}
+                      <div className="relative shrink-0 w-16 h-16">
+                        {item.image_url ? (
+                          <img
+                            src={item.image_url}
+                            alt={item.name}
+                            className="w-16 h-16 rounded-xl object-cover border border-zinc-800"
+                          />
+                        ) : (
+                          <div className="w-16 h-16 rounded-xl bg-zinc-900 border border-zinc-800 flex items-center justify-center text-zinc-600">
+                            {item.reward_type === 'wheel_spin' ? (
+                              <Disc3 className="w-6 h-6 text-lycoris-400" />
+                            ) : (
+                              <ShoppingBag className="w-6 h-6" />
+                            )}
+                          </div>
+                        )}
+                        {positionNum > 0 && (
+                          <span
+                            title={`Posição #${positionNum} na ordem de exposição da loja`}
+                            className="absolute -top-1.5 -left-1.5 px-1.5 py-0.5 rounded-md bg-zinc-950/95 border border-zinc-700/90 text-[9px] font-mono font-bold text-zinc-300 shadow"
+                          >
+                            #{positionNum}
+                          </span>
+                        )}
+                      </div>
                       <div className="min-w-0 flex-1 space-y-1">
                         <div className="flex items-start justify-between gap-1.5">
                           <h4 className="text-xs font-bold text-white truncate">{item.name}</h4>
