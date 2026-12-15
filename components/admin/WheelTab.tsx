@@ -572,23 +572,33 @@ export default function WheelTab({
     const interval = window.setInterval(refreshWheels, 5000);
     let channel: ReturnType<NonNullable<typeof supabase>['channel']> | null = null;
     if (supabase) {
-      channel = supabase
-        .channel(`admin-wheel-${selectedId}`)
-        .on(
-          'postgres_changes',
-          {
-            event: '*',
-            schema: 'public',
-            table: 'wheel_spins',
-            filter: `wheel_id=eq.${selectedId}`,
-          },
-          () => refreshWheels()
-        )
-        .subscribe();
+      try {
+        channel = supabase
+          .channel(`admin-wheel-${selectedId}`)
+          .on(
+            'postgres_changes',
+            {
+              event: '*',
+              schema: 'public',
+              table: 'wheel_spins',
+              filter: `wheel_id=eq.${selectedId}`,
+            },
+            () => refreshWheels()
+          )
+          .subscribe();
+      } catch {
+        channel = null;
+      }
     }
     return () => {
       window.clearInterval(interval);
-      if (supabase && channel) supabase.removeChannel(channel);
+      if (supabase && channel) {
+        try {
+          supabase.removeChannel(channel);
+        } catch {
+          // ignora erro ao encerrar canal
+        }
+      }
     };
   }, [selectedId, refreshWheels]);
 

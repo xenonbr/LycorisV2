@@ -98,7 +98,13 @@ export async function GET(request: Request) {
   }
 
   const ownerId = session.accountId || 'master';
-  const skipSync = new URL(request.url).searchParams.get('nosync') === '1';
+  const url = new URL(request.url);
+  const skipSync = url.searchParams.get('nosync') === '1';
+  const rawFrom = (url.searchParams.get('from') || '').trim();
+  const rawTo = (url.searchParams.get('to') || '').trim();
+  const fromDate = rawFrom && !Number.isNaN(Date.parse(rawFrom)) ? new Date(rawFrom).toISOString() : null;
+  const toDate = rawTo && !Number.isNaN(Date.parse(rawTo)) ? new Date(rawTo).toISOString() : null;
+
   // Sincroniza automaticamente novos PIX da LivePix desta conta (com throttle de 6s)
   if (!skipSync) {
     await syncLivePixForOwner(ownerId);
@@ -108,12 +114,16 @@ export async function GET(request: Request) {
   const creds = await resolveOwnerLivePixCredentials(ownerId);
 
   // Isolamento estrito por conta: cada usuário (inclusive Master) vê apenas seus próprios PIX
-  const { data: messages, error } = await supabaseAdmin
+  let query = supabaseAdmin
     .from('pix_messages')
     .select('*')
     .eq('owner_id', ownerId)
-    .order('created_at', { ascending: false })
-    .limit(120);
+    .order('created_at', { ascending: false });
+
+  if (fromDate) query = query.gte('created_at', fromDate);
+  if (toDate) query = query.lte('created_at', toDate);
+
+  const { data: messages, error } = await query.limit(fromDate || toDate ? 1000 : 500);
   if (error) {
     return NextResponse.json(
       { error: 'Erro ao carregar mensagens PIX.', details: error.message },

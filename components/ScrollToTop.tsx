@@ -11,9 +11,13 @@ export default function ScrollToTop() {
     // Se houver âncora específica (ex.: #enquete-...), deixa a própria seção rolar até lá
     if (window.location.hash && window.location.hash.length > 1) return;
 
-    window.scrollTo({ top: 0, left: 0, behavior: 'instant' as ScrollBehavior });
-    document.documentElement.scrollTop = 0;
-    document.body.scrollTop = 0;
+    try {
+      window.scrollTo(0, 0);
+    } catch {
+      // ignora em WebViews restritos
+    }
+    if (document.documentElement) document.documentElement.scrollTop = 0;
+    if (document.body) document.body.scrollTop = 0;
   }, [pathname]);
 
   return null;

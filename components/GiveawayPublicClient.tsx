@@ -98,34 +98,45 @@ export default function GiveawayPublicClient({ giveawayId }: { giveawayId: strin
     const interval = window.setInterval(fetchGiveaway, 5000);
     let channel: ReturnType<NonNullable<typeof supabase>['channel']> | null = null;
     if (supabase) {
-      channel = supabase
-        .channel(`giveaway-public-${giveawayId}`)
-        .on(
-          'postgres_changes',
-          {
-            event: '*',
-            schema: 'public',
-            table: 'giveaways',
-            filter: `id=eq.${giveawayId}`,
-          },
-          () => fetchGiveaway()
-        )
-        .on(
-          'postgres_changes',
-          {
-            event: '*',
-            schema: 'public',
-            table: 'giveaway_entries',
-            filter: `giveaway_id=eq.${giveawayId}`,
-          },
-          () => fetchGiveaway()
-        )
-        .subscribe();
+      try {
+        channel = supabase
+          .channel(`giveaway-public-${giveawayId}`)
+          .on(
+            'postgres_changes',
+            {
+              event: '*',
+              schema: 'public',
+              table: 'giveaways',
+              filter: `id=eq.${giveawayId}`,
+            },
+            () => fetchGiveaway()
+          )
+          .on(
+            'postgres_changes',
+            {
+              event: '*',
+              schema: 'public',
+              table: 'giveaway_entries',
+              filter: `giveaway_id=eq.${giveawayId}`,
+            },
+            () => fetchGiveaway()
+          )
+          .subscribe();
+      } catch {
+        // Fallback automático via polling HTTP de 5s caso WebSocket esteja bloqueado no dispositivo
+        channel = null;
+      }
     }
 
     return () => {
       window.clearInterval(interval);
-      if (supabase && channel) supabase.removeChannel(channel);
+      if (supabase && channel) {
+        try {
+          supabase.removeChannel(channel);
+        } catch {
+          // ignora erro ao encerrar canal
+        }
+      }
     };
   }, [giveawayId, fetchGiveaway]);
 

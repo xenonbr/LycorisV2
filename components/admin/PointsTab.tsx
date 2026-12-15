@@ -195,34 +195,44 @@ export default function PointsTab({
 
     let channel: ReturnType<NonNullable<typeof supabase>['channel']> | null = null;
     if (supabase && ownerIdForRealtime) {
-      channel = supabase
-        .channel(`admin-points-realtime-${ownerIdForRealtime}`)
-        .on(
-          'postgres_changes',
-          {
-            event: '*',
-            schema: 'public',
-            table: 'supporter_points',
-            filter: `owner_id=eq.${ownerIdForRealtime}`,
-          },
-          () => loadPoints(true)
-        )
-        .on(
-          'postgres_changes',
-          {
-            event: 'INSERT',
-            schema: 'public',
-            table: 'points_ledger',
-            filter: `owner_id=eq.${ownerIdForRealtime}`,
-          },
-          () => loadPoints(true)
-        )
-        .subscribe();
+      try {
+        channel = supabase
+          .channel(`admin-points-realtime-${ownerIdForRealtime}`)
+          .on(
+            'postgres_changes',
+            {
+              event: '*',
+              schema: 'public',
+              table: 'supporter_points',
+              filter: `owner_id=eq.${ownerIdForRealtime}`,
+            },
+            () => loadPoints(true)
+          )
+          .on(
+            'postgres_changes',
+            {
+              event: 'INSERT',
+              schema: 'public',
+              table: 'points_ledger',
+              filter: `owner_id=eq.${ownerIdForRealtime}`,
+            },
+            () => loadPoints(true)
+          )
+          .subscribe();
+      } catch {
+        channel = null;
+      }
     }
 
     return () => {
       window.clearInterval(interval);
-      if (supabase && channel) supabase.removeChannel(channel);
+      if (supabase && channel) {
+        try {
+          supabase.removeChannel(channel);
+        } catch {
+          // ignora erro ao encerrar canal
+        }
+      }
     };
   }, [loadPoints, ownerIdForRealtime]);
 

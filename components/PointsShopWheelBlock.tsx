@@ -623,29 +623,40 @@ export default function PointsShopWheelBlock({
 
     let channel: ReturnType<NonNullable<typeof supabase>['channel']> | null = null;
     if (supabase) {
-      channel = supabase
-        .channel(`points-shop-wheels-${shopKey}`)
-        .on(
-          'postgres_changes',
-          {
-            event: 'INSERT',
-            schema: 'public',
-            table: 'wheel_spins',
-          },
-          (payload) => {
-            const newRow = payload.new as WheelSpinRecord | undefined;
-            if (!newRow || !newRow.id) return;
-            if (wheelsMapRef.current.has(newRow.wheel_id)) {
-              enqueueSpins([newRow]);
+      try {
+        channel = supabase
+          .channel(`points-shop-wheels-${shopKey}`)
+          .on(
+            'postgres_changes',
+            {
+              event: 'INSERT',
+              schema: 'public',
+              table: 'wheel_spins',
+            },
+            (payload) => {
+              const newRow = payload.new as WheelSpinRecord | undefined;
+              if (!newRow || !newRow.id) return;
+              if (wheelsMapRef.current.has(newRow.wheel_id)) {
+                enqueueSpins([newRow]);
+              }
             }
-          }
-        )
-        .subscribe();
+          )
+          .subscribe();
+      } catch {
+        // Fallback automático via polling HTTP de 3s caso WebSocket esteja bloqueado no dispositivo
+        channel = null;
+      }
     }
 
     return () => {
       window.clearInterval(interval);
-      if (supabase && channel) supabase.removeChannel(channel);
+      if (supabase && channel) {
+        try {
+          supabase.removeChannel(channel);
+        } catch {
+          // ignora erro ao encerrar canal
+        }
+      }
       if (animFrameRef.current) cancelAnimationFrame(animFrameRef.current);
       if (revealTimerRef.current) window.clearTimeout(revealTimerRef.current);
       if (collectTimerRef.current) window.clearTimeout(collectTimerRef.current);

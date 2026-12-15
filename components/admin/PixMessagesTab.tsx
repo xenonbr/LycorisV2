@@ -17,6 +17,7 @@ import {
   ChevronLeft,
   ChevronRight,
   RotateCcw,
+  Calendar,
 } from 'lucide-react';
 import { PixIntegrationConfig, PixMessageRecord } from '@/lib/types';
 import { api } from './adminApi';
@@ -52,7 +53,96 @@ const SOURCE_LABELS: Record<string, { label: string; cls: string }> = {
 type SortMode = 'newest' | 'oldest' | 'highest' | 'lowest';
 type SourceFilter = 'all' | 'livepix' | 'wheel_webhook' | 'sync' | 'test';
 type TextFilter = 'all' | 'with_text' | 'without_text';
-type PeriodFilter = 'all' | 'today' | '7d' | '30d';
+type PeriodFilter =
+  | 'all'
+  | 'today'
+  | 'yesterday'
+  | '24h'
+  | '7d'
+  | '15d'
+  | '30d'
+  | 'this_month'
+  | 'last_month'
+  | 'custom';
+
+function toLocalDateInputValue(d: Date): string {
+  const y = d.getFullYear();
+  const m = String(d.getMonth() + 1).padStart(2, '0');
+  const day = String(d.getDate()).padStart(2, '0');
+  return `${y}-${m}-${day}`;
+}
+
+function parseLocalDateBound(dateStr: string, timeStr: string, isEnd: boolean): number | null {
+  if (!dateStr) return null;
+  const parts = dateStr.split('-').map(Number);
+  if (parts.length !== 3 || parts.some((n) => !Number.isFinite(n))) return null;
+  const [y, m, d] = parts;
+  let hh = isEnd ? 23 : 0;
+  let mm = isEnd ? 59 : 0;
+  const ss = isEnd ? 59 : 0;
+  const ms = isEnd ? 999 : 0;
+  if (timeStr && /^\d{2}:\d{2}$/.test(timeStr)) {
+    const [th, tm] = timeStr.split(':').map(Number);
+    if (Number.isFinite(th) && Number.isFinite(tm)) {
+      hh = th;
+      mm = tm;
+    }
+  }
+  const dt = new Date(y, m - 1, d, hh, mm, ss, ms);
+  return Number.isNaN(dt.getTime()) ? null : dt.getTime();
+}
+
+function computePeriodBounds(
+  period: PeriodFilter,
+  customStartDate: string,
+  customEndDate: string,
+  customStartTime: string,
+  customEndTime: string
+): { fromMs: number | null; toMs: number | null } {
+  if (period === 'all') return { fromMs: null, toMs: null };
+  const now = new Date();
+  const nowMs = now.getTime();
+
+  if (period === '24h') {
+    return { fromMs: nowMs - 24 * 60 * 60 * 1000, toMs: null };
+  }
+  if (period === 'today') {
+    const start = new Date(now.getFullYear(), now.getMonth(), now.getDate(), 0, 0, 0, 0);
+    return { fromMs: start.getTime(), toMs: null };
+  }
+  if (period === 'yesterday') {
+    const start = new Date(now.getFullYear(), now.getMonth(), now.getDate() - 1, 0, 0, 0, 0);
+    const end = new Date(now.getFullYear(), now.getMonth(), now.getDate() - 1, 23, 59, 59, 999);
+    return { fromMs: start.getTime(), toMs: end.getTime() };
+  }
+  if (period === '7d') {
+    return { fromMs: nowMs - 7 * 24 * 60 * 60 * 1000, toMs: null };
+  }
+  if (period === '15d') {
+    return { fromMs: nowMs - 15 * 24 * 60 * 60 * 1000, toMs: null };
+  }
+  if (period === '30d') {
+    return { fromMs: nowMs - 30 * 24 * 60 * 60 * 1000, toMs: null };
+  }
+  if (period === 'this_month') {
+    const start = new Date(now.getFullYear(), now.getMonth(), 1, 0, 0, 0, 0);
+    return { fromMs: start.getTime(), toMs: null };
+  }
+  if (period === 'last_month') {
+    const start = new Date(now.getFullYear(), now.getMonth() - 1, 1, 0, 0, 0, 0);
+    const end = new Date(now.getFullYear(), now.getMonth(), 0, 23, 59, 59, 999);
+    return { fromMs: start.getTime(), toMs: end.getTime() };
+  }
+  if (period === 'custom') {
+    const fromMs = parseLocalDateBound(customStartDate, customStartTime, false);
+    const toMs = parseLocalDateBound(customEndDate, customEndTime, true);
+    if (fromMs !== null && toMs !== null && fromMs > toMs) {
+      return { fromMs: toMs, toMs: fromMs };
+    }
+    return { fromMs, toMs };
+  }
+  return { fromMs: null, toMs: null };
+}
 
 export default function PixMessagesTab({
   messages,
@@ -67,6 +157,10 @@ export default function PixMessagesTab({
   const [sourceFilter, setSourceFilter] = useState<SourceFilter>('all');
   const [textFilter, setTextFilter] = useState<TextFilter>('all');
   const [periodFilter, setPeriodFilter] = useState<PeriodFilter>('all');
+  const [customStartDate, setCustomStartDate] = useState('');
+  const [customEndDate, setCustomEndDate] = useState('');
+  const [customStartTime, setCustomStartTime] = useState('');
+  const [customEndTime, setCustomEndTime] = useState('');
   const [minAmount, setMinAmount] = useState('');
   const [pageSize, setPageSize] = useState<number>(10);
   const [currentPage, setCurrentPage] = useState<number>(1);
@@ -80,7 +174,18 @@ export default function PixMessagesTab({
 
   const refreshMessages = useCallback(async () => {
     try {
-      const res = await api('/api/pix-messages');
+      const { fromMs, toMs } = computePeriodBounds(
+        periodFilter,
+        customStartDate,
+        customEndDate,
+        customStartTime,
+        customEndTime
+      );
+      const qs = new URLSearchParams();
+      if (fromMs !== null) qs.set('from', new Date(fromMs).toISOString());
+      if (toMs !== null) qs.set('to', new Date(toMs).toISOString());
+      const queryStr = qs.toString();
+      const res = await api(`/api/pix-messages${queryStr ? `?${queryStr}` : ''}`);
       if (res.ok) {
         const data = await res.json();
         if (Array.isArray(data?.messages)) setMessages(data.messages);
@@ -89,9 +194,19 @@ export default function PixMessagesTab({
     } catch {
       // ignora oscilação momentânea
     }
-  }, [setMessages, setIntegration]);
+  }, [
+    setMessages,
+    setIntegration,
+    periodFilter,
+    customStartDate,
+    customEndDate,
+    customStartTime,
+    customEndTime,
+  ]);
 
+  // Recarrega imediatamente quando o filtro de período/intervalo mudar + polling a cada 5s
   useEffect(() => {
+    refreshMessages();
     const interval = window.setInterval(refreshMessages, 5000);
     return () => window.clearInterval(interval);
   }, [refreshMessages]);
@@ -99,7 +214,19 @@ export default function PixMessagesTab({
   // Volta para página 1 sempre que qualquer filtro ou busca mudar
   useEffect(() => {
     setCurrentPage(1);
-  }, [search, sortMode, sourceFilter, textFilter, periodFilter, minAmount, pageSize]);
+  }, [
+    search,
+    sortMode,
+    sourceFilter,
+    textFilter,
+    periodFilter,
+    customStartDate,
+    customEndDate,
+    customStartTime,
+    customEndTime,
+    minAmount,
+    pageSize,
+  ]);
 
   const handleSync = async () => {
     setSyncing(true);
@@ -179,6 +306,10 @@ export default function PixMessagesTab({
     setSourceFilter('all');
     setTextFilter('all');
     setPeriodFilter('all');
+    setCustomStartDate('');
+    setCustomEndDate('');
+    setCustomStartTime('');
+    setCustomEndTime('');
     setMinAmount('');
     setCurrentPage(1);
   };
@@ -189,15 +320,21 @@ export default function PixMessagesTab({
       sourceFilter !== 'all' ||
       textFilter !== 'all' ||
       periodFilter !== 'all' ||
+      customStartDate ||
+      customEndDate ||
       minAmount.trim()
   );
 
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
     const minVal = minAmount.trim() !== '' ? Number(minAmount) : null;
-    const now = Date.now();
-    const startOfToday = new Date();
-    startOfToday.setHours(0, 0, 0, 0);
+    const { fromMs, toMs } = computePeriodBounds(
+      periodFilter,
+      customStartDate,
+      customEndDate,
+      customStartTime,
+      customEndTime
+    );
 
     const list = messages.filter((m) => {
       if (q) {
@@ -212,12 +349,11 @@ export default function PixMessagesTab({
         const amt = m.amount_brl != null ? Number(m.amount_brl) : 0;
         if (amt < minVal) return false;
       }
-      if (periodFilter !== 'all') {
+      if (fromMs !== null || toMs !== null) {
         const ts = Date.parse(m.created_at);
         if (Number.isNaN(ts)) return false;
-        if (periodFilter === 'today' && ts < startOfToday.getTime()) return false;
-        if (periodFilter === '7d' && now - ts > 7 * 24 * 60 * 60 * 1000) return false;
-        if (periodFilter === '30d' && now - ts > 30 * 24 * 60 * 60 * 1000) return false;
+        if (fromMs !== null && ts < fromMs) return false;
+        if (toMs !== null && ts > toMs) return false;
       }
       return true;
     });
@@ -234,7 +370,19 @@ export default function PixMessagesTab({
       }
       return Date.parse(b.created_at) - Date.parse(a.created_at);
     });
-  }, [messages, search, sortMode, sourceFilter, textFilter, periodFilter, minAmount]);
+  }, [
+    messages,
+    search,
+    sortMode,
+    sourceFilter,
+    textFilter,
+    periodFilter,
+    customStartDate,
+    customEndDate,
+    customStartTime,
+    customEndTime,
+    minAmount,
+  ]);
 
   const totalPages = Math.max(1, Math.ceil(filtered.length / pageSize));
   const safePage = Math.min(currentPage, totalPages);
@@ -438,13 +586,29 @@ export default function PixMessagesTab({
 
             <select
               value={periodFilter}
-              onChange={(e) => setPeriodFilter(e.target.value as PeriodFilter)}
-              className="px-3 py-2 text-xs rounded-xl bg-zinc-900 border border-zinc-800 text-zinc-200 focus:outline-none focus:border-lycoris-500"
+              onChange={(e) => {
+                const next = e.target.value as PeriodFilter;
+                setPeriodFilter(next);
+                if (next === 'custom' && !customStartDate && !customEndDate) {
+                  const todayStr = toLocalDateInputValue(new Date());
+                  setCustomStartDate(todayStr);
+                  setCustomEndDate(todayStr);
+                }
+              }}
+              className={`px-3 py-2 text-xs rounded-xl bg-zinc-900 border text-zinc-200 focus:outline-none focus:border-lycoris-500 ${
+                periodFilter !== 'all' ? 'border-lycoris-500/70' : 'border-zinc-800'
+              }`}
             >
               <option value="all">Todo o período</option>
               <option value="today">Somente hoje</option>
+              <option value="yesterday">Ontem</option>
+              <option value="24h">Últimas 24 horas</option>
               <option value="7d">Últimos 7 dias</option>
+              <option value="15d">Últimos 15 dias</option>
               <option value="30d">Últimos 30 dias</option>
+              <option value="this_month">Este mês</option>
+              <option value="last_month">Mês passado</option>
+              <option value="custom">Intervalo personalizado...</option>
             </select>
 
             <select
@@ -479,6 +643,120 @@ export default function PixMessagesTab({
               className="px-3 py-2 text-xs rounded-xl bg-zinc-900 border border-zinc-800 text-white placeholder-zinc-500 focus:outline-none focus:border-gothic-gold"
             />
           </div>
+
+          {/* Barra de Intervalo Personalizado (Data + Hora opcional) */}
+          {periodFilter === 'custom' && (
+            <div className="rounded-xl bg-zinc-900/75 border border-lycoris-500/35 p-3.5 space-y-2.5">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="text-[11px] font-bold text-lycoris-200 inline-flex items-center gap-1.5">
+                  <Calendar className="w-3.5 h-3.5 text-gothic-gold" />
+                  Intervalo Personalizado de Datas
+                </span>
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const today = toLocalDateInputValue(new Date());
+                      setCustomStartDate(today);
+                      setCustomEndDate(today);
+                      setCustomStartTime('');
+                      setCustomEndTime('');
+                    }}
+                    className="px-2 py-0.5 rounded-lg bg-zinc-950 hover:bg-zinc-800 border border-zinc-800 text-[10px] font-semibold text-zinc-300"
+                  >
+                    Hoje
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const d = new Date();
+                      d.setDate(d.getDate() - 1);
+                      const yest = toLocalDateInputValue(d);
+                      setCustomStartDate(yest);
+                      setCustomEndDate(yest);
+                      setCustomStartTime('');
+                      setCustomEndTime('');
+                    }}
+                    className="px-2 py-0.5 rounded-lg bg-zinc-950 hover:bg-zinc-800 border border-zinc-800 text-[10px] font-semibold text-zinc-300"
+                  >
+                    Ontem
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const end = new Date();
+                      const start = new Date();
+                      start.setDate(start.getDate() - 6);
+                      setCustomStartDate(toLocalDateInputValue(start));
+                      setCustomEndDate(toLocalDateInputValue(end));
+                      setCustomStartTime('');
+                      setCustomEndTime('');
+                    }}
+                    className="px-2 py-0.5 rounded-lg bg-zinc-950 hover:bg-zinc-800 border border-zinc-800 text-[10px] font-semibold text-zinc-300"
+                  >
+                    7 dias
+                  </button>
+                  {(customStartDate || customEndDate || customStartTime || customEndTime) && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setCustomStartDate('');
+                        setCustomEndDate('');
+                        setCustomStartTime('');
+                        setCustomEndTime('');
+                      }}
+                      className="px-2 py-0.5 rounded-lg bg-zinc-950 hover:bg-red-950/60 border border-zinc-800 text-[10px] font-semibold text-zinc-400 hover:text-red-300"
+                    >
+                      Limpar datas
+                    </button>
+                  )}
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5">
+                <div>
+                  <label className="block text-[10px] text-zinc-400 mb-1">Data inicial</label>
+                  <input
+                    type="date"
+                    value={customStartDate}
+                    onChange={(e) => setCustomStartDate(e.target.value)}
+                    className="w-full px-3 py-1.5 text-xs rounded-lg bg-zinc-950 border border-zinc-800 text-white focus:outline-none focus:border-lycoris-500 [color-scheme:dark]"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[10px] text-zinc-400 mb-1">
+                    Hora inicial (opcional)
+                  </label>
+                  <input
+                    type="time"
+                    value={customStartTime}
+                    onChange={(e) => setCustomStartTime(e.target.value)}
+                    className="w-full px-3 py-1.5 text-xs rounded-lg bg-zinc-950 border border-zinc-800 text-white focus:outline-none focus:border-lycoris-500 [color-scheme:dark]"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[10px] text-zinc-400 mb-1">Data final</label>
+                  <input
+                    type="date"
+                    value={customEndDate}
+                    onChange={(e) => setCustomEndDate(e.target.value)}
+                    className="w-full px-3 py-1.5 text-xs rounded-lg bg-zinc-950 border border-zinc-800 text-white focus:outline-none focus:border-lycoris-500 [color-scheme:dark]"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[10px] text-zinc-400 mb-1">
+                    Hora final (opcional)
+                  </label>
+                  <input
+                    type="time"
+                    value={customEndTime}
+                    onChange={(e) => setCustomEndTime(e.target.value)}
+                    className="w-full px-3 py-1.5 text-xs rounded-lg bg-zinc-950 border border-zinc-800 text-white focus:outline-none focus:border-lycoris-500 [color-scheme:dark]"
+                  />
+                </div>
+              </div>
+            </div>
+          )}
         </div>
       </div>
 

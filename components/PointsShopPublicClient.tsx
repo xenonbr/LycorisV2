@@ -312,52 +312,63 @@ export default function PointsShopPublicClient({ shopKey }: { shopKey: string })
 
     let channel: ReturnType<NonNullable<typeof supabase>['channel']> | null = null;
     if (supabase) {
-      channel = supabase
-        .channel(`points-shop-rank-${shopKey}-${realtimeOwnerId}`)
-        .on(
-          'postgres_changes',
-          {
-            event: '*',
-            schema: 'public',
-            table: 'supporter_points',
-            filter: `owner_id=eq.${realtimeOwnerId}`,
-          },
-          () => scheduleRefresh()
-        )
-        .on(
-          'postgres_changes',
-          {
-            event: '*',
-            schema: 'public',
-            table: 'points_config',
-            filter: `owner_id=eq.${realtimeOwnerId}`,
-          },
-          () => scheduleRefresh()
-        )
-        .on(
-          'postgres_changes',
-          {
-            event: '*',
-            schema: 'public',
-            table: 'wheel_spins',
-          },
-          (payload) => {
-            const row = (payload.new || payload.old) as
-              | { wheel_id?: string; prize_tier?: string | null }
-              | undefined;
-            if (row?.wheel_id && ownerWheelIdsRef.current.has(row.wheel_id) && row.prize_tier) {
-              scheduleRefresh();
+      try {
+        channel = supabase
+          .channel(`points-shop-rank-${shopKey}-${realtimeOwnerId}`)
+          .on(
+            'postgres_changes',
+            {
+              event: '*',
+              schema: 'public',
+              table: 'supporter_points',
+              filter: `owner_id=eq.${realtimeOwnerId}`,
+            },
+            () => scheduleRefresh()
+          )
+          .on(
+            'postgres_changes',
+            {
+              event: '*',
+              schema: 'public',
+              table: 'points_config',
+              filter: `owner_id=eq.${realtimeOwnerId}`,
+            },
+            () => scheduleRefresh()
+          )
+          .on(
+            'postgres_changes',
+            {
+              event: '*',
+              schema: 'public',
+              table: 'wheel_spins',
+            },
+            (payload) => {
+              const row = (payload.new || payload.old) as
+                | { wheel_id?: string; prize_tier?: string | null }
+                | undefined;
+              if (row?.wheel_id && ownerWheelIdsRef.current.has(row.wheel_id) && row.prize_tier) {
+                scheduleRefresh();
+              }
             }
-          }
-        )
-        .subscribe();
+          )
+          .subscribe();
+      } catch {
+        // Fallback automático via polling HTTP de 6s caso WebSocket esteja bloqueado no dispositivo
+        channel = null;
+      }
     }
 
     return () => {
       window.clearInterval(interval);
       if (realtimeDebounceRef.current) window.clearTimeout(realtimeDebounceRef.current);
       if (deltaClearTimerRef.current) window.clearTimeout(deltaClearTimerRef.current);
-      if (supabase && channel) supabase.removeChannel(channel);
+      if (supabase && channel) {
+        try {
+          supabase.removeChannel(channel);
+        } catch {
+          // ignora erro ao encerrar canal
+        }
+      }
     };
   }, [shopKey, realtimeOwnerId, fetchLiveRank]);
 

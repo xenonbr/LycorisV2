@@ -125,33 +125,43 @@ export default function GiveawaysTab({
     const interval = window.setInterval(refreshGiveaways, 4000);
     let channel: ReturnType<NonNullable<typeof supabase>['channel']> | null = null;
     if (supabase && selectedId) {
-      channel = supabase
-        .channel(`admin-giveaway-${selectedId}`)
-        .on(
-          'postgres_changes',
-          {
-            event: '*',
-            schema: 'public',
-            table: 'giveaway_entries',
-            filter: `giveaway_id=eq.${selectedId}`,
-          },
-          () => refreshGiveaways()
-        )
-        .on(
-          'postgres_changes',
-          {
-            event: '*',
-            schema: 'public',
-            table: 'giveaways',
-            filter: `id=eq.${selectedId}`,
-          },
-          () => refreshGiveaways()
-        )
-        .subscribe();
+      try {
+        channel = supabase
+          .channel(`admin-giveaway-${selectedId}`)
+          .on(
+            'postgres_changes',
+            {
+              event: '*',
+              schema: 'public',
+              table: 'giveaway_entries',
+              filter: `giveaway_id=eq.${selectedId}`,
+            },
+            () => refreshGiveaways()
+          )
+          .on(
+            'postgres_changes',
+            {
+              event: '*',
+              schema: 'public',
+              table: 'giveaways',
+              filter: `id=eq.${selectedId}`,
+            },
+            () => refreshGiveaways()
+          )
+          .subscribe();
+      } catch {
+        channel = null;
+      }
     }
     return () => {
       window.clearInterval(interval);
-      if (supabase && channel) supabase.removeChannel(channel);
+      if (supabase && channel) {
+        try {
+          supabase.removeChannel(channel);
+        } catch {
+          // ignora erro ao encerrar canal
+        }
+      }
     };
   }, [selectedId, refreshGiveaways]);
 
