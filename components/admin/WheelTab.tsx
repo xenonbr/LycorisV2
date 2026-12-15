@@ -51,6 +51,7 @@ import {
 } from '@/lib/types';
 import { supabase } from '@/lib/supabase';
 import { drawSliceImageInWedge, pickWeightedSliceIndex } from '@/lib/wheelMath';
+import { formatSuperWinTimeWindow, groupSuperWinsByWindow } from '@/lib/superWinGroups';
 import { api, compressImageFile } from './adminApi';
 
 // Mini-prévia ao vivo da fatia recortada em Canvas (idêntica ao overlay OBS)
@@ -896,7 +897,8 @@ export default function WheelTab({
 
   const handleUpdateDeliveryStatus = async (
     wheelId: string,
-    spinId: string,
+    groupId: string,
+    spinIds: string[],
     deliveryStatus: WheelDeliveryStatus
   ) => {
     const labelMap: Record<WheelDeliveryStatus, string> = {
@@ -906,8 +908,9 @@ export default function WheelTab({
       delivered: 'Entregue',
     };
 
+    const idSet = new Set(spinIds);
     const nowIso = new Date().toISOString();
-    setUpdatingDeliveryId(spinId);
+    setUpdatingDeliveryId(groupId);
     setWheels((prev) =>
       prev.map((w) =>
         w.id !== wheelId
@@ -915,12 +918,12 @@ export default function WheelTab({
           : {
               ...w,
               super_wins: (w.super_wins || []).map((sp) =>
-                sp.id === spinId
+                idSet.has(sp.id)
                   ? { ...sp, delivery_status: deliveryStatus, delivery_updated_at: nowIso }
                   : sp
               ),
               spins: (w.spins || []).map((sp) =>
-                sp.id === spinId
+                idSet.has(sp.id)
                   ? { ...sp, delivery_status: deliveryStatus, delivery_updated_at: nowIso }
                   : sp
               ),
@@ -935,13 +938,14 @@ export default function WheelTab({
         body: JSON.stringify({
           wheel_id: wheelId,
           action: 'update_delivery_status',
-          spin_id: spinId,
+          spin_ids: spinIds,
           delivery_status: deliveryStatus,
         }),
       });
       const data = await res.json().catch(() => ({}));
       if (res.ok) {
-        showToast(`Andamento atualizado para: ${labelMap[deliveryStatus]}.`);
+        const countNote = spinIds.length > 1 ? ` (${spinIds.length} prêmios)` : '';
+        showToast(`Andamento atualizado para: ${labelMap[deliveryStatus]}${countNote}.`);
         await refreshWheels();
       } else {
         showToast(data?.error || 'Erro ao atualizar andamento da entrega.');
@@ -2020,28 +2024,34 @@ export default function WheelTab({
               </div>
             </div>
 
-            {/* Histórico de Vencedores dos Superganhos (Bronze, Ouro e Diamond) */}
+            {/* Histórico de Vencedores dos Superganhos (Bronze, Ouro e Diamond) — Unificado por ganhador (2h) */}
             {(() => {
               const allSuperWins = selectedWheel.super_wins || [];
-              const filteredSuperWins =
+              const groupedSuperWins = groupSuperWinsByWindow(allSuperWins, {
+                fallbackDonor: 'Giro Manual',
+              });
+              const filteredGroups =
                 superWinFilter === 'all'
-                  ? allSuperWins
-                  : allSuperWins.filter((sp) => sp.prize_tier === superWinFilter);
+                  ? groupedSuperWins
+                  : groupedSuperWins.filter((g) => g.tiers.includes(superWinFilter));
 
               const tierMeta = {
                 diamond: {
                   label: 'Diamond',
                   cls: 'bg-cyan-950/80 border-cyan-400/60 text-cyan-200',
+                  pillCls: 'bg-cyan-950/60 border-cyan-400/45 text-cyan-200',
                   Icon: Gem,
                 },
                 gold: {
                   label: 'Ouro',
                   cls: 'bg-amber-950/80 border-gothic-gold/70 text-gothic-gold',
+                  pillCls: 'bg-amber-950/60 border-gothic-gold/50 text-gothic-gold',
                   Icon: Trophy,
                 },
                 bronze: {
                   label: 'Bronze',
                   cls: 'bg-orange-950/80 border-amber-600/70 text-amber-400',
+                  pillCls: 'bg-orange-950/60 border-amber-600/50 text-amber-300',
                   Icon: Award,
                 },
               } as const;
@@ -2049,10 +2059,19 @@ export default function WheelTab({
               return (
                 <div className="rounded-2xl bg-zinc-950/90 border border-gothic-gold/30 p-5 space-y-3">
                   <div className="flex flex-wrap items-center justify-between gap-2">
-                    <h4 className="font-serif text-sm font-bold text-white flex items-center gap-2">
-                      <Trophy className="w-4 h-4 text-gothic-gold" />
-                      Vencedores de Superganhos ({allSuperWins.length})
-                    </h4>
+                    <div>
+                      <h4 className="font-serif text-sm font-bold text-white flex items-center gap-2">
+                        <Trophy className="w-4 h-4 text-gothic-gold" />
+                        Vencedores de Superganhos ({groupedSuperWins.length}
+                        {allSuperWins.length > groupedSuperWins.length
+                          ? ` envios · ${allSuperWins.length} prêmios`
+                          : ''}
+                        )
+                      </h4>
+                      <p className="text-[10px] text-zinc-500 mt-0.5">
+                        Prêmios da mesma pessoa em até 2h são unificados em um único pacote de entrega.
+                      </p>
+                    </div>
                     <div className="flex flex-wrap items-center gap-1">
                       {(
                         [
@@ -2087,19 +2106,16 @@ export default function WheelTab({
                     </div>
                   </div>
 
-                  {filteredSuperWins.length === 0 ? (
+                  {filteredGroups.length === 0 ? (
                     <p className="text-xs text-zinc-500 text-center py-4">
                       Nenhum vencedor de Superganho registrado ainda neste filtro.
                     </p>
                   ) : (
-                    <div className="rounded-xl bg-black/45 border border-zinc-800/80 divide-y divide-zinc-800/60 max-h-80 overflow-y-auto">
-                      {filteredSuperWins.map((sp) => {
-                        const meta =
-                          sp.prize_tier && sp.prize_tier in tierMeta
-                            ? tierMeta[sp.prize_tier as keyof typeof tierMeta]
-                            : tierMeta.gold;
+                    <div className="rounded-xl bg-black/45 border border-zinc-800/80 divide-y divide-zinc-800/60 max-h-96 overflow-y-auto">
+                      {filteredGroups.map((group) => {
+                        const meta = tierMeta[group.highestTier] || tierMeta.gold;
                         const TierIcon = meta.Icon;
-                        const deliveryStatus: WheelDeliveryStatus = sp.delivery_status || 'pending';
+                        const deliveryStatus: WheelDeliveryStatus = group.delivery_status || 'pending';
                         const deliveryMeta =
                           deliveryStatus === 'delivered'
                             ? {
@@ -2121,11 +2137,11 @@ export default function WheelTab({
                                 Icon: Clock,
                               };
                         const DeliveryIcon = deliveryMeta.Icon;
-                        const isUpdating = updatingDeliveryId === sp.id;
+                        const isUpdating = updatingDeliveryId === group.id;
 
                         return (
                           <div
-                            key={sp.id}
+                            key={group.id}
                             className="px-3.5 py-2.5 space-y-2 text-xs"
                           >
                             <div className="flex flex-wrap items-center justify-between gap-2">
@@ -2137,29 +2153,47 @@ export default function WheelTab({
                                   {meta.label}
                                 </span>
                                 <span className="font-bold text-white truncate">
-                                  {sp.donor_name || 'Giro Manual'}
+                                  {group.donor_name}
                                 </span>
-                                <span className="text-zinc-500">→</span>
-                                <span className="text-gothic-gold font-semibold truncate">
-                                  {sp.slice_label}
-                                </span>
+                                {group.totalPrizes > 1 && (
+                                  <span className="px-1.5 py-0.5 rounded-md bg-gothic-gold/15 border border-gothic-gold/40 text-[10px] font-mono font-bold text-gothic-gold shrink-0">
+                                    {group.totalPrizes} prêmios
+                                  </span>
+                                )}
                               </div>
+                            </div>
+
+                            {/* Lista de prêmios ganhos na janela de 2h */}
+                            <div className="flex flex-wrap gap-1.5">
+                              {group.prizes.map((p) => {
+                                const pMeta = tierMeta[p.tier] || tierMeta.gold;
+                                const PIcon = pMeta.Icon;
+                                return (
+                                  <span
+                                    key={p.key}
+                                    className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-lg border text-[11px] font-semibold ${pMeta.pillCls}`}
+                                  >
+                                    <PIcon className="w-3 h-3 shrink-0" />
+                                    {p.count > 1 && (
+                                      <span className="font-mono font-extrabold text-white">
+                                        {p.count}×
+                                      </span>
+                                    )}
+                                    <span className="truncate max-w-[200px]">{p.label}</span>
+                                  </span>
+                                );
+                              })}
                             </div>
 
                             <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-zinc-400">
                               <div className="flex items-center gap-2 shrink-0">
-                                {sp.amount_brl != null && (
+                                {group.totalAmountBrl != null && (
                                   <span className="font-mono text-emerald-300 font-semibold">
-                                    R$ {Number(sp.amount_brl).toFixed(2).replace('.', ',')}
+                                    R$ {Number(group.totalAmountBrl).toFixed(2).replace('.', ',')}
                                   </span>
                                 )}
                                 <span>
-                                  {new Date(sp.created_at).toLocaleString('pt-BR', {
-                                    day: '2-digit',
-                                    month: '2-digit',
-                                    hour: '2-digit',
-                                    minute: '2-digit',
-                                  })}
+                                  {formatSuperWinTimeWindow(group.earliestAt, group.latestAt)}
                                 </span>
                               </div>
 
@@ -2170,13 +2204,14 @@ export default function WheelTab({
                               >
                                 <DeliveryIcon className="w-3 h-3 shrink-0" />
                                 <select
-                                  aria-label={`Andamento da entrega para ${sp.donor_name || 'vencedor'}`}
+                                  aria-label={`Andamento da entrega para ${group.donor_name}`}
                                   value={deliveryStatus}
                                   disabled={isUpdating}
                                   onChange={(e) =>
                                     handleUpdateDeliveryStatus(
                                       selectedWheel.id,
-                                      sp.id,
+                                      group.id,
+                                      group.spinIds,
                                       e.target.value as WheelDeliveryStatus
                                     )
                                   }

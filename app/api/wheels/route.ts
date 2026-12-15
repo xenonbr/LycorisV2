@@ -78,7 +78,7 @@ export async function GET(request: Request) {
           .in('wheel_id', ids)
           .in('prize_tier', ['bronze', 'gold', 'diamond'])
           .order('created_at', { ascending: false })
-          .limit(150),
+          .limit(250),
       ]);
 
       for (const s of recentSpins || []) {
@@ -90,7 +90,7 @@ export async function GET(request: Request) {
 
       for (const s of tierSpins || []) {
         if (!superWinsByWheel[s.wheel_id]) superWinsByWheel[s.wheel_id] = [];
-        if (superWinsByWheel[s.wheel_id].length < 50) {
+        if (superWinsByWheel[s.wheel_id].length < 100) {
           superWinsByWheel[s.wheel_id].push(s);
         }
       }

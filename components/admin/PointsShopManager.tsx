@@ -24,12 +24,14 @@ import {
   XCircle,
   Disc3,
   RotateCcw,
+  Layers,
 } from 'lucide-react';
 import {
   PointsConfig,
   PointsShopConfig,
   PointsShopFeedback,
   PointsShopItem,
+  PointsShopItemVariant,
   PointsShopRedemption,
   PointsShopRedemptionStatus,
   SupporterPointsRecord,
@@ -45,6 +47,13 @@ interface AdminShopWheelOption {
   slice_count: number;
   livepix_enabled: boolean;
   livepix_min_amount: number;
+}
+
+interface VariantDraft {
+  id: string;
+  label: string;
+  price_points: string;
+  stock: string;
 }
 
 interface PointsShopManagerProps {
@@ -84,6 +93,8 @@ export default function PointsShopManager({
   const [itemPrice, setItemPrice] = useState('100');
   const [itemBadge, setItemBadge] = useState('');
   const [itemStock, setItemStock] = useState('');
+  const [itemDailyLimit, setItemDailyLimit] = useState('');
+  const [itemVariants, setItemVariants] = useState<VariantDraft[]>([]);
   const [itemImageUrl, setItemImageUrl] = useState('');
   const [itemActive, setItemActive] = useState(true);
   const [itemRewardType, setItemRewardType] = useState<'item' | 'wheel_spin'>('item');
@@ -96,6 +107,8 @@ export default function PointsShopManager({
   // Painel de Resgate pelo Streamer
   const [showRedeem, setShowRedeem] = useState(false);
   const [redeemItemId, setRedeemItemId] = useState('');
+  const [redeemVariantId, setRedeemVariantId] = useState('');
+  const [redeemQuantity, setRedeemQuantity] = useState('1');
   const [redeemNick, setRedeemNick] = useState('');
   const [redeemUserSearch, setRedeemUserSearch] = useState('');
   const [redeemUserOpen, setRedeemUserOpen] = useState(false);
@@ -114,6 +127,48 @@ export default function PointsShopManager({
     () => items.find((it) => it.id === redeemItemId) || null,
     [items, redeemItemId]
   );
+
+  const selectedRedeemVariants = useMemo<PointsShopItemVariant[]>(
+    () =>
+      selectedRedeemItem &&
+      selectedRedeemItem.reward_type !== 'wheel_spin' &&
+      Array.isArray(selectedRedeemItem.variants)
+        ? selectedRedeemItem.variants
+        : [],
+    [selectedRedeemItem]
+  );
+
+  const selectedRedeemVariant = useMemo(
+    () =>
+      selectedRedeemVariants.length > 0
+        ? selectedRedeemVariants.find((v) => v.id === redeemVariantId) ||
+          selectedRedeemVariants.find(
+            (v) => v.stock === null || v.stock === undefined || v.stock > 0
+          ) ||
+          selectedRedeemVariants[0]
+        : null,
+    [selectedRedeemVariants, redeemVariantId]
+  );
+
+  useEffect(() => {
+    if (!selectedRedeemItem) {
+      setRedeemVariantId('');
+      setRedeemQuantity('1');
+      return;
+    }
+    const vars =
+      selectedRedeemItem.reward_type !== 'wheel_spin' && Array.isArray(selectedRedeemItem.variants)
+        ? selectedRedeemItem.variants
+        : [];
+    if (vars.length > 0) {
+      const firstAvail =
+        vars.find((v) => v.stock === null || v.stock === undefined || v.stock > 0) || vars[0];
+      setRedeemVariantId(firstAvail?.id || '');
+    } else {
+      setRedeemVariantId('');
+    }
+    setRedeemQuantity('1');
+  }, [selectedRedeemItem]);
 
   const filteredRedeemSupporters = useMemo(() => {
     const q = redeemUserSearch
@@ -367,6 +422,8 @@ export default function PointsShopManager({
     setItemPrice('100');
     setItemBadge('');
     setItemStock('');
+    setItemDailyLimit('');
+    setItemVariants([]);
     setItemImageUrl('');
     setItemActive(true);
     setItemRewardType('item');
@@ -381,11 +438,44 @@ export default function PointsShopManager({
     setItemPrice(String(item.price_points));
     setItemBadge(item.badge_label || '');
     setItemStock(item.stock !== null && item.stock !== undefined ? String(item.stock) : '');
+    setItemDailyLimit(
+      item.daily_limit !== null && item.daily_limit !== undefined ? String(item.daily_limit) : ''
+    );
+    const existingVars = Array.isArray(item.variants) ? item.variants : [];
+    setItemVariants(
+      existingVars.map((v) => ({
+        id: v.id,
+        label: v.label,
+        price_points: String(v.price_points),
+        stock: v.stock !== null && v.stock !== undefined ? String(v.stock) : '',
+      }))
+    );
     setItemImageUrl(item.image_url || '');
     setItemActive(item.is_active !== false);
     setItemRewardType(item.reward_type === 'wheel_spin' ? 'wheel_spin' : 'item');
     setItemWheelId(item.wheel_id || '');
     setItemSpinCount(String(Math.max(1, Number(item.spin_count || 1))));
+  };
+
+  const handleAddVariantDraft = () => {
+    if (itemVariants.length >= 16) return;
+    setItemVariants((prev) => [
+      ...prev,
+      {
+        id: `var-${Date.now().toString(36)}-${prev.length + 1}`,
+        label: '',
+        price_points: prev.length === 0 ? itemPrice || '100' : '',
+        stock: '',
+      },
+    ]);
+  };
+
+  const handleUpdateVariantDraft = (idx: number, patch: Partial<VariantDraft>) => {
+    setItemVariants((prev) => prev.map((v, i) => (i === idx ? { ...v, ...patch } : v)));
+  };
+
+  const handleRemoveVariantDraft = (idx: number) => {
+    setItemVariants((prev) => prev.filter((_, i) => i !== idx));
   };
 
   const handleSaveItem = async (e: React.FormEvent) => {
@@ -394,6 +484,29 @@ export default function PointsShopManager({
       notify('error', 'Selecione qual roleta será girada neste resgate.');
       return;
     }
+
+    const preparedVariants: PointsShopItemVariant[] =
+      itemRewardType === 'item'
+        ? itemVariants
+            .filter((v) => v.label.trim().length > 0)
+            .map((v) => ({
+              id: v.id,
+              label: v.label.trim().slice(0, 48),
+              price_points: Math.max(0, Math.trunc(Number(v.price_points) || 0)),
+              stock: v.stock.trim() === '' ? null : Math.max(0, Math.trunc(Number(v.stock) || 0)),
+            }))
+        : [];
+
+    if (itemRewardType === 'item' && itemVariants.length > 0 && preparedVariants.length === 0) {
+      notify('error', 'Preencha o nome de pelo menos uma variação ou remova as variações vazias.');
+      return;
+    }
+
+    const effectivePrice =
+      preparedVariants.length > 0
+        ? Math.min(...preparedVariants.map((v) => v.price_points))
+        : Number(itemPrice);
+
     setSavingItem(true);
     try {
       const res = await api('/api/points/shop', {
@@ -404,9 +517,12 @@ export default function PointsShopManager({
           ...(editingItemId ? { id: editingItemId } : {}),
           name: itemName,
           description: itemDesc,
-          price_points: Number(itemPrice),
+          price_points: effectivePrice,
           badge_label: itemBadge,
-          stock: itemStock.trim() === '' ? null : Number(itemStock),
+          stock:
+            preparedVariants.length > 0 || itemStock.trim() === '' ? null : Number(itemStock),
+          daily_limit: itemDailyLimit.trim() === '' ? null : Number(itemDailyLimit),
+          variants: preparedVariants,
           image_url: itemImageUrl,
           is_active: itemActive,
           reward_type: itemRewardType,
@@ -468,6 +584,8 @@ export default function PointsShopManager({
           price_points: Number(item.price_points || 0),
           badge_label: item.badge_label || '',
           stock: item.stock !== undefined ? item.stock : null,
+          daily_limit: item.daily_limit !== undefined ? item.daily_limit : null,
+          variants: Array.isArray(item.variants) ? item.variants : [],
           image_url: item.image_url || '',
           is_active: item.is_active !== false,
           reward_type: item.reward_type === 'wheel_spin' ? 'wheel_spin' : 'item',
@@ -513,6 +631,7 @@ export default function PointsShopManager({
       notify('error', 'Escolha o apoiador e o item para resgatar.');
       return;
     }
+    const qty = Math.max(1, Math.min(50, Math.trunc(Number(redeemQuantity) || 1)));
     setRedeeming(true);
     try {
       const res = await api('/api/points/shop', {
@@ -521,6 +640,8 @@ export default function PointsShopManager({
         body: JSON.stringify({
           action: 'redeem_item',
           item_id: redeemItemId,
+          variant_id: selectedRedeemVariant?.id || null,
+          quantity: qty,
           supporter_nick: redeemNick.trim(),
           note: redeemNote.trim(),
           status: redeemDeliveredNow ? 'delivered' : 'pending',
@@ -530,6 +651,7 @@ export default function PointsShopManager({
       if (res.ok) {
         notify('success', data?.message || 'Resgate registrado e pontos descontados!');
         setRedeemNote('');
+        setRedeemQuantity('1');
         setRedeemDeliveredNow(false);
         setShowRedeem(false);
         await Promise.all([loadShop(), onRefreshPoints()]);
@@ -942,15 +1064,25 @@ export default function PointsShopManager({
               {selectedRedeemItem ? (
                 <div className="flex items-center justify-between gap-2 px-3 py-2 rounded-xl bg-zinc-950 border border-gothic-gold/60 text-xs">
                   <div className="min-w-0 truncate">
-                    <span className="font-bold text-white">{selectedRedeemItem.name}</span>
+                    <span className="font-bold text-white">
+                      {selectedRedeemItem.name}
+                      {selectedRedeemVariant ? ` — ${selectedRedeemVariant.label}` : ''}
+                    </span>
                     <span className="ml-1.5 font-mono text-[11px] text-gothic-gold">
-                      ({Number(selectedRedeemItem.price_points || 0).toLocaleString('pt-BR')})
+                      (
+                      {Number(
+                        selectedRedeemVariant
+                          ? selectedRedeemVariant.price_points
+                          : selectedRedeemItem.price_points || 0
+                      ).toLocaleString('pt-BR')}
+                      )
                     </span>
                   </div>
                   <button
                     type="button"
                     onClick={() => {
                       setRedeemItemId('');
+                      setRedeemVariantId('');
                       setRedeemItemSearch('');
                       setRedeemItemOpen(true);
                     }}
@@ -983,8 +1115,16 @@ export default function PointsShopManager({
                         </div>
                       ) : (
                         filteredRedeemItems.map((it) => {
+                          const itVars =
+                            it.reward_type !== 'wheel_spin' && Array.isArray(it.variants)
+                              ? it.variants
+                              : [];
                           const soldOut =
-                            it.stock !== null && it.stock !== undefined && it.stock <= 0;
+                            itVars.length > 0
+                              ? itVars.every(
+                                  (v) => v.stock !== null && v.stock !== undefined && v.stock <= 0
+                                )
+                              : it.stock !== null && it.stock !== undefined && it.stock <= 0;
                           return (
                             <button
                               key={it.id}
@@ -1001,10 +1141,17 @@ export default function PointsShopManager({
                             >
                               <span className="font-semibold text-zinc-100 truncate">
                                 {it.name}
+                                {itVars.length > 0 && (
+                                  <span className="ml-1 text-[10px] text-zinc-400">
+                                    ({itVars.length} opções)
+                                  </span>
+                                )}
                               </span>
                               <span className="font-mono text-[11px] text-gothic-gold shrink-0">
                                 {soldOut
                                   ? 'Esgotado'
+                                  : itVars.length > 0
+                                  ? `${Math.min(...itVars.map((v) => v.price_points)).toLocaleString('pt-BR')}+`
                                   : Number(it.price_points || 0).toLocaleString('pt-BR')}
                               </span>
                             </button>
@@ -1030,19 +1177,27 @@ export default function PointsShopManager({
             </div>
 
             <div className="pt-0 md:pt-5 space-y-2">
-              <button
-                type="submit"
-                disabled={
-                  redeeming ||
-                  !selectedRedeemSupporter ||
-                  !selectedRedeemItem ||
-                  Number(selectedRedeemSupporter.balance || 0) <
-                    Number(selectedRedeemItem.price_points || 0)
-                }
-                className="w-full py-2 px-4 rounded-xl bg-gothic-gold hover:brightness-110 disabled:opacity-45 text-black text-xs font-extrabold transition-all"
-              >
-                {redeeming ? 'Resgatando...' : 'Confirmar Resgate'}
-              </button>
+              {(() => {
+                const unitPrice = selectedRedeemVariant
+                  ? Number(selectedRedeemVariant.price_points || 0)
+                  : Number(selectedRedeemItem?.price_points || 0);
+                const qty = Math.max(1, Math.min(50, Math.trunc(Number(redeemQuantity) || 1)));
+                const totalNeeded = unitPrice * qty;
+                return (
+                  <button
+                    type="submit"
+                    disabled={
+                      redeeming ||
+                      !selectedRedeemSupporter ||
+                      !selectedRedeemItem ||
+                      Number(selectedRedeemSupporter.balance || 0) < totalNeeded
+                    }
+                    className="w-full py-2 px-4 rounded-xl bg-gothic-gold hover:brightness-110 disabled:opacity-45 text-black text-xs font-extrabold transition-all"
+                  >
+                    {redeeming ? 'Resgatando...' : 'Confirmar Resgate'}
+                  </button>
+                );
+              })()}
               <label className="flex items-center gap-1.5 text-[11px] text-zinc-300 cursor-pointer select-none">
                 <input
                   type="checkbox"
@@ -1055,11 +1210,69 @@ export default function PointsShopManager({
             </div>
           </div>
 
+          {/* Seletor de Variação + Quantidade quando um item está selecionado */}
+          {selectedRedeemItem && (
+            <div className="flex flex-wrap items-center gap-3 pt-1">
+              {selectedRedeemVariants.length > 0 && (
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <span className="text-[11px] text-zinc-400 font-semibold">Variação:</span>
+                  {selectedRedeemVariants.map((v) => {
+                    const vSoldOut = v.stock !== null && v.stock !== undefined && v.stock <= 0;
+                    const active = selectedRedeemVariant?.id === v.id;
+                    return (
+                      <button
+                        key={v.id}
+                        type="button"
+                        disabled={vSoldOut}
+                        onClick={() => setRedeemVariantId(v.id)}
+                        className={`px-2.5 py-1 rounded-lg border text-[11px] font-bold transition-colors disabled:opacity-35 ${
+                          active
+                            ? 'bg-lycoris-600/30 border-gothic-gold text-white'
+                            : 'bg-zinc-950 border-zinc-800 text-zinc-300 hover:border-zinc-600'
+                        }`}
+                      >
+                        {v.label} · {Number(v.price_points || 0).toLocaleString('pt-BR')}
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+
+              <div className="inline-flex items-center gap-2">
+                <label className="text-[11px] text-zinc-400 font-semibold">Quantidade:</label>
+                <input
+                  type="number"
+                  min={1}
+                  max={
+                    selectedRedeemItem.reward_type === 'wheel_spin'
+                      ? Math.max(1, Math.floor(50 / Math.max(1, Number(selectedRedeemItem.spin_count || 1))))
+                      : 20
+                  }
+                  value={redeemQuantity}
+                  onChange={(e) => setRedeemQuantity(e.target.value)}
+                  className="w-16 px-2 py-1 rounded-lg bg-zinc-950 border border-zinc-800 text-xs font-mono text-center text-white focus:outline-none focus:border-gothic-gold"
+                />
+                {selectedRedeemItem.reward_type === 'wheel_spin' && (
+                  <span className="text-[11px] font-mono text-lycoris-300 font-bold">
+                    = {Math.max(1, Math.trunc(Number(redeemQuantity) || 1)) * Math.max(1, Number(selectedRedeemItem.spin_count || 1))} giro(s)
+                  </span>
+                )}
+              </div>
+            </div>
+          )}
+
           {/* Resumo instantâneo de saldo após o resgate */}
           {selectedRedeemSupporter && selectedRedeemItem && (() => {
             const bal = Number(selectedRedeemSupporter.balance || 0);
-            const price = Number(selectedRedeemItem.price_points || 0);
+            const unitPrice = selectedRedeemVariant
+              ? Number(selectedRedeemVariant.price_points || 0)
+              : Number(selectedRedeemItem.price_points || 0);
+            const qty = Math.max(1, Math.min(50, Math.trunc(Number(redeemQuantity) || 1)));
+            const price = unitPrice * qty;
             const after = bal - price;
+            const label = selectedRedeemVariant
+              ? `${selectedRedeemItem.name} — ${selectedRedeemVariant.label}`
+              : selectedRedeemItem.name;
             return (
               <div
                 className={`rounded-xl px-3 py-2 text-[11px] flex flex-wrap items-center justify-between gap-2 border ${
@@ -1072,7 +1285,8 @@ export default function PointsShopManager({
                   {after >= 0 ? (
                     <>
                       <strong>{selectedRedeemSupporter.display_nick}</strong> tem saldo suficiente
-                      para <strong>{selectedRedeemItem.name}</strong>.
+                      para <strong>{label}{qty > 1 ? ` (${qty}×)` : ''}</strong>{' '}
+                      <span className="font-mono">({price.toLocaleString('pt-BR')})</span>.
                     </>
                   ) : (
                     <>
@@ -1417,37 +1631,149 @@ export default function PointsShopManager({
             />
           </div>
 
-          <div className="grid grid-cols-2 gap-3">
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
             <div>
               <label className="block text-[11px] text-zinc-400 mb-1">
                 Preço ({pointsConfig.currency_name}) *
               </label>
               <input
-                required
+                required={itemRewardType === 'wheel_spin' || itemVariants.length === 0}
+                disabled={itemRewardType === 'item' && itemVariants.length > 0}
                 type="number"
                 min={0}
                 step={1}
                 value={itemPrice}
                 onChange={(e) => setItemPrice(e.target.value)}
-                className="w-full px-3 py-2 rounded-xl bg-zinc-950 border border-zinc-800 text-xs font-mono font-bold text-gothic-gold focus:outline-none focus:border-gothic-gold"
+                className="w-full px-3 py-2 rounded-xl bg-zinc-950 border border-zinc-800 text-xs font-mono font-bold text-gothic-gold focus:outline-none focus:border-gothic-gold disabled:opacity-45"
               />
             </div>
 
             <div>
               <label className="block text-[11px] text-zinc-400 mb-1">
-                Estoque (vazio = ilimitado)
+                Estoque total (vazio = ∞)
               </label>
               <input
+                disabled={itemRewardType === 'item' && itemVariants.length > 0}
                 type="number"
                 min={0}
                 step={1}
                 placeholder="Ilimitado"
                 value={itemStock}
                 onChange={(e) => setItemStock(e.target.value)}
-                className="w-full px-3 py-2 rounded-xl bg-zinc-950 border border-zinc-800 text-xs font-mono text-white placeholder-zinc-600 focus:outline-none focus:border-lycoris-500"
+                className="w-full px-3 py-2 rounded-xl bg-zinc-950 border border-zinc-800 text-xs font-mono text-white placeholder-zinc-600 focus:outline-none focus:border-lycoris-500 disabled:opacity-45"
+              />
+            </div>
+
+            <div>
+              <label className="block text-[11px] text-zinc-400 mb-1">
+                {itemRewardType === 'wheel_spin'
+                  ? 'Limite giros/dia (vazio = ∞)'
+                  : 'Limite por dia (vazio = ∞)'}
+              </label>
+              <input
+                type="number"
+                min={1}
+                max={10000}
+                step={1}
+                placeholder="Ilimitado"
+                value={itemDailyLimit}
+                onChange={(e) => setItemDailyLimit(e.target.value)}
+                className="w-full px-3 py-2 rounded-xl bg-zinc-950 border border-zinc-800 text-xs font-mono text-amber-200 placeholder-zinc-600 focus:outline-none focus:border-gothic-gold"
               />
             </div>
           </div>
+
+          {itemRewardType === 'wheel_spin' && (
+            <p className="text-[10px] text-zinc-400 -mt-1.5">
+              O apoiador poderá escolher a <strong>quantidade de giros</strong> (ex.: 4× = 2.000{' '}
+              {pointsConfig.currency_name}) respeitando o limite diário (reinicia às 00h BRT).
+            </p>
+          )}
+
+          {/* Variações do Produto (ex.: Gift Card R$15, R$30, R$50, R$100 em um só card) */}
+          {itemRewardType === 'item' && (
+            <div className="rounded-xl bg-zinc-950/75 border border-zinc-800/90 p-3 space-y-2.5">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-[11px] font-bold text-white inline-flex items-center gap-1.5">
+                  <Layers className="w-3.5 h-3.5 text-gothic-gold" />
+                  Variações do Produto ({itemVariants.length})
+                </span>
+                <button
+                  type="button"
+                  disabled={itemVariants.length >= 16}
+                  onClick={handleAddVariantDraft}
+                  className="px-2.5 py-1 rounded-lg bg-amber-950/70 hover:bg-amber-900/70 disabled:opacity-40 border border-gothic-gold/50 text-gothic-gold text-[10px] font-bold inline-flex items-center gap-1"
+                >
+                  <Plus className="w-3 h-3" /> Adicionar Variação
+                </button>
+              </div>
+
+              {itemVariants.length === 0 ? (
+                <p className="text-[10px] text-zinc-500 leading-relaxed">
+                  Opcional — use para unificar opções com preços diferentes em um único card (ex.:{' '}
+                  <strong className="text-zinc-300">R$15</strong>,{' '}
+                  <strong className="text-zinc-300">R$30</strong>,{' '}
+                  <strong className="text-zinc-300">R$50</strong>,{' '}
+                  <strong className="text-zinc-300">R$100</strong>).
+                </p>
+              ) : (
+                <div className="space-y-2">
+                  <p className="text-[10px] text-amber-300/90">
+                    Preço e estoque definidos por variação abaixo (o card exibirá todas as opções
+                    unificadas).
+                  </p>
+                  <div className="space-y-1.5 max-h-52 overflow-y-auto pr-0.5">
+                    {itemVariants.map((v, idx) => (
+                      <div key={v.id} className="grid grid-cols-12 gap-1.5 items-center">
+                        <input
+                          type="text"
+                          required
+                          maxLength={48}
+                          placeholder="Ex: R$50"
+                          value={v.label}
+                          onChange={(e) =>
+                            handleUpdateVariantDraft(idx, { label: e.target.value })
+                          }
+                          className="col-span-5 px-2.5 py-1.5 rounded-lg bg-zinc-900 border border-zinc-800 text-xs text-white placeholder-zinc-500 focus:outline-none focus:border-lycoris-500"
+                        />
+                        <input
+                          type="number"
+                          required
+                          min={0}
+                          step={1}
+                          placeholder="Pontos"
+                          value={v.price_points}
+                          onChange={(e) =>
+                            handleUpdateVariantDraft(idx, { price_points: e.target.value })
+                          }
+                          className="col-span-3 px-2 py-1.5 rounded-lg bg-zinc-900 border border-zinc-800 text-xs font-mono font-bold text-gothic-gold placeholder-zinc-600 focus:outline-none focus:border-gothic-gold"
+                        />
+                        <input
+                          type="number"
+                          min={0}
+                          step={1}
+                          placeholder="Est. ∞"
+                          value={v.stock}
+                          onChange={(e) =>
+                            handleUpdateVariantDraft(idx, { stock: e.target.value })
+                          }
+                          className="col-span-3 px-2 py-1.5 rounded-lg bg-zinc-900 border border-zinc-800 text-xs font-mono text-zinc-200 placeholder-zinc-600 focus:outline-none focus:border-lycoris-500"
+                        />
+                        <button
+                          type="button"
+                          onClick={() => handleRemoveVariantDraft(idx)}
+                          title="Remover variação"
+                          className="col-span-1 p-1.5 rounded-lg bg-zinc-900 hover:bg-red-950/70 border border-zinc-800 text-zinc-400 hover:text-red-400 flex items-center justify-center"
+                        >
+                          <X className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+            </div>
+          )}
 
           <div>
             <label className="block text-[11px] text-zinc-400 mb-1">
@@ -1624,7 +1950,28 @@ export default function PointsShopManager({
             <>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               {paginatedAdminItems.map((item) => {
-                const isSoldOut = item.stock !== null && item.stock !== undefined && item.stock <= 0;
+                const variants =
+                  item.reward_type !== 'wheel_spin' && Array.isArray(item.variants)
+                    ? item.variants
+                    : [];
+                const hasVariants = variants.length > 0;
+                const isSoldOut = hasVariants
+                  ? variants.every(
+                      (v) => v.stock !== null && v.stock !== undefined && v.stock <= 0
+                    )
+                  : item.stock !== null && item.stock !== undefined && item.stock <= 0;
+                const minPrice = hasVariants
+                  ? Math.min(...variants.map((v) => Number(v.price_points || 0)))
+                  : Number(item.price_points || 0);
+                const maxPrice = hasVariants
+                  ? Math.max(...variants.map((v) => Number(v.price_points || 0)))
+                  : minPrice;
+                const dailyLimit =
+                  item.daily_limit !== null && item.daily_limit !== undefined
+                    ? Number(item.daily_limit)
+                    : null;
+                const dailyUsed = Number(item.daily_used_today || 0);
+
                 return (
                   <div
                     key={item.id}
@@ -1674,12 +2021,35 @@ export default function PointsShopManager({
                             {item.description}
                           </p>
                         )}
+                        {hasVariants && (
+                          <div className="flex flex-wrap gap-1 pt-0.5">
+                            {variants.map((v) => {
+                              const vOut =
+                                v.stock !== null && v.stock !== undefined && v.stock <= 0;
+                              return (
+                                <span
+                                  key={v.id}
+                                  className={`px-1.5 py-0.5 rounded border text-[9px] font-mono ${
+                                    vOut
+                                      ? 'bg-red-950/50 border-red-500/40 text-red-300/80 line-through'
+                                      : 'bg-zinc-900 border-zinc-700/80 text-zinc-200'
+                                  }`}
+                                >
+                                  {v.label} · {Number(v.price_points || 0).toLocaleString('pt-BR')}
+                                  {v.stock !== null && v.stock !== undefined ? ` (${v.stock})` : ''}
+                                </span>
+                              );
+                            })}
+                          </div>
+                        )}
                         <div className="flex flex-wrap items-center gap-2 pt-0.5">
                           <span className="inline-flex items-center gap-1 text-xs font-mono font-extrabold text-gothic-gold">
                             {renderCurrencyIcon('w-3.5 h-3.5')}
-                            {Number(item.price_points || 0).toLocaleString('pt-BR')}
+                            {hasVariants && maxPrice > minPrice
+                              ? `${minPrice.toLocaleString('pt-BR')} – ${maxPrice.toLocaleString('pt-BR')}`
+                              : minPrice.toLocaleString('pt-BR')}
                           </span>
-                          {item.stock !== null && item.stock !== undefined && (
+                          {!hasVariants && item.stock !== null && item.stock !== undefined && (
                             <span
                               className={`text-[10px] font-mono px-1.5 py-0.5 rounded border ${
                                 isSoldOut
@@ -1688,6 +2058,18 @@ export default function PointsShopManager({
                               }`}
                             >
                               {isSoldOut ? 'Esgotado' : `Estoque: ${item.stock}`}
+                            </span>
+                          )}
+                          {dailyLimit !== null && (
+                            <span
+                              className={`text-[10px] font-mono px-1.5 py-0.5 rounded border ${
+                                dailyUsed >= dailyLimit
+                                  ? 'bg-red-950/70 border-red-500/40 text-red-300'
+                                  : 'bg-amber-950/60 border-gothic-gold/40 text-gothic-gold'
+                              }`}
+                            >
+                              Hoje: {dailyUsed}/{dailyLimit}
+                              {item.reward_type === 'wheel_spin' ? ' giros' : ''}
                             </span>
                           )}
                         </div>

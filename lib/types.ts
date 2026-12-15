@@ -617,6 +617,13 @@ export interface PointsShopFeedback {
   updated_at?: string;
 }
 
+export interface PointsShopItemVariant {
+  id: string;
+  label: string;
+  price_points: number;
+  stock?: number | null;
+}
+
 export interface PointsShopItem {
   id: string;
   owner_id: string;
@@ -626,6 +633,10 @@ export interface PointsShopItem {
   image_url?: string | null;
   badge_label?: string | null;
   stock?: number | null;
+  daily_limit?: number | null;
+  daily_used_today?: number;
+  daily_remaining_today?: number | null;
+  variants?: PointsShopItemVariant[];
   reward_type?: 'item' | 'wheel_spin';
   wheel_id?: string | null;
   spin_count?: number;
@@ -645,6 +656,10 @@ export interface PointsShopRedemption {
   item_name: string;
   item_image_url?: string | null;
   price_points: number;
+  quantity?: number;
+  spins_count?: number;
+  variant_id?: string | null;
+  variant_label?: string | null;
   status: PointsShopRedemptionStatus;
   note?: string | null;
   account_id?: string | null;

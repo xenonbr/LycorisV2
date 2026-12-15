@@ -7,7 +7,7 @@ import {
   resolveUniqueShopKeyForCurrency,
   syncShopKeyWithCurrency,
 } from '@/lib/pointsShopKey';
-import { PointsShopConfig } from '@/lib/types';
+import { PointsShopConfig, PointsShopItemVariant } from '@/lib/types';
 import { queueShopRedeemWheelSpins } from '@/lib/wheelSpinQueue';
 
 export const dynamic = 'force-dynamic';
@@ -24,6 +24,50 @@ function sanitizeImageUrl(raw: unknown): string | null {
 function sanitizeHexColor(raw: unknown, fallback = '#E11D48'): string {
   const s = typeof raw === 'string' ? raw.trim() : '';
   return /^#[0-9a-fA-F]{6}$/.test(s) ? s.toUpperCase() : fallback;
+}
+
+function getBrazilDayStartIso(): string {
+  const dayStr = new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'America/Sao_Paulo',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  }).format(new Date());
+  return `${dayStr}T00:00:00-03:00`;
+}
+
+function sanitizeDailyLimit(raw: unknown): number | null {
+  if (raw === null || raw === undefined || raw === '') return null;
+  const n = Math.trunc(Number(raw));
+  if (!Number.isFinite(n) || n < 1) return null;
+  return Math.min(10000, n);
+}
+
+function sanitizeVariants(raw: unknown): PointsShopItemVariant[] {
+  if (!Array.isArray(raw)) return [];
+  const usedIds = new Set<string>();
+  const out: PointsShopItemVariant[] = [];
+  for (let i = 0; i < Math.min(16, raw.length); i++) {
+    const entry = raw[i] as Record<string, unknown> | null;
+    if (!entry || typeof entry !== 'object') continue;
+    const label = String(entry.label || '').trim().slice(0, 48);
+    if (!label) continue;
+    const rawPrice = Math.trunc(Number(entry.price_points));
+    if (!Number.isFinite(rawPrice) || rawPrice < 0) continue;
+    const rawStock = entry.stock;
+    let stock: number | null = null;
+    if (rawStock !== null && rawStock !== undefined && rawStock !== '') {
+      const s = Math.max(0, Math.trunc(Number(rawStock)));
+      stock = Number.isFinite(s) ? s : null;
+    }
+    let id = String(entry.id || '').trim().replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 40);
+    if (!id || usedIds.has(id)) {
+      id = `var-${Date.now().toString(36)}-${i + 1}`;
+    }
+    usedIds.add(id);
+    out.push({ id, label, price_points: rawPrice, stock });
+  }
+  return out;
 }
 
 async function getOrCreateShopConfig(ownerId: string): Promise<PointsShopConfig | null> {
@@ -76,7 +120,9 @@ export async function GET(request: Request) {
     return NextResponse.json({ error: 'Erro ao carregar configuração da loja.' }, { status: 500 });
   }
 
-  const [itemsRes, redemptionsRes, wheelsRes, feedbacksRes] = await Promise.all([
+  const dayStartIso = getBrazilDayStartIso();
+
+  const [itemsRes, redemptionsRes, wheelsRes, feedbacksRes, todayRedemptionsRes] = await Promise.all([
     supabaseAdmin
       .from('points_shop_items')
       .select('*')
@@ -100,11 +146,45 @@ export async function GET(request: Request) {
       .eq('owner_id', ownerId)
       .order('created_at', { ascending: false })
       .limit(80),
+    supabaseAdmin
+      .from('points_shop_redemptions')
+      .select('item_id, quantity, spins_count')
+      .eq('owner_id', ownerId)
+      .neq('status', 'cancelled')
+      .not('item_id', 'is', null)
+      .gte('created_at', dayStartIso),
   ]);
 
   if (itemsRes.error) {
     return NextResponse.json({ error: itemsRes.error.message }, { status: 500 });
   }
+
+  const dailyUnitsMap = new Map<string, number>();
+  const dailySpinsMap = new Map<string, number>();
+  for (const r of todayRedemptionsRes.data || []) {
+    if (!r.item_id) continue;
+    const qty = Math.max(1, Number(r.quantity || 1));
+    const sp = Math.max(Number(r.spins_count || 0), qty);
+    dailyUnitsMap.set(r.item_id, (dailyUnitsMap.get(r.item_id) || 0) + qty);
+    dailySpinsMap.set(r.item_id, (dailySpinsMap.get(r.item_id) || 0) + sp);
+  }
+
+  const enrichedItems = (itemsRes.data || []).map((it) => {
+    const isWheel = it.reward_type === 'wheel_spin';
+    const dailyLimit =
+      it.daily_limit !== null && it.daily_limit !== undefined ? Number(it.daily_limit) : null;
+    const usedToday = isWheel
+      ? dailySpinsMap.get(it.id) || 0
+      : dailyUnitsMap.get(it.id) || 0;
+    const remainingToday = dailyLimit !== null ? Math.max(0, dailyLimit - usedToday) : null;
+    return {
+      ...it,
+      daily_limit: dailyLimit,
+      daily_used_today: usedToday,
+      daily_remaining_today: remainingToday,
+      variants: !isWheel && Array.isArray(it.variants) ? it.variants : [],
+    };
+  });
 
   const wheels = (wheelsRes.data || []).map((w) => ({
     id: w.id,
@@ -117,7 +197,7 @@ export async function GET(request: Request) {
 
   return NextResponse.json({
     shopConfig,
-    items: itemsRes.data || [],
+    items: enrichedItems,
     redemptions: redemptionsRes.data || [],
     feedbacks: feedbacksRes.data || [],
     wheels,
@@ -218,18 +298,25 @@ export async function POST(request: Request) {
   if (action === 'create_item') {
     const name = String(body?.name || '').trim().slice(0, 90);
     const description = String(body?.description || '').trim().slice(0, 360);
-    const pricePoints = Math.trunc(Number(body?.price_points));
     const imageUrl = sanitizeImageUrl(body?.image_url);
     const badgeLabel = typeof body?.badge_label === 'string' && body.badge_label.trim()
       ? body.badge_label.trim().slice(0, 28)
       : null;
     const rawStock = body?.stock;
-    const stock =
+    let stock =
       rawStock === null || rawStock === undefined || rawStock === ''
         ? null
         : Math.max(0, Math.trunc(Number(rawStock)));
+    const dailyLimit = sanitizeDailyLimit(body?.daily_limit);
     const isActive = body?.is_active !== false;
     const rewardType = body?.reward_type === 'wheel_spin' ? 'wheel_spin' : 'item';
+    const variants = rewardType === 'item' ? sanitizeVariants(body?.variants) : [];
+    let pricePoints = Math.trunc(Number(body?.price_points));
+    if (variants.length > 0) {
+      pricePoints = Math.min(...variants.map((v) => v.price_points));
+      stock = null;
+    }
+
     let wheelId: string | null = null;
     const spinCount =
       rewardType === 'wheel_spin'
@@ -275,6 +362,8 @@ export async function POST(request: Request) {
         image_url: imageUrl,
         badge_label: badgeLabel,
         stock: stock !== null && Number.isFinite(stock) ? stock : null,
+        daily_limit: dailyLimit,
+        variants,
         reward_type: rewardType,
         wheel_id: wheelId,
         spin_count: spinCount,
@@ -329,6 +418,9 @@ export async function POST(request: Request) {
         patch.stock = Number.isFinite(s) ? s : null;
       }
     }
+    if (body?.daily_limit !== undefined) {
+      patch.daily_limit = sanitizeDailyLimit(body.daily_limit);
+    }
     if (typeof body?.is_active === 'boolean') {
       patch.is_active = body.is_active;
     }
@@ -361,6 +453,16 @@ export async function POST(request: Request) {
           1,
           Math.min(50, Math.trunc(Number(body?.spin_count ?? 1) || 1))
         );
+        patch.variants = [];
+      }
+    }
+
+    if (body?.variants !== undefined && patch.reward_type !== 'wheel_spin') {
+      const cleanVariants = sanitizeVariants(body.variants);
+      patch.variants = cleanVariants;
+      if (cleanVariants.length > 0) {
+        patch.price_points = Math.min(...cleanVariants.map((v) => v.price_points));
+        patch.stock = null;
       }
     }
 
@@ -396,12 +498,18 @@ export async function POST(request: Request) {
     return NextResponse.json({ ok: true });
   }
 
-  // 5) Resgate pelo Streamer/User (desconta pontos da carteira + decrementa estoque + gira roleta se wheel_spin)
+  // 5) Resgate pelo Streamer/User (desconta pontos + decrementa estoque/variação + respeita limite diário + gira roleta se wheel_spin)
   if (action === 'redeem_item') {
     const itemId = String(body?.item_id || '').trim();
     const supporterNick = String(body?.supporter_nick || '').trim();
     const extraNote = String(body?.note || '').trim().slice(0, 120);
     const initialStatus = body?.status === 'delivered' ? 'delivered' : 'pending';
+    const rawQty = Math.trunc(Number(body?.quantity ?? 1));
+    const quantity = Number.isFinite(rawQty) ? Math.max(1, Math.min(50, rawQty)) : 1;
+    const reqVariantId =
+      typeof body?.variant_id === 'string' && body.variant_id.trim()
+        ? body.variant_id.trim()
+        : null;
 
     if (!itemId || !supporterNick) {
       return NextResponse.json(
@@ -421,10 +529,6 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: 'Item não encontrado nesta loja.' }, { status: 404 });
     }
 
-    if (item.stock !== null && Number(item.stock) <= 0) {
-      return NextResponse.json({ error: `O item "${item.name}" está sem estoque.` }, { status: 400 });
-    }
-
     const isWheelSpinItem = item.reward_type === 'wheel_spin' && Boolean(item.wheel_id);
     if (item.reward_type === 'wheel_spin' && !item.wheel_id) {
       return NextResponse.json(
@@ -433,14 +537,114 @@ export async function POST(request: Request) {
       );
     }
 
-    const price = Number(item.price_points || 0);
-    if (price > 0) {
+    const spinPerUnit = isWheelSpinItem
+      ? Math.max(1, Math.min(50, Number(item.spin_count || 1)))
+      : 0;
+    const totalSpins = isWheelSpinItem ? quantity * spinPerUnit : 0;
+    if (isWheelSpinItem && totalSpins > 50) {
+      return NextResponse.json(
+        { error: 'Máximo de 50 giros por resgate.' },
+        { status: 400 }
+      );
+    }
+    if (!isWheelSpinItem && quantity > 20) {
+      return NextResponse.json(
+        { error: 'Máximo de 20 unidades por resgate.' },
+        { status: 400 }
+      );
+    }
+
+    const itemVariants: PointsShopItemVariant[] =
+      !isWheelSpinItem && Array.isArray(item.variants) ? item.variants : [];
+    const hasVariants = itemVariants.length > 0;
+    let selectedVariant: PointsShopItemVariant | null = null;
+    let unitPrice = Number(item.price_points || 0);
+
+    if (hasVariants) {
+      selectedVariant = reqVariantId
+        ? itemVariants.find((v) => v.id === reqVariantId) || null
+        : null;
+      if (!selectedVariant) {
+        return NextResponse.json(
+          { error: 'Selecione uma variação deste produto para resgatar.' },
+          { status: 400 }
+        );
+      }
+      unitPrice = Number(selectedVariant.price_points || 0);
+      if (
+        selectedVariant.stock !== null &&
+        selectedVariant.stock !== undefined &&
+        Number(selectedVariant.stock) < quantity
+      ) {
+        return NextResponse.json(
+          {
+            error:
+              Number(selectedVariant.stock) <= 0
+                ? `A opção "${selectedVariant.label}" de "${item.name}" está sem estoque.`
+                : `Restam apenas ${selectedVariant.stock} unidade(s) da opção "${selectedVariant.label}".`,
+          },
+          { status: 400 }
+        );
+      }
+    } else if (item.stock !== null && Number(item.stock) < quantity) {
+      return NextResponse.json(
+        {
+          error:
+            Number(item.stock) <= 0
+              ? `O item "${item.name}" está sem estoque.`
+              : `Restam apenas ${item.stock} unidade(s) de "${item.name}" em estoque.`,
+        },
+        { status: 400 }
+      );
+    }
+
+    // Verifica limite diário (meia-noite BRT)
+    if (item.daily_limit !== null && item.daily_limit !== undefined) {
+      const dailyLimit = Number(item.daily_limit);
+      const dayStartIso = getBrazilDayStartIso();
+      const { data: todayRows } = await supabaseAdmin
+        .from('points_shop_redemptions')
+        .select('quantity, spins_count')
+        .eq('owner_id', ownerId)
+        .eq('item_id', item.id)
+        .neq('status', 'cancelled')
+        .gte('created_at', dayStartIso);
+
+      let usedToday = 0;
+      for (const r of todayRows || []) {
+        const q = Math.max(1, Number(r.quantity || 1));
+        usedToday += isWheelSpinItem ? Math.max(Number(r.spins_count || 0), q) : q;
+      }
+      const neededToday = isWheelSpinItem ? totalSpins : quantity;
+      if (usedToday + neededToday > dailyLimit) {
+        const rem = Math.max(0, dailyLimit - usedToday);
+        return NextResponse.json(
+          {
+            error:
+              rem <= 0
+                ? `Limite diário de ${dailyLimit} ${isWheelSpinItem ? 'giro(s)' : 'resgate(s)'} atingido hoje.`
+                : `Restam apenas ${rem} de ${dailyLimit} ${isWheelSpinItem ? 'giro(s)' : 'resgate(s)'} disponíveis hoje.`,
+          },
+          { status: 400 }
+        );
+      }
+    }
+
+    const totalPrice = unitPrice * quantity;
+    let displayItemName = selectedVariant
+      ? `${item.name} — ${selectedVariant.label}`
+      : item.name;
+    if (quantity > 1) {
+      displayItemName = `${displayItemName} (${quantity}x)`;
+    }
+
+    if (totalPrice > 0) {
       const result = await adjustSupporterPoints({
         ownerId,
         displayNick: supporterNick,
-        delta: -price,
+        delta: -totalPrice,
         reason: 'shop_redeem',
-        note: `Resgate na Loja: ${item.name}${extraNote ? ` — ${extraNote}` : ''}`,
+        note: `Resgate na Loja: ${displayItemName}${extraNote ? ` — ${extraNote}` : ''}`,
       });
 
       if (result.error || !result.wallet) {
@@ -452,8 +656,22 @@ export async function POST(request: Request) {
     }
 
     let updatedItem = item;
-    if (item.stock !== null) {
-      const nextStock = Math.max(0, Number(item.stock) - 1);
+    if (hasVariants && selectedVariant && selectedVariant.stock !== null && selectedVariant.stock !== undefined) {
+      const nextVariants = itemVariants.map((v) =>
+        v.id === selectedVariant!.id && v.stock !== null && v.stock !== undefined
+          ? { ...v, stock: Math.max(0, Number(v.stock) - quantity) }
+          : v
+      );
+      const { data: patched } = await supabaseAdmin
+        .from('points_shop_items')
+        .update({ variants: nextVariants, updated_at: new Date().toISOString() })
+        .eq('id', item.id)
+        .eq('owner_id', ownerId)
+        .select('*')
+        .single();
+      if (patched) updatedItem = patched;
+    } else if (!hasVariants && item.stock !== null) {
+      const nextStock = Math.max(0, Number(item.stock) - quantity);
       const { data: patched } = await supabaseAdmin
         .from('points_shop_items')
         .update({ stock: nextStock, updated_at: new Date().toISOString() })
@@ -472,9 +690,13 @@ export async function POST(request: Request) {
         owner_id: ownerId,
         supporter_nick: supporterNick,
         item_id: item.id,
-        item_name: item.name,
+        item_name: displayItemName,
         item_image_url: item.image_url || null,
-        price_points: price,
+        price_points: totalPrice,
+        quantity,
+        spins_count: isWheelSpinItem ? totalSpins : 0,
+        variant_id: selectedVariant?.id || null,
+        variant_label: selectedVariant?.label || null,
         status: effectiveStatus,
         note: extraNote || null,
         delivered_at: effectiveStatus === 'delivered' ? nowIso : null,
@@ -484,12 +706,11 @@ export async function POST(request: Request) {
       .single();
 
     if (isWheelSpinItem && item.wheel_id) {
-      const spinCount = Math.max(1, Math.min(50, Number(item.spin_count || 1)));
       const spinRes = await queueShopRedeemWheelSpins({
         ownerId,
         wheelId: item.wheel_id,
         supporterNick,
-        spinCount,
+        spinCount: totalSpins,
         redemptionId: redemption?.id || null,
       });
 
@@ -529,7 +750,7 @@ export async function POST(request: Request) {
       ok: true,
       item: updatedItem,
       redemption: redemption || null,
-      message: `Resgate de "${item.name}" concluído para ${supporterNick}!`,
+      message: `Resgate de "${displayItemName}" concluído para ${supporterNick}!`,
     });
   }
 

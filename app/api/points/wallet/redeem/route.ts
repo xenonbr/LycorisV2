@@ -33,6 +33,13 @@ export async function POST(request: Request) {
 
     const itemId = String(body?.item_id || '').trim();
     const note = String(body?.note || '').trim().slice(0, 160);
+    const rawQty = Math.trunc(Number(body?.quantity ?? 1));
+    const quantity = Number.isFinite(rawQty) ? Math.max(1, Math.min(50, rawQty)) : 1;
+    const variantId =
+      typeof body?.variant_id === 'string' && body.variant_id.trim()
+        ? body.variant_id.trim().slice(0, 64)
+        : null;
+
     if (!itemId) {
       return NextResponse.json({ error: 'Item inválido.' }, { status: 400 });
     }
@@ -44,6 +51,8 @@ export async function POST(request: Request) {
         p_account_id: account.id,
         p_item_id: itemId,
         p_note: note,
+        p_quantity: quantity,
+        p_variant_id: variantId,
       }
     );
 
@@ -62,11 +71,15 @@ export async function POST(request: Request) {
       item_name?: string;
       reward_type?: 'item' | 'wheel_spin';
       wheel_id?: string | null;
+      quantity?: number;
       spin_count?: number;
+      variant_id?: string | null;
+      variant_label?: string | null;
       supporter_nick?: string;
       price_points?: number;
       new_balance?: number;
       new_stock?: number | null;
+      daily_remaining?: number | null;
     } | null;
 
     if (!result?.ok) {

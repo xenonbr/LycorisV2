@@ -24,8 +24,10 @@ import {
   ShieldCheck,
   Search,
   Disc3,
+  Minus,
+  Plus,
 } from 'lucide-react';
-import { SupporterLinkStatus } from '@/lib/types';
+import { PointsShopItemVariant, SupporterLinkStatus } from '@/lib/types';
 
 export interface WalletMeResponse {
   authenticated: boolean;
@@ -1395,11 +1397,16 @@ interface RedeemConfirmModalProps {
     price_points: number;
     image_url?: string | null;
     stock?: number | null;
+    daily_limit?: number | null;
+    daily_used_today?: number;
+    daily_remaining_today?: number | null;
+    variants?: PointsShopItemVariant[];
     reward_type?: 'item' | 'wheel_spin';
     wheel_id?: string | null;
     spin_count?: number;
     wheel_title?: string | null;
   } | null;
+  initialVariantId?: string | null;
   onClose: () => void;
   shopKey: string;
   currency: CurrencyMeta;
@@ -1409,6 +1416,7 @@ interface RedeemConfirmModalProps {
 
 export function RedeemConfirmModal({
   item,
+  initialVariantId = null,
   onClose,
   shopKey,
   currency,
@@ -1417,6 +1425,8 @@ export function RedeemConfirmModal({
 }: RedeemConfirmModalProps) {
   const [mounted, setMounted] = useState(false);
   const [note, setNote] = useState('');
+  const [quantity, setQuantity] = useState(1);
+  const [selectedVariantId, setSelectedVariantId] = useState<string>('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -1427,18 +1437,84 @@ export function RedeemConfirmModal({
   useEffect(() => {
     if (item) {
       setNote('');
+      setQuantity(1);
       setError(null);
+      const vars = Array.isArray(item.variants) ? item.variants : [];
+      if (item.reward_type !== 'wheel_spin' && vars.length > 0) {
+        const preferred = initialVariantId
+          ? vars.find((v) => v.id === initialVariantId)
+          : null;
+        const firstAvailable =
+          preferred ||
+          vars.find((v) => v.stock === null || v.stock === undefined || v.stock > 0) ||
+          vars[0];
+        setSelectedVariantId(firstAvailable?.id || '');
+      } else {
+        setSelectedVariantId('');
+      }
     }
-  }, [item]);
+  }, [item, initialVariantId]);
 
   if (!item || !mounted) return null;
 
   const isWheelSpin = item.reward_type === 'wheel_spin';
-  const spinCount = Math.max(1, Number(item.spin_count || 1));
-  const afterBalance = balance - item.price_points;
+  const variants = !isWheelSpin && Array.isArray(item.variants) ? item.variants : [];
+  const hasVariants = variants.length > 0;
+  const activeVariant = hasVariants
+    ? variants.find((v) => v.id === selectedVariantId) || variants[0]
+    : null;
+
+  const spinPerUnit = Math.max(1, Number(item.spin_count || 1));
+  const unitPrice = activeVariant ? Number(activeVariant.price_points || 0) : Number(item.price_points || 0);
+  const effectiveStock = activeVariant
+    ? activeVariant.stock !== undefined
+      ? activeVariant.stock
+      : null
+    : item.stock !== undefined
+    ? item.stock
+    : null;
+
+  const dailyLimit =
+    item.daily_limit !== null && item.daily_limit !== undefined ? Number(item.daily_limit) : null;
+  const dailyRemaining =
+    dailyLimit !== null
+      ? Math.max(
+          0,
+          item.daily_remaining_today !== null && item.daily_remaining_today !== undefined
+            ? Number(item.daily_remaining_today)
+            : dailyLimit
+        )
+      : null;
+
+  // Calcula quantidade máxima permitida para wheel_spin
+  const maxBySpins = isWheelSpin ? Math.max(1, Math.floor(50 / spinPerUnit)) : 1;
+  const maxByStock = effectiveStock !== null ? Math.max(0, Number(effectiveStock)) : 50;
+  const maxByDaily =
+    dailyRemaining !== null
+      ? isWheelSpin
+        ? Math.floor(dailyRemaining / spinPerUnit)
+        : dailyRemaining
+      : 50;
+  const maxByBalance =
+    unitPrice > 0 ? Math.floor(Math.max(0, balance) / unitPrice) : maxBySpins;
+
+  const maxAllowedQty = isWheelSpin
+    ? Math.max(0, Math.min(maxBySpins, maxByStock, maxByDaily))
+    : Math.max(0, Math.min(1, maxByStock, maxByDaily));
+
+  const safeQty = isWheelSpin ? Math.max(1, Math.min(Math.max(1, maxAllowedQty), quantity)) : 1;
+  const totalSpins = isWheelSpin ? safeQty * spinPerUnit : 0;
+  const totalCost = unitPrice * safeQty;
+  const afterBalance = balance - totalCost;
+  const isVariantSoldOut = effectiveStock !== null && effectiveStock <= 0;
+  const isDailyDepleted =
+    dailyRemaining !== null && (isWheelSpin ? dailyRemaining < spinPerUnit : dailyRemaining <= 0);
+
+  const quickQtyPresets = [1, 2, 4, 5, 10].filter((q) => q <= maxBySpins);
 
   const handleConfirm = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (isVariantSoldOut || isDailyDepleted || afterBalance < 0) return;
     setBusy(true);
     setError(null);
     try {
@@ -1448,6 +1524,8 @@ export function RedeemConfirmModal({
         body: JSON.stringify({
           shop_key: shopKey,
           item_id: item.id,
+          quantity: safeQty,
+          variant_id: activeVariant?.id || null,
           note: isWheelSpin ? '' : note.trim(),
         }),
       });
@@ -1477,7 +1555,7 @@ export function RedeemConfirmModal({
     >
       <form
         onSubmit={handleConfirm}
-        className="w-full max-w-md rounded-3xl bg-[#0b0b12] border border-gothic-gold/45 shadow-[0_0_50px_rgba(218,175,55,0.22)] p-6 space-y-4 text-zinc-100"
+        className="w-full max-w-md max-h-[92vh] overflow-y-auto rounded-3xl bg-[#0b0b12] border border-gothic-gold/45 shadow-[0_0_50px_rgba(218,175,55,0.22)] p-6 space-y-4 text-zinc-100"
       >
         <div className="flex items-start justify-between gap-3">
           <div className="flex items-center gap-2">
@@ -1517,36 +1595,193 @@ export function RedeemConfirmModal({
             </div>
           )}
           <div className="min-w-0">
-            <p className="font-serif font-bold text-white truncate">{item.name}</p>
+            <p className="font-serif font-bold text-white truncate">
+              {item.name}
+              {activeVariant ? ` — ${activeVariant.label}` : ''}
+            </p>
             <p className="text-xs font-mono font-bold text-gothic-gold mt-0.5">
-              {item.price_points.toLocaleString('pt-BR')} {currency.currency_name}
+              {totalCost.toLocaleString('pt-BR')} {currency.currency_name}
+              {isWheelSpin && safeQty > 1 && (
+                <span className="text-[10px] font-normal text-zinc-400 ml-1.5">
+                  ({safeQty}× {unitPrice.toLocaleString('pt-BR')})
+                </span>
+              )}
             </p>
             {isWheelSpin ? (
               <p className="text-[11px] text-lycoris-300 font-semibold mt-0.5">
-                ×{spinCount} {spinCount > 1 ? 'giros' : 'giro'} em{' '}
+                ×{totalSpins} {totalSpins > 1 ? 'giros' : 'giro'} em{' '}
                 {item.wheel_title || 'Wheel of Fortune'}
               </p>
             ) : (
-              item.stock !== null &&
-              item.stock !== undefined && (
+              effectiveStock !== null && (
                 <p className="text-[10px] text-zinc-400 mt-0.5">
-                  Restam {item.stock} unidade(s) em estoque
+                  {effectiveStock > 0
+                    ? `Restam ${effectiveStock} unidade(s) em estoque`
+                    : 'Opção esgotada'}
                 </p>
               )
             )}
           </div>
         </div>
 
+        {/* Seletor de Variação do Produto (quando houver variações) */}
+        {hasVariants && (
+          <div className="rounded-2xl bg-zinc-950/90 border border-zinc-800 p-3.5 space-y-2">
+            <span className="block text-[11px] font-bold text-zinc-300">
+              Escolha a variação desejada:
+            </span>
+            <div className="flex flex-wrap gap-1.5">
+              {variants.map((v) => {
+                const vSoldOut = v.stock !== null && v.stock !== undefined && v.stock <= 0;
+                const isSelected = activeVariant?.id === v.id;
+                return (
+                  <button
+                    key={v.id}
+                    type="button"
+                    disabled={vSoldOut}
+                    onClick={() => setSelectedVariantId(v.id)}
+                    className={`px-2.5 py-1.5 rounded-xl border text-xs font-bold transition-all inline-flex items-center gap-1.5 ${
+                      vSoldOut
+                        ? 'bg-zinc-950 border-zinc-800/70 text-zinc-600 line-through cursor-not-allowed'
+                        : isSelected
+                        ? 'bg-lycoris-600/25 border-gothic-gold text-white shadow-[0_0_12px_-3px_rgba(218,175,55,0.55)]'
+                        : 'bg-zinc-900 border-zinc-800 text-zinc-300 hover:border-zinc-600 hover:text-white'
+                    }`}
+                  >
+                    <span>{v.label}</span>
+                    <span className="font-mono text-[10px] text-gothic-gold">
+                      {Number(v.price_points || 0).toLocaleString('pt-BR')}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        )}
+
+        {/* Seletor de Quantidade para Giros na Roleta */}
         {isWheelSpin && (
-          <div className="rounded-xl bg-lycoris-950/45 border border-lycoris-500/40 px-3.5 py-2.5 text-xs text-lycoris-100 flex items-start gap-2">
-            <Disc3 className="w-4 h-4 text-lycoris-400 shrink-0 mt-0.5" />
-            <span>
-              Ao confirmar, a roleta{' '}
-              <strong className="text-white">{item.wheel_title || 'vinculada'}</strong> girará{' '}
-              <strong>
-                {spinCount > 1 ? `${spinCount} vezes` : '1 vez'} automaticamente ao vivo
-              </strong>{' '}
-              na live e no bloco da roleta desta página!
+          <div className="rounded-2xl bg-zinc-950/90 border border-lycoris-500/35 p-3.5 space-y-2.5">
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-xs font-bold text-white">Quantidade de resgates</span>
+              {dailyLimit !== null && dailyRemaining !== null && (
+                <span
+                  className={`px-2 py-0.5 rounded-full border text-[10px] font-mono font-bold ${
+                    dailyRemaining <= 0
+                      ? 'bg-red-950/80 border-red-500/50 text-red-300'
+                      : 'bg-amber-950/70 border-gothic-gold/45 text-gothic-gold'
+                  }`}
+                >
+                  Restam {dailyRemaining}/{dailyLimit} giros hoje
+                </span>
+              )}
+            </div>
+
+            <div className="flex items-center justify-between gap-3">
+              <div className="inline-flex items-center gap-1.5 rounded-xl bg-black/70 border border-zinc-800 p-1">
+                <button
+                  type="button"
+                  disabled={safeQty <= 1 || busy}
+                  onClick={() => setQuantity((q) => Math.max(1, q - 1))}
+                  className="w-8 h-8 rounded-lg bg-zinc-900 hover:bg-zinc-800 disabled:opacity-35 text-white flex items-center justify-center"
+                >
+                  <Minus className="w-3.5 h-3.5" />
+                </button>
+                <input
+                  type="number"
+                  min={1}
+                  max={Math.max(1, maxAllowedQty)}
+                  value={safeQty}
+                  onChange={(e) => {
+                    const n = Math.trunc(Number(e.target.value));
+                    if (Number.isFinite(n)) {
+                      setQuantity(Math.max(1, Math.min(Math.max(1, maxAllowedQty), n)));
+                    }
+                  }}
+                  className="w-14 text-center bg-transparent font-mono text-sm font-black text-white focus:outline-none"
+                />
+                <button
+                  type="button"
+                  disabled={safeQty >= maxAllowedQty || busy}
+                  onClick={() => setQuantity((q) => Math.min(Math.max(1, maxAllowedQty), q + 1))}
+                  className="w-8 h-8 rounded-lg bg-zinc-900 hover:bg-zinc-800 disabled:opacity-35 text-white flex items-center justify-center"
+                >
+                  <Plus className="w-3.5 h-3.5" />
+                </button>
+              </div>
+
+              <div className="text-right">
+                <span className="block text-[10px] text-zinc-400">Total de giros</span>
+                <span className="font-mono text-sm font-black text-lycoris-300">
+                  ×{totalSpins} {totalSpins > 1 ? 'giros' : 'giro'}
+                </span>
+              </div>
+            </div>
+
+            {quickQtyPresets.length > 1 && (
+              <div className="flex flex-wrap items-center gap-1.5">
+                {quickQtyPresets.map((preset) => {
+                  const disabledPreset =
+                    preset > maxAllowedQty || (unitPrice > 0 && preset > maxByBalance);
+                  return (
+                    <button
+                      key={preset}
+                      type="button"
+                      disabled={disabledPreset || busy}
+                      onClick={() => setQuantity(preset)}
+                      className={`px-2.5 py-1 rounded-lg border text-[11px] font-mono font-bold transition-colors disabled:opacity-30 ${
+                        safeQty === preset
+                          ? 'bg-lycoris-600 border-lycoris-400 text-white'
+                          : 'bg-zinc-900 border-zinc-800 text-zinc-300 hover:border-zinc-600'
+                      }`}
+                    >
+                      {preset}×
+                    </button>
+                  );
+                })}
+                {maxByBalance > 1 && maxAllowedQty > 1 && (
+                  <button
+                    type="button"
+                    disabled={busy}
+                    onClick={() => setQuantity(Math.max(1, Math.min(maxAllowedQty, maxByBalance)))}
+                    className="ml-auto px-2 py-1 rounded-lg bg-amber-950/60 hover:bg-amber-900/70 border border-gothic-gold/40 text-[10px] font-bold text-gothic-gold"
+                  >
+                    Máx ({Math.max(1, Math.min(maxAllowedQty, maxByBalance))}×)
+                  </button>
+                )}
+              </div>
+            )}
+
+            <div className="rounded-xl bg-lycoris-950/45 border border-lycoris-500/35 px-3 py-2 text-[11px] text-lycoris-100 flex items-start gap-2">
+              <Disc3 className="w-4 h-4 text-lycoris-400 shrink-0 mt-0.5" />
+              <span>
+                Ao confirmar, a roleta{' '}
+                <strong className="text-white">{item.wheel_title || 'vinculada'}</strong> girará{' '}
+                <strong>
+                  {totalSpins > 1 ? `${totalSpins} vezes` : '1 vez'} ao vivo
+                </strong>
+                {totalSpins > 10 ? (
+                  <>
+                    {' '}
+                    em <strong className="text-gothic-gold">Modo Multi-Giro Gacha ✦</strong>!
+                  </>
+                ) : (
+                  ' na live e no bloco da roleta desta página!'
+                )}
+              </span>
+            </div>
+          </div>
+        )}
+
+        {!isWheelSpin && dailyLimit !== null && dailyRemaining !== null && (
+          <div className="rounded-xl bg-zinc-950/90 border border-zinc-800 px-3.5 py-2 text-xs flex items-center justify-between">
+            <span className="text-zinc-400">Disponível hoje:</span>
+            <span
+              className={`font-mono font-bold ${
+                dailyRemaining <= 0 ? 'text-red-400' : 'text-gothic-gold'
+              }`}
+            >
+              {dailyRemaining}/{dailyLimit} resgate(s)
             </span>
           </div>
         )}
@@ -1595,7 +1830,7 @@ export function RedeemConfirmModal({
           </button>
           <button
             type="submit"
-            disabled={busy || afterBalance < 0}
+            disabled={busy || afterBalance < 0 || isVariantSoldOut || isDailyDepleted}
             className="px-5 py-2 rounded-xl bg-lycoris-600 hover:bg-lycoris-500 disabled:opacity-50 text-white text-xs font-bold inline-flex items-center gap-1.5"
           >
             {busy ? (
@@ -1606,8 +1841,8 @@ export function RedeemConfirmModal({
               <CheckCircle2 className="w-3.5 h-3.5" />
             )}
             {isWheelSpin
-              ? spinCount > 1
-                ? `Girar ${spinCount}x Agora`
+              ? totalSpins > 1
+                ? `Girar ${totalSpins}x Agora`
                 : 'Girar Roleta Agora'
               : 'Confirmar Resgate'}
           </button>

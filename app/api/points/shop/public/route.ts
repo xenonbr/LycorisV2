@@ -236,12 +236,12 @@ export async function GET(request: Request) {
         const { data: spins } = await supabaseAdmin
           .from('wheel_spins')
           .select(
-            'id, wheel_id, donor_name, slice_label, prize_tier, delivery_status, delivery_updated_at, created_at'
+            'id, wheel_id, donor_name, slice_label, prize_tier, delivery_status, delivery_updated_at, external_event_id, created_at'
           )
           .in('wheel_id', wheelIds)
           .in('prize_tier', ['diamond', 'gold', 'bronze'])
           .order('created_at', { ascending: false })
-          .limit(20);
+          .limit(80);
 
         superWins = (spins || []).map((sp) => ({
           id: sp.id,
@@ -278,18 +278,27 @@ export async function GET(request: Request) {
     await syncLivePixForOwner(ownerId).catch(() => {});
   }
 
+  const brazilDayStr = new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'America/Sao_Paulo',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  }).format(new Date());
+  const brazilDayStartIso = `${brazilDayStr}T00:00:00-03:00`;
+
   // Todas as consultas estritamente isoladas pelo owner_id desta loja
-  const [pointsConfig, itemsRes, supportersRes, wheelsRes, feedbacksRes] = await Promise.all([
-    getOrCreatePointsConfig(ownerId),
-    supabaseAdmin
-      .from('points_shop_items')
-      .select(
-        'id, name, description, price_points, image_url, badge_label, stock, reward_type, wheel_id, spin_count, is_active, sort_order'
-      )
-      .eq('owner_id', ownerId)
-      .eq('is_active', true)
-      .order('sort_order', { ascending: true })
-      .order('created_at', { ascending: false }),
+  const [pointsConfig, itemsRes, supportersRes, wheelsRes, feedbacksRes, todayRedemptionsRes] =
+    await Promise.all([
+      getOrCreatePointsConfig(ownerId),
+      supabaseAdmin
+        .from('points_shop_items')
+        .select(
+          'id, name, description, price_points, image_url, badge_label, stock, daily_limit, variants, reward_type, wheel_id, spin_count, is_active, sort_order'
+        )
+        .eq('owner_id', ownerId)
+        .eq('is_active', true)
+        .order('sort_order', { ascending: true })
+        .order('created_at', { ascending: false }),
     supabaseAdmin
       .from('supporter_points')
       .select('id, display_nick, nick_normalized, balance, total_earned, total_spent, pix_count')
@@ -311,6 +320,13 @@ export async function GET(request: Request) {
           .order('created_at', { ascending: false })
           .limit(30)
       : Promise.resolve({ data: [] }),
+    supabaseAdmin
+      .from('points_shop_redemptions')
+      .select('item_id, quantity, spins_count')
+      .eq('owner_id', ownerId)
+      .neq('status', 'cancelled')
+      .not('item_id', 'is', null)
+      .gte('created_at', brazilDayStartIso),
   ]);
 
   const allSupporters = supportersRes.data || [];
@@ -427,12 +443,12 @@ export async function GET(request: Request) {
         ? supabaseAdmin
             .from('wheel_spins')
             .select(
-              'id, wheel_id, donor_name, slice_label, prize_tier, delivery_status, delivery_updated_at, created_at'
+              'id, wheel_id, donor_name, slice_label, prize_tier, delivery_status, delivery_updated_at, external_event_id, created_at'
             )
             .in('wheel_id', wheelIds)
             .in('prize_tier', ['diamond', 'gold', 'bronze'])
             .order('created_at', { ascending: false })
-            .limit(20)
+            .limit(80)
         : Promise.resolve({ data: [] }),
       shopConfig.show_wheel_showcase !== false
         ? supabaseAdmin
@@ -466,13 +482,39 @@ export async function GET(request: Request) {
     display_nick: s.display_nick,
   }));
 
-  const enrichedItems = (itemsRes.data || []).map((it) => ({
-    ...it,
-    reward_type: it.reward_type === 'wheel_spin' ? 'wheel_spin' : 'item',
-    wheel_id: it.wheel_id || null,
-    spin_count: Number(it.spin_count || 1),
-    wheel_title: it.wheel_id ? wheelMap.get(it.wheel_id) || null : null,
-  }));
+  // Calcula consumo diário de hoje (BRT) por item
+  const dailyUnitsMap = new Map<string, number>();
+  const dailySpinsMap = new Map<string, number>();
+  for (const r of todayRedemptionsRes.data || []) {
+    if (!r.item_id) continue;
+    const qty = Math.max(1, Number(r.quantity || 1));
+    const sp = Math.max(Number(r.spins_count || 0), qty);
+    dailyUnitsMap.set(r.item_id, (dailyUnitsMap.get(r.item_id) || 0) + qty);
+    dailySpinsMap.set(r.item_id, (dailySpinsMap.get(r.item_id) || 0) + sp);
+  }
+
+  const enrichedItems = (itemsRes.data || []).map((it) => {
+    const isWheel = it.reward_type === 'wheel_spin';
+    const dailyLimit =
+      it.daily_limit !== null && it.daily_limit !== undefined ? Number(it.daily_limit) : null;
+    const usedToday = isWheel
+      ? dailySpinsMap.get(it.id) || 0
+      : dailyUnitsMap.get(it.id) || 0;
+    const remainingToday =
+      dailyLimit !== null ? Math.max(0, dailyLimit - usedToday) : null;
+    const rawVariants = Array.isArray(it.variants) ? it.variants : [];
+    return {
+      ...it,
+      reward_type: isWheel ? 'wheel_spin' : 'item',
+      wheel_id: it.wheel_id || null,
+      spin_count: Number(it.spin_count || 1),
+      wheel_title: it.wheel_id ? wheelMap.get(it.wheel_id) || null : null,
+      daily_limit: dailyLimit,
+      daily_used_today: usedToday,
+      daily_remaining_today: remainingToday,
+      variants: isWheel ? [] : rawVariants,
+    };
+  });
 
   return NextResponse.json({
     shop: {

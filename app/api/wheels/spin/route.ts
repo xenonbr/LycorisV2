@@ -57,10 +57,14 @@ export async function POST(request: Request) {
     }
 
     if (action === 'update_delivery_status') {
-      const spinId = String(body.spin_id || '').trim();
+      const rawIds: string[] = Array.isArray(body.spin_ids)
+        ? body.spin_ids.map((x: unknown) => String(x || '').trim()).filter(Boolean)
+        : [];
+      const singleSpinId = String(body.spin_id || '').trim();
+      const targetIds = Array.from(new Set(rawIds.length > 0 ? rawIds : singleSpinId ? [singleSpinId] : [])).slice(0, 100);
       const rawStatus = String(body.delivery_status || '').trim();
       const validStatuses = ['pending', 'preparing', 'shipped', 'delivered'] as const;
-      if (!spinId) {
+      if (targetIds.length === 0) {
         return NextResponse.json({ error: 'ID do superganho é obrigatório.' }, { status: 400 });
       }
       if (!validStatuses.includes(rawStatus as (typeof validStatuses)[number])) {
@@ -70,25 +74,28 @@ export async function POST(request: Request) {
         );
       }
 
-      const { data: updatedSpin, error: updateErr } = await supabaseAdmin
+      const { data: updatedSpins, error: updateErr } = await supabaseAdmin
         .from('wheel_spins')
         .update({
           delivery_status: rawStatus,
           delivery_updated_at: new Date().toISOString(),
         })
-        .eq('id', spinId)
+        .in('id', targetIds)
         .eq('wheel_id', wheel_id)
-        .select('*')
-        .maybeSingle();
+        .select('*');
 
-      if (updateErr || !updatedSpin) {
+      if (updateErr || !updatedSpins || updatedSpins.length === 0) {
         return NextResponse.json(
           { error: 'Não foi possível atualizar o status de entrega.', details: updateErr?.message },
           { status: updateErr ? 500 : 404 }
         );
       }
 
-      return NextResponse.json({ spin: updatedSpin });
+      return NextResponse.json({
+        spin: updatedSpins[0],
+        spins: updatedSpins,
+        updatedCount: updatedSpins.length,
+      });
     }
 
     const slices: WheelSlice[] = Array.isArray(wheel.slices) ? wheel.slices : [];
