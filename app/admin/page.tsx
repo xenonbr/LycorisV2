@@ -48,6 +48,12 @@ import {
   PixIntegrationConfig,
   PixMessageRecord,
   PointsConfig,
+  PointsShopConfig,
+  PointsShopFeedback,
+  PointsShopItem,
+  PointsShopRedemption,
+  PointsTransferRecord,
+  SupporterAccountAdminItem,
   SupporterPointsRecord,
 } from '@/lib/types';
 import {
@@ -81,6 +87,7 @@ import GiveawaysTab, { AdminGiveawayItem } from '@/components/admin/GiveawaysTab
 import WheelTab, { AdminWheelItem } from '@/components/admin/WheelTab';
 import PixMessagesTab from '@/components/admin/PixMessagesTab';
 import PointsTab from '@/components/admin/PointsTab';
+import { PointsShopFocusSection } from '@/components/admin/PointsShopManager';
 import OverlayGalleryTab from '@/components/admin/OverlayGalleryTab';
 import ChatCommandsTab from '@/components/admin/ChatCommandsTab';
 import SettingsTab from '@/components/admin/SettingsTab';
@@ -154,6 +161,15 @@ export default function AdminPage() {
   const [pixIntegration, setPixIntegration] = useState<PixIntegrationConfig | null>(null);
   const [supporterPoints, setSupporterPoints] = useState<SupporterPointsRecord[]>([]);
   const [pointsConfig, setPointsConfig] = useState<PointsConfig | null>(null);
+  const [shopConfig, setShopConfig] = useState<PointsShopConfig | null>(null);
+  const [shopItems, setShopItems] = useState<PointsShopItem[]>([]);
+  const [shopRedemptions, setShopRedemptions] = useState<PointsShopRedemption[]>([]);
+  const [shopFeedbacks, setShopFeedbacks] = useState<PointsShopFeedback[]>([]);
+  const [supporterAccounts, setSupporterAccounts] = useState<SupporterAccountAdminItem[]>([]);
+  const [pointsTransfers, setPointsTransfers] = useState<PointsTransferRecord[]>([]);
+  const [pointsInitialView, setPointsInitialView] = useState<'wallets' | 'ledger' | 'shop'>('wallets');
+  const [pointsShopSection, setPointsShopSection] = useState<PointsShopFocusSection | null>(null);
+  const [pointsJumpNonce, setPointsJumpNonce] = useState(0);
   const [notification, setNotification] = useState<string | null>(null);
 
   const canAccess = (mod: AdminModuleKey) =>
@@ -178,9 +194,13 @@ export default function AdminPage() {
   // Reseta o scroll ao trocar de aba ou loja no painel administrativo
   useEffect(() => {
     if (typeof window === 'undefined') return;
-    window.scrollTo({ top: 0, left: 0, behavior: 'instant' as ScrollBehavior });
-    document.documentElement.scrollTop = 0;
-    document.body.scrollTop = 0;
+    try {
+      window.scrollTo(0, 0);
+    } catch {
+      // ignora em WebViews restritos
+    }
+    if (document.documentElement) document.documentElement.scrollTop = 0;
+    if (document.body) document.body.scrollTop = 0;
     if (mainContentRef.current) {
       mainContentRef.current.scrollTop = 0;
     }
@@ -189,6 +209,16 @@ export default function AdminPage() {
   const showToast = (msg: string) => {
     setNotification(msg);
     setTimeout(() => setNotification(null), 3500);
+  };
+
+  const navigatePointsSection = (
+    view: 'wallets' | 'ledger' | 'shop',
+    section: PointsShopFocusSection | null = null
+  ) => {
+    setPointsInitialView(view);
+    setPointsShopSection(section);
+    setPointsJumpNonce((n) => n + 1);
+    setActiveTab('points');
   };
 
   const handleLogin = async (e: React.FormEvent) => {
@@ -224,6 +254,12 @@ export default function AdminPage() {
         setPixIntegration(null);
         setSupporterPoints([]);
         setPointsConfig(null);
+        setShopConfig(null);
+        setShopItems([]);
+        setShopRedemptions([]);
+        setShopFeedbacks([]);
+        setSupporterAccounts([]);
+        setPointsTransfers([]);
         setIsCreatingStore(false);
         setShowLoginPassword(false);
         setActiveTab('dashboard');
@@ -261,6 +297,14 @@ export default function AdminPage() {
     setWheels([]);
     setPixMessages([]);
     setPixIntegration(null);
+    setSupporterPoints([]);
+    setPointsConfig(null);
+    setShopConfig(null);
+    setShopItems([]);
+    setShopRedemptions([]);
+    setShopFeedbacks([]);
+    setSupporterAccounts([]);
+    setPointsTransfers([]);
     setIsCreatingStore(false);
     setNeedsPasswordChange(false);
     setShowLoginPassword(false);
@@ -407,6 +451,24 @@ export default function AdminPage() {
             if (ptData?.config) setPointsConfig(ptData.config);
           }
         ),
+        safeFetchJson<{
+          shopConfig?: PointsShopConfig;
+          items?: PointsShopItem[];
+          redemptions?: PointsShopRedemption[];
+          feedbacks?: PointsShopFeedback[];
+        }>('/api/points/shop', (shData) => {
+          if (shData?.shopConfig) setShopConfig(shData.shopConfig);
+          if (Array.isArray(shData?.items)) setShopItems(shData.items);
+          if (Array.isArray(shData?.redemptions)) setShopRedemptions(shData.redemptions);
+          if (Array.isArray(shData?.feedbacks)) setShopFeedbacks(shData.feedbacks);
+        }),
+        safeFetchJson<{
+          accounts?: SupporterAccountAdminItem[];
+          transfers?: PointsTransferRecord[];
+        }>('/api/points/accounts', (acData) => {
+          if (Array.isArray(acData?.accounts)) setSupporterAccounts(acData.accounts);
+          if (Array.isArray(acData?.transfers)) setPointsTransfers(acData.transfers);
+        }),
       ];
 
       if (hasMaster) {
@@ -598,17 +660,29 @@ export default function AdminPage() {
             ]
           : []),
         ...(canAccess('points')
-          ? [
-              {
-                id: 'points',
-                label: 'Sistema de Pontos',
-                count: supporterPoints.length,
-                icon: Coins,
-                goldIcon: true,
-                isActive: activeTab === 'points',
-                onSelect: () => setActiveTab('points'),
-              },
-            ]
+          ? (() => {
+              const pendingPointsAlerts =
+                shopRedemptions.filter((r) => r.status === 'pending').length +
+                supporterAccounts.filter((a) => a.link_status === 'pending').length;
+              return [
+                {
+                  id: 'points',
+                  label: 'Sistema de Pontos',
+                  count:
+                    pendingPointsAlerts > 0
+                      ? `${supporterPoints.length} (+${pendingPointsAlerts})`
+                      : supporterPoints.length,
+                  icon: Coins,
+                  goldIcon: true,
+                  alertBadge: pendingPointsAlerts > 0,
+                  isActive: activeTab === 'points',
+                  onSelect: () => {
+                    setPointsShopSection(null);
+                    setActiveTab('points');
+                  },
+                },
+              ];
+            })()
           : []),
         ...(canAccess('overlays')
           ? [
@@ -916,8 +990,17 @@ export default function AdminPage() {
               pixMessages={pixMessages}
               supporterPoints={supporterPoints}
               pointsConfig={pointsConfig}
+              shopConfig={shopConfig}
+              shopItems={shopItems}
+              shopRedemptions={shopRedemptions}
+              shopFeedbacks={shopFeedbacks}
+              supporterAccounts={supporterAccounts}
+              pointsTransfers={pointsTransfers}
               canAccess={canAccess}
               onNavigateTab={(tab) => setActiveTab(tab)}
+              onNavigatePointsSection={navigatePointsSection}
+              onReloadDashboard={fetchDashboardData}
+              showToast={showToast}
             />
           )}
 
@@ -990,6 +1073,9 @@ export default function AdminPage() {
             <PointsTab
               initialSupporters={supporterPoints}
               initialConfig={pointsConfig}
+              initialView={pointsInitialView}
+              focusShopSection={pointsShopSection}
+              focusNonce={pointsJumpNonce}
               onStatus={(_type, text) => showToast(text)}
               onDataChange={({ supporters: sup, config: cfg }) => {
                 setSupporterPoints(sup);

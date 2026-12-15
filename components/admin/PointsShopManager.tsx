@@ -56,11 +56,15 @@ interface VariantDraft {
   stock: string;
 }
 
+export type PointsShopFocusSection = 'catalog' | 'feedbacks' | 'accounts' | 'redemptions';
+
 interface PointsShopManagerProps {
   pointsConfig: PointsConfig;
   supporters: SupporterPointsRecord[];
   onRefreshPoints: () => Promise<void> | void;
   notify: (type: 'success' | 'error', text: string) => void;
+  focusSection?: PointsShopFocusSection | null;
+  focusNonce?: number;
 }
 
 export default function PointsShopManager({
@@ -68,6 +72,8 @@ export default function PointsShopManager({
   supporters,
   onRefreshPoints,
   notify,
+  focusSection = null,
+  focusNonce = 0,
 }: PointsShopManagerProps) {
   const [loading, setLoading] = useState(true);
   const [shopConfig, setShopConfig] = useState<PointsShopConfig | null>(null);
@@ -279,6 +285,33 @@ export default function PointsShopManager({
   useEffect(() => {
     loadShop();
   }, [loadShop, pointsConfig.currency_name]);
+
+  useEffect(() => {
+    if (loading || !focusSection) return;
+    if (focusSection === 'redemptions') {
+      setRedemptionFilter('pending');
+    }
+    const targetId =
+      focusSection === 'redemptions'
+        ? 'points-shop-redemptions'
+        : focusSection === 'accounts'
+        ? 'points-shop-accounts'
+        : focusSection === 'feedbacks'
+        ? 'points-shop-feedbacks'
+        : null;
+    if (!targetId || typeof document === 'undefined') return;
+    const timer = window.setTimeout(() => {
+      const el = document.getElementById(targetId);
+      if (el) {
+        try {
+          el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        } catch {
+          el.scrollIntoView();
+        }
+      }
+    }, 120);
+    return () => window.clearTimeout(timer);
+  }, [loading, focusSection, focusNonce]);
 
   const origin = typeof window !== 'undefined' ? window.location.origin : '';
   const publicShopUrl = shopConfig?.shop_key
@@ -2174,26 +2207,33 @@ export default function PointsShopManager({
       </div>
 
       {/* Feedbacks de Prêmios Recebidos (Roleta & Loja) */}
-      <PointsFeedbacksSection
-        feedbacks={feedbacks}
-        showFeedbacks={shopConfig?.show_feedbacks !== false}
-        onReload={loadShop}
-        notify={notify}
-      />
+      <div id="points-shop-feedbacks" className="scroll-mt-6">
+        <PointsFeedbacksSection
+          feedbacks={feedbacks}
+          showFeedbacks={shopConfig?.show_feedbacks !== false}
+          onReload={loadShop}
+          notify={notify}
+        />
+      </div>
 
       {/* Contas de Apoiadores, Transferências P2P e Regras de Auto-Resgate */}
-      <PointsAccountsSection
-        pointsConfig={pointsConfig}
-        supporters={supporters}
-        onRefreshParent={async () => {
-          await loadShop();
-          await onRefreshPoints();
-        }}
-        notify={notify}
-      />
+      <div id="points-shop-accounts" className="scroll-mt-6">
+        <PointsAccountsSection
+          pointsConfig={pointsConfig}
+          supporters={supporters}
+          onRefreshParent={async () => {
+            await loadShop();
+            await onRefreshPoints();
+          }}
+          notify={notify}
+        />
+      </div>
 
       {/* Histórico de Resgates (Controle de Entrega / Conclusão) */}
-      <div className="rounded-2xl bg-zinc-950/90 border border-zinc-800 p-5 space-y-4">
+      <div
+        id="points-shop-redemptions"
+        className="scroll-mt-6 rounded-2xl bg-zinc-950/90 border border-zinc-800 p-5 space-y-4"
+      >
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-2">
             <History className="w-4 h-4 text-gothic-gold" />

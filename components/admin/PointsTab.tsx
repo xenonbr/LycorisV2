@@ -30,7 +30,7 @@ import {
 } from '@/lib/types';
 import { supabase } from '@/lib/supabase';
 import { api, compressImageFile, formatBytes } from './adminApi';
-import PointsShopManager from './PointsShopManager';
+import PointsShopManager, { PointsShopFocusSection } from './PointsShopManager';
 
 function CurrencyBadgeIcon({
   config,
@@ -54,6 +54,9 @@ function CurrencyBadgeIcon({
 interface PointsTabProps {
   initialSupporters?: SupporterPointsRecord[];
   initialConfig?: PointsConfig | null;
+  initialView?: 'wallets' | 'ledger' | 'shop';
+  focusShopSection?: PointsShopFocusSection | null;
+  focusNonce?: number;
   onStatus?: (type: 'success' | 'error', text: string) => void;
   onDataChange?: (summary: {
     supporters: SupporterPointsRecord[];
@@ -94,13 +97,16 @@ const REASON_LABELS: Record<PointsLedgerEntry['reason'], { label: string; tone: 
   },
   wheel_loss: {
     label: 'Roleta (-)',
-    tone: 'bg-rose-950/80 border-rose-500/50 text-rose-300',
+    tone: 'bg-rose-950/80 border-rose-500/40 text-rose-300',
   },
 };
 
 export default function PointsTab({
   initialSupporters = [],
   initialConfig = null,
+  initialView = 'wallets',
+  focusShopSection = null,
+  focusNonce = 0,
   onStatus,
   onDataChange,
 }: PointsTabProps) {
@@ -121,7 +127,13 @@ export default function PointsTab({
   const [ledger, setLedger] = useState<PointsLedgerEntry[]>([]);
 
   // Sub-aba: carteiras vs extrato vs loja
-  const [viewMode, setViewMode] = useState<'wallets' | 'ledger' | 'shop'>('wallets');
+  const [viewMode, setViewMode] = useState<'wallets' | 'ledger' | 'shop'>(initialView);
+
+  useEffect(() => {
+    if (focusNonce > 0) {
+      setViewMode(initialView);
+    }
+  }, [initialView, focusNonce]);
   const [showConfig, setShowConfig] = useState(false);
   const [savingConfig, setSavingConfig] = useState(false);
   const [uploadingIcon, setUploadingIcon] = useState(false);
@@ -1195,6 +1207,8 @@ export default function PointsTab({
           supporters={supporters}
           onRefreshPoints={() => loadPoints(true, true)}
           notify={(type, text) => onStatusRef.current?.(type, text)}
+          focusSection={focusShopSection}
+          focusNonce={focusNonce}
         />
       ) : loading ? (
         <div className="rounded-2xl bg-zinc-950/75 border border-zinc-800 p-10 text-center text-xs text-zinc-400">
