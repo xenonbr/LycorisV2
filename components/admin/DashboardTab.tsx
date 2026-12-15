@@ -395,13 +395,13 @@ export default function DashboardTab({
                     return (
                       <div
                         key={acc.id}
-                        className="rounded-xl bg-black/55 border border-zinc-800/90 px-3 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs"
+                        className="rounded-xl bg-black/55 border border-zinc-800/90 px-3 py-2.5 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2.5 text-xs"
                       >
                         <div className="min-w-0 flex-1 space-y-0.5">
                           <div className="flex flex-wrap items-center gap-1.5">
-                            <span className="font-bold text-white truncate">@{acc.username}</span>
+                            <span className="font-bold text-white break-words">@{acc.username}</span>
                             <span className="text-zinc-500">→</span>
-                            <span className="font-semibold text-gothic-gold truncate">
+                            <span className="font-semibold text-gothic-gold break-words">
                               {acc.requested_nick || 'Nick informado'}
                             </span>
                           </div>
@@ -429,7 +429,7 @@ export default function DashboardTab({
                           </div>
                         </div>
 
-                        <div className="flex items-center gap-1.5 shrink-0">
+                        <div className="flex items-center justify-end gap-1.5 shrink-0">
                           <button
                             type="button"
                             disabled={isBusy}
@@ -504,15 +504,15 @@ export default function DashboardTab({
                     return (
                       <div
                         key={rec.id}
-                        className="rounded-xl bg-black/55 border border-zinc-800/90 px-3 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs"
+                        className="rounded-xl bg-black/55 border border-zinc-800/90 px-3 py-2.5 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2.5 text-xs"
                       >
                         <div className="min-w-0 flex-1 space-y-0.5">
                           <div className="flex flex-wrap items-center gap-1.5">
-                            <span className="font-bold text-white truncate">
+                            <span className="font-bold text-white break-words">
                               {rec.supporter_nick}
                             </span>
                             <span className="text-zinc-500">→</span>
-                            <span className="font-semibold text-gothic-gold truncate">
+                            <span className="font-semibold text-gothic-gold break-words">
                               {rec.item_name}
                             </span>
                             {rec.source === 'self_service' && (
@@ -538,7 +538,7 @@ export default function DashboardTab({
                             {rec.note && (
                               <>
                                 <span>•</span>
-                                <span className="text-zinc-300 italic truncate max-w-[180px]">
+                                <span className="text-zinc-300 italic break-words">
                                   {rec.note}
                                 </span>
                               </>
@@ -546,19 +546,21 @@ export default function DashboardTab({
                           </div>
                         </div>
 
-                        <button
-                          type="button"
-                          disabled={isBusy}
-                          onClick={() => handleQuickDeliverRedemption(rec)}
-                          className="px-2.5 py-1.5 rounded-lg bg-emerald-950/80 hover:bg-emerald-900/80 disabled:opacity-45 border border-emerald-500/50 text-emerald-200 text-[11px] font-bold inline-flex items-center gap-1 shrink-0 transition-colors"
-                        >
-                          {isBusy ? (
-                            <RefreshCw className="w-3 h-3 animate-spin" />
-                          ) : (
-                            <CheckCircle2 className="w-3 h-3" />
-                          )}
-                          Entregue
-                        </button>
+                        <div className="flex items-center justify-end shrink-0">
+                          <button
+                            type="button"
+                            disabled={isBusy}
+                            onClick={() => handleQuickDeliverRedemption(rec)}
+                            className="px-2.5 py-1.5 rounded-lg bg-emerald-950/80 hover:bg-emerald-900/80 disabled:opacity-45 border border-emerald-500/50 text-emerald-200 text-[11px] font-bold inline-flex items-center gap-1 shrink-0 transition-colors"
+                          >
+                            {isBusy ? (
+                              <RefreshCw className="w-3 h-3 animate-spin" />
+                            ) : (
+                              <CheckCircle2 className="w-3 h-3" />
+                            )}
+                            Entregue
+                          </button>
+                        </div>
                       </div>
                     );
                   })}

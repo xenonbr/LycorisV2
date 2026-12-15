@@ -2232,11 +2232,11 @@ export default function PointsShopManager({
       {/* Histórico de Resgates (Controle de Entrega / Conclusão) */}
       <div
         id="points-shop-redemptions"
-        className="scroll-mt-6 rounded-2xl bg-zinc-950/90 border border-zinc-800 p-5 space-y-4"
+        className="scroll-mt-6 rounded-2xl bg-zinc-950/90 border border-zinc-800 p-3.5 sm:p-5 space-y-4"
       >
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div className="flex items-center gap-2">
-            <History className="w-4 h-4 text-gothic-gold" />
+        <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-3">
+          <div className="flex flex-wrap items-center gap-2">
+            <History className="w-4 h-4 text-gothic-gold shrink-0" />
             <h3 className="font-serif text-sm font-bold text-white">
               Histórico de Resgates ({redemptionCounts.total})
             </h3>
@@ -2247,15 +2247,15 @@ export default function PointsShopManager({
             )}
           </div>
 
-          <div className="flex flex-wrap items-center gap-2">
-            <div className="relative min-w-[190px]">
+          <div className="flex flex-col sm:flex-row sm:flex-wrap sm:items-center gap-2 w-full lg:w-auto">
+            <div className="relative w-full sm:w-56">
               <Search className="w-3.5 h-3.5 text-zinc-500 absolute left-2.5 top-1/2 -translate-y-1/2" />
               <input
                 type="text"
                 value={redemptionSearch}
                 onChange={(e) => setRedemptionSearch(e.target.value)}
                 placeholder="Buscar por nick ou item..."
-                className="w-full pl-8 pr-7 py-1.5 rounded-lg bg-zinc-900 border border-zinc-800 text-xs text-white placeholder-zinc-500 focus:outline-none focus:border-lycoris-500"
+                className="w-full pl-8 pr-7 py-2 sm:py-1.5 rounded-lg bg-zinc-900 border border-zinc-800 text-xs text-white placeholder-zinc-500 focus:outline-none focus:border-lycoris-500"
               />
               {redemptionSearch && (
                 <button
@@ -2268,7 +2268,7 @@ export default function PointsShopManager({
               )}
             </div>
 
-            <div className="flex flex-wrap items-center gap-1">
+            <div className="flex flex-wrap items-center gap-1.5">
               {(
                 [
                   { id: 'all', label: `Todos (${redemptionCounts.total})` },
@@ -2281,7 +2281,7 @@ export default function PointsShopManager({
                   key={f.id}
                   type="button"
                   onClick={() => setRedemptionFilter(f.id)}
-                  className={`px-2.5 py-1 rounded-lg border text-[11px] font-semibold transition-colors ${
+                  className={`px-2.5 py-1.5 sm:py-1 rounded-lg border text-[11px] font-semibold transition-colors ${
                     redemptionFilter === f.id
                       ? 'bg-lycoris-600 border-lycoris-500 text-white'
                       : 'bg-zinc-900 border-zinc-800 text-zinc-400 hover:text-white'
@@ -2301,7 +2301,7 @@ export default function PointsShopManager({
               : 'Nenhum resgate encontrado com este filtro.'}
           </div>
         ) : (
-          <div className="rounded-xl bg-black/40 border border-zinc-800/80 divide-y divide-zinc-800/70 max-h-96 overflow-y-auto">
+          <div className="rounded-xl bg-black/40 border border-zinc-800/80 divide-y divide-zinc-800/70 max-h-[560px] overflow-y-auto">
             {filteredRedemptions.map((rec) => {
               const isBusy = updatingRedemptionId === rec.id;
               const statusBadge =
@@ -2327,28 +2327,35 @@ export default function PointsShopManager({
               return (
                 <div
                   key={rec.id}
-                  className="px-4 py-3 flex flex-wrap items-center justify-between gap-3 text-xs"
+                  className="p-3.5 sm:px-4 sm:py-3.5 flex flex-col lg:flex-row lg:items-center lg:justify-between gap-3 text-xs"
                 >
-                  <div className="flex items-center gap-3 min-w-0 flex-1">
+                  <div className="flex items-start gap-3 min-w-0 flex-1">
                     {rec.item_image_url ? (
                       <img
                         src={rec.item_image_url}
                         alt={rec.item_name}
-                        className="w-10 h-10 rounded-lg object-cover border border-zinc-800 shrink-0"
+                        className="w-11 h-11 rounded-xl object-cover border border-zinc-800 shrink-0 mt-0.5"
                       />
                     ) : (
-                      <div className="w-10 h-10 rounded-lg bg-zinc-900 border border-zinc-800 flex items-center justify-center text-zinc-600 shrink-0">
+                      <div className="w-11 h-11 rounded-xl bg-zinc-900 border border-zinc-800 flex items-center justify-center text-zinc-600 shrink-0 mt-0.5">
                         <Gift className="w-4 h-4" />
                       </div>
                     )}
 
-                    <div className="min-w-0 space-y-0.5">
-                      <div className="flex flex-wrap items-center gap-2">
-                        <span className="font-bold text-white truncate">{rec.supporter_nick}</span>
+                    <div className="min-w-0 flex-1 space-y-1.5">
+                      {/* Linha 1: Nick + Item */}
+                      <div className="flex flex-wrap items-baseline gap-x-1.5 gap-y-0.5 leading-snug">
+                        <span className="font-bold text-white break-words">
+                          {rec.supporter_nick}
+                        </span>
                         <span className="text-zinc-500">→</span>
-                        <span className="font-semibold text-gothic-gold truncate">
+                        <span className="font-semibold text-gothic-gold break-words">
                           {rec.item_name}
                         </span>
+                      </div>
+
+                      {/* Linha 2: Badges de status + Valor */}
+                      <div className="flex flex-wrap items-center gap-1.5">
                         <span
                           className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full border text-[10px] font-bold shrink-0 ${statusBadge.cls}`}
                         >
@@ -2365,55 +2372,56 @@ export default function PointsShopManager({
                             Estornado
                           </span>
                         )}
-                      </div>
-
-                      <div className="flex flex-wrap items-center gap-2 text-[11px] text-zinc-400">
-                        <span className="inline-flex items-center gap-1 font-mono text-zinc-300">
+                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-zinc-900/90 border border-zinc-800 font-mono text-[10px] font-bold text-zinc-200 shrink-0">
                           {renderCurrencyIcon('w-3 h-3')}
                           -{Number(rec.price_points || 0).toLocaleString('pt-BR')}
                         </span>
-                        <span>•</span>
+                      </div>
+
+                      {/* Linha 3: Datas */}
+                      <div className="flex flex-wrap items-center gap-x-2.5 gap-y-0.5 text-[11px] text-zinc-400">
                         <span>
-                          Resgatado em{' '}
-                          {new Date(rec.created_at).toLocaleString('pt-BR', {
-                            day: '2-digit',
-                            month: '2-digit',
-                            hour: '2-digit',
-                            minute: '2-digit',
-                          })}
+                          Resgatado:{' '}
+                          <span className="text-zinc-300">
+                            {new Date(rec.created_at).toLocaleString('pt-BR', {
+                              day: '2-digit',
+                              month: '2-digit',
+                              hour: '2-digit',
+                              minute: '2-digit',
+                            })}
+                          </span>
                         </span>
                         {rec.status === 'delivered' && rec.delivered_at && (
-                          <>
-                            <span>•</span>
-                            <span className="text-emerald-400">
-                              Entregue em{' '}
-                              {new Date(rec.delivered_at).toLocaleString('pt-BR', {
-                                day: '2-digit',
-                                month: '2-digit',
-                                hour: '2-digit',
-                                minute: '2-digit',
-                              })}
-                            </span>
-                          </>
-                        )}
-                        {rec.note && (
-                          <>
-                            <span>•</span>
-                            <span className="text-zinc-300 italic">{rec.note}</span>
-                          </>
+                          <span className="text-emerald-400">
+                            Entregue:{' '}
+                            {new Date(rec.delivered_at).toLocaleString('pt-BR', {
+                              day: '2-digit',
+                              month: '2-digit',
+                              hour: '2-digit',
+                              minute: '2-digit',
+                            })}
+                          </span>
                         )}
                       </div>
+
+                      {/* Linha 4: Observação / detalhes */}
+                      {rec.note && (
+                        <p className="text-[11px] text-zinc-300 italic bg-zinc-900/65 border border-zinc-800/70 rounded-lg px-2.5 py-1.5 leading-relaxed break-words">
+                          {rec.note}
+                        </p>
+                      )}
                     </div>
                   </div>
 
-                  <div className="flex items-center gap-1.5 shrink-0">
+                  {/* Barra de ações (embaixo no mobile, à direita no desktop) */}
+                  <div className="flex flex-wrap items-center justify-end gap-1.5 pt-2.5 border-t border-zinc-800/70 lg:pt-0 lg:border-t-0 lg:shrink-0">
                     {rec.status !== 'delivered' && (
                       <button
                         type="button"
                         disabled={isBusy}
                         onClick={() => handleUpdateRedemptionStatus(rec, 'delivered')}
                         title="Marcar como Entregue / Concluído"
-                        className="px-2.5 py-1.5 rounded-lg bg-emerald-950/70 hover:bg-emerald-900/70 disabled:opacity-40 border border-emerald-500/50 text-emerald-200 text-[11px] font-bold inline-flex items-center gap-1"
+                        className="px-3 py-1.5 rounded-lg bg-emerald-950/70 hover:bg-emerald-900/70 disabled:opacity-40 border border-emerald-500/50 text-emerald-200 text-[11px] font-bold inline-flex items-center gap-1"
                       >
                         <CheckCircle2 className="w-3.5 h-3.5" />
                         Entregue
@@ -2425,7 +2433,7 @@ export default function PointsShopManager({
                         disabled={isBusy}
                         onClick={() => handleUpdateRedemptionStatus(rec, 'pending')}
                         title="Voltar para Pendente"
-                        className="px-2.5 py-1.5 rounded-lg bg-zinc-900 hover:bg-zinc-800 disabled:opacity-40 border border-zinc-700 text-amber-300 text-[11px] font-semibold inline-flex items-center gap-1"
+                        className="px-3 py-1.5 rounded-lg bg-zinc-900 hover:bg-zinc-800 disabled:opacity-40 border border-zinc-700 text-amber-300 text-[11px] font-semibold inline-flex items-center gap-1"
                       >
                         <Clock className="w-3 h-3" />
                         Pendente
@@ -2437,7 +2445,7 @@ export default function PointsShopManager({
                         disabled={isBusy}
                         onClick={() => handleUpdateRedemptionStatus(rec, 'cancelled', true)}
                         title="Cancelar e estornar pontos + estoque"
-                        className="px-2 py-1.5 rounded-lg bg-zinc-900 hover:bg-red-950/70 disabled:opacity-40 border border-zinc-700 hover:border-red-500/50 text-zinc-300 hover:text-red-300 text-[11px] font-semibold inline-flex items-center gap-1"
+                        className="px-3 py-1.5 rounded-lg bg-zinc-900 hover:bg-red-950/70 disabled:opacity-40 border border-zinc-700 hover:border-red-500/50 text-zinc-300 hover:text-red-300 text-[11px] font-semibold inline-flex items-center gap-1"
                       >
                         <RotateCcw className="w-3 h-3" />
                         Estornar
@@ -2449,7 +2457,7 @@ export default function PointsShopManager({
                         disabled={isBusy}
                         onClick={() => handleUpdateRedemptionStatus(rec, 'cancelled', false)}
                         title="Apenas marcar como Cancelado (sem estornar)"
-                        className="p-1.5 rounded-lg bg-zinc-900 hover:bg-red-950/60 disabled:opacity-40 border border-zinc-800 text-zinc-400 hover:text-red-300"
+                        className="p-2 sm:p-1.5 rounded-lg bg-zinc-900 hover:bg-red-950/60 disabled:opacity-40 border border-zinc-800 text-zinc-400 hover:text-red-300"
                       >
                         <XCircle className="w-3.5 h-3.5" />
                       </button>
@@ -2459,7 +2467,7 @@ export default function PointsShopManager({
                       disabled={isBusy}
                       onClick={() => handleDeleteRedemption(rec)}
                       title="Excluir registro do histórico"
-                      className="p-1.5 rounded-lg bg-zinc-900 hover:bg-red-950/60 disabled:opacity-40 border border-zinc-800 text-zinc-400 hover:text-red-400"
+                      className="p-2 sm:p-1.5 rounded-lg bg-zinc-900 hover:bg-red-950/60 disabled:opacity-40 border border-zinc-800 text-zinc-400 hover:text-red-400"
                     >
                       <Trash2 className="w-3.5 h-3.5" />
                     </button>
