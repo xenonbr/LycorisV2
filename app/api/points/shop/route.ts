@@ -713,6 +713,7 @@ export async function POST(request: Request) {
       displayItemName = `${displayItemName} (${quantity}x)`;
     }
 
+    let redeemedSupporterId: string | null = null;
     if (totalPrice > 0) {
       const result = await adjustSupporterPoints({
         ownerId,
@@ -728,6 +729,15 @@ export async function POST(request: Request) {
           { status: 400 }
         );
       }
+      redeemedSupporterId = result.wallet.id || null;
+    } else {
+      const { data: supRow } = await supabaseAdmin
+        .from('supporter_points')
+        .select('id')
+        .eq('owner_id', ownerId)
+        .ilike('display_nick', supporterNick)
+        .maybeSingle();
+      redeemedSupporterId = supRow?.id || null;
     }
 
     let updatedItem = item;
@@ -763,6 +773,7 @@ export async function POST(request: Request) {
       .from('points_shop_redemptions')
       .insert({
         owner_id: ownerId,
+        supporter_id: redeemedSupporterId,
         supporter_nick: supporterNick,
         item_id: item.id,
         item_name: displayItemName,
@@ -882,11 +893,30 @@ export async function POST(request: Request) {
     const nowIso = new Date().toISOString();
     const patch: Record<string, unknown> = {
       status,
-      delivered_at: status === 'delivered' ? nowIso : null,
       updated_at: nowIso,
     };
+
+    if (status === 'delivered') {
+      const { data: existingRec } = await supabaseAdmin
+        .from('points_shop_redemptions')
+        .select('delivered_at')
+        .eq('id', id)
+        .eq('owner_id', ownerId)
+        .maybeSingle();
+      patch.delivered_at = existingRec?.delivered_at || nowIso;
+    } else {
+      patch.delivered_at = null;
+    }
+
     if (typeof body?.note === 'string') {
       patch.note = body.note.trim().slice(0, 160) || null;
+    }
+    if (body?.delivery_code !== undefined) {
+      const cleanCode =
+        typeof body.delivery_code === 'string'
+          ? body.delivery_code.trim().slice(0, 600)
+          : '';
+      patch.delivery_code = cleanCode || null;
     }
 
     const { data: updated, error } = await supabaseAdmin

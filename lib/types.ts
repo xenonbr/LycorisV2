@@ -662,6 +662,7 @@ export interface PointsShopRedemption {
   variant_label?: string | null;
   status: PointsShopRedemptionStatus;
   note?: string | null;
+  delivery_code?: string | null;
   account_id?: string | null;
   supporter_id?: string | null;
   source?: 'admin' | 'self_service';

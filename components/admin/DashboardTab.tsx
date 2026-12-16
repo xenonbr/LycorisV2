@@ -30,6 +30,7 @@ import {
   Package,
   Send,
   RefreshCw,
+  KeyRound,
 } from 'lucide-react';
 import {
   AdminModuleKey,
@@ -546,7 +547,16 @@ export default function DashboardTab({
                           </div>
                         </div>
 
-                        <div className="flex items-center justify-end shrink-0">
+                        <div className="flex items-center justify-end gap-1.5 shrink-0">
+                          <button
+                            type="button"
+                            onClick={() => jumpToPoints('shop', 'redemptions')}
+                            title="Abrir Histórico de Resgates para enviar código de resgate"
+                            className="px-2.5 py-1.5 rounded-lg bg-amber-950/70 hover:bg-amber-900/70 border border-gothic-gold/45 text-gothic-gold text-[11px] font-bold inline-flex items-center gap-1 shrink-0 transition-colors"
+                          >
+                            <KeyRound className="w-3 h-3" />
+                            Código
+                          </button>
                           <button
                             type="button"
                             disabled={isBusy}

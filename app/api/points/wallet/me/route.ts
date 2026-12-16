@@ -53,6 +53,7 @@ export async function GET(request: Request) {
     price_points: number;
     status: string;
     note?: string | null;
+    delivery_code?: string | null;
     source?: string;
     delivered_at?: string | null;
     refunded_at?: string | null;
@@ -86,7 +87,7 @@ export async function GET(request: Request) {
       supabaseAdmin
         .from('points_shop_redemptions')
         .select(
-          'id, item_name, item_image_url, price_points, status, note, source, delivered_at, refunded_at, created_at'
+          'id, item_name, item_image_url, price_points, status, note, delivery_code, source, delivered_at, refunded_at, created_at'
         )
         .eq('owner_id', ownerId)
         .or(`supporter_id.eq.${account.supporter_id},account_id.eq.${account.id}`)
@@ -130,6 +131,7 @@ export async function GET(request: Request) {
       price_points: Number(r.price_points || 0),
       status: r.status,
       note: r.note || null,
+      delivery_code: r.delivery_code || null,
       source: r.source || 'admin',
       delivered_at: r.delivered_at || null,
       refunded_at: r.refunded_at || null,

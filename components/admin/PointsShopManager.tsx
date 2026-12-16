@@ -31,6 +31,7 @@ import {
   ArrowUpToLine,
   GripVertical,
   Save,
+  KeyRound,
 } from 'lucide-react';
 import {
   PointsConfig,
@@ -91,6 +92,9 @@ export default function PointsShopManager({
   const [redemptionFilter, setRedemptionFilter] = useState<'all' | PointsShopRedemptionStatus>('all');
   const [redemptionSearch, setRedemptionSearch] = useState('');
   const [updatingRedemptionId, setUpdatingRedemptionId] = useState<string | null>(null);
+  const [codeEditorId, setCodeEditorId] = useState<string | null>(null);
+  const [codeEditorValue, setCodeEditorValue] = useState('');
+  const [copiedAdminCodeId, setCopiedAdminCodeId] = useState<string | null>(null);
   const [copiedLink, setCopiedLink] = useState(false);
 
   // Personalização da loja
@@ -881,6 +885,57 @@ export default function PointsShopManager({
     }
   };
 
+  const handleSaveDeliveryCode = async (
+    redemption: PointsShopRedemption,
+    markDelivered: boolean
+  ) => {
+    const cleanCode = codeEditorValue.trim();
+    if (markDelivered && !cleanCode) {
+      notify('error', 'Digite ou cole o código de resgate antes de enviar.');
+      return;
+    }
+
+    const nextStatus: PointsShopRedemptionStatus = markDelivered
+      ? 'delivered'
+      : redemption.status;
+
+    setUpdatingRedemptionId(redemption.id);
+    try {
+      const res = await api('/api/points/shop', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          action: 'update_redemption_status',
+          id: redemption.id,
+          status: nextStatus,
+          delivery_code: cleanCode || null,
+        }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (res.ok && data?.redemption) {
+        setRedemptions((prev) =>
+          prev.map((r) => (r.id === redemption.id ? data.redemption : r))
+        );
+        setCodeEditorId(null);
+        setCodeEditorValue('');
+        notify(
+          'success',
+          cleanCode
+            ? markDelivered
+              ? `Código enviado para a conta de ${redemption.supporter_nick} e marcado como Entregue!`
+              : `Código de resgate salvo na conta de ${redemption.supporter_nick}!`
+            : 'Código de resgate removido deste registro.'
+        );
+      } else {
+        notify('error', data?.error || 'Erro ao salvar código de resgate.');
+      }
+    } catch {
+      notify('error', 'Erro de conexão ao salvar código de resgate.');
+    } finally {
+      setUpdatingRedemptionId(null);
+    }
+  };
+
   const handleDeleteRedemption = async (redemption: PointsShopRedemption) => {
     if (!confirm(`Remover o registro de resgate "${redemption.item_name}" de ${redemption.supporter_nick}?`)) {
       return;
@@ -1526,25 +1581,9 @@ export default function PointsShopManager({
             </div>
           </div>
 
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-            <div>
-              <label className="block text-[11px] text-zinc-400 mb-1">
-                Instruções de Resgate (exibido ao público)
-              </label>
-              <input
-                type="text"
-                maxLength={320}
-                value={shopConfig.redeem_instructions}
-                onChange={(e) =>
-                  setShopConfig({ ...shopConfig, redeem_instructions: e.target.value })
-                }
-                className="w-full px-3 py-2 rounded-xl bg-zinc-950 border border-zinc-800 text-xs text-white focus:outline-none focus:border-lycoris-500"
-              />
-            </div>
-
-            <div>
-              <label className="block text-[11px] text-zinc-400 mb-1">Banner da Loja (opcional)</label>
-              <div className="flex items-center gap-2">
+          <div>
+            <label className="block text-[11px] text-zinc-400 mb-1">Banner da Loja (opcional)</label>
+            <div className="flex items-center gap-2">
                 <input
                   type="url"
                   placeholder="URL da imagem ou envie um arquivo"
@@ -1567,7 +1606,6 @@ export default function PointsShopManager({
                     }}
                   />
                 </label>
-              </div>
             </div>
           </div>
 
@@ -2659,155 +2697,306 @@ export default function PointsShopManager({
                       Icon: Clock,
                     };
               const StatusIcon = statusBadge.Icon;
+              const isWheelRedemption = Number(rec.spins_count || 0) > 0;
+              const isEditingCode = codeEditorId === rec.id;
+              const hasDeliveryCode = Boolean(rec.delivery_code && rec.delivery_code.trim());
 
               return (
                 <div
                   key={rec.id}
-                  className="p-3.5 sm:px-4 sm:py-3.5 flex flex-col lg:flex-row lg:items-center lg:justify-between gap-3 text-xs"
+                  className="p-3.5 sm:px-4 sm:py-3.5 space-y-3 text-xs"
                 >
-                  <div className="flex items-start gap-3 min-w-0 flex-1">
-                    {rec.item_image_url ? (
-                      <img
-                        src={rec.item_image_url}
-                        alt={rec.item_name}
-                        className="w-11 h-11 rounded-xl object-cover border border-zinc-800 shrink-0 mt-0.5"
-                      />
-                    ) : (
-                      <div className="w-11 h-11 rounded-xl bg-zinc-900 border border-zinc-800 flex items-center justify-center text-zinc-600 shrink-0 mt-0.5">
-                        <Gift className="w-4 h-4" />
-                      </div>
-                    )}
-
-                    <div className="min-w-0 flex-1 space-y-1.5">
-                      {/* Linha 1: Nick + Item */}
-                      <div className="flex flex-wrap items-baseline gap-x-1.5 gap-y-0.5 leading-snug">
-                        <span className="font-bold text-white break-words">
-                          {rec.supporter_nick}
-                        </span>
-                        <span className="text-zinc-500">→</span>
-                        <span className="font-semibold text-gothic-gold break-words">
-                          {rec.item_name}
-                        </span>
-                      </div>
-
-                      {/* Linha 2: Badges de status + Valor */}
-                      <div className="flex flex-wrap items-center gap-1.5">
-                        <span
-                          className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full border text-[10px] font-bold shrink-0 ${statusBadge.cls}`}
-                        >
-                          <StatusIcon className="w-3 h-3" />
-                          {statusBadge.label}
-                        </span>
-                        {rec.source === 'self_service' && (
-                          <span className="px-2 py-0.5 rounded-full bg-lycoris-950/80 border border-lycoris-500/45 text-lycoris-200 text-[10px] font-bold shrink-0">
-                            Auto-resgate
-                          </span>
-                        )}
-                        {rec.refunded_at && (
-                          <span className="px-2 py-0.5 rounded-full bg-emerald-950/70 border border-emerald-500/40 text-emerald-300 text-[10px] font-bold shrink-0">
-                            Estornado
-                          </span>
-                        )}
-                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-zinc-900/90 border border-zinc-800 font-mono text-[10px] font-bold text-zinc-200 shrink-0">
-                          {renderCurrencyIcon('w-3 h-3')}
-                          -{Number(rec.price_points || 0).toLocaleString('pt-BR')}
-                        </span>
-                      </div>
-
-                      {/* Linha 3: Datas */}
-                      <div className="flex flex-wrap items-center gap-x-2.5 gap-y-0.5 text-[11px] text-zinc-400">
-                        <span>
-                          Resgatado:{' '}
-                          <span className="text-zinc-300">
-                            {new Date(rec.created_at).toLocaleString('pt-BR', {
-                              day: '2-digit',
-                              month: '2-digit',
-                              hour: '2-digit',
-                              minute: '2-digit',
-                            })}
-                          </span>
-                        </span>
-                        {rec.status === 'delivered' && rec.delivered_at && (
-                          <span className="text-emerald-400">
-                            Entregue:{' '}
-                            {new Date(rec.delivered_at).toLocaleString('pt-BR', {
-                              day: '2-digit',
-                              month: '2-digit',
-                              hour: '2-digit',
-                              minute: '2-digit',
-                            })}
-                          </span>
-                        )}
-                      </div>
-
-                      {/* Linha 4: Observação / detalhes */}
-                      {rec.note && (
-                        <p className="text-[11px] text-zinc-300 italic bg-zinc-900/65 border border-zinc-800/70 rounded-lg px-2.5 py-1.5 leading-relaxed break-words">
-                          {rec.note}
-                        </p>
+                  <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-3">
+                    <div className="flex items-start gap-3 min-w-0 flex-1">
+                      {rec.item_image_url ? (
+                        <img
+                          src={rec.item_image_url}
+                          alt={rec.item_name}
+                          className="w-11 h-11 rounded-xl object-cover border border-zinc-800 shrink-0 mt-0.5"
+                        />
+                      ) : (
+                        <div className="w-11 h-11 rounded-xl bg-zinc-900 border border-zinc-800 flex items-center justify-center text-zinc-600 shrink-0 mt-0.5">
+                          <Gift className="w-4 h-4" />
+                        </div>
                       )}
+
+                      <div className="min-w-0 flex-1 space-y-1.5">
+                        {/* Linha 1: Nick + Item */}
+                        <div className="flex flex-wrap items-baseline gap-x-1.5 gap-y-0.5 leading-snug">
+                          <span className="font-bold text-white break-words">
+                            {rec.supporter_nick}
+                          </span>
+                          <span className="text-zinc-500">→</span>
+                          <span className="font-semibold text-gothic-gold break-words">
+                            {rec.item_name}
+                          </span>
+                        </div>
+
+                        {/* Linha 2: Badges de status + Valor */}
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <span
+                            className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full border text-[10px] font-bold shrink-0 ${statusBadge.cls}`}
+                          >
+                            <StatusIcon className="w-3 h-3" />
+                            {statusBadge.label}
+                          </span>
+                          {rec.source === 'self_service' && (
+                            <span className="px-2 py-0.5 rounded-full bg-lycoris-950/80 border border-lycoris-500/45 text-lycoris-200 text-[10px] font-bold shrink-0">
+                              Auto-resgate
+                            </span>
+                          )}
+                          {hasDeliveryCode && (
+                            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-amber-950/80 border border-gothic-gold/50 text-gothic-gold text-[10px] font-bold shrink-0">
+                              <KeyRound className="w-2.5 h-2.5" />
+                              Código enviado
+                            </span>
+                          )}
+                          {rec.refunded_at && (
+                            <span className="px-2 py-0.5 rounded-full bg-emerald-950/70 border border-emerald-500/40 text-emerald-300 text-[10px] font-bold shrink-0">
+                              Estornado
+                            </span>
+                          )}
+                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-zinc-900/90 border border-zinc-800 font-mono text-[10px] font-bold text-zinc-200 shrink-0">
+                            {renderCurrencyIcon('w-3 h-3')}
+                            -{Number(rec.price_points || 0).toLocaleString('pt-BR')}
+                          </span>
+                        </div>
+
+                        {/* Linha 3: Datas */}
+                        <div className="flex flex-wrap items-center gap-x-2.5 gap-y-0.5 text-[11px] text-zinc-400">
+                          <span>
+                            Resgatado:{' '}
+                            <span className="text-zinc-300">
+                              {new Date(rec.created_at).toLocaleString('pt-BR', {
+                                day: '2-digit',
+                                month: '2-digit',
+                                hour: '2-digit',
+                                minute: '2-digit',
+                              })}
+                            </span>
+                          </span>
+                          {rec.status === 'delivered' && rec.delivered_at && (
+                            <span className="text-emerald-400">
+                              Entregue:{' '}
+                              {new Date(rec.delivered_at).toLocaleString('pt-BR', {
+                                day: '2-digit',
+                                month: '2-digit',
+                                hour: '2-digit',
+                                minute: '2-digit',
+                              })}
+                            </span>
+                          )}
+                        </div>
+
+                        {/* Linha 4: Observação / detalhes */}
+                        {rec.note && (
+                          <p className="text-[11px] text-zinc-300 italic bg-zinc-900/65 border border-zinc-800/70 rounded-lg px-2.5 py-1.5 leading-relaxed break-words">
+                            {rec.note}
+                          </p>
+                        )}
+
+                        {/* Linha 5: Código entregue na conta do apoiador */}
+                        {hasDeliveryCode && !isEditingCode && (
+                          <div className="rounded-lg bg-amber-950/25 border border-gothic-gold/35 px-2.5 py-2 space-y-1">
+                            <div className="flex items-center justify-between gap-2">
+                              <span className="inline-flex items-center gap-1 text-[10px] font-bold text-gothic-gold">
+                                <KeyRound className="w-3 h-3" />
+                                Código enviado para a conta do usuário:
+                              </span>
+                              <button
+                                type="button"
+                                onClick={async () => {
+                                  try {
+                                    await navigator.clipboard.writeText(rec.delivery_code || '');
+                                    setCopiedAdminCodeId(rec.id);
+                                    setTimeout(() => {
+                                      setCopiedAdminCodeId((prev) => (prev === rec.id ? null : prev));
+                                    }, 1800);
+                                  } catch {
+                                    // silencioso
+                                  }
+                                }}
+                                className="px-2 py-0.5 rounded bg-zinc-900 hover:bg-zinc-800 border border-zinc-700 text-[10px] font-semibold text-zinc-200 inline-flex items-center gap-1 shrink-0"
+                              >
+                                {copiedAdminCodeId === rec.id ? (
+                                  <>
+                                    <Check className="w-2.5 h-2.5 text-emerald-400" />
+                                    Copiado
+                                  </>
+                                ) : (
+                                  <>
+                                    <Copy className="w-2.5 h-2.5" />
+                                    Copiar
+                                  </>
+                                )}
+                              </button>
+                            </div>
+                            <pre className="font-mono text-[11px] text-amber-100 whitespace-pre-wrap break-all bg-black/55 rounded px-2 py-1 border border-zinc-800/80">
+                              {rec.delivery_code}
+                            </pre>
+                          </div>
+                        )}
+                      </div>
+                    </div>
+
+                    {/* Barra de ações (embaixo no mobile, à direita no desktop) */}
+                    <div className="flex flex-wrap items-center justify-end gap-1.5 pt-2.5 border-t border-zinc-800/70 lg:pt-0 lg:border-t-0 lg:shrink-0">
+                      {!isWheelRedemption && rec.status !== 'cancelled' && (
+                        <button
+                          type="button"
+                          disabled={isBusy}
+                          onClick={() => {
+                            if (isEditingCode) {
+                              setCodeEditorId(null);
+                              setCodeEditorValue('');
+                            } else {
+                              setCodeEditorId(rec.id);
+                              setCodeEditorValue(rec.delivery_code || '');
+                            }
+                          }}
+                          title="Enviar ou editar código de resgate direto na conta do apoiador"
+                          className={`px-3 py-1.5 rounded-lg disabled:opacity-40 border text-[11px] font-bold inline-flex items-center gap-1 transition-colors ${
+                            isEditingCode
+                              ? 'bg-gothic-gold text-black border-gothic-gold'
+                              : 'bg-amber-950/65 hover:bg-amber-900/70 border-gothic-gold/50 text-gothic-gold'
+                          }`}
+                        >
+                          <KeyRound className="w-3.5 h-3.5" />
+                          {hasDeliveryCode ? 'Editar Código' : 'Entregar Código'}
+                        </button>
+                      )}
+                      {rec.status !== 'delivered' && (
+                        <button
+                          type="button"
+                          disabled={isBusy}
+                          onClick={() => handleUpdateRedemptionStatus(rec, 'delivered')}
+                          title="Marcar como Entregue / Concluído"
+                          className="px-3 py-1.5 rounded-lg bg-emerald-950/70 hover:bg-emerald-900/70 disabled:opacity-40 border border-emerald-500/50 text-emerald-200 text-[11px] font-bold inline-flex items-center gap-1"
+                        >
+                          <CheckCircle2 className="w-3.5 h-3.5" />
+                          Entregue
+                        </button>
+                      )}
+                      {rec.status !== 'pending' && !rec.refunded_at && (
+                        <button
+                          type="button"
+                          disabled={isBusy}
+                          onClick={() => handleUpdateRedemptionStatus(rec, 'pending')}
+                          title="Voltar para Pendente"
+                          className="px-3 py-1.5 rounded-lg bg-zinc-900 hover:bg-zinc-800 disabled:opacity-40 border border-zinc-700 text-amber-300 text-[11px] font-semibold inline-flex items-center gap-1"
+                        >
+                          <Clock className="w-3 h-3" />
+                          Pendente
+                        </button>
+                      )}
+                      {rec.status !== 'cancelled' && !rec.refunded_at && (
+                        <button
+                          type="button"
+                          disabled={isBusy}
+                          onClick={() => handleUpdateRedemptionStatus(rec, 'cancelled', true)}
+                          title="Cancelar e estornar pontos + estoque"
+                          className="px-3 py-1.5 rounded-lg bg-zinc-900 hover:bg-red-950/70 disabled:opacity-40 border border-zinc-700 hover:border-red-500/50 text-zinc-300 hover:text-red-300 text-[11px] font-semibold inline-flex items-center gap-1"
+                        >
+                          <RotateCcw className="w-3 h-3" />
+                          Estornar
+                        </button>
+                      )}
+                      {rec.status !== 'cancelled' && (
+                        <button
+                          type="button"
+                          disabled={isBusy}
+                          onClick={() => handleUpdateRedemptionStatus(rec, 'cancelled', false)}
+                          title="Apenas marcar como Cancelado (sem estornar)"
+                          className="p-2 sm:p-1.5 rounded-lg bg-zinc-900 hover:bg-red-950/60 disabled:opacity-40 border border-zinc-800 text-zinc-400 hover:text-red-300"
+                        >
+                          <XCircle className="w-3.5 h-3.5" />
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        disabled={isBusy}
+                        onClick={() => handleDeleteRedemption(rec)}
+                        title="Excluir registro do histórico"
+                        className="p-2 sm:p-1.5 rounded-lg bg-zinc-900 hover:bg-red-950/60 disabled:opacity-40 border border-zinc-800 text-zinc-400 hover:text-red-400"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </button>
                     </div>
                   </div>
 
-                  {/* Barra de ações (embaixo no mobile, à direita no desktop) */}
-                  <div className="flex flex-wrap items-center justify-end gap-1.5 pt-2.5 border-t border-zinc-800/70 lg:pt-0 lg:border-t-0 lg:shrink-0">
-                    {rec.status !== 'delivered' && (
-                      <button
-                        type="button"
-                        disabled={isBusy}
-                        onClick={() => handleUpdateRedemptionStatus(rec, 'delivered')}
-                        title="Marcar como Entregue / Concluído"
-                        className="px-3 py-1.5 rounded-lg bg-emerald-950/70 hover:bg-emerald-900/70 disabled:opacity-40 border border-emerald-500/50 text-emerald-200 text-[11px] font-bold inline-flex items-center gap-1"
-                      >
-                        <CheckCircle2 className="w-3.5 h-3.5" />
-                        Entregue
-                      </button>
-                    )}
-                    {rec.status !== 'pending' && !rec.refunded_at && (
-                      <button
-                        type="button"
-                        disabled={isBusy}
-                        onClick={() => handleUpdateRedemptionStatus(rec, 'pending')}
-                        title="Voltar para Pendente"
-                        className="px-3 py-1.5 rounded-lg bg-zinc-900 hover:bg-zinc-800 disabled:opacity-40 border border-zinc-700 text-amber-300 text-[11px] font-semibold inline-flex items-center gap-1"
-                      >
-                        <Clock className="w-3 h-3" />
-                        Pendente
-                      </button>
-                    )}
-                    {rec.status !== 'cancelled' && !rec.refunded_at && (
-                      <button
-                        type="button"
-                        disabled={isBusy}
-                        onClick={() => handleUpdateRedemptionStatus(rec, 'cancelled', true)}
-                        title="Cancelar e estornar pontos + estoque"
-                        className="px-3 py-1.5 rounded-lg bg-zinc-900 hover:bg-red-950/70 disabled:opacity-40 border border-zinc-700 hover:border-red-500/50 text-zinc-300 hover:text-red-300 text-[11px] font-semibold inline-flex items-center gap-1"
-                      >
-                        <RotateCcw className="w-3 h-3" />
-                        Estornar
-                      </button>
-                    )}
-                    {rec.status !== 'cancelled' && (
-                      <button
-                        type="button"
-                        disabled={isBusy}
-                        onClick={() => handleUpdateRedemptionStatus(rec, 'cancelled', false)}
-                        title="Apenas marcar como Cancelado (sem estornar)"
-                        className="p-2 sm:p-1.5 rounded-lg bg-zinc-900 hover:bg-red-950/60 disabled:opacity-40 border border-zinc-800 text-zinc-400 hover:text-red-300"
-                      >
-                        <XCircle className="w-3.5 h-3.5" />
-                      </button>
-                    )}
-                    <button
-                      type="button"
-                      disabled={isBusy}
-                      onClick={() => handleDeleteRedemption(rec)}
-                      title="Excluir registro do histórico"
-                      className="p-2 sm:p-1.5 rounded-lg bg-zinc-900 hover:bg-red-950/60 disabled:opacity-40 border border-zinc-800 text-zinc-400 hover:text-red-400"
-                    >
-                      <Trash2 className="w-3.5 h-3.5" />
-                    </button>
-                  </div>
+                  {/* Painel inline para colar/enviar código de resgate direto para a conta do apoiador */}
+                  {isEditingCode && (
+                    <div className="rounded-xl bg-zinc-950 border border-gothic-gold/45 p-3 space-y-2.5">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <label className="text-[11px] font-bold text-gothic-gold flex items-center gap-1.5">
+                          <KeyRound className="w-3.5 h-3.5" />
+                          Código de resgate para {rec.supporter_nick}
+                        </label>
+                        <span className="text-[10px] text-zinc-400">
+                          Visível apenas na conta do usuário (Minha Carteira › Resgates)
+                        </span>
+                      </div>
+
+                      <textarea
+                        rows={2}
+                        maxLength={600}
+                        value={codeEditorValue}
+                        onChange={(e) => setCodeEditorValue(e.target.value)}
+                        placeholder="Cole aqui o código de resgate (ex.: XXXX-YYYY-ZZZZ ou múltiplos códigos em linhas separadas)..."
+                        className="w-full px-3 py-2 rounded-lg bg-black/80 border border-zinc-800 focus:border-gothic-gold text-xs font-mono text-amber-100 placeholder-zinc-600 focus:outline-none resize-y"
+                      />
+
+                      <div className="flex flex-wrap items-center justify-end gap-2">
+                        <button
+                          type="button"
+                          disabled={isBusy}
+                          onClick={() => {
+                            setCodeEditorId(null);
+                            setCodeEditorValue('');
+                          }}
+                          className="px-3 py-1.5 rounded-lg bg-zinc-900 hover:bg-zinc-800 border border-zinc-700 text-zinc-300 text-[11px] font-semibold"
+                        >
+                          Cancelar
+                        </button>
+                        {rec.status !== 'delivered' ? (
+                          <>
+                            <button
+                              type="button"
+                              disabled={isBusy || !codeEditorValue.trim()}
+                              onClick={() => handleSaveDeliveryCode(rec, false)}
+                              className="px-3 py-1.5 rounded-lg bg-zinc-900 hover:bg-zinc-800 disabled:opacity-40 border border-gothic-gold/45 text-gothic-gold text-[11px] font-semibold inline-flex items-center gap-1"
+                            >
+                              <Save className="w-3 h-3" />
+                              Apenas Salvar
+                            </button>
+                            <button
+                              type="button"
+                              disabled={isBusy || !codeEditorValue.trim()}
+                              onClick={() => handleSaveDeliveryCode(rec, true)}
+                              className="px-3.5 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 disabled:opacity-40 text-white text-[11px] font-bold inline-flex items-center gap-1.5 shadow-sm"
+                            >
+                              <CheckCircle2 className="w-3.5 h-3.5" />
+                              {isBusy ? 'Enviando...' : 'Enviar Código e Marcar Entregue'}
+                            </button>
+                          </>
+                        ) : (
+                          <button
+                            type="button"
+                            disabled={isBusy}
+                            onClick={() => handleSaveDeliveryCode(rec, false)}
+                            className="px-3.5 py-1.5 rounded-lg bg-gothic-gold hover:brightness-110 disabled:opacity-40 text-black text-[11px] font-bold inline-flex items-center gap-1.5"
+                          >
+                            <Save className="w-3.5 h-3.5" />
+                            {isBusy
+                              ? 'Salvando...'
+                              : codeEditorValue.trim()
+                              ? 'Salvar Código'
+                              : 'Remover Código'}
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  )}
                 </div>
               );
             })}

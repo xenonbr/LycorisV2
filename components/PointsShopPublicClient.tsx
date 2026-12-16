@@ -10,7 +10,7 @@ import {
   Gem,
   Award,
   Sparkles,
-  Info,
+  KeyRound,
   CheckCircle2,
   Package,
   Clock,
@@ -738,6 +738,27 @@ export default function PointsShopPublicClient({ shopKey }: { shopKey: string })
                         Enviar {currency.currency_name}
                       </button>
                     )}
+                    {walletMe.redemptions.some(
+                      (r) => Boolean(r.delivery_code) && r.status !== 'cancelled'
+                    ) && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setWalletModalTab('redemptions');
+                          setWalletModalOpen(true);
+                        }}
+                        className="px-3.5 py-2 rounded-xl bg-amber-950/75 hover:bg-amber-900/75 border border-gothic-gold/55 text-gothic-gold text-xs font-bold inline-flex items-center gap-1.5 shadow-md transition-colors"
+                      >
+                        <KeyRound className="w-3.5 h-3.5" />
+                        Meus Códigos (
+                        {
+                          walletMe.redemptions.filter(
+                            (r) => Boolean(r.delivery_code) && r.status !== 'cancelled'
+                          ).length
+                        }
+                        )
+                      </button>
+                    )}
                     <button
                       type="button"
                       onClick={() => {
@@ -796,15 +817,6 @@ export default function PointsShopPublicClient({ shopKey }: { shopKey: string })
                 >
                   <X className="w-4 h-4" />
                 </button>
-              </div>
-            )}
-
-            {shop.redeem_instructions && (
-              <div className="rounded-2xl bg-black/50 border border-zinc-800/90 px-4 py-3 flex items-start gap-3 text-xs text-zinc-300">
-                <Info className="w-4 h-4 text-gothic-gold shrink-0 mt-0.5" />
-                <p className="leading-relaxed">
-                  <strong className="text-white">Como resgatar:</strong> {shop.redeem_instructions}
-                </p>
               </div>
             )}
           </div>

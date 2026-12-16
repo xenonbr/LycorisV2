@@ -26,6 +26,10 @@ import {
   Disc3,
   Minus,
   Plus,
+  Eye,
+  EyeOff,
+  Copy,
+  Check,
 } from 'lucide-react';
 import { PointsShopItemVariant, SupporterLinkStatus } from '@/lib/types';
 
@@ -65,6 +69,7 @@ export interface WalletMeResponse {
     price_points: number;
     status: string;
     note?: string | null;
+    delivery_code?: string | null;
     source?: string;
     delivered_at?: string | null;
     refunded_at?: string | null;
@@ -116,6 +121,69 @@ const REASON_LABELS: Record<string, { label: string; color: string }> = {
   manual_remove: { label: 'Ajuste', color: 'text-zinc-300 bg-zinc-900 border-zinc-700' },
 };
 
+function useModalScrollLock(locked: boolean, onEscape?: () => void) {
+  useEffect(() => {
+    if (!locked || typeof window === 'undefined' || typeof document === 'undefined') {
+      return;
+    }
+
+    const html = document.documentElement;
+    const body = document.body;
+    const scrollY = window.scrollY;
+    const scrollbarWidth = window.innerWidth - html.clientWidth;
+
+    const prevHtmlOverflow = html.style.overflow;
+    const prevHtmlOverscroll = html.style.overscrollBehavior;
+    const prevHtmlScrollBehavior = html.style.scrollBehavior;
+    const prevBodyOverflow = body.style.overflow;
+    const prevBodyOverscroll = body.style.overscrollBehavior;
+    const prevBodyPosition = body.style.position;
+    const prevBodyTop = body.style.top;
+    const prevBodyLeft = body.style.left;
+    const prevBodyRight = body.style.right;
+    const prevBodyWidth = body.style.width;
+    const prevBodyPaddingRight = body.style.paddingRight;
+
+    html.style.overflow = 'hidden';
+    html.style.overscrollBehavior = 'none';
+    body.style.overflow = 'hidden';
+    body.style.overscrollBehavior = 'none';
+    body.style.position = 'fixed';
+    body.style.top = `-${scrollY}px`;
+    body.style.left = '0';
+    body.style.right = '0';
+    body.style.width = '100%';
+    if (scrollbarWidth > 0) {
+      body.style.paddingRight = `${scrollbarWidth}px`;
+    }
+
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' && onEscape) {
+        onEscape();
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+
+    return () => {
+      window.removeEventListener('keydown', handleKeyDown);
+      html.style.overflow = prevHtmlOverflow;
+      html.style.overscrollBehavior = prevHtmlOverscroll;
+      body.style.overflow = prevBodyOverflow;
+      body.style.overscrollBehavior = prevBodyOverscroll;
+      body.style.position = prevBodyPosition;
+      body.style.top = prevBodyTop;
+      body.style.left = prevBodyLeft;
+      body.style.right = prevBodyRight;
+      body.style.width = prevBodyWidth;
+      body.style.paddingRight = prevBodyPaddingRight;
+
+      html.style.scrollBehavior = 'auto';
+      window.scrollTo(0, scrollY);
+      html.style.scrollBehavior = prevHtmlScrollBehavior;
+    };
+  }, [locked, onEscape]);
+}
+
 export function PointsShopWalletModal({
   open,
   initialTab = 'transfer',
@@ -136,6 +204,8 @@ export function PointsShopWalletModal({
   const [displayName, setDisplayName] = useState('');
   const [password, setPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
+  const [showPassword, setShowPassword] = useState(false);
+  const [showConfirmPassword, setShowConfirmPassword] = useState(false);
   const [regLinkMode, setRegLinkMode] = useState<'none' | 'nick' | 'code'>('nick');
   const [regSupporterId, setRegSupporterId] = useState('');
   const [regNickText, setRegNickText] = useState('');
@@ -153,6 +223,9 @@ export function PointsShopWalletModal({
   const [transferAmount, setTransferAmount] = useState('');
   const [transferMsg, setTransferMsg] = useState('');
 
+  // Copied redemption delivery code feedback
+  const [copiedCodeId, setCopiedCodeId] = useState<string | null>(null);
+
   const [busy, setBusy] = useState(false);
   const [feedback, setFeedback] = useState<{ type: 'error' | 'success'; text: string } | null>(null);
 
@@ -164,8 +237,17 @@ export function PointsShopWalletModal({
     if (open) {
       setWalletTab(initialTab);
       setFeedback(null);
+      setShowPassword(false);
+      setShowConfirmPassword(false);
     }
   }, [open, initialTab]);
+
+  useEffect(() => {
+    setShowPassword(false);
+    setShowConfirmPassword(false);
+  }, [authMode]);
+
+  useModalScrollLock(open, onClose);
 
   const ownSupporterId = walletMe?.wallet?.id || null;
 
@@ -446,12 +528,14 @@ export function PointsShopWalletModal({
 
   const modalContent = (
     <div
-      className="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-black/80 backdrop-blur-md"
+      role="dialog"
+      aria-modal="true"
+      className="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-black/80 backdrop-blur-md overscroll-none touch-none"
       onClick={(e) => {
         if (e.target === e.currentTarget) onClose();
       }}
     >
-      <div className="w-full max-w-xl max-h-[90vh] overflow-y-auto rounded-3xl bg-[#0b0b12] border border-lycoris-500/35 shadow-[0_0_50px_rgba(225,29,72,0.25)] p-5 sm:p-6 space-y-5 text-zinc-100">
+      <div className="w-full max-w-xl max-h-[90vh] overflow-y-auto overscroll-contain touch-pan-y rounded-3xl bg-[#0b0b12] border border-lycoris-500/35 shadow-[0_0_50px_rgba(225,29,72,0.25)] p-5 sm:p-6 space-y-5 text-zinc-100">
         {/* Header */}
         <div className="flex items-center justify-between gap-3 border-b border-zinc-800/80 pb-3.5">
           <div className="flex items-center gap-2.5 min-w-0">
@@ -560,14 +644,25 @@ export function PointsShopWalletModal({
                 </div>
                 <div className="space-y-1">
                   <label className="text-[11px] font-semibold text-zinc-300">Senha</label>
-                  <input
-                    type="password"
-                    required
-                    value={password}
-                    onChange={(e) => setPassword(e.target.value)}
-                    placeholder="Sua senha"
-                    className="w-full px-3.5 py-2.5 rounded-xl bg-black/70 border border-zinc-800 text-sm text-white focus:outline-none focus:border-lycoris-500"
-                  />
+                  <div className="relative">
+                    <input
+                      type={showPassword ? 'text' : 'password'}
+                      required
+                      value={password}
+                      onChange={(e) => setPassword(e.target.value)}
+                      placeholder="Sua senha"
+                      className="w-full pl-3.5 pr-10 py-2.5 rounded-xl bg-black/70 border border-zinc-800 text-sm text-white focus:outline-none focus:border-lycoris-500"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setShowPassword((v) => !v)}
+                      aria-label={showPassword ? 'Ocultar senha' : 'Mostrar senha'}
+                      title={showPassword ? 'Ocultar senha' : 'Mostrar senha'}
+                      className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1 rounded-lg text-zinc-400 hover:text-white transition-colors"
+                    >
+                      {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                    </button>
+                  </div>
                 </div>
                 <button
                   type="submit"
@@ -615,29 +710,55 @@ export function PointsShopWalletModal({
                     <label className="text-[11px] font-semibold text-zinc-300">
                       Senha (mín. 6) *
                     </label>
-                    <input
-                      type="password"
-                      required
-                      minLength={6}
-                      value={password}
-                      onChange={(e) => setPassword(e.target.value)}
-                      placeholder="••••••"
-                      className="w-full px-3 py-2 rounded-xl bg-black/70 border border-zinc-800 text-sm text-white focus:outline-none focus:border-lycoris-500"
-                    />
+                    <div className="relative">
+                      <input
+                        type={showPassword ? 'text' : 'password'}
+                        required
+                        minLength={6}
+                        value={password}
+                        onChange={(e) => setPassword(e.target.value)}
+                        placeholder="••••••"
+                        className="w-full pl-3 pr-10 py-2 rounded-xl bg-black/70 border border-zinc-800 text-sm text-white focus:outline-none focus:border-lycoris-500"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => setShowPassword((v) => !v)}
+                        aria-label={showPassword ? 'Ocultar senha' : 'Mostrar senha'}
+                        title={showPassword ? 'Ocultar senha' : 'Mostrar senha'}
+                        className="absolute right-2 top-1/2 -translate-y-1/2 p-1 rounded-lg text-zinc-400 hover:text-white transition-colors"
+                      >
+                        {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                      </button>
+                    </div>
                   </div>
                   <div className="space-y-1">
                     <label className="text-[11px] font-semibold text-zinc-300">
                       Confirmar senha *
                     </label>
-                    <input
-                      type="password"
-                      required
-                      minLength={6}
-                      value={confirmPassword}
-                      onChange={(e) => setConfirmPassword(e.target.value)}
-                      placeholder="••••••"
-                      className="w-full px-3 py-2 rounded-xl bg-black/70 border border-zinc-800 text-sm text-white focus:outline-none focus:border-lycoris-500"
-                    />
+                    <div className="relative">
+                      <input
+                        type={showConfirmPassword ? 'text' : 'password'}
+                        required
+                        minLength={6}
+                        value={confirmPassword}
+                        onChange={(e) => setConfirmPassword(e.target.value)}
+                        placeholder="••••••"
+                        className="w-full pl-3 pr-10 py-2 rounded-xl bg-black/70 border border-zinc-800 text-sm text-white focus:outline-none focus:border-lycoris-500"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => setShowConfirmPassword((v) => !v)}
+                        aria-label={showConfirmPassword ? 'Ocultar senha' : 'Mostrar senha'}
+                        title={showConfirmPassword ? 'Ocultar senha' : 'Mostrar senha'}
+                        className="absolute right-2 top-1/2 -translate-y-1/2 p-1 rounded-lg text-zinc-400 hover:text-white transition-colors"
+                      >
+                        {showConfirmPassword ? (
+                          <EyeOff className="w-4 h-4" />
+                        ) : (
+                          <Eye className="w-4 h-4" />
+                        )}
+                      </button>
+                    </div>
                   </div>
                 </div>
 
@@ -795,29 +916,55 @@ export function PointsShopWalletModal({
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                   <div className="space-y-1">
                     <label className="text-[11px] font-semibold text-zinc-300">Nova senha</label>
-                    <input
-                      type="password"
-                      required
-                      minLength={6}
-                      value={password}
-                      onChange={(e) => setPassword(e.target.value)}
-                      placeholder="Mínimo 6 caracteres"
-                      className="w-full px-3 py-2 rounded-xl bg-black/70 border border-zinc-800 text-sm text-white focus:outline-none focus:border-lycoris-500"
-                    />
+                    <div className="relative">
+                      <input
+                        type={showPassword ? 'text' : 'password'}
+                        required
+                        minLength={6}
+                        value={password}
+                        onChange={(e) => setPassword(e.target.value)}
+                        placeholder="Mínimo 6 caracteres"
+                        className="w-full pl-3 pr-10 py-2 rounded-xl bg-black/70 border border-zinc-800 text-sm text-white focus:outline-none focus:border-lycoris-500"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => setShowPassword((v) => !v)}
+                        aria-label={showPassword ? 'Ocultar senha' : 'Mostrar senha'}
+                        title={showPassword ? 'Ocultar senha' : 'Mostrar senha'}
+                        className="absolute right-2 top-1/2 -translate-y-1/2 p-1 rounded-lg text-zinc-400 hover:text-white transition-colors"
+                      >
+                        {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                      </button>
+                    </div>
                   </div>
                   <div className="space-y-1">
                     <label className="text-[11px] font-semibold text-zinc-300">
                       Confirmar nova senha
                     </label>
-                    <input
-                      type="password"
-                      required
-                      minLength={6}
-                      value={confirmPassword}
-                      onChange={(e) => setConfirmPassword(e.target.value)}
-                      placeholder="Repita a nova senha"
-                      className="w-full px-3 py-2 rounded-xl bg-black/70 border border-zinc-800 text-sm text-white focus:outline-none focus:border-lycoris-500"
-                    />
+                    <div className="relative">
+                      <input
+                        type={showConfirmPassword ? 'text' : 'password'}
+                        required
+                        minLength={6}
+                        value={confirmPassword}
+                        onChange={(e) => setConfirmPassword(e.target.value)}
+                        placeholder="Repita a nova senha"
+                        className="w-full pl-3 pr-10 py-2 rounded-xl bg-black/70 border border-zinc-800 text-sm text-white focus:outline-none focus:border-lycoris-500"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => setShowConfirmPassword((v) => !v)}
+                        aria-label={showConfirmPassword ? 'Ocultar senha' : 'Mostrar senha'}
+                        title={showConfirmPassword ? 'Ocultar senha' : 'Mostrar senha'}
+                        className="absolute right-2 top-1/2 -translate-y-1/2 p-1 rounded-lg text-zinc-400 hover:text-white transition-colors"
+                      >
+                        {showConfirmPassword ? (
+                          <EyeOff className="w-4 h-4" />
+                        ) : (
+                          <Eye className="w-4 h-4" />
+                        )}
+                      </button>
+                    </div>
                   </div>
                 </div>
                 <button
@@ -1233,7 +1380,7 @@ export function PointsShopWalletModal({
 
             {/* ABA 2: MEUS RESGATES */}
             {walletTab === 'redemptions' && (
-              <div className="space-y-2 max-h-72 overflow-y-auto pr-1">
+              <div className="space-y-2.5 max-h-[420px] overflow-y-auto pr-1">
                 {!walletMe?.redemptions?.length ? (
                   <p className="text-xs text-zinc-500 text-center py-8">
                     Você ainda não resgatou nenhum item na loja.
@@ -1259,52 +1406,98 @@ export function PointsShopWalletModal({
                             Icon: Clock,
                           };
                     const StatusIcon = badge.Icon;
+                    const hasCode = Boolean(r.delivery_code && r.delivery_code.trim()) && r.status !== 'cancelled';
 
                     return (
                       <div
                         key={r.id}
-                        className="rounded-xl bg-zinc-950/90 border border-zinc-800/90 p-3 flex items-center justify-between gap-3 text-xs"
+                        className={`rounded-xl bg-zinc-950/90 border p-3 space-y-2.5 text-xs ${
+                          hasCode ? 'border-gothic-gold/45 shadow-[0_0_24px_-12px_rgba(218,175,55,0.35)]' : 'border-zinc-800/90'
+                        }`}
                       >
-                        <div className="flex items-center gap-2.5 min-w-0">
-                          {r.item_image_url ? (
-                            <img
-                              src={r.item_image_url}
-                              alt={r.item_name}
-                              className="w-10 h-10 rounded-lg object-cover border border-zinc-800 shrink-0"
-                            />
-                          ) : (
-                            <div className="w-10 h-10 rounded-lg bg-zinc-900 border border-zinc-800 flex items-center justify-center shrink-0">
-                              <ShoppingBag className="w-4 h-4 text-zinc-500" />
-                            </div>
-                          )}
-                          <div className="min-w-0">
-                            <p className="font-bold text-white truncate">{r.item_name}</p>
-                            <p className="text-[11px] text-zinc-400 font-mono">
-                              -{r.price_points.toLocaleString('pt-BR')} {currency.currency_name}
-                            </p>
-                            {r.note && (
-                              <p className="text-[10px] text-zinc-500 truncate mt-0.5">
-                                Obs: {r.note}
-                              </p>
+                        <div className="flex items-start justify-between gap-3">
+                          <div className="flex items-center gap-2.5 min-w-0">
+                            {r.item_image_url ? (
+                              <img
+                                src={r.item_image_url}
+                                alt={r.item_name}
+                                className="w-10 h-10 rounded-lg object-cover border border-zinc-800 shrink-0"
+                              />
+                            ) : (
+                              <div className="w-10 h-10 rounded-lg bg-zinc-900 border border-zinc-800 flex items-center justify-center shrink-0">
+                                <ShoppingBag className="w-4 h-4 text-zinc-500" />
+                              </div>
                             )}
+                            <div className="min-w-0">
+                              <p className="font-bold text-white break-words leading-snug">{r.item_name}</p>
+                              <p className="text-[11px] text-zinc-400 font-mono">
+                                -{r.price_points.toLocaleString('pt-BR')} {currency.currency_name}
+                              </p>
+                              {r.note && (
+                                <p className="text-[10px] text-zinc-500 break-words mt-0.5">
+                                  Obs: {r.note}
+                                </p>
+                              )}
+                            </div>
+                          </div>
+                          <div className="text-right shrink-0 space-y-1">
+                            <span
+                              className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full border text-[10px] font-bold ${badge.cls}`}
+                            >
+                              <StatusIcon className="w-3 h-3" />
+                              {badge.label}
+                            </span>
+                            <p className="text-[10px] text-zinc-500">
+                              {new Date(r.created_at).toLocaleDateString('pt-BR', {
+                                day: '2-digit',
+                                month: '2-digit',
+                                hour: '2-digit',
+                                minute: '2-digit',
+                              })}
+                            </p>
                           </div>
                         </div>
-                        <div className="text-right shrink-0 space-y-1">
-                          <span
-                            className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full border text-[10px] font-bold ${badge.cls}`}
-                          >
-                            <StatusIcon className="w-3 h-3" />
-                            {badge.label}
-                          </span>
-                          <p className="text-[10px] text-zinc-500">
-                            {new Date(r.created_at).toLocaleDateString('pt-BR', {
-                              day: '2-digit',
-                              month: '2-digit',
-                              hour: '2-digit',
-                              minute: '2-digit',
-                            })}
-                          </p>
-                        </div>
+
+                        {hasCode && (
+                          <div className="rounded-xl bg-amber-950/30 border border-gothic-gold/40 p-2.5 space-y-1.5">
+                            <div className="flex items-center justify-between gap-2">
+                              <span className="inline-flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-wider text-gothic-gold">
+                                <KeyRound className="w-3.5 h-3.5" />
+                                Código de Resgate Recebido
+                              </span>
+                              <button
+                                type="button"
+                                onClick={async () => {
+                                  try {
+                                    await navigator.clipboard.writeText(r.delivery_code || '');
+                                    setCopiedCodeId(r.id);
+                                    setTimeout(() => {
+                                      setCopiedCodeId((prev) => (prev === r.id ? null : prev));
+                                    }, 2000);
+                                  } catch {
+                                    // fallback silencioso
+                                  }
+                                }}
+                                className="px-2.5 py-1 rounded-lg bg-zinc-900 hover:bg-zinc-800 border border-gothic-gold/45 text-[10px] font-bold text-gothic-gold inline-flex items-center gap-1 transition-colors shrink-0"
+                              >
+                                {copiedCodeId === r.id ? (
+                                  <>
+                                    <Check className="w-3 h-3 text-emerald-400" />
+                                    <span className="text-emerald-300">Copiado!</span>
+                                  </>
+                                ) : (
+                                  <>
+                                    <Copy className="w-3 h-3" />
+                                    Copiar código
+                                  </>
+                                )}
+                              </button>
+                            </div>
+                            <pre className="w-full rounded-lg bg-black/75 border border-zinc-800 px-3 py-2 font-mono text-xs text-amber-100 whitespace-pre-wrap break-all select-all">
+                              {r.delivery_code}
+                            </pre>
+                          </div>
+                        )}
                       </div>
                     );
                   })
@@ -1455,6 +1648,10 @@ export function RedeemConfirmModal({
     }
   }, [item, initialVariantId]);
 
+  useModalScrollLock(Boolean(item), () => {
+    if (!busy) onClose();
+  });
+
   if (!item || !mounted) return null;
 
   const isWheelSpin = item.reward_type === 'wheel_spin';
@@ -1548,14 +1745,16 @@ export function RedeemConfirmModal({
 
   return createPortal(
     <div
-      className="fixed inset-0 z-[110] flex items-center justify-center p-4 bg-black/80 backdrop-blur-md"
+      role="dialog"
+      aria-modal="true"
+      className="fixed inset-0 z-[110] flex items-center justify-center p-4 bg-black/80 backdrop-blur-md overscroll-none touch-none"
       onClick={(e) => {
         if (e.target === e.currentTarget && !busy) onClose();
       }}
     >
       <form
         onSubmit={handleConfirm}
-        className="w-full max-w-md max-h-[92vh] overflow-y-auto rounded-3xl bg-[#0b0b12] border border-gothic-gold/45 shadow-[0_0_50px_rgba(218,175,55,0.22)] p-6 space-y-4 text-zinc-100"
+        className="w-full max-w-md max-h-[92vh] overflow-y-auto overscroll-contain touch-pan-y rounded-3xl bg-[#0b0b12] border border-gothic-gold/45 shadow-[0_0_50px_rgba(218,175,55,0.22)] p-6 space-y-4 text-zinc-100"
       >
         <div className="flex items-start justify-between gap-3">
           <div className="flex items-center gap-2">
