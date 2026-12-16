@@ -249,6 +249,7 @@ export default function PointsAccountsSection({
     label: string;
     code: string;
   } | null>(null);
+  const [resetCodesByAccount, setResetCodesByAccount] = useState<Record<string, string>>({});
   const [copiedCode, setCopiedCode] = useState<string | null>(null);
 
   // Per-pending-account wallet override selector
@@ -661,9 +662,16 @@ export default function PointsAccountsSection({
 
       {/* Gerador rápido de Código de Vínculo */}
       <div className="rounded-xl bg-black/45 border border-zinc-800/80 p-3.5 flex flex-wrap items-center justify-between gap-2.5">
-        <div className="text-xs text-zinc-300 flex items-center gap-1.5">
-          <Sparkles className="w-3.5 h-3.5 text-gothic-gold shrink-0" />
-          <span>Gerar código de vínculo rápido (1 uso) para enviar no privado:</span>
+        <div className="space-y-0.5">
+          <div className="text-xs text-zinc-300 flex items-center gap-1.5">
+            <Sparkles className="w-3.5 h-3.5 text-gothic-gold shrink-0" />
+            <span>Gerar código de vínculo de carteira (LYC-...) para enviar no privado:</span>
+          </div>
+          <p className="text-[11px] text-zinc-500 pl-5">
+            Apenas para vincular carteira. Para redefinir senha, clique em{' '}
+            <strong className="text-zinc-300">Reset Senha</strong> na conta abaixo (código{' '}
+            <span className="font-mono text-gothic-gold">RST-...</span>).
+          </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
           <SupporterSearchCombobox
@@ -785,108 +793,145 @@ export default function PointsAccountsSection({
                 : 'Nenhuma conta de apoiador criada nesta loja ainda.'}
             </p>
           ) : (
-            filteredAccounts.map((acc) => (
-              <div
-                key={acc.id}
-                className="rounded-xl bg-black/45 border border-zinc-800/80 px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs"
-              >
-                <div className="min-w-0 space-y-0.5">
-                  <div className="flex items-center gap-2 flex-wrap">
-                    <span className="font-bold text-white">@{acc.username}</span>
-                    {acc.link_status === 'linked' && acc.linked_nick ? (
-                      <span className="px-2 py-0.5 rounded-full bg-emerald-950/70 border border-emerald-500/40 text-emerald-300 text-[10px] font-bold">
-                        Carteira: {acc.linked_nick} ·{' '}
-                        {Number(acc.linked_balance || 0).toLocaleString('pt-BR')}
-                      </span>
-                    ) : acc.link_status === 'pending' ? (
-                      <span className="px-2 py-0.5 rounded-full bg-amber-950/70 border border-amber-500/40 text-amber-300 text-[10px] font-bold">
-                        Pendente ({acc.requested_nick})
-                      </span>
-                    ) : (
-                      <span className="px-2 py-0.5 rounded-full bg-zinc-900 border border-zinc-700 text-zinc-400 text-[10px]">
-                        Sem vínculo
-                      </span>
-                    )}
-                    {acc.is_blocked && (
-                      <span className="px-2 py-0.5 rounded-full bg-red-950/80 border border-red-500/45 text-red-300 text-[10px] font-bold inline-flex items-center gap-1">
-                        <ShieldAlert className="w-3 h-3" /> Bloqueada
-                      </span>
-                    )}
+            filteredAccounts.map((acc) => {
+              const inlineResetCode = resetCodesByAccount[acc.id];
+              return (
+                <div
+                  key={acc.id}
+                  className="rounded-xl bg-black/45 border border-zinc-800/80 px-3.5 py-2.5 space-y-2 text-xs"
+                >
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="min-w-0 space-y-0.5">
+                      <div className="flex items-center gap-2 flex-wrap">
+                        <span className="font-bold text-white">@{acc.username}</span>
+                        {acc.link_status === 'linked' && acc.linked_nick ? (
+                          <span className="px-2 py-0.5 rounded-full bg-emerald-950/70 border border-emerald-500/40 text-emerald-300 text-[10px] font-bold">
+                            Carteira: {acc.linked_nick} ·{' '}
+                            {Number(acc.linked_balance || 0).toLocaleString('pt-BR')}
+                          </span>
+                        ) : acc.link_status === 'pending' ? (
+                          <span className="px-2 py-0.5 rounded-full bg-amber-950/70 border border-amber-500/40 text-amber-300 text-[10px] font-bold">
+                            Pendente ({acc.requested_nick})
+                          </span>
+                        ) : (
+                          <span className="px-2 py-0.5 rounded-full bg-zinc-900 border border-zinc-700 text-zinc-400 text-[10px]">
+                            Sem vínculo
+                          </span>
+                        )}
+                        {acc.is_blocked && (
+                          <span className="px-2 py-0.5 rounded-full bg-red-950/80 border border-red-500/45 text-red-300 text-[10px] font-bold inline-flex items-center gap-1">
+                            <ShieldAlert className="w-3 h-3" /> Bloqueada
+                          </span>
+                        )}
+                      </div>
+                    </div>
+
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <button
+                        type="button"
+                        disabled={busyId === acc.id}
+                        onClick={() =>
+                          runAction(
+                            { action: 'generate_reset_code', account_id: acc.id },
+                            acc.id,
+                            (data) => {
+                              const codeStr = String(data.code);
+                              setResetCodesByAccount((prev) => ({ ...prev, [acc.id]: codeStr }));
+                              setGeneratedBanner({
+                                label: `Código de reset de senha (30 min) para @${data.username}`,
+                                code: codeStr,
+                              });
+                              notify('success', `Código de reset gerado para @${data.username}.`);
+                            }
+                          )
+                        }
+                        className="px-2.5 py-1 rounded-lg bg-zinc-900 hover:bg-zinc-800 border border-zinc-700 text-[11px] text-zinc-200 inline-flex items-center gap-1"
+                        title="Gerar código temporário para o usuário trocar a senha"
+                      >
+                        <KeyRound className="w-3 h-3 text-gothic-gold" />
+                        Reset Senha
+                      </button>
+
+                      {acc.link_status === 'linked' && (
+                        <button
+                          type="button"
+                          disabled={busyId === acc.id}
+                          onClick={() => {
+                            if (
+                              confirm(`Desvincular a carteira "${acc.linked_nick}" de @${acc.username}?`)
+                            ) {
+                              runAction({ action: 'unlink_account', account_id: acc.id }, acc.id);
+                            }
+                          }}
+                          className="px-2.5 py-1 rounded-lg bg-zinc-900 hover:bg-zinc-800 border border-zinc-700 text-[11px] text-zinc-300 inline-flex items-center gap-1"
+                        >
+                          <Unlink className="w-3 h-3" />
+                          Desvincular
+                        </button>
+                      )}
+
+                      <button
+                        type="button"
+                        disabled={busyId === acc.id}
+                        onClick={() =>
+                          runAction(
+                            {
+                              action: 'toggle_block',
+                              account_id: acc.id,
+                              is_blocked: !acc.is_blocked,
+                            },
+                            acc.id
+                          )
+                        }
+                        className={`px-2.5 py-1 rounded-lg border text-[11px] inline-flex items-center gap-1 ${
+                          acc.is_blocked
+                            ? 'bg-emerald-950/60 border-emerald-500/40 text-emerald-300'
+                            : 'bg-zinc-900 hover:bg-red-950/60 border-zinc-700 hover:border-red-500/40 text-zinc-300 hover:text-red-300'
+                        }`}
+                      >
+                        {acc.is_blocked ? (
+                          <>
+                            <Unlock className="w-3 h-3" /> Desbloquear
+                          </>
+                        ) : (
+                          <>
+                            <Ban className="w-3 h-3" /> Bloquear
+                          </>
+                        )}
+                      </button>
+                    </div>
                   </div>
-                </div>
 
-                <div className="flex flex-wrap items-center gap-1.5">
-                  <button
-                    type="button"
-                    disabled={busyId === acc.id}
-                    onClick={() =>
-                      runAction(
-                        { action: 'generate_reset_code', account_id: acc.id },
-                        acc.id,
-                        (data) => {
-                          setGeneratedBanner({
-                            label: `Código de reset de senha (30 min) para @${data.username}`,
-                            code: String(data.code),
-                          });
-                          notify('success', `Código de reset gerado para @${data.username}.`);
-                        }
-                      )
-                    }
-                    className="px-2.5 py-1 rounded-lg bg-zinc-900 hover:bg-zinc-800 border border-zinc-700 text-[11px] text-zinc-200 inline-flex items-center gap-1"
-                    title="Gerar código temporário para o usuário trocar a senha"
-                  >
-                    <KeyRound className="w-3 h-3 text-gothic-gold" />
-                    Reset Senha
-                  </button>
-
-                  {acc.link_status === 'linked' && (
-                    <button
-                      type="button"
-                      disabled={busyId === acc.id}
-                      onClick={() => {
-                        if (confirm(`Desvincular a carteira "${acc.linked_nick}" de @${acc.username}?`)) {
-                          runAction({ action: 'unlink_account', account_id: acc.id }, acc.id);
-                        }
-                      }}
-                      className="px-2.5 py-1 rounded-lg bg-zinc-900 hover:bg-zinc-800 border border-zinc-700 text-[11px] text-zinc-300 inline-flex items-center gap-1"
-                    >
-                      <Unlink className="w-3 h-3" />
-                      Desvincular
-                    </button>
+                  {inlineResetCode && (
+                    <div className="rounded-lg bg-amber-950/45 border border-gothic-gold/45 px-3 py-2 flex flex-wrap items-center justify-between gap-2">
+                      <div className="flex items-center gap-2 flex-wrap">
+                        <span className="text-[11px] text-amber-200 font-semibold">
+                          Código de reset (30 min):
+                        </span>
+                        <code className="px-2 py-0.5 rounded bg-black/70 border border-gothic-gold/40 text-gothic-gold font-mono font-bold text-xs">
+                          {inlineResetCode}
+                        </code>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => copyText(inlineResetCode)}
+                        className="px-2.5 py-1 rounded-lg bg-gothic-gold text-black font-bold text-[11px] inline-flex items-center gap-1"
+                      >
+                        {copiedCode === inlineResetCode ? (
+                          <>
+                            <Check className="w-3 h-3" /> Copiado!
+                          </>
+                        ) : (
+                          <>
+                            <Copy className="w-3 h-3" /> Copiar
+                          </>
+                        )}
+                      </button>
+                    </div>
                   )}
-
-                  <button
-                    type="button"
-                    disabled={busyId === acc.id}
-                    onClick={() =>
-                      runAction(
-                        {
-                          action: 'toggle_block',
-                          account_id: acc.id,
-                          is_blocked: !acc.is_blocked,
-                        },
-                        acc.id
-                      )
-                    }
-                    className={`px-2.5 py-1 rounded-lg border text-[11px] inline-flex items-center gap-1 ${
-                      acc.is_blocked
-                        ? 'bg-emerald-950/60 border-emerald-500/40 text-emerald-300'
-                        : 'bg-zinc-900 hover:bg-red-950/60 border-zinc-700 hover:border-red-500/40 text-zinc-300 hover:text-red-300'
-                    }`}
-                  >
-                    {acc.is_blocked ? (
-                      <>
-                        <Unlock className="w-3 h-3" /> Desbloquear
-                      </>
-                    ) : (
-                      <>
-                        <Ban className="w-3 h-3" /> Bloquear
-                      </>
-                    )}
-                  </button>
                 </div>
-              </div>
-            ))
+              );
+            })
           )}
         </div>
       )}

@@ -903,7 +903,7 @@ export function PointsShopWalletModal({
                   </div>
                   <div className="space-y-1">
                     <label className="text-[11px] font-semibold text-zinc-300">
-                      Código do streamer
+                      Código de reset (RST-...)
                     </label>
                     <input
                       type="text"

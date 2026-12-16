@@ -25,12 +25,25 @@ export async function POST(request: Request) {
     }
 
     const usernameNorm = normalizeSupporterUsername(String(body?.username || ''));
-    const resetCode = String(body?.reset_code || '').trim().toUpperCase();
+    const resetCode = String(body?.reset_code || '')
+      .trim()
+      .replace(/\s+/g, '')
+      .toUpperCase();
     const newPassword = String(body?.new_password || '');
 
     if (!usernameNorm || !resetCode) {
       return NextResponse.json(
         { error: 'Informe o nome de usuário e o código de redefinição.' },
+        { status: 400 }
+      );
+    }
+
+    if (resetCode.startsWith('LYC-')) {
+      return NextResponse.json(
+        {
+          error:
+            'Esse código (LYC-...) serve apenas para vincular carteira. Para resetar a senha, peça ao streamer para clicar em "Reset Senha" na sua conta (o código começa com RST-).',
+        },
         { status: 400 }
       );
     }
