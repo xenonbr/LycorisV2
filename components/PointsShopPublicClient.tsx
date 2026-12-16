@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import Link from 'next/link';
 import { createPortal } from 'react-dom';
 import {
   ShoppingBag,
@@ -594,6 +595,37 @@ export default function PointsShopPublicClient({ shopKey }: { shopKey: string })
 
   const { shop, currency, items, ranking, superWins, wheels = [], recentSpins = [] } = data;
   const accent = shop.accent_color || '#E11D48';
+
+  if (!shop.is_active) {
+    return (
+      <div className="min-h-screen flex items-center justify-center px-4 py-20">
+        <div className="max-w-md w-full rounded-3xl bg-zinc-950/90 border border-gothic-gold/35 shadow-[0_0_50px_-15px_rgba(218,175,55,0.25)] p-8 text-center space-y-4 backdrop-blur-xl">
+          <div className="w-14 h-14 rounded-2xl bg-amber-950/70 border border-gothic-gold/45 flex items-center justify-center mx-auto">
+            <ShoppingBag className="w-7 h-7 text-gothic-gold" />
+          </div>
+          <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-amber-950/70 border border-gothic-gold/45 text-gothic-gold text-[10px] font-bold uppercase tracking-widest">
+            <Clock className="w-3 h-3" />
+            Loja Offline · Em Preparação
+          </div>
+          <h1 className="font-serif text-2xl font-bold text-white">
+            {shop.shop_title || 'Loja de Pontos'}
+          </h1>
+          <p className="text-sm text-zinc-400 leading-relaxed">
+            Esta loja ainda está sendo configurada ou foi temporariamente pausada pelo streamer.
+            Volte em breve para conferir os prêmios!
+          </p>
+          <div className="pt-2">
+            <Link
+              href="/"
+              className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-zinc-700 text-xs font-semibold text-zinc-200 hover:text-white transition-colors"
+            >
+              Voltar para Lycoris Garden
+            </Link>
+          </div>
+        </div>
+      </div>
+    );
+  }
 
   const showWheelBlock = shop.show_wheel_showcase !== false && wheels.length > 0;
   const visiblePanelsCount = [

@@ -3,6 +3,8 @@ import { supabaseAdmin, isSupabaseConfigured } from '@/lib/supabase';
 import { resolveAdminSession, forbiddenMaster } from '@/lib/auth';
 import { adjustSupporterPoints, getOrCreatePointsConfig } from '@/lib/points';
 import {
+  generateDraftShopKey,
+  isDraftShopKey,
   isLegacyRandomShopKey,
   resolveUniqueShopKeyForCurrency,
   syncShopKeyWithCurrency,
@@ -92,12 +94,15 @@ async function getOrCreateShopConfig(ownerId: string): Promise<PointsShopConfig 
     return existing as PointsShopConfig;
   }
 
-  const shopKey = await resolveUniqueShopKeyForCurrency(ownerId, pointsConfig.currency_name);
+  // Novas lojas nascem OFFLINE (is_active: false) com chave provisória de rascunho
+  // para não publicar loja vazia nem reservar o slug padrão ("petalas") antes da configuração
+  const draftKey = generateDraftShopKey();
   const { data: created } = await supabaseAdmin
     .from('points_shop_config')
     .insert({
       owner_id: ownerId,
-      shop_key: shopKey,
+      shop_key: draftKey,
+      is_active: false,
     })
     .select('*')
     .single();
@@ -217,7 +222,7 @@ export async function POST(request: Request) {
   const body = await request.json().catch(() => ({}));
   const action = String(body?.action || '').trim();
 
-  await getOrCreateShopConfig(ownerId);
+  const currentShopConfig = await getOrCreateShopConfig(ownerId);
 
   const resolveOwnedWheelId = async (rawWheelId: unknown): Promise<string | null> => {
     const candidate = typeof rawWheelId === 'string' ? rawWheelId.trim() : '';
@@ -245,22 +250,128 @@ export async function POST(request: Request) {
     const show_feedbacks = body?.show_feedbacks !== false;
     const featured_wheel_id = await resolveOwnedWheelId(body?.featured_wheel_id);
 
+    const updatePayload: Record<string, unknown> = {
+      shop_title,
+      shop_subtitle,
+      redeem_instructions,
+      banner_url,
+      accent_color,
+      is_active,
+      show_ranking,
+      show_super_wins,
+      show_wheel_showcase,
+      show_feedbacks,
+      featured_wheel_id,
+      updated_at: new Date().toISOString(),
+    };
+
+    // Se estiver ativando a loja pela primeira vez com chave provisória, gera o link real da moeda
+    if (is_active && isDraftShopKey(currentShopConfig?.shop_key)) {
+      const pointsCfg = await getOrCreatePointsConfig(ownerId);
+      updatePayload.shop_key = await resolveUniqueShopKeyForCurrency(
+        ownerId,
+        pointsCfg.currency_name
+      );
+    }
+
     const { data: updated, error } = await supabaseAdmin
       .from('points_shop_config')
-      .update({
-        shop_title,
-        shop_subtitle,
-        redeem_instructions,
-        banner_url,
-        accent_color,
-        is_active,
-        show_ranking,
-        show_super_wins,
-        show_wheel_showcase,
-        show_feedbacks,
-        featured_wheel_id,
-        updated_at: new Date().toISOString(),
-      })
+      .update(updatePayload)
+      .eq('owner_id', ownerId)
+      .select('*')
+      .single();
+
+    if (error) {
+      return NextResponse.json({ error: error.message }, { status: 500 });
+    }
+    return NextResponse.json({ ok: true, shopConfig: updated });
+  }
+
+  // 1a) Onboarding rápido: define nome da moeda (gera link exclusivo), título opcional e publica a loja
+  if (action === 'onboarding_setup') {
+    const rawCurrency =
+      typeof body?.currency_name === 'string' ? body.currency_name.trim().slice(0, 30) : '';
+    const rawTitle =
+      typeof body?.shop_title === 'string' ? body.shop_title.trim().slice(0, 80) : '';
+    const publish = Boolean(body?.publish);
+
+    const currentPointsCfg = await getOrCreatePointsConfig(ownerId);
+    let effectiveCurrencyName = currentPointsCfg.currency_name;
+    let nextShopKey = currentShopConfig?.shop_key || generateDraftShopKey();
+
+    if (rawCurrency) {
+      if (rawCurrency.length < 2) {
+        return NextResponse.json(
+          { error: 'O nome da moeda precisa ter pelo menos 2 caracteres.' },
+          { status: 400 }
+        );
+      }
+      const { error: ptsErr } = await supabaseAdmin
+        .from('points_config')
+        .update({
+          currency_name: rawCurrency,
+          updated_at: new Date().toISOString(),
+        })
+        .eq('owner_id', ownerId);
+
+      if (ptsErr) {
+        return NextResponse.json({ error: ptsErr.message }, { status: 500 });
+      }
+      effectiveCurrencyName = rawCurrency;
+      const synced = await syncShopKeyWithCurrency(ownerId, effectiveCurrencyName);
+      if (synced) nextShopKey = synced;
+    } else if (publish && isDraftShopKey(nextShopKey)) {
+      nextShopKey = await resolveUniqueShopKeyForCurrency(ownerId, effectiveCurrencyName);
+    }
+
+    const shopPatch: Record<string, unknown> = {
+      shop_key: nextShopKey,
+      updated_at: new Date().toISOString(),
+    };
+    if (rawTitle) {
+      shopPatch.shop_title = rawTitle;
+    } else if (
+      rawCurrency &&
+      (!currentShopConfig?.shop_title || currentShopConfig.shop_title === 'Loja de Pontos')
+    ) {
+      shopPatch.shop_title = `Loja de ${rawCurrency}`;
+    }
+    if (publish) {
+      shopPatch.is_active = true;
+    }
+
+    const { data: updated, error } = await supabaseAdmin
+      .from('points_shop_config')
+      .update(shopPatch)
+      .eq('owner_id', ownerId)
+      .select('*')
+      .single();
+
+    if (error) {
+      return NextResponse.json({ error: error.message }, { status: 500 });
+    }
+    return NextResponse.json({
+      ok: true,
+      shopConfig: updated,
+      currency_name: effectiveCurrencyName,
+    });
+  }
+
+  // 1a-2) Alternar status Online / Offline da loja em 1 clique
+  if (action === 'toggle_shop_active') {
+    const nextActive = Boolean(body?.is_active);
+    const patch: Record<string, unknown> = {
+      is_active: nextActive,
+      updated_at: new Date().toISOString(),
+    };
+    if (nextActive && isDraftShopKey(currentShopConfig?.shop_key)) {
+      const pointsCfg = await getOrCreatePointsConfig(ownerId);
+      patch.shop_key = await resolveUniqueShopKeyForCurrency(ownerId, pointsCfg.currency_name);
+    }
+
+    const { data: updated, error } = await supabaseAdmin
+      .from('points_shop_config')
+      .update(patch)
       .eq('owner_id', ownerId)
       .select('*')
       .single();
