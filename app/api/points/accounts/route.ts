@@ -434,5 +434,101 @@ export async function POST(request: Request) {
     return NextResponse.json({ ok: true, message: 'Transferência estornada com sucesso!' });
   }
 
+  // 9) Desativar código de vínculo ativo ainda não usado (individual ou todos)
+  if (action === 'revoke_link_code') {
+    const revokeAll = Boolean(body?.revoke_all);
+    const codeId = String(body?.code_id || '').trim();
+
+    if (revokeAll) {
+      const { error } = await supabaseAdmin
+        .from('supporter_link_codes')
+        .delete()
+        .eq('owner_id', ownerId)
+        .is('used_at', null);
+
+      if (error) {
+        return NextResponse.json({ error: error.message }, { status: 500 });
+      }
+      return NextResponse.json({
+        ok: true,
+        message: 'Todos os códigos de vínculo não utilizados foram desativados.',
+      });
+    }
+
+    if (!codeId) {
+      return NextResponse.json({ error: 'ID do código é obrigatório.' }, { status: 400 });
+    }
+
+    const { data: deleted, error } = await supabaseAdmin
+      .from('supporter_link_codes')
+      .delete()
+      .eq('id', codeId)
+      .eq('owner_id', ownerId)
+      .is('used_at', null)
+      .select('id, code')
+      .maybeSingle();
+
+    if (error) {
+      return NextResponse.json({ error: error.message }, { status: 500 });
+    }
+    if (!deleted) {
+      return NextResponse.json(
+        { error: 'Código não encontrado ou já foi utilizado.' },
+        { status: 404 }
+      );
+    }
+
+    return NextResponse.json({
+      ok: true,
+      code: deleted.code,
+      message: `Código ${deleted.code} desativado com sucesso.`,
+    });
+  }
+
+  // 10) Deletar conta sem carteira vinculada
+  if (action === 'delete_account') {
+    const accountId = String(body?.account_id || '').trim();
+    if (!accountId) {
+      return NextResponse.json({ error: 'ID da conta é obrigatório.' }, { status: 400 });
+    }
+
+    const { data: acc, error: fetchErr } = await supabaseAdmin
+      .from('supporter_accounts')
+      .select('id, username, link_status, supporter_id')
+      .eq('id', accountId)
+      .eq('owner_id', ownerId)
+      .maybeSingle();
+
+    if (fetchErr || !acc) {
+      return NextResponse.json({ error: 'Conta não encontrada.' }, { status: 404 });
+    }
+
+    if (acc.link_status === 'linked' || acc.supporter_id) {
+      return NextResponse.json(
+        {
+          error:
+            'Não é possível deletar uma conta vinculada a uma carteira. Desvincule a carteira primeiro.',
+        },
+        { status: 400 }
+      );
+    }
+
+    const { error: delErr } = await supabaseAdmin
+      .from('supporter_accounts')
+      .delete()
+      .eq('id', accountId)
+      .eq('owner_id', ownerId)
+      .is('supporter_id', null);
+
+    if (delErr) {
+      return NextResponse.json({ error: delErr.message }, { status: 500 });
+    }
+
+    return NextResponse.json({
+      ok: true,
+      message: `Conta @${acc.username} deletada com sucesso.`,
+    });
+  }
+
   return NextResponse.json({ error: 'Ação inválida.' }, { status: 400 });
 }

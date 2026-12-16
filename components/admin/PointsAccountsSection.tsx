@@ -22,6 +22,7 @@ import {
   Search,
   X,
   ChevronDown,
+  Trash2,
 } from 'lucide-react';
 import {
   PointsConfig,
@@ -709,23 +710,79 @@ export default function PointsAccountsSection({
       {activeCodes.length > 0 && (
         <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
           <span className="text-zinc-500">Códigos ativos:</span>
-          {activeCodes.slice(0, 8).map((c) => (
-            <button
+          {activeCodes.slice(0, 12).map((c) => (
+            <div
               key={c.id}
-              type="button"
-              onClick={() => copyText(c.code)}
-              className="px-2 py-0.5 rounded-lg bg-zinc-900 hover:bg-zinc-800 border border-zinc-700 text-zinc-200 font-mono inline-flex items-center gap-1"
-              title={`Clique para copiar (${c.supporter_nick})`}
+              className="rounded-lg bg-zinc-900 border border-zinc-700 text-zinc-200 inline-flex items-center overflow-hidden"
             >
-              <span className="text-gothic-gold font-bold">{c.code}</span>
-              <span className="text-zinc-400 font-sans">({c.supporter_nick})</span>
-              {copiedCode === c.code ? (
-                <Check className="w-3 h-3 text-emerald-400" />
-              ) : (
-                <Copy className="w-3 h-3 text-zinc-500" />
-              )}
-            </button>
+              <button
+                type="button"
+                onClick={() => copyText(c.code)}
+                className="px-2 py-0.5 hover:bg-zinc-800 font-mono inline-flex items-center gap-1 transition-colors"
+                title={`Clique para copiar (${c.supporter_nick})`}
+              >
+                <span className="text-gothic-gold font-bold">{c.code}</span>
+                <span className="text-zinc-400 font-sans">({c.supporter_nick})</span>
+                {copiedCode === c.code ? (
+                  <Check className="w-3 h-3 text-emerald-400" />
+                ) : (
+                  <Copy className="w-3 h-3 text-zinc-500" />
+                )}
+              </button>
+              <button
+                type="button"
+                disabled={busyId === `code-${c.id}`}
+                onClick={() => {
+                  if (
+                    confirm(
+                      `Desativar o código ${c.code} (${c.supporter_nick})? Ele não poderá mais ser usado.`
+                    )
+                  ) {
+                    runAction(
+                      { action: 'revoke_link_code', code_id: c.id },
+                      `code-${c.id}`,
+                      () => {
+                        setGeneratedBanner((prev) => (prev?.code === c.code ? null : prev));
+                      }
+                    );
+                  }
+                }}
+                aria-label={`Desativar código ${c.code}`}
+                title="Desativar código não usado"
+                className="px-1.5 py-0.5 border-l border-zinc-700/80 text-zinc-400 hover:text-red-300 hover:bg-red-950/60 disabled:opacity-50 transition-colors inline-flex items-center justify-center"
+              >
+                <X className="w-3 h-3" />
+              </button>
+            </div>
           ))}
+
+          {activeCodes.length > 1 && (
+            <button
+              type="button"
+              disabled={busyId === 'revoke-all-codes'}
+              onClick={() => {
+                if (
+                  confirm(
+                    `Desativar todos os ${activeCodes.length} códigos de vínculo ativos não usados?`
+                  )
+                ) {
+                  runAction(
+                    { action: 'revoke_link_code', revoke_all: true },
+                    'revoke-all-codes',
+                    () => {
+                      setGeneratedBanner((prev) =>
+                        prev?.code?.startsWith('LYC-') ? null : prev
+                      );
+                    }
+                  );
+                }
+              }}
+              className="px-2 py-0.5 rounded-lg bg-red-950/40 hover:bg-red-950/75 border border-red-500/35 text-red-300 text-[10px] font-bold inline-flex items-center gap-1 transition-colors disabled:opacity-50"
+            >
+              <X className="w-3 h-3" />
+              Desativar todos
+            </button>
+          )}
         </div>
       )}
 
@@ -899,6 +956,37 @@ export default function PointsAccountsSection({
                           </>
                         )}
                       </button>
+
+                      {acc.link_status !== 'linked' && !acc.supporter_id && (
+                        <button
+                          type="button"
+                          disabled={busyId === acc.id}
+                          onClick={() => {
+                            if (
+                              confirm(
+                                `Deletar permanentemente a conta @${acc.username} (sem carteira vinculada)? Esta ação não pode ser desfeita.`
+                              )
+                            ) {
+                              runAction(
+                                { action: 'delete_account', account_id: acc.id },
+                                acc.id,
+                                () => {
+                                  setResetCodesByAccount((prev) => {
+                                    const next = { ...prev };
+                                    delete next[acc.id];
+                                    return next;
+                                  });
+                                }
+                              );
+                            }
+                          }}
+                          title="Deletar conta sem carteira vinculada"
+                          className="px-2.5 py-1 rounded-lg bg-red-950/45 hover:bg-red-950/80 border border-red-500/40 hover:border-red-500/70 text-[11px] text-red-300 hover:text-red-200 inline-flex items-center gap-1 disabled:opacity-50 transition-colors"
+                        >
+                          <Trash2 className="w-3 h-3" />
+                          Deletar
+                        </button>
+                      )}
                     </div>
                   </div>
 
