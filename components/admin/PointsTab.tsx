@@ -22,6 +22,8 @@ import {
   CheckSquare,
   Square,
   AlertTriangle,
+  Flame,
+  CalendarCheck2,
 } from 'lucide-react';
 import {
   PointsConfig,
@@ -75,6 +77,10 @@ const REASON_LABELS: Record<PointsLedgerEntry['reason'], { label: string; tone: 
     label: 'Histórico PIX',
     tone: 'bg-sky-950/70 border-sky-500/40 text-sky-300',
   },
+  daily_checkin: {
+    label: 'Check-in Diário',
+    tone: 'bg-orange-950/80 border-orange-500/50 text-orange-300',
+  },
   manual_add: {
     label: 'Crédito Manual',
     tone: 'bg-amber-950/70 border-gothic-gold/50 text-gothic-gold',
@@ -86,6 +92,22 @@ const REASON_LABELS: Record<PointsLedgerEntry['reason'], { label: string; tone: 
   shop_redeem: {
     label: 'Resgate Loja',
     tone: 'bg-purple-950/70 border-purple-500/40 text-purple-300',
+  },
+  shop_refund: {
+    label: 'Reembolso Loja',
+    tone: 'bg-emerald-950/70 border-emerald-500/40 text-emerald-300',
+  },
+  transfer_in: {
+    label: 'Transferência (+)',
+    tone: 'bg-sky-950/70 border-sky-500/40 text-sky-300',
+  },
+  transfer_out: {
+    label: 'Transferência (-)',
+    tone: 'bg-rose-950/70 border-rose-500/40 text-rose-300',
+  },
+  transfer_reversal: {
+    label: 'Estorno P2P',
+    tone: 'bg-amber-950/70 border-amber-500/40 text-amber-300',
   },
   reset: {
     label: 'Reset',
@@ -121,6 +143,11 @@ export default function PointsTab({
       min_pix_amount: 0,
       bonus_multiplier: 1,
       auto_award_enabled: true,
+      checkin_enabled: false,
+      checkin_daily_points: 10,
+      checkin_streak_days: 7,
+      checkin_streak_bonus: 50,
+      checkin_repeat_bonus: true,
     }
   );
   const [supporters, setSupporters] = useState<SupporterPointsRecord[]>(initialSupporters);
@@ -136,6 +163,8 @@ export default function PointsTab({
   }, [initialView, focusNonce]);
   const [showConfig, setShowConfig] = useState(false);
   const [savingConfig, setSavingConfig] = useState(false);
+  const [showCheckinConfig, setShowCheckinConfig] = useState(false);
+  const [savingCheckinConfig, setSavingCheckinConfig] = useState(false);
   const [uploadingIcon, setUploadingIcon] = useState(false);
   const [syncing, setSyncing] = useState(false);
   const [backfilling, setBackfilling] = useState(false);
@@ -311,6 +340,45 @@ export default function PointsTab({
       onStatus?.('error', 'Erro ao salvar configuração de pontos.');
     } finally {
       setSavingConfig(false);
+    }
+  };
+
+  const handleSaveCheckinConfig = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setSavingCheckinConfig(true);
+    try {
+      const res = await api('/api/points', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          action: 'update_checkin_config',
+          checkin_enabled: Boolean(config.checkin_enabled),
+          checkin_daily_points: Math.max(0, Math.trunc(Number(config.checkin_daily_points ?? 10))),
+          checkin_streak_days: Math.max(2, Math.trunc(Number(config.checkin_streak_days ?? 7))),
+          checkin_streak_bonus: Math.max(0, Math.trunc(Number(config.checkin_streak_bonus ?? 50))),
+          checkin_repeat_bonus: config.checkin_repeat_bonus !== false,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        onStatus?.('error', data.error || 'Falha ao salvar Check-in Diário.');
+        return;
+      }
+      if (data.config) {
+        setConfig(data.config);
+        onDataChangeRef.current?.({ supporters, config: data.config });
+      }
+      onStatusRef.current?.(
+        'success',
+        config.checkin_enabled
+          ? 'Check-in Diário & Ofensiva salvos e ativos na loja!'
+          : 'Configuração de Check-in Diário salva (desativado).'
+      );
+      setShowCheckinConfig(false);
+    } catch {
+      onStatus?.('error', 'Erro ao salvar configuração de Check-in Diário.');
+    } finally {
+      setSavingCheckinConfig(false);
     }
   };
 
@@ -753,17 +821,172 @@ export default function PointsTab({
 
           <button
             type="button"
+            onClick={() => setShowCheckinConfig((v) => !v)}
+            className={`px-3 py-2 rounded-xl border text-xs font-semibold inline-flex items-center gap-1.5 transition-colors ${
+              showCheckinConfig
+                ? 'bg-orange-950/80 border-orange-400/75 text-orange-200'
+                : config.checkin_enabled
+                ? 'bg-orange-950/45 hover:bg-orange-950/75 border-orange-500/45 text-orange-200'
+                : 'bg-zinc-900 hover:bg-zinc-800 border-zinc-700 text-zinc-200'
+            }`}
+          >
+            <Flame className="w-3.5 h-3.5 text-orange-400" />
+            <span>Check-in Diário</span>
+            <span
+              className={`w-2 h-2 rounded-full ${
+                config.checkin_enabled ? 'bg-emerald-400 animate-pulse' : 'bg-zinc-600'
+              }`}
+            />
+          </button>
+
+          <button
+            type="button"
             onClick={() => setShowConfig((v) => !v)}
-            className={`ml-auto px-3 py-2 rounded-xl border text-xs font-semibold inline-flex items-center gap-1.5 transition-colors ${
+            className={`sm:ml-auto px-3 py-2 rounded-xl border text-xs font-semibold inline-flex items-center gap-1.5 transition-colors ${
               showConfig
                 ? 'bg-lycoris-950/80 border-lycoris-500 text-lycoris-200'
                 : 'bg-zinc-900 hover:bg-zinc-800 border-zinc-700 text-zinc-200'
             }`}
           >
             <Settings2 className="w-3.5 h-3.5" />
-            Regras & Moeda
+            Regras &amp; Moeda
           </button>
         </div>
+
+        {/* Painel de Configuração do Check-in Diário & Ofensiva */}
+        {showCheckinConfig && (
+          <form
+            onSubmit={handleSaveCheckinConfig}
+            className="pt-3.5 mt-1 border-t border-zinc-800 space-y-3.5"
+          >
+            <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2.5">
+              <div className="space-y-0.5">
+                <h4 className="text-xs font-bold text-white flex items-center gap-1.5">
+                  <CalendarCheck2 className="w-4 h-4 text-orange-400" />
+                  Check-in Diário &amp; Ofensiva (Calendário na Loja)
+                </h4>
+                <p className="text-[11px] text-zinc-400">
+                  Usuários com conta criada e carteira vinculada podem resgatar pontos todo dia e
+                  ganhar bônus mantendo a ofensiva de dias seguidos (fuso de Brasília).
+                </p>
+              </div>
+              <label className="inline-flex items-center gap-2 px-3 py-1.5 rounded-xl bg-zinc-900 border border-zinc-700 text-xs font-bold text-white cursor-pointer select-none shrink-0 self-start sm:self-auto">
+                <input
+                  type="checkbox"
+                  checked={Boolean(config.checkin_enabled)}
+                  onChange={(e) => setConfig({ ...config, checkin_enabled: e.target.checked })}
+                  className="w-4 h-4 accent-orange-500 rounded"
+                />
+                <span>{config.checkin_enabled ? 'Check-in Ativo' : 'Ativar Check-in'}</span>
+              </label>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+              <div>
+                <label className="block text-[11px] font-semibold text-zinc-400 mb-1">
+                  Pontos por Check-in Diário
+                </label>
+                <input
+                  type="number"
+                  min={0}
+                  max={100000}
+                  value={config.checkin_daily_points ?? 10}
+                  onChange={(e) =>
+                    setConfig({
+                      ...config,
+                      checkin_daily_points: Math.max(0, Math.trunc(Number(e.target.value) || 0)),
+                    })
+                  }
+                  className="w-full px-3 py-2 rounded-xl bg-zinc-900 border border-zinc-700 text-xs font-mono text-gothic-gold focus:outline-none focus:border-orange-500"
+                />
+              </div>
+
+              <div>
+                <label className="block text-[11px] font-semibold text-zinc-400 mb-1">
+                  Dias seguidos p/ Bônus (Ofensiva)
+                </label>
+                <input
+                  type="number"
+                  min={2}
+                  max={365}
+                  value={config.checkin_streak_days ?? 7}
+                  onChange={(e) =>
+                    setConfig({
+                      ...config,
+                      checkin_streak_days: Math.max(2, Math.trunc(Number(e.target.value) || 2)),
+                    })
+                  }
+                  className="w-full px-3 py-2 rounded-xl bg-zinc-900 border border-zinc-700 text-xs font-mono text-orange-300 focus:outline-none focus:border-orange-500"
+                />
+              </div>
+
+              <div>
+                <label className="block text-[11px] font-semibold text-zinc-400 mb-1">
+                  Bônus Extra ao Completar Ofensiva
+                </label>
+                <input
+                  type="number"
+                  min={0}
+                  max={1000000}
+                  value={config.checkin_streak_bonus ?? 50}
+                  onChange={(e) =>
+                    setConfig({
+                      ...config,
+                      checkin_streak_bonus: Math.max(0, Math.trunc(Number(e.target.value) || 0)),
+                    })
+                  }
+                  className="w-full px-3 py-2 rounded-xl bg-zinc-900 border border-zinc-700 text-xs font-mono text-emerald-300 focus:outline-none focus:border-orange-500"
+                />
+              </div>
+            </div>
+
+            <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 pt-1">
+              <div className="space-y-1.5">
+                <label className="inline-flex items-center gap-2 text-xs text-zinc-300 cursor-pointer select-none">
+                  <input
+                    type="checkbox"
+                    checked={config.checkin_repeat_bonus !== false}
+                    onChange={(e) =>
+                      setConfig({ ...config, checkin_repeat_bonus: e.target.checked })
+                    }
+                    className="w-4 h-4 accent-orange-500 rounded"
+                  />
+                  <span>
+                    Repetir bônus a cada ciclo completo (ex.: dia {config.checkin_streak_days ?? 7},{' '}
+                    {(config.checkin_streak_days ?? 7) * 2}, {(config.checkin_streak_days ?? 7) * 3}
+                    ...)
+                  </span>
+                </label>
+                <p className="text-[11px] text-zinc-400">
+                  Resumo:{' '}
+                  <strong className="text-gothic-gold">
+                    +{Number(config.checkin_daily_points ?? 10).toLocaleString('pt-BR')}{' '}
+                    {config.currency_name}
+                  </strong>{' '}
+                  por dia e{' '}
+                  <strong className="text-emerald-300">
+                    +{Number(config.checkin_streak_bonus ?? 50).toLocaleString('pt-BR')}{' '}
+                    {config.currency_name}
+                  </strong>{' '}
+                  de bônus ao completar{' '}
+                  <strong className="text-orange-300">
+                    {config.checkin_streak_days ?? 7} dias seguidos
+                  </strong>
+                  .
+                </p>
+              </div>
+
+              <button
+                type="submit"
+                disabled={savingCheckinConfig}
+                className="px-4 py-2 rounded-xl bg-gradient-to-r from-orange-600 to-lycoris-600 hover:brightness-110 disabled:opacity-60 text-white text-xs font-bold inline-flex items-center justify-center gap-1.5 shrink-0"
+              >
+                <Check className="w-3.5 h-3.5" />
+                {savingCheckinConfig ? 'Salvando...' : 'Salvar Check-in Diário'}
+              </button>
+            </div>
+          </form>
+        )}
 
         {/* Painel de Configuração da Moeda e Taxas */}
         {showConfig && (
@@ -1126,47 +1349,49 @@ export default function PointsTab({
 
         {/* Sub-abas + Busca + Ordenação */}
         <div className="flex flex-col sm:flex-row sm:flex-wrap sm:items-center gap-2 pt-2 border-t border-zinc-800/80">
-          <div className="flex items-center gap-1 w-full sm:w-auto overflow-x-auto no-scrollbar rounded-xl bg-zinc-900 border border-zinc-800 p-1">
+          <div className="grid grid-cols-3 sm:inline-flex items-center gap-1 w-full sm:w-auto rounded-xl bg-zinc-900 border border-zinc-800 p-1">
             <button
               type="button"
               onClick={() => setViewMode('wallets')}
-              className={`px-3 py-1.5 rounded-lg text-xs font-bold inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-colors ${
+              className={`px-2 sm:px-3 py-2 sm:py-1.5 rounded-lg text-[11px] sm:text-xs font-bold inline-flex items-center justify-center gap-1 sm:gap-1.5 whitespace-nowrap transition-colors ${
                 viewMode === 'wallets'
                   ? 'bg-lycoris-600 text-white'
                   : 'text-zinc-400 hover:text-white'
               }`}
             >
               <Trophy className="w-3.5 h-3.5 shrink-0" />
-              Carteiras & Ranking ({supporters.length})
+              <span className="sm:hidden truncate">Ranking ({supporters.length})</span>
+              <span className="hidden sm:inline">Carteiras &amp; Ranking ({supporters.length})</span>
             </button>
             <button
               type="button"
               onClick={() => setViewMode('ledger')}
-              className={`px-3 py-1.5 rounded-lg text-xs font-bold inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-colors ${
+              className={`px-2 sm:px-3 py-2 sm:py-1.5 rounded-lg text-[11px] sm:text-xs font-bold inline-flex items-center justify-center gap-1 sm:gap-1.5 whitespace-nowrap transition-colors ${
                 viewMode === 'ledger'
                   ? 'bg-lycoris-600 text-white'
                   : 'text-zinc-400 hover:text-white'
               }`}
             >
               <History className="w-3.5 h-3.5 shrink-0" />
-              Extrato ({ledger.length})
+              <span className="truncate">Extrato ({ledger.length})</span>
             </button>
             <button
               type="button"
               onClick={() => setViewMode('shop')}
-              className={`px-3 py-1.5 rounded-lg text-xs font-bold inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-colors ${
+              className={`px-2 sm:px-3 py-2 sm:py-1.5 rounded-lg text-[11px] sm:text-xs font-bold inline-flex items-center justify-center gap-1 sm:gap-1.5 whitespace-nowrap transition-colors ${
                 viewMode === 'shop'
                   ? 'bg-gradient-to-r from-lycoris-600 to-amber-600 text-white'
                   : 'text-gothic-gold hover:text-white'
               }`}
             >
               <ShoppingBag className="w-3.5 h-3.5 shrink-0" />
-              Loja de Pontos
+              <span className="sm:hidden truncate">Loja</span>
+              <span className="hidden sm:inline">Loja de Pontos</span>
             </button>
           </div>
 
           {viewMode !== 'shop' && (
-            <div className="relative flex-1 min-w-[200px]">
+            <div className="relative w-full sm:flex-1 sm:min-w-[200px]">
               <Search className="w-3.5 h-3.5 text-zinc-500 absolute left-3 top-1/2 -translate-y-1/2" />
               <input
                 type="text"
@@ -1183,12 +1408,12 @@ export default function PointsTab({
           )}
 
           {viewMode === 'wallets' && (
-            <div className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl bg-zinc-900 border border-zinc-800 text-xs text-zinc-300">
-              <ArrowUpDown className="w-3.5 h-3.5 text-zinc-500" />
+            <div className="flex w-full sm:w-auto items-center gap-2 px-3 py-2 sm:py-1.5 rounded-xl bg-zinc-900 border border-zinc-800 text-xs text-zinc-300">
+              <ArrowUpDown className="w-3.5 h-3.5 text-zinc-500 shrink-0" />
               <select
                 value={sortBy}
                 onChange={(e) => setSortBy(e.target.value as typeof sortBy)}
-                className="bg-transparent text-xs text-zinc-200 focus:outline-none cursor-pointer"
+                className="flex-1 w-full bg-transparent text-xs text-zinc-200 focus:outline-none cursor-pointer"
               >
                 <option value="balance" className="bg-zinc-950">Maior Saldo</option>
                 <option value="total_earned" className="bg-zinc-950">Mais Pontos Ganhos</option>

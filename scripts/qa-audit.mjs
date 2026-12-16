@@ -351,6 +351,7 @@ async function auditLiveProduction() {
     { method: 'POST', path: '/api/points/shop', body: { action: 'reorder_items', ordered_ids: ['test'] } },
     { method: 'POST', path: '/api/points/wallet/redeem', body: { shop_key: 'lycoris', item_id: 'test' } },
     { method: 'POST', path: '/api/points/wallet/transfer', body: { shop_key: 'lycoris', to_supporter_id: 'test', amount: 1 } },
+    { method: 'POST', path: '/api/points/wallet/checkin', body: { shop_key: 'lycoris' } },
   ];
 
   let authPassed = 0;

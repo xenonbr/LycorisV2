@@ -543,6 +543,13 @@ export async function GET(request: Request) {
       currency_icon_url: pointsConfig.currency_icon_url || null,
       points_per_brl: pointsConfig.points_per_brl,
     },
+    checkin: {
+      enabled: Boolean(pointsConfig.checkin_enabled),
+      daily_points: Number(pointsConfig.checkin_daily_points ?? 10),
+      streak_days: Number(pointsConfig.checkin_streak_days ?? 7),
+      streak_bonus: Number(pointsConfig.checkin_streak_bonus ?? 50),
+      repeat_bonus: pointsConfig.checkin_repeat_bonus !== false,
+    },
     items: enrichedItems,
     feedbacks: feedbacksRes.data || [],
     ranking,

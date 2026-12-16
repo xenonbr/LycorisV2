@@ -1,0 +1,467 @@
+"use client";
+
+import React, { useMemo, useState } from 'react';
+import {
+  CalendarCheck2,
+  CheckCircle2,
+  ChevronLeft,
+  ChevronRight,
+  Flame,
+  Gift,
+  LogIn,
+  Link2,
+  RefreshCw,
+  Sparkles,
+  Trophy,
+} from 'lucide-react';
+import { WalletCheckinState } from '@/lib/types';
+
+interface DailyCheckinCardProps {
+  shopKey: string;
+  currency: {
+    currency_name: string;
+    currency_symbol: string;
+    currency_icon_url?: string | null;
+  };
+  publicRules: {
+    enabled: boolean;
+    daily_points: number;
+    streak_days: number;
+    streak_bonus: number;
+    repeat_bonus: boolean;
+  };
+  isAuthenticated: boolean;
+  isLinked: boolean;
+  checkinState: WalletCheckinState | null;
+  onOpenWalletAuth: () => void;
+  onClaimed: (message: string) => Promise<void> | void;
+}
+
+const WEEKDAYS_PT = ['D', 'S', 'T', 'Q', 'Q', 'S', 'S'];
+const MONTHS_PT = [
+  'Janeiro',
+  'Fevereiro',
+  'Março',
+  'Abril',
+  'Maio',
+  'Junho',
+  'Julho',
+  'Agosto',
+  'Setembro',
+  'Outubro',
+  'Novembro',
+  'Dezembro',
+];
+
+function getTodayBrazilFallback(): string {
+  try {
+    const parts = new Intl.DateTimeFormat('en-CA', {
+      timeZone: 'America/Sao_Paulo',
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+    }).formatToParts(new Date());
+    const y = parts.find((p) => p.type === 'year')?.value || '2026';
+    const m = parts.find((p) => p.type === 'month')?.value || '01';
+    const d = parts.find((p) => p.type === 'day')?.value || '01';
+    return `${y}-${m}-${d}`;
+  } catch {
+    return new Date().toISOString().slice(0, 10);
+  }
+}
+
+export default function DailyCheckinCard({
+  shopKey,
+  currency,
+  publicRules,
+  isAuthenticated,
+  isLinked,
+  checkinState,
+  onOpenWalletAuth,
+  onClaimed,
+}: DailyCheckinCardProps) {
+  const todayIso = checkinState?.today || getTodayBrazilFallback();
+  const [todayYear, todayMonth] = todayIso.split('-').map(Number);
+
+  const [viewYear, setViewYear] = useState<number>(todayYear || 2026);
+  const [viewMonth, setViewMonth] = useState<number>((todayMonth || 1) - 1); // 0-indexed
+  const [claiming, setClaiming] = useState(false);
+  const [feedback, setFeedback] = useState<{ type: 'success' | 'error'; text: string } | null>(
+    null
+  );
+
+  const historySet = useMemo(
+    () => new Set(checkinState?.history_dates || []),
+    [checkinState?.history_dates]
+  );
+  const bonusSet = useMemo(
+    () => new Set(checkinState?.bonus_dates || []),
+    [checkinState?.bonus_dates]
+  );
+
+  const dailyPoints = checkinState?.daily_points ?? publicRules.daily_points;
+  const streakTarget = Math.max(2, checkinState?.streak_days ?? publicRules.streak_days);
+  const streakBonus = checkinState?.streak_bonus ?? publicRules.streak_bonus;
+  const repeatBonus = checkinState?.repeat_bonus ?? publicRules.repeat_bonus;
+
+  const claimedToday = Boolean(checkinState?.claimed_today);
+  const currentStreak = Number(checkinState?.current_streak || 0);
+  const bestStreak = Number(checkinState?.best_streak || 0);
+
+  // Calcula se o check-in de hoje vai disparar o bônus de ofensiva
+  const nextStreakIfClaimedToday = claimedToday ? currentStreak : currentStreak + 1;
+  const todayWillHitBonus =
+    !claimedToday &&
+    streakBonus > 0 &&
+    (repeatBonus
+      ? nextStreakIfClaimedToday % streakTarget === 0
+      : nextStreakIfClaimedToday === streakTarget);
+
+  const cycleProgress = useMemo(() => {
+    if (currentStreak <= 0) return 0;
+    if (repeatBonus) {
+      const mod = currentStreak % streakTarget;
+      return mod === 0 ? streakTarget : mod;
+    }
+    return Math.min(streakTarget, currentStreak);
+  }, [currentStreak, streakTarget, repeatBonus]);
+
+  const progressPct = Math.min(100, Math.round((cycleProgress / streakTarget) * 100));
+
+  const calendarCells = useMemo(() => {
+    const firstDayOfWeek = new Date(Date.UTC(viewYear, viewMonth, 1)).getUTCDay();
+    const daysInMonth = new Date(Date.UTC(viewYear, viewMonth + 1, 0)).getUTCDate();
+    const cells: ({ day: number; iso: string } | null)[] = [];
+
+    for (let i = 0; i < firstDayOfWeek; i++) {
+      cells.push(null);
+    }
+    for (let d = 1; d <= daysInMonth; d++) {
+      const mm = String(viewMonth + 1).padStart(2, '0');
+      const dd = String(d).padStart(2, '0');
+      cells.push({ day: d, iso: `${viewYear}-${mm}-${dd}` });
+    }
+    return cells;
+  }, [viewYear, viewMonth]);
+
+  if (!publicRules.enabled) return null;
+
+  const renderCurrencyIcon = (cls = 'w-4 h-4') =>
+    currency.currency_icon_url?.trim() ? (
+      <img
+        src={currency.currency_icon_url}
+        alt={currency.currency_name}
+        className={`${cls} object-contain inline-block shrink-0`}
+      />
+    ) : (
+      <span className="leading-none">{currency.currency_symbol || '🌸'}</span>
+    );
+
+  const handleClaim = async () => {
+    if (claiming || claimedToday) return;
+    setClaiming(true);
+    setFeedback(null);
+    try {
+      const res = await fetch('/api/points/wallet/checkin', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ shop_key: shopKey }),
+      });
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        setFeedback({
+          type: 'error',
+          text: json?.error || 'Não foi possível concluir o check-in diário.',
+        });
+        return;
+      }
+      const msg = json.hit_bonus
+        ? `🎉 Ofensiva Dia ${json.streak_day}! Você ganhou +${Number(json.base_points).toLocaleString('pt-BR')} + ${Number(json.bonus_points).toLocaleString('pt-BR')} de BÔNUS (+${Number(json.total_points).toLocaleString('pt-BR')} ${currency.currency_name})!`
+        : `🔥 Check-in concluído (Ofensiva Dia ${json.streak_day})! +${Number(json.total_points).toLocaleString('pt-BR')} ${currency.currency_name} adicionados à sua carteira.`;
+      setFeedback({ type: 'success', text: msg });
+      await onClaimed(msg);
+    } catch {
+      setFeedback({ type: 'error', text: 'Erro de conexão ao registrar check-in.' });
+    } finally {
+      setClaiming(false);
+    }
+  };
+
+  const handlePrevMonth = () => {
+    if (viewMonth === 0) {
+      setViewYear((y) => y - 1);
+      setViewMonth(11);
+    } else {
+      setViewMonth((m) => m - 1);
+    }
+  };
+
+  const handleNextMonth = () => {
+    if (viewMonth === 11) {
+      setViewYear((y) => y + 1);
+      setViewMonth(0);
+    } else {
+      setViewMonth((m) => m + 1);
+    }
+  };
+
+  return (
+    <section
+      id="daily-checkin-section"
+      className="scroll-mt-6 rounded-3xl bg-gradient-to-br from-orange-950/35 via-zinc-950/92 to-lycoris-950/30 border border-orange-500/35 p-5 sm:p-6 backdrop-blur-xl shadow-[0_0_45px_-20px_rgba(249,115,22,0.45)]"
+    >
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-center">
+        {/* Coluna Esquerda: Status da Ofensiva, Progresso e Botão de Check-in */}
+        <div className="lg:col-span-7 space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2.5">
+              <div className="w-10 h-10 rounded-2xl bg-gradient-to-br from-orange-500/25 to-lycoris-600/25 border border-orange-400/50 flex items-center justify-center shrink-0">
+                <Flame className="w-5 h-5 text-orange-400" />
+              </div>
+              <div>
+                <h2 className="font-serif text-lg sm:text-xl font-bold text-white flex items-center gap-2">
+                  Check-in Diário
+                </h2>
+                <p className="text-xs text-zinc-400">
+                  Resgate{' '}
+                  <strong className="text-gothic-gold">
+                    +{dailyPoints.toLocaleString('pt-BR')} {currency.currency_name}
+                  </strong>{' '}
+                  todo dia
+                  {streakBonus > 0 && (
+                    <>
+                      {' '}
+                      e{' '}
+                      <strong className="text-emerald-300">
+                        +{streakBonus.toLocaleString('pt-BR')} de bônus
+                      </strong>{' '}
+                      a cada <strong className="text-orange-300">{streakTarget} dias seguidos</strong>!
+                    </>
+                  )}
+                </p>
+              </div>
+            </div>
+
+            {isAuthenticated && isLinked && (
+              <div className="flex flex-wrap items-center gap-1.5">
+                <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-orange-950/85 border border-orange-500/55 text-orange-200 text-xs font-extrabold">
+                  <Flame className="w-3.5 h-3.5 text-orange-400" />
+                  {currentStreak} {currentStreak === 1 ? 'dia' : 'dias'}
+                </span>
+                {bestStreak > 0 && (
+                  <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-zinc-900 border border-zinc-700 text-zinc-300 text-[11px] font-semibold">
+                    <Trophy className="w-3 h-3 text-gothic-gold" />
+                    Recorde: {bestStreak}d
+                  </span>
+                )}
+              </div>
+            )}
+          </div>
+
+          {/* Barra de Progresso da Ofensiva */}
+          {streakBonus > 0 && (
+            <div className="rounded-2xl bg-black/55 border border-zinc-800/90 p-3.5 space-y-2">
+              <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                <span className="font-semibold text-zinc-200 inline-flex items-center gap-1.5">
+                  <Sparkles className="w-3.5 h-3.5 text-gothic-gold" />
+                  Ofensiva para o Bônus:{' '}
+                  <strong className="text-orange-300 font-mono">
+                    {isAuthenticated && isLinked ? cycleProgress : 0}/{streakTarget} dias
+                  </strong>
+                </span>
+                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-amber-950/75 border border-gothic-gold/45 text-gothic-gold text-[11px] font-bold font-mono">
+                  <Gift className="w-3 h-3" />+{streakBonus.toLocaleString('pt-BR')}{' '}
+                  {renderCurrencyIcon('w-3.5 h-3.5')}
+                </span>
+              </div>
+
+              <div className="h-2.5 w-full rounded-full bg-zinc-900 border border-zinc-800 overflow-hidden">
+                <div
+                  className="h-full rounded-full bg-gradient-to-r from-orange-500 via-lycoris-500 to-gothic-gold transition-all duration-500"
+                  style={{ width: `${isAuthenticated && isLinked ? progressPct : 0}%` }}
+                />
+              </div>
+
+              {isAuthenticated && isLinked && (
+                <p className="text-[11px] text-zinc-400">
+                  {todayWillHitBonus
+                    ? `🎁 Hoje você completa ${nextStreakIfClaimedToday} dias seguidos e ganha o bônus extra de +${streakBonus.toLocaleString('pt-BR')} ${currency.currency_name}!`
+                    : !repeatBonus && currentStreak >= streakTarget
+                    ? '🏆 Você já conquistou o bônus desta ofensiva! Continue fazendo check-in todo dia.'
+                    : `Faltam ${checkinState?.days_until_bonus ?? streakTarget} ${
+                        (checkinState?.days_until_bonus ?? streakTarget) === 1 ? 'dia' : 'dias'
+                      } de check-in consecutivo para o próximo bônus.`}
+                </p>
+              )}
+            </div>
+          )}
+
+          {/* Feedback de Check-in */}
+          {feedback && (
+            <div
+              className={`rounded-xl border px-3.5 py-2.5 text-xs flex items-center gap-2 ${
+                feedback.type === 'success'
+                  ? 'bg-emerald-950/65 border-emerald-500/50 text-emerald-200'
+                  : 'bg-red-950/65 border-red-500/50 text-red-200'
+              }`}
+            >
+              <CheckCircle2
+                className={`w-4 h-4 shrink-0 ${
+                  feedback.type === 'success' ? 'text-emerald-400' : 'text-red-400'
+                }`}
+              />
+              <span>{feedback.text}</span>
+            </div>
+          )}
+
+          {/* Botão Principal de Ação */}
+          <div className="flex flex-wrap items-center gap-3">
+            {!isAuthenticated ? (
+              <button
+                type="button"
+                onClick={onOpenWalletAuth}
+                className="w-full sm:w-auto px-5 py-3 rounded-2xl bg-gradient-to-r from-orange-600 to-lycoris-600 hover:brightness-110 text-white text-xs sm:text-sm font-bold inline-flex items-center justify-center gap-2 shadow-lg transition-all"
+              >
+                <LogIn className="w-4 h-4" />
+                Entrar / Criar Conta para Fazer Check-in
+              </button>
+            ) : !isLinked ? (
+              <button
+                type="button"
+                onClick={onOpenWalletAuth}
+                className="w-full sm:w-auto px-5 py-3 rounded-2xl bg-amber-950/80 hover:bg-amber-900/80 border border-gothic-gold/55 text-gothic-gold text-xs sm:text-sm font-bold inline-flex items-center justify-center gap-2 transition-all"
+              >
+                <Link2 className="w-4 h-4" />
+                Vincule sua Carteira para Liberar o Check-in
+              </button>
+            ) : claimedToday ? (
+              <div className="w-full sm:w-auto px-4 py-3 rounded-2xl bg-emerald-950/55 border border-emerald-500/45 text-emerald-200 text-xs font-bold inline-flex items-center justify-center gap-2">
+                <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />
+                Check-in de hoje concluído! Volte amanhã para continuar sua ofensiva.
+              </div>
+            ) : (
+              <button
+                type="button"
+                disabled={claiming}
+                onClick={handleClaim}
+                className={`w-full sm:w-auto px-6 py-3 rounded-2xl disabled:opacity-50 text-white text-xs sm:text-sm font-extrabold inline-flex items-center justify-center gap-2 shadow-lg transition-all ${
+                  todayWillHitBonus
+                    ? 'bg-gradient-to-r from-amber-500 via-orange-500 to-lycoris-600 hover:brightness-110 shadow-amber-500/25'
+                    : 'bg-gradient-to-r from-orange-600 to-lycoris-600 hover:brightness-110 shadow-lycoris-600/25'
+                }`}
+              >
+                {claiming ? (
+                  <RefreshCw className="w-4 h-4 animate-spin" />
+                ) : todayWillHitBonus ? (
+                  <Gift className="w-4 h-4" />
+                ) : (
+                  <CalendarCheck2 className="w-4 h-4" />
+                )}
+                <span>
+                  {claiming
+                    ? 'Resgatando...'
+                    : todayWillHitBonus
+                    ? `Resgatar +${(dailyPoints + streakBonus).toLocaleString('pt-BR')} ${currency.currency_name} (Bônus!)`
+                    : `Fazer Check-in (+${dailyPoints.toLocaleString('pt-BR')} ${currency.currency_name})`}
+                </span>
+              </button>
+            )}
+          </div>
+        </div>
+
+        {/* Coluna Direita: Calendário Mensal de Ofensiva */}
+        <div className="lg:col-span-5 rounded-2xl bg-black/60 border border-zinc-800/90 p-3.5 sm:p-4 space-y-3">
+          <div className="flex items-center justify-between gap-2">
+            <button
+              type="button"
+              onClick={handlePrevMonth}
+              aria-label="Mês anterior"
+              className="p-1.5 rounded-lg bg-zinc-900 hover:bg-zinc-800 border border-zinc-800 text-zinc-400 hover:text-white transition-colors"
+            >
+              <ChevronLeft className="w-3.5 h-3.5" />
+            </button>
+            <span className="font-serif text-xs sm:text-sm font-bold text-white tracking-wide">
+              {MONTHS_PT[viewMonth]} {viewYear}
+            </span>
+            <button
+              type="button"
+              onClick={handleNextMonth}
+              aria-label="Próximo mês"
+              className="p-1.5 rounded-lg bg-zinc-900 hover:bg-zinc-800 border border-zinc-800 text-zinc-400 hover:text-white transition-colors"
+            >
+              <ChevronRight className="w-3.5 h-3.5" />
+            </button>
+          </div>
+
+          <div className="grid grid-cols-7 gap-1 text-center">
+            {WEEKDAYS_PT.map((w, idx) => (
+              <div
+                key={`${w}-${idx}`}
+                className="text-[10px] font-bold text-zinc-500 uppercase py-0.5"
+              >
+                {w}
+              </div>
+            ))}
+            {calendarCells.map((cell, idx) => {
+              if (!cell) {
+                return <div key={`empty-${idx}`} className="h-8" />;
+              }
+              const isChecked = historySet.has(cell.iso);
+              const isBonusDay = bonusSet.has(cell.iso);
+              const isToday = cell.iso === todayIso;
+              const isFuture = cell.iso > todayIso;
+
+              return (
+                <button
+                  key={cell.iso}
+                  type="button"
+                  disabled={!isToday || !isAuthenticated || !isLinked || claimedToday || claiming}
+                  onClick={isToday && isAuthenticated && isLinked && !claimedToday ? handleClaim : undefined}
+                  title={
+                    isBonusDay
+                      ? `${cell.day}/${viewMonth + 1} — Check-in + Bônus de Ofensiva!`
+                      : isChecked
+                      ? `${cell.day}/${viewMonth + 1} — Check-in concluído`
+                      : isToday
+                      ? 'Hoje — clique para fazer seu check-in!'
+                      : `${cell.day}/${viewMonth + 1}`
+                  }
+                  className={`relative h-8 rounded-lg flex items-center justify-center text-[11px] font-mono font-bold transition-all ${
+                    isBonusDay
+                      ? 'bg-gradient-to-br from-amber-500/35 to-gothic-gold/25 border border-gothic-gold text-gothic-gold shadow-[0_0_12px_rgba(218,175,55,0.35)]'
+                      : isChecked
+                      ? 'bg-gradient-to-br from-orange-600/35 to-lycoris-600/35 border border-orange-400/70 text-orange-100'
+                      : isToday
+                      ? 'bg-lycoris-950/70 border-2 border-lycoris-500 text-white animate-pulse cursor-pointer hover:bg-lycoris-900/80'
+                      : isFuture
+                      ? 'bg-zinc-950/40 border border-zinc-900 text-zinc-600'
+                      : 'bg-zinc-900/55 border border-zinc-800/70 text-zinc-500'
+                  }`}
+                >
+                  <span>{cell.day}</span>
+                  {isBonusDay ? (
+                    <Gift className="w-2.5 h-2.5 text-gothic-gold absolute -top-1 -right-1" />
+                  ) : isChecked ? (
+                    <Flame className="w-2.5 h-2.5 text-orange-400 absolute -top-1 -right-1" />
+                  ) : null}
+                </button>
+              );
+            })}
+          </div>
+
+          <div className="flex flex-wrap items-center justify-center gap-3 pt-1 border-t border-zinc-800/80 text-[10px] text-zinc-400">
+            <span className="inline-flex items-center gap-1">
+              <Flame className="w-3 h-3 text-orange-400" /> Feito
+            </span>
+            <span className="inline-flex items-center gap-1">
+              <Gift className="w-3 h-3 text-gothic-gold" /> Bônus
+            </span>
+            <span className="inline-flex items-center gap-1">
+              <span className="w-2.5 h-2.5 rounded border-2 border-lycoris-500 inline-block" /> Hoje
+            </span>
+          </div>
+        </div>
+      </div>
+    </section>
+  );
+}

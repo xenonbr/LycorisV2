@@ -117,22 +117,40 @@ export async function POST(request: Request) {
         : 1;
     const auto_award_enabled = Boolean(body?.auto_award_enabled ?? true);
 
+    const patch: Record<string, unknown> = {
+      owner_id: ownerId,
+      currency_name,
+      currency_symbol,
+      currency_icon_url,
+      points_per_brl,
+      min_pix_amount,
+      bonus_multiplier,
+      auto_award_enabled,
+      updated_at: new Date().toISOString(),
+    };
+
+    if (body?.checkin_enabled !== undefined) {
+      patch.checkin_enabled = Boolean(body.checkin_enabled);
+    }
+    if (body?.checkin_daily_points !== undefined) {
+      const v = Math.trunc(Number(body.checkin_daily_points));
+      patch.checkin_daily_points = Number.isFinite(v) ? Math.max(0, Math.min(100000, v)) : 10;
+    }
+    if (body?.checkin_streak_days !== undefined) {
+      const v = Math.trunc(Number(body.checkin_streak_days));
+      patch.checkin_streak_days = Number.isFinite(v) ? Math.max(2, Math.min(365, v)) : 7;
+    }
+    if (body?.checkin_streak_bonus !== undefined) {
+      const v = Math.trunc(Number(body.checkin_streak_bonus));
+      patch.checkin_streak_bonus = Number.isFinite(v) ? Math.max(0, Math.min(1000000, v)) : 50;
+    }
+    if (body?.checkin_repeat_bonus !== undefined) {
+      patch.checkin_repeat_bonus = Boolean(body.checkin_repeat_bonus);
+    }
+
     const { data, error } = await supabaseAdmin
       .from('points_config')
-      .upsert(
-        {
-          owner_id: ownerId,
-          currency_name,
-          currency_symbol,
-          currency_icon_url,
-          points_per_brl,
-          min_pix_amount,
-          bonus_multiplier,
-          auto_award_enabled,
-          updated_at: new Date().toISOString(),
-        },
-        { onConflict: 'owner_id' }
-      )
+      .upsert(patch, { onConflict: 'owner_id' })
       .select('*')
       .single();
 
@@ -148,6 +166,47 @@ export async function POST(request: Request) {
       config: data,
       ...(syncedShopKey ? { shop_key: syncedShopKey } : {}),
     });
+  }
+
+  if (action === 'update_checkin_config') {
+    await getOrCreatePointsConfig(ownerId);
+    const checkin_enabled = Boolean(body?.checkin_enabled);
+    const rawDaily = Math.trunc(Number(body?.checkin_daily_points));
+    const checkin_daily_points = Number.isFinite(rawDaily)
+      ? Math.max(0, Math.min(100000, rawDaily))
+      : 10;
+    const rawDays = Math.trunc(Number(body?.checkin_streak_days));
+    const checkin_streak_days = Number.isFinite(rawDays)
+      ? Math.max(2, Math.min(365, rawDays))
+      : 7;
+    const rawBonus = Math.trunc(Number(body?.checkin_streak_bonus));
+    const checkin_streak_bonus = Number.isFinite(rawBonus)
+      ? Math.max(0, Math.min(1000000, rawBonus))
+      : 50;
+    const checkin_repeat_bonus = body?.checkin_repeat_bonus !== false;
+
+    const { data, error } = await supabaseAdmin
+      .from('points_config')
+      .update({
+        checkin_enabled,
+        checkin_daily_points,
+        checkin_streak_days,
+        checkin_streak_bonus,
+        checkin_repeat_bonus,
+        updated_at: new Date().toISOString(),
+      })
+      .eq('owner_id', ownerId)
+      .select('*')
+      .single();
+
+    if (error || !data) {
+      return NextResponse.json(
+        { error: 'Não foi possível salvar a configuração de Check-in Diário.' },
+        { status: 500 }
+      );
+    }
+
+    return NextResponse.json({ ok: true, config: data });
   }
 
   if (action === 'adjust') {

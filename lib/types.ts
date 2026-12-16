@@ -294,7 +294,28 @@ export interface PointsConfig {
   min_pix_amount: number;
   bonus_multiplier: number;
   auto_award_enabled: boolean;
+  checkin_enabled?: boolean;
+  checkin_daily_points?: number;
+  checkin_streak_days?: number;
+  checkin_streak_bonus?: number;
+  checkin_repeat_bonus?: boolean;
   updated_at?: string;
+}
+
+export interface WalletCheckinState {
+  enabled: boolean;
+  daily_points: number;
+  streak_days: number;
+  streak_bonus: number;
+  repeat_bonus: boolean;
+  today: string;
+  claimed_today: boolean;
+  current_streak: number;
+  best_streak: number;
+  total_checkins: number;
+  days_until_bonus: number;
+  history_dates: string[];
+  bonus_dates: string[];
 }
 
 export interface SupporterPointsRecord {
@@ -322,6 +343,11 @@ export interface PointsLedgerEntry {
     | 'manual_add'
     | 'manual_remove'
     | 'shop_redeem'
+    | 'shop_refund'
+    | 'daily_checkin'
+    | 'transfer_in'
+    | 'transfer_out'
+    | 'transfer_reversal'
     | 'backfill'
     | 'reset'
     | 'wheel_win'

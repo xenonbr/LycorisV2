@@ -36,6 +36,7 @@ import {
 } from '@/lib/types';
 import { formatSuperWinTimeWindow, groupSuperWinsByWindow } from '@/lib/superWinGroups';
 import PointsShopWheelBlock from './PointsShopWheelBlock';
+import DailyCheckinCard from './DailyCheckinCard';
 import {
   PointsShopWalletModal,
   RedeemConfirmModal,
@@ -79,6 +80,13 @@ interface PublicShopData {
     currency_symbol: string;
     currency_icon_url?: string | null;
     points_per_brl: number;
+  };
+  checkin?: {
+    enabled: boolean;
+    daily_points: number;
+    streak_days: number;
+    streak_bonus: number;
+    repeat_bonus: boolean;
   };
   items: {
     id: string;
@@ -853,6 +861,26 @@ export default function PointsShopPublicClient({ shopKey }: { shopKey: string })
             )}
           </div>
         </section>
+
+        {/* Check-in Diário & Ofensiva com Calendário (visível quando ativado pelo streamer) */}
+        {data.checkin?.enabled && (
+          <DailyCheckinCard
+            shopKey={shopKey}
+            currency={currency}
+            publicRules={data.checkin}
+            isAuthenticated={Boolean(walletMe?.authenticated)}
+            isLinked={Boolean(walletMe?.account?.link_status === 'linked' && walletMe?.wallet)}
+            checkinState={walletMe?.checkin ?? null}
+            onOpenWalletAuth={() => {
+              setWalletModalTab('transfer');
+              setWalletModalOpen(true);
+            }}
+            onClaimed={async (msg) => {
+              setRedeemToast(msg);
+              await Promise.all([fetchWalletMe(), fetchShop(lookupQueryRef.current || undefined)]);
+            }}
+          />
+        )}
 
         {/* Consulta de Pontos */}
         <section className="rounded-3xl bg-zinc-950/90 border border-zinc-800 p-6 sm:p-7 space-y-4 backdrop-blur-xl">

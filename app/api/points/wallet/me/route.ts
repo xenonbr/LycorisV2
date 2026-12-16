@@ -1,8 +1,30 @@
 import { NextResponse } from 'next/server';
 import { supabaseAdmin, isSupabaseConfigured } from '@/lib/supabase';
 import { resolveAuthenticatedSupporter, resolveShopConfigByKey } from '@/lib/supporterAuth';
+import { getOrCreatePointsConfig } from '@/lib/points';
+import { WalletCheckinState } from '@/lib/types';
 
 export const dynamic = 'force-dynamic';
+
+function getBrazilDateString(date = new Date()): string {
+  const parts = new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'America/Sao_Paulo',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  }).formatToParts(date);
+  const y = parts.find((p) => p.type === 'year')?.value || '2026';
+  const m = parts.find((p) => p.type === 'month')?.value || '01';
+  const d = parts.find((p) => p.type === 'day')?.value || '01';
+  return `${y}-${m}-${d}`;
+}
+
+function shiftIsoDate(isoDate: string, deltaDays: number): string {
+  const [y, m, d] = isoDate.split('-').map(Number);
+  const dt = new Date(Date.UTC(y, (m || 1) - 1, d || 1));
+  dt.setUTCDate(dt.getUTCDate() + deltaDays);
+  return dt.toISOString().slice(0, 10);
+}
 
 export async function GET(request: Request) {
   if (!isSupabaseConfigured || !supabaseAdmin) {
@@ -25,10 +47,33 @@ export async function GET(request: Request) {
       ledger: [],
       redemptions: [],
       dailyTransferred: 0,
+      checkin: null,
     });
   }
 
   const ownerId = shop.owner_id;
+  const pointsCfg = await getOrCreatePointsConfig(ownerId);
+  const todayStr = getBrazilDateString();
+  const yesterdayStr = shiftIsoDate(todayStr, -1);
+  const streakTarget = Math.max(2, Number(pointsCfg.checkin_streak_days ?? 7));
+  const repeatBonus = pointsCfg.checkin_repeat_bonus !== false;
+
+  let checkin: WalletCheckinState = {
+    enabled: Boolean(pointsCfg.checkin_enabled),
+    daily_points: Number(pointsCfg.checkin_daily_points ?? 10),
+    streak_days: streakTarget,
+    streak_bonus: Number(pointsCfg.checkin_streak_bonus ?? 50),
+    repeat_bonus: repeatBonus,
+    today: todayStr,
+    claimed_today: false,
+    current_streak: 0,
+    best_streak: 0,
+    total_checkins: 0,
+    days_until_bonus: streakTarget,
+    history_dates: [],
+    bonus_dates: [],
+  };
+
   let wallet: {
     id: string;
     display_nick: string;
@@ -64,43 +109,51 @@ export async function GET(request: Request) {
   if (account.link_status === 'linked' && account.supporter_id) {
     const since24h = new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString();
 
-    const [walletRes, allRankRes, ledgerRes, redemptionsRes, dailyRes] = await Promise.all([
-      supabaseAdmin
-        .from('supporter_points')
-        .select('id, display_nick, balance, total_earned, total_spent, pix_count')
-        .eq('id', account.supporter_id)
-        .eq('owner_id', ownerId)
-        .maybeSingle(),
-      supabaseAdmin
-        .from('supporter_points')
-        .select('id')
-        .eq('owner_id', ownerId)
-        .order('balance', { ascending: false })
-        .order('total_earned', { ascending: false }),
-      supabaseAdmin
-        .from('points_ledger')
-        .select('id, delta, reason, note, amount_brl, created_at')
-        .eq('owner_id', ownerId)
-        .eq('supporter_id', account.supporter_id)
-        .order('created_at', { ascending: false })
-        .limit(40),
-      supabaseAdmin
-        .from('points_shop_redemptions')
-        .select(
-          'id, item_name, item_image_url, price_points, status, note, delivery_code, source, delivered_at, refunded_at, created_at'
-        )
-        .eq('owner_id', ownerId)
-        .or(`supporter_id.eq.${account.supporter_id},account_id.eq.${account.id}`)
-        .order('created_at', { ascending: false })
-        .limit(30),
-      supabaseAdmin
-        .from('points_transfers')
-        .select('gross_amount')
-        .eq('owner_id', ownerId)
-        .eq('from_supporter_id', account.supporter_id)
-        .eq('status', 'completed')
-        .gte('created_at', since24h),
-    ]);
+    const [walletRes, allRankRes, ledgerRes, redemptionsRes, dailyRes, checkinsRes] =
+      await Promise.all([
+        supabaseAdmin
+          .from('supporter_points')
+          .select('id, display_nick, balance, total_earned, total_spent, pix_count')
+          .eq('id', account.supporter_id)
+          .eq('owner_id', ownerId)
+          .maybeSingle(),
+        supabaseAdmin
+          .from('supporter_points')
+          .select('id')
+          .eq('owner_id', ownerId)
+          .order('balance', { ascending: false })
+          .order('total_earned', { ascending: false }),
+        supabaseAdmin
+          .from('points_ledger')
+          .select('id, delta, reason, note, amount_brl, created_at')
+          .eq('owner_id', ownerId)
+          .eq('supporter_id', account.supporter_id)
+          .order('created_at', { ascending: false })
+          .limit(40),
+        supabaseAdmin
+          .from('points_shop_redemptions')
+          .select(
+            'id, item_name, item_image_url, price_points, status, note, delivery_code, source, delivered_at, refunded_at, created_at'
+          )
+          .eq('owner_id', ownerId)
+          .or(`supporter_id.eq.${account.supporter_id},account_id.eq.${account.id}`)
+          .order('created_at', { ascending: false })
+          .limit(30),
+        supabaseAdmin
+          .from('points_transfers')
+          .select('gross_amount')
+          .eq('owner_id', ownerId)
+          .eq('from_supporter_id', account.supporter_id)
+          .eq('status', 'completed')
+          .gte('created_at', since24h),
+        supabaseAdmin
+          .from('supporter_daily_checkins')
+          .select('checkin_date, streak_day, bonus_points')
+          .eq('owner_id', ownerId)
+          .eq('supporter_id', account.supporter_id)
+          .order('checkin_date', { ascending: false })
+          .limit(120),
+      ]);
 
     if (walletRes.data) {
       const rankIdx = (allRankRes.data || []).findIndex((r) => r.id === walletRes.data!.id);
@@ -142,6 +195,42 @@ export async function GET(request: Request) {
       (sum, row) => sum + Number(row.gross_amount || 0),
       0
     );
+
+    const rows = (checkinsRes.data || []) as {
+      checkin_date: string;
+      streak_day: number;
+      bonus_points: number;
+    }[];
+    const todayRow = rows.find((r) => r.checkin_date === todayStr);
+    const yesterdayRow = rows.find((r) => r.checkin_date === yesterdayStr);
+    const claimedToday = Boolean(todayRow);
+    const currentStreak = todayRow
+      ? Number(todayRow.streak_day || 1)
+      : yesterdayRow
+      ? Number(yesterdayRow.streak_day || 1)
+      : 0;
+    const bestStreak = rows.reduce((max, r) => Math.max(max, Number(r.streak_day || 0)), 0);
+
+    let daysUntilBonus = streakTarget;
+    if (currentStreak > 0) {
+      if (repeatBonus) {
+        const rem = streakTarget - (currentStreak % streakTarget);
+        daysUntilBonus = rem === 0 ? streakTarget : rem;
+      } else {
+        daysUntilBonus = Math.max(0, streakTarget - currentStreak);
+      }
+    }
+
+    checkin = {
+      ...checkin,
+      claimed_today: claimedToday,
+      current_streak: currentStreak,
+      best_streak: bestStreak,
+      total_checkins: rows.length,
+      days_until_bonus: daysUntilBonus,
+      history_dates: rows.map((r) => r.checkin_date),
+      bonus_dates: rows.filter((r) => Number(r.bonus_points || 0) > 0).map((r) => r.checkin_date),
+    };
   }
 
   return NextResponse.json({
@@ -160,5 +249,6 @@ export async function GET(request: Request) {
     ledger,
     redemptions,
     dailyTransferred,
+    checkin,
   });
 }

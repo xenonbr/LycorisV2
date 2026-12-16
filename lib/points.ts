@@ -9,6 +9,11 @@ export const DEFAULT_POINTS_CONFIG: Omit<PointsConfig, 'owner_id'> = {
   min_pix_amount: 0,
   bonus_multiplier: 1,
   auto_award_enabled: true,
+  checkin_enabled: false,
+  checkin_daily_points: 10,
+  checkin_streak_days: 7,
+  checkin_streak_bonus: 50,
+  checkin_repeat_bonus: true,
 };
 
 // Normaliza o nick para agrupar "Tales", "TALES" e "tales " na mesma carteira
@@ -51,6 +56,11 @@ export async function getOrCreatePointsConfig(ownerId: string): Promise<PointsCo
       min_pix_amount: Number(data.min_pix_amount ?? 0),
       bonus_multiplier: Number(data.bonus_multiplier ?? 1),
       auto_award_enabled: Boolean(data.auto_award_enabled ?? true),
+      checkin_enabled: Boolean(data.checkin_enabled ?? false),
+      checkin_daily_points: Math.max(0, Math.trunc(Number(data.checkin_daily_points ?? 10))),
+      checkin_streak_days: Math.max(2, Math.trunc(Number(data.checkin_streak_days ?? 7))),
+      checkin_streak_bonus: Math.max(0, Math.trunc(Number(data.checkin_streak_bonus ?? 50))),
+      checkin_repeat_bonus: Boolean(data.checkin_repeat_bonus ?? true),
       updated_at: data.updated_at,
     };
   }
@@ -77,6 +87,11 @@ export async function getOrCreatePointsConfig(ownerId: string): Promise<PointsCo
       min_pix_amount: Number(created.min_pix_amount ?? 0),
       bonus_multiplier: Number(created.bonus_multiplier ?? 1),
       auto_award_enabled: Boolean(created.auto_award_enabled ?? true),
+      checkin_enabled: Boolean(created.checkin_enabled ?? false),
+      checkin_daily_points: Math.max(0, Math.trunc(Number(created.checkin_daily_points ?? 10))),
+      checkin_streak_days: Math.max(2, Math.trunc(Number(created.checkin_streak_days ?? 7))),
+      checkin_streak_bonus: Math.max(0, Math.trunc(Number(created.checkin_streak_bonus ?? 50))),
+      checkin_repeat_bonus: Boolean(created.checkin_repeat_bonus ?? true),
       updated_at: created.updated_at,
     };
   }

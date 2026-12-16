@@ -31,7 +31,7 @@ import {
   Copy,
   Check,
 } from 'lucide-react';
-import { PointsShopItemVariant, SupporterLinkStatus } from '@/lib/types';
+import { PointsShopItemVariant, SupporterLinkStatus, WalletCheckinState } from '@/lib/types';
 
 export interface WalletMeResponse {
   authenticated: boolean;
@@ -76,6 +76,7 @@ export interface WalletMeResponse {
     created_at: string;
   }[];
   dailyTransferred: number;
+  checkin?: WalletCheckinState | null;
 }
 
 export interface WalletDirectoryEntry {
@@ -112,6 +113,7 @@ interface PointsShopWalletModalProps {
 const REASON_LABELS: Record<string, { label: string; color: string }> = {
   pix: { label: 'PIX', color: 'text-emerald-300 bg-emerald-950/70 border-emerald-500/35' },
   backfill: { label: 'PIX', color: 'text-emerald-300 bg-emerald-950/70 border-emerald-500/35' },
+  daily_checkin: { label: 'Check-in', color: 'text-orange-300 bg-orange-950/75 border-orange-500/45' },
   transfer_in: { label: 'Recebido', color: 'text-sky-300 bg-sky-950/70 border-sky-500/35' },
   transfer_out: { label: 'Enviado', color: 'text-rose-300 bg-rose-950/70 border-rose-500/35' },
   transfer_reversal: { label: 'Estorno', color: 'text-amber-300 bg-amber-950/70 border-amber-500/35' },
