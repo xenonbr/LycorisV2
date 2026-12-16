@@ -383,12 +383,182 @@ async function auditLiveProduction() {
 }
 
 // ---------------------------------------------------------------------------
+// 4. Authenticated Live Multi-Tenant Isolation & Internal Admin API Audit
+//    (Activated when QA_ADMIN_PASSWORD env var is provided — never hardcoded!)
+// ---------------------------------------------------------------------------
+function collectOwnerViolations(payload, expectedOwnerId, pathPrefix = '') {
+  const violations = [];
+  const visit = (node, p) => {
+    if (Array.isArray(node)) {
+      node.forEach((item, i) => visit(item, `${p}[${i}]`));
+      return;
+    }
+    if (node && typeof node === 'object') {
+      if (typeof node.owner_id === 'string' && node.owner_id !== expectedOwnerId) {
+        violations.push(`${p}.owner_id=${node.owner_id} (esperado ${expectedOwnerId})`);
+      }
+      if (
+        typeof node.created_by_id === 'string' &&
+        node.created_by_id.trim() !== '' &&
+        node.created_by_id !== expectedOwnerId
+      ) {
+        violations.push(`${p}.created_by_id=${node.created_by_id} (esperado ${expectedOwnerId})`);
+      }
+      for (const [k, v] of Object.entries(node)) {
+        if (v && typeof v === 'object') visit(v, p ? `${p}.${k}` : k);
+      }
+    }
+  };
+  visit(payload, pathPrefix);
+  return violations;
+}
+
+async function auditAuthenticatedAdminIsolation() {
+  const adminPassword = (process.env.QA_ADMIN_PASSWORD || '').trim();
+  if (!adminPassword || SKIP_LIVE) {
+    return;
+  }
+
+  let token = '';
+  let accountId = '';
+  let isMaster = false;
+  let label = '';
+
+  try {
+    const loginRes = await fetchWithTimeout(`${BASE_URL}/api/auth`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ password: adminPassword }),
+    });
+    const loginJson = JSON.parse(loginRes.text || '{}');
+    if (loginRes.status !== 200 || !loginJson?.authenticated || !loginJson?.token) {
+      addFinding(
+        'critical',
+        'Login Admin QA',
+        `Falha ao autenticar conta de testes em POST /api/auth (HTTP ${loginRes.status})`,
+        loginJson?.message || loginRes.text.slice(0, 140)
+      );
+      return;
+    }
+    token = String(loginJson.token);
+    accountId = String(loginJson.accountId || 'master');
+    isMaster = Boolean(loginJson.isMaster);
+    label = String(loginJson.label || accountId);
+    addFinding(
+      'pass',
+      'Login Admin QA',
+      `Conta de testes autenticada (${label}, accountId=${accountId}, isMaster=${isMaster}).`
+    );
+  } catch (err) {
+    addFinding('critical', 'Login Admin QA', `Erro ao autenticar conta QA: ${err?.message || err}`);
+    return;
+  }
+
+  const authHeaders = {
+    Authorization: `Bearer ${token}`,
+    'x-admin-token': token,
+  };
+
+  // Master-only endpoints MUST reject non-master account tokens
+  if (!isMaster) {
+    const masterOnlyRoutes = ['/api/access'];
+    for (const r of masterOnlyRoutes) {
+      try {
+        const res = await fetchWithTimeout(`${BASE_URL}${r}`, { headers: authHeaders });
+        if (res.status === 401 || res.status === 403) {
+          addFinding('pass', 'Isolamento de Privilégio', `Conta não-master bloqueada corretamente em ${r} (HTTP ${res.status}).`);
+        } else {
+          addFinding(
+            'critical',
+            'Isolamento de Privilégio',
+            `Conta não-master (${accountId}) conseguiu acessar rota exclusiva do Admin Principal ${r} (HTTP ${res.status})!`,
+            res.text.slice(0, 160)
+          );
+        }
+      } catch (err) {
+        addFinding('warning', 'Isolamento de Privilégio', `Erro ao testar ${r}: ${err?.message || err}`);
+      }
+    }
+  }
+
+  // Tenant-scoped internal admin APIs: verify 200 (or 403 if module disabled) AND ZERO cross-tenant records!
+  const tenantEndpoints = [
+    '/api/points',
+    '/api/points/shop',
+    '/api/points/accounts',
+    '/api/pix-messages',
+    '/api/wheels',
+    '/api/overlays/goals',
+    '/api/overlays/alerts',
+    '/api/overlays/timers',
+    '/api/overlays/supporters',
+    '/api/overlays/points-rank',
+    '/api/giveaways',
+    '/api/polls',
+    '/api/tiktok',
+  ];
+
+  let okCount = 0;
+  let restrictedCount = 0;
+  let crossTenantHits = 0;
+
+  for (const ep of tenantEndpoints) {
+    try {
+      const res = await fetchWithTimeout(`${BASE_URL}${ep}`, { headers: authHeaders });
+      if (res.status === 403) {
+        restrictedCount++;
+        continue;
+      }
+      if (res.status !== 200) {
+        addFinding(
+          'warning',
+          'APIs Internas Admin',
+          `GET ${ep} retornou HTTP ${res.status} para conta QA (${accountId})`,
+          res.text.slice(0, 140)
+        );
+        continue;
+      }
+      okCount++;
+      let parsed = null;
+      try {
+        parsed = JSON.parse(res.text);
+      } catch {
+        continue;
+      }
+      if (!isMaster) {
+        const violations = collectOwnerViolations(parsed, accountId, ep);
+        if (violations.length > 0) {
+          crossTenantHits += violations.length;
+          addFinding(
+            'critical',
+            'Vazamento Multi-Tenant AO VIVO',
+            `GET ${ep} retornou ${violations.length} registro(s) de OUTRO dono para a conta ${accountId}!`,
+            violations.slice(0, 5).join(' | ')
+          );
+        }
+      }
+    } catch (err) {
+      addFinding('warning', 'APIs Internas Admin', `Falha ao consultar ${ep}: ${err?.message || err}`);
+    }
+  }
+
+  if (crossTenantHits === 0) {
+    addFinding(
+      'pass',
+      'Isolamento Multi-Tenant AO VIVO',
+      `${okCount} APIs internas acessadas (${restrictedCount} bloqueadas por permissão de módulo) — ZERO registros vazados de outras contas para "${label}".`
+    );
+  }
+}
+
+// ---------------------------------------------------------------------------
 // Main Runner
 // ---------------------------------------------------------------------------
 async function main() {
   auditApiRoutes();
   auditCspAndWebKit();
   await auditLiveProduction();
+  await auditAuthenticatedAdminIsolation();
 
   console.log('\n=== LYCORIS GARDEN VR — QA & SECURITY AUDIT ===');
   console.log(`Target: ${BASE_URL}`);
