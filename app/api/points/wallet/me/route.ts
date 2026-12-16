@@ -109,7 +109,7 @@ export async function GET(request: Request) {
   if (account.link_status === 'linked' && account.supporter_id) {
     const since24h = new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString();
 
-    const [walletRes, allRankRes, ledgerRes, redemptionsRes, dailyRes, checkinsRes] =
+    const [walletRes, allRankRes, ledgerRes, redemptionsRes, dailyRes, checkinsRes, bonusEarnedRes] =
       await Promise.all([
         supabaseAdmin
           .from('supporter_points')
@@ -153,6 +153,13 @@ export async function GET(request: Request) {
           .eq('supporter_id', account.supporter_id)
           .order('checkin_date', { ascending: false })
           .limit(120),
+        supabaseAdmin
+          .from('supporter_daily_checkins')
+          .select('id')
+          .eq('owner_id', ownerId)
+          .or(`supporter_id.eq.${account.supporter_id},account_id.eq.${account.id}`)
+          .gt('bonus_points', 0)
+          .limit(1),
       ]);
 
     if (walletRes.data) {
@@ -201,6 +208,7 @@ export async function GET(request: Request) {
       streak_day: number;
       bonus_points: number;
     }[];
+    const hasEarnedBonus = Boolean((bonusEarnedRes.data || []).length > 0);
     const todayRow = rows.find((r) => r.checkin_date === todayStr);
     const yesterdayRow = rows.find((r) => r.checkin_date === yesterdayStr);
     const claimedToday = Boolean(todayRow);
@@ -212,7 +220,9 @@ export async function GET(request: Request) {
     const bestStreak = rows.reduce((max, r) => Math.max(max, Number(r.streak_day || 0)), 0);
 
     let daysUntilBonus = streakTarget;
-    if (currentStreak > 0) {
+    if (!repeatBonus && hasEarnedBonus) {
+      daysUntilBonus = 0;
+    } else if (currentStreak > 0) {
       if (repeatBonus) {
         const rem = streakTarget - (currentStreak % streakTarget);
         daysUntilBonus = rem === 0 ? streakTarget : rem;
@@ -228,27 +238,31 @@ export async function GET(request: Request) {
       best_streak: bestStreak,
       total_checkins: rows.length,
       days_until_bonus: daysUntilBonus,
+      has_earned_bonus: hasEarnedBonus,
       history_dates: rows.map((r) => r.checkin_date),
       bonus_dates: rows.filter((r) => Number(r.bonus_points || 0) > 0).map((r) => r.checkin_date),
     };
   }
 
-  return NextResponse.json({
-    authenticated: true,
-    account: {
-      id: account.id,
-      username: account.username,
-      display_name: account.display_name,
-      supporter_id: account.supporter_id,
-      requested_supporter_id: account.requested_supporter_id,
-      requested_nick: account.requested_nick,
-      link_status: account.link_status,
-      is_blocked: account.is_blocked,
+  return NextResponse.json(
+    {
+      authenticated: true,
+      account: {
+        id: account.id,
+        username: account.username,
+        display_name: account.display_name,
+        supporter_id: account.supporter_id,
+        requested_supporter_id: account.requested_supporter_id,
+        requested_nick: account.requested_nick,
+        link_status: account.link_status,
+        is_blocked: account.is_blocked,
+      },
+      wallet,
+      ledger,
+      redemptions,
+      dailyTransferred,
+      checkin,
     },
-    wallet,
-    ledger,
-    redemptions,
-    dailyTransferred,
-    checkin,
-  });
+    { headers: { 'Cache-Control': 'no-store' } }
+  );
 }

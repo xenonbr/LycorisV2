@@ -314,6 +314,7 @@ export interface WalletCheckinState {
   best_streak: number;
   total_checkins: number;
   days_until_bonus: number;
+  has_earned_bonus?: boolean;
   history_dates: string[];
   bonus_dates: string[];
 }

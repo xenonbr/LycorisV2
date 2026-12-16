@@ -87,6 +87,7 @@ interface PublicShopData {
     streak_days: number;
     streak_bonus: number;
     repeat_bonus: boolean;
+    server_today?: string;
   };
   items: {
     id: string;

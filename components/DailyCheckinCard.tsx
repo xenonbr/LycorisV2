@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   CalendarCheck2,
   CheckCircle2,
@@ -11,6 +11,7 @@ import {
   LogIn,
   Link2,
   RefreshCw,
+  ShieldCheck,
   Sparkles,
   Trophy,
 } from 'lucide-react';
@@ -29,6 +30,7 @@ interface DailyCheckinCardProps {
     streak_days: number;
     streak_bonus: number;
     repeat_bonus: boolean;
+    server_today?: string;
   };
   isAuthenticated: boolean;
   isLinked: boolean;
@@ -80,7 +82,8 @@ export default function DailyCheckinCard({
   onOpenWalletAuth,
   onClaimed,
 }: DailyCheckinCardProps) {
-  const todayIso = checkinState?.today || getTodayBrazilFallback();
+  // Prioriza SEMPRE a data oficial vinda do servidor (fuso America/Sao_Paulo), ignorando o relógio do dispositivo
+  const todayIso = checkinState?.today || publicRules.server_today || getTodayBrazilFallback();
   const [todayYear, todayMonth] = todayIso.split('-').map(Number);
 
   const [viewYear, setViewYear] = useState<number>(todayYear || 2026);
@@ -89,6 +92,14 @@ export default function DailyCheckinCard({
   const [feedback, setFeedback] = useState<{ type: 'success' | 'error'; text: string } | null>(
     null
   );
+
+  // Sincroniza o mês exibido com a data oficial do servidor assim que ela chega
+  useEffect(() => {
+    if (todayYear && todayMonth) {
+      setViewYear(todayYear);
+      setViewMonth(todayMonth - 1);
+    }
+  }, [todayYear, todayMonth]);
 
   const historySet = useMemo(
     () => new Set(checkinState?.history_dates || []),
@@ -107,24 +118,27 @@ export default function DailyCheckinCard({
   const claimedToday = Boolean(checkinState?.claimed_today);
   const currentStreak = Number(checkinState?.current_streak || 0);
   const bestStreak = Number(checkinState?.best_streak || 0);
+  const hasEarnedOneTimeBonus = !repeatBonus && Boolean(checkinState?.has_earned_bonus);
 
   // Calcula se o check-in de hoje vai disparar o bônus de ofensiva
   const nextStreakIfClaimedToday = claimedToday ? currentStreak : currentStreak + 1;
   const todayWillHitBonus =
     !claimedToday &&
+    !hasEarnedOneTimeBonus &&
     streakBonus > 0 &&
     (repeatBonus
       ? nextStreakIfClaimedToday % streakTarget === 0
       : nextStreakIfClaimedToday === streakTarget);
 
   const cycleProgress = useMemo(() => {
+    if (hasEarnedOneTimeBonus) return streakTarget;
     if (currentStreak <= 0) return 0;
     if (repeatBonus) {
       const mod = currentStreak % streakTarget;
       return mod === 0 ? streakTarget : mod;
     }
     return Math.min(streakTarget, currentStreak);
-  }, [currentStreak, streakTarget, repeatBonus]);
+  }, [currentStreak, streakTarget, repeatBonus, hasEarnedOneTimeBonus]);
 
   const progressPct = Math.min(100, Math.round((cycleProgress / streakTarget) * 100));
 
@@ -286,7 +300,7 @@ export default function DailyCheckinCard({
                 <p className="text-[11px] text-zinc-400">
                   {todayWillHitBonus
                     ? `🎁 Hoje você completa ${nextStreakIfClaimedToday} dias seguidos e ganha o bônus extra de +${streakBonus.toLocaleString('pt-BR')} ${currency.currency_name}!`
-                    : !repeatBonus && currentStreak >= streakTarget
+                    : hasEarnedOneTimeBonus || (!repeatBonus && currentStreak >= streakTarget)
                     ? '🏆 Você já conquistou o bônus desta ofensiva! Continue fazendo check-in todo dia.'
                     : `Faltam ${checkinState?.days_until_bonus ?? streakTarget} ${
                         (checkinState?.days_until_bonus ?? streakTarget) === 1 ? 'dia' : 'dias'
@@ -449,16 +463,22 @@ export default function DailyCheckinCard({
             })}
           </div>
 
-          <div className="flex flex-wrap items-center justify-center gap-3 pt-1 border-t border-zinc-800/80 text-[10px] text-zinc-400">
-            <span className="inline-flex items-center gap-1">
-              <Flame className="w-3 h-3 text-orange-400" /> Feito
-            </span>
-            <span className="inline-flex items-center gap-1">
-              <Gift className="w-3 h-3 text-gothic-gold" /> Bônus
-            </span>
-            <span className="inline-flex items-center gap-1">
-              <span className="w-2.5 h-2.5 rounded border-2 border-lycoris-500 inline-block" /> Hoje
-            </span>
+          <div className="space-y-1.5 pt-1.5 border-t border-zinc-800/80">
+            <div className="flex flex-wrap items-center justify-center gap-3 text-[10px] text-zinc-400">
+              <span className="inline-flex items-center gap-1">
+                <Flame className="w-3 h-3 text-orange-400" /> Feito
+              </span>
+              <span className="inline-flex items-center gap-1">
+                <Gift className="w-3 h-3 text-gothic-gold" /> Bônus
+              </span>
+              <span className="inline-flex items-center gap-1">
+                <span className="w-2.5 h-2.5 rounded border-2 border-lycoris-500 inline-block" /> Hoje
+              </span>
+            </div>
+            <p className="text-[10px] text-zinc-500 flex items-center justify-center gap-1 text-center">
+              <ShieldCheck className="w-3 h-3 text-emerald-400/80 shrink-0" />
+              Horário oficial de Brasília • validado no servidor
+            </p>
           </div>
         </div>
       </div>

@@ -516,50 +516,64 @@ export async function GET(request: Request) {
     };
   });
 
-  return NextResponse.json({
-    shop: {
-      shop_key: shopConfig.shop_key,
-      shop_title: shopConfig.shop_title,
-      shop_subtitle: shopConfig.shop_subtitle,
-      redeem_instructions: shopConfig.redeem_instructions,
-      banner_url: shopConfig.banner_url,
-      accent_color: shopConfig.accent_color,
-      is_active: shopConfig.is_active,
-      show_ranking: shopConfig.show_ranking,
-      show_super_wins: shopConfig.show_super_wins,
-      show_wheel_showcase: shopConfig.show_wheel_showcase !== false,
-      show_feedbacks: shopConfig.show_feedbacks !== false,
-      featured_wheel_id: shopConfig.featured_wheel_id || null,
-      transfers_enabled: shopConfig.transfers_enabled !== false,
-      self_redeem_enabled: shopConfig.self_redeem_enabled !== false,
-      transfer_min_amount: Number(shopConfig.transfer_min_amount ?? 10),
-      transfer_daily_limit: Number(shopConfig.transfer_daily_limit ?? 5000),
-      transfer_fee_percent: Number(shopConfig.transfer_fee_percent ?? 0),
-      realtime_owner_id: ownerId,
+  const brtParts = new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'America/Sao_Paulo',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  }).formatToParts(new Date());
+  const serverTodayBrt = `${brtParts.find((p) => p.type === 'year')?.value || '2026'}-${
+    brtParts.find((p) => p.type === 'month')?.value || '01'
+  }-${brtParts.find((p) => p.type === 'day')?.value || '01'}`;
+
+  return NextResponse.json(
+    {
+      shop: {
+        shop_key: shopConfig.shop_key,
+        shop_title: shopConfig.shop_title,
+        shop_subtitle: shopConfig.shop_subtitle,
+        redeem_instructions: shopConfig.redeem_instructions,
+        banner_url: shopConfig.banner_url,
+        accent_color: shopConfig.accent_color,
+        is_active: shopConfig.is_active,
+        show_ranking: shopConfig.show_ranking,
+        show_super_wins: shopConfig.show_super_wins,
+        show_wheel_showcase: shopConfig.show_wheel_showcase !== false,
+        show_feedbacks: shopConfig.show_feedbacks !== false,
+        featured_wheel_id: shopConfig.featured_wheel_id || null,
+        transfers_enabled: shopConfig.transfers_enabled !== false,
+        self_redeem_enabled: shopConfig.self_redeem_enabled !== false,
+        transfer_min_amount: Number(shopConfig.transfer_min_amount ?? 10),
+        transfer_daily_limit: Number(shopConfig.transfer_daily_limit ?? 5000),
+        transfer_fee_percent: Number(shopConfig.transfer_fee_percent ?? 0),
+        realtime_owner_id: ownerId,
+      },
+      currency: {
+        currency_name: pointsConfig.currency_name,
+        currency_symbol: pointsConfig.currency_symbol,
+        currency_icon_url: pointsConfig.currency_icon_url || null,
+        points_per_brl: pointsConfig.points_per_brl,
+      },
+      checkin: {
+        enabled: Boolean(pointsConfig.checkin_enabled),
+        daily_points: Number(pointsConfig.checkin_daily_points ?? 10),
+        streak_days: Number(pointsConfig.checkin_streak_days ?? 7),
+        streak_bonus: Number(pointsConfig.checkin_streak_bonus ?? 50),
+        repeat_bonus: pointsConfig.checkin_repeat_bonus !== false,
+        server_today: serverTodayBrt,
+      },
+      items: enrichedItems,
+      feedbacks: feedbacksRes.data || [],
+      ranking,
+      walletDirectory,
+      superWins,
+      wheels: publicWheels,
+      recentSpins,
+      lookup: lookupResult,
+      stats: {
+        totalSupporters: allSupporters.length,
+      },
     },
-    currency: {
-      currency_name: pointsConfig.currency_name,
-      currency_symbol: pointsConfig.currency_symbol,
-      currency_icon_url: pointsConfig.currency_icon_url || null,
-      points_per_brl: pointsConfig.points_per_brl,
-    },
-    checkin: {
-      enabled: Boolean(pointsConfig.checkin_enabled),
-      daily_points: Number(pointsConfig.checkin_daily_points ?? 10),
-      streak_days: Number(pointsConfig.checkin_streak_days ?? 7),
-      streak_bonus: Number(pointsConfig.checkin_streak_bonus ?? 50),
-      repeat_bonus: pointsConfig.checkin_repeat_bonus !== false,
-    },
-    items: enrichedItems,
-    feedbacks: feedbacksRes.data || [],
-    ranking,
-    walletDirectory,
-    superWins,
-    wheels: publicWheels,
-    recentSpins,
-    lookup: lookupResult,
-    stats: {
-      totalSupporters: allSupporters.length,
-    },
-  });
+    { headers: { 'Cache-Control': 'no-store' } }
+  );
 }

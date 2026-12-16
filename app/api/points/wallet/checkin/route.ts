@@ -14,29 +14,39 @@ export async function POST(request: Request) {
     const shopKey = String(body?.shop_key || '').trim();
     const shop = await resolveShopConfigByKey(shopKey);
     if (!shop) {
-      return NextResponse.json({ error: 'Loja não encontrada.' }, { status: 404 });
+      return NextResponse.json(
+        { error: 'Loja não encontrada.' },
+        { status: 404, headers: { 'Cache-Control': 'no-store' } }
+      );
+    }
+    if (!shop.is_active) {
+      return NextResponse.json(
+        { error: 'Esta loja está offline no momento.' },
+        { status: 403, headers: { 'Cache-Control': 'no-store' } }
+      );
     }
 
     const account = await resolveAuthenticatedSupporter(request, shop.owner_id);
     if (!account) {
       return NextResponse.json(
         { error: 'Faça login na sua carteira para fazer o check-in diário.' },
-        { status: 401 }
+        { status: 401, headers: { 'Cache-Control': 'no-store' } }
       );
     }
     if (account.is_blocked) {
       return NextResponse.json(
         { error: 'Sua conta está bloqueada pelo streamer.' },
-        { status: 403 }
+        { status: 403, headers: { 'Cache-Control': 'no-store' } }
       );
     }
     if (account.link_status !== 'linked' || !account.supporter_id) {
       return NextResponse.json(
         { error: 'Vincule sua carteira antes de fazer check-in diário.' },
-        { status: 403 }
+        { status: 403, headers: { 'Cache-Control': 'no-store' } }
       );
     }
 
+    // A data/hora NUNCA e recebida do cliente: claim_daily_checkin usa estritamente now() AT TIME ZONE 'America/Sao_Paulo' no servidor PostgreSQL.
     const { data: rpcRes, error: rpcErr } = await supabaseAdmin.rpc('claim_daily_checkin', {
       p_owner_id: shop.owner_id,
       p_account_id: account.id,
@@ -45,7 +55,7 @@ export async function POST(request: Request) {
     if (rpcErr) {
       return NextResponse.json(
         { error: rpcErr.message || 'Não foi possível registrar seu check-in agora.' },
-        { status: 500 }
+        { status: 500, headers: { 'Cache-Control': 'no-store' } }
       );
     }
 
@@ -68,24 +78,27 @@ export async function POST(request: Request) {
           error: result?.error || 'Não foi possível realizar o check-in diário.',
           already_claimed: Boolean(result?.already_claimed),
         },
-        { status: 400 }
+        { status: 400, headers: { 'Cache-Control': 'no-store' } }
       );
     }
 
-    return NextResponse.json({
-      ok: true,
-      checkin_date: result.checkin_date,
-      streak_day: Number(result.streak_day || 1),
-      base_points: Number(result.base_points || 0),
-      bonus_points: Number(result.bonus_points || 0),
-      total_points: Number(result.total_points || 0),
-      hit_bonus: Boolean(result.hit_bonus),
-      new_balance: Number(result.new_balance || 0),
-    });
+    return NextResponse.json(
+      {
+        ok: true,
+        checkin_date: result.checkin_date,
+        streak_day: Number(result.streak_day || 1),
+        base_points: Number(result.base_points || 0),
+        bonus_points: Number(result.bonus_points || 0),
+        total_points: Number(result.total_points || 0),
+        hit_bonus: Boolean(result.hit_bonus),
+        new_balance: Number(result.new_balance || 0),
+      },
+      { headers: { 'Cache-Control': 'no-store' } }
+    );
   } catch {
     return NextResponse.json(
       { error: 'Erro inesperado ao processar o check-in diário.' },
-      { status: 500 }
+      { status: 500, headers: { 'Cache-Control': 'no-store' } }
     );
   }
 }
