@@ -459,25 +459,55 @@ async function auditAuthenticatedAdminIsolation() {
     'x-admin-token': token,
   };
 
-  // Master-only endpoints MUST reject non-master account tokens
+  // Master-only access checks:
+  // 1) GET /api/access for non-master MUST NOT expose level2Password or other accounts
+  // 2) PUT /api/access MUST reject non-master tokens (401/403)
   if (!isMaster) {
-    const masterOnlyRoutes = ['/api/access'];
-    for (const r of masterOnlyRoutes) {
-      try {
-        const res = await fetchWithTimeout(`${BASE_URL}${r}`, { headers: authHeaders });
-        if (res.status === 401 || res.status === 403) {
-          addFinding('pass', 'Isolamento de Privilégio', `Conta não-master bloqueada corretamente em ${r} (HTTP ${res.status}).`);
-        } else {
-          addFinding(
-            'critical',
-            'Isolamento de Privilégio',
-            `Conta não-master (${accountId}) conseguiu acessar rota exclusiva do Admin Principal ${r} (HTTP ${res.status})!`,
-            res.text.slice(0, 160)
-          );
-        }
-      } catch (err) {
-        addFinding('warning', 'Isolamento de Privilégio', `Erro ao testar ${r}: ${err?.message || err}`);
+    try {
+      const getAcc = await fetchWithTimeout(`${BASE_URL}/api/access`, { headers: authHeaders });
+      const getAccJson = JSON.parse(getAcc.text || '{}');
+      const leakedMaster =
+        'level2Password' in getAccJson || 'accounts' in getAccJson || getAccJson.isMaster === true;
+      if (getAcc.status === 200 && !leakedMaster) {
+        addFinding(
+          'pass',
+          'Isolamento de Privilégio',
+          'GET /api/access retorna apenas myModules da própria conta (sem expor level2Password ou outras contas).'
+        );
+      } else {
+        addFinding(
+          'critical',
+          'Isolamento de Privilégio',
+          `GET /api/access expôs dados restritos do Admin Principal para conta não-master (${accountId})!`,
+          getAcc.text.slice(0, 180)
+        );
       }
+    } catch (err) {
+      addFinding('warning', 'Isolamento de Privilégio', `Erro ao testar GET /api/access: ${err?.message || err}`);
+    }
+
+    try {
+      const putAcc = await fetchWithTimeout(`${BASE_URL}/api/access`, {
+        method: 'PUT',
+        headers: { ...authHeaders, 'Content-Type': 'application/json' },
+        body: JSON.stringify({}),
+      });
+      if (putAcc.status === 401 || putAcc.status === 403) {
+        addFinding(
+          'pass',
+          'Isolamento de Privilégio',
+          `PUT /api/access rejeitou corretamente conta não-master (HTTP ${putAcc.status}).`
+        );
+      } else {
+        addFinding(
+          'critical',
+          'Isolamento de Privilégio',
+          `Conta não-master (${accountId}) conseguiu chamar PUT /api/access (HTTP ${putAcc.status})!`,
+          putAcc.text.slice(0, 160)
+        );
+      }
+    } catch (err) {
+      addFinding('warning', 'Isolamento de Privilégio', `Erro ao testar PUT /api/access: ${err?.message || err}`);
     }
   }
 
@@ -487,14 +517,14 @@ async function auditAuthenticatedAdminIsolation() {
     '/api/points/shop',
     '/api/points/accounts',
     '/api/pix-messages',
-    '/api/wheels',
-    '/api/overlays/goals',
-    '/api/overlays/alerts',
-    '/api/overlays/timers',
-    '/api/overlays/supporters',
-    '/api/overlays/points-rank',
-    '/api/giveaways',
-    '/api/polls',
+    '/api/wheels?admin=1',
+    '/api/overlays/goals?admin=1&nosync=1',
+    '/api/overlays/alerts?admin=1',
+    '/api/overlays/timers?admin=1',
+    '/api/overlays/supporters?admin=1',
+    '/api/overlays/points-rank?admin=1',
+    '/api/giveaways?admin=1',
+    '/api/polls?admin=1',
     '/api/tiktok',
   ];
 
