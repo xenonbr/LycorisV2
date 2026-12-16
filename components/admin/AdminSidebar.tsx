@@ -5,6 +5,7 @@ import Link from 'next/link';
 import {
   ChevronDown,
   ExternalLink,
+  Lock,
   LogOut,
   Menu,
   PanelLeftClose,
@@ -35,6 +36,11 @@ export interface SidebarNavGroup {
 interface AdminSidebarProps {
   topItem?: SidebarNavItem;
   groups: SidebarNavGroup[];
+  loading?: boolean;
+  passwordAction?: {
+    needsPasswordChange: boolean;
+    onClick: () => void;
+  } | null;
   collapsed: boolean;
   onToggleCollapse: () => void;
   mobileOpen: boolean;
@@ -50,6 +56,8 @@ const ACCORDION_STORAGE_KEY = 'lycoris_admin_sidebar_sections';
 export default function AdminSidebar({
   topItem,
   groups,
+  loading = false,
+  passwordAction = null,
   collapsed,
   onToggleCollapse,
   mobileOpen,
@@ -197,6 +205,7 @@ export default function AdminSidebar({
                   }}
                   onMouseLeave={() => setMiniTooltip(null)}
                   title={topItem.label}
+                  aria-label={topItem.label}
                   className={`relative w-11 h-11 rounded-xl flex items-center justify-center border transition-all ${
                     topItem.isActive
                       ? 'bg-lycoris-600/20 border-lycoris-500/75 text-lycoris-200 shadow-lycoris-glow'
@@ -236,6 +245,20 @@ export default function AdminSidebar({
             </button>
           );
         })()}
+        {loading && groups.length === 0 && (
+          <div className={isMini ? 'space-y-2 pt-2 flex flex-col items-center' : 'space-y-2.5 pt-1'}>
+            {[1, 2, 3, 4].map((n) => (
+              <div
+                key={n}
+                className={
+                  isMini
+                    ? 'w-11 h-11 rounded-xl bg-zinc-900/70 border border-zinc-800/70 animate-pulse'
+                    : 'h-10 rounded-xl bg-zinc-900/65 border border-zinc-800/70 animate-pulse'
+                }
+              />
+            ))}
+          </div>
+        )}
         {groups.map((group, groupIdx) => {
           const isOpen = openGroups[group.category] !== false;
 
@@ -247,6 +270,10 @@ export default function AdminSidebar({
               >
                 {group.items.map((item) => {
                   const Icon = item.icon;
+                  const miniTitle =
+                    item.count !== null && item.count !== undefined
+                      ? `${item.label} (${item.count})`
+                      : item.label;
                   return (
                     <div key={item.id} className="relative flex justify-center">
                       <button
@@ -266,11 +293,8 @@ export default function AdminSidebar({
                           });
                         }}
                         onMouseLeave={() => setMiniTooltip(null)}
-                        title={
-                          item.count !== null && item.count !== undefined
-                            ? `${item.label} (${item.count})`
-                            : item.label
-                        }
+                        title={miniTitle}
+                        aria-label={miniTitle}
                         className={`relative w-11 h-11 rounded-xl flex items-center justify-center border transition-all ${
                           item.isActive
                             ? 'bg-lycoris-600/20 border-lycoris-500/75 text-lycoris-200 shadow-lycoris-glow'
@@ -398,6 +422,13 @@ export default function AdminSidebar({
         <Link
           href="/"
           title="Ver Site Público"
+          aria-label="Ver Site Público"
+          onMouseEnter={(e) => {
+            if (!isMini) return;
+            const rect = e.currentTarget.getBoundingClientRect();
+            setMiniTooltip({ label: 'Ver Site Público', top: rect.top + rect.height / 2 });
+          }}
+          onMouseLeave={() => setMiniTooltip(null)}
           className={`w-full rounded-xl bg-zinc-900/80 hover:bg-zinc-800/90 border border-zinc-800 hover:border-zinc-700 text-zinc-300 hover:text-white text-xs font-semibold flex items-center transition-colors ${
             isMini ? 'justify-center h-10 px-0' : 'justify-between px-3 py-2'
           }`}
@@ -419,6 +450,13 @@ export default function AdminSidebar({
             type="button"
             onClick={handleRefreshClick}
             title="Atualizar dados do painel"
+            aria-label="Atualizar dados do painel"
+            onMouseEnter={(e) => {
+              if (!isMini) return;
+              const rect = e.currentTarget.getBoundingClientRect();
+              setMiniTooltip({ label: 'Atualizar', top: rect.top + rect.height / 2 });
+            }}
+            onMouseLeave={() => setMiniTooltip(null)}
             className={`w-full rounded-xl bg-zinc-900/80 hover:bg-zinc-800 border border-zinc-800 hover:border-zinc-700 text-zinc-300 hover:text-white text-xs font-semibold flex items-center justify-center gap-1.5 transition-colors ${
               isMini ? 'h-10' : 'py-2 px-2.5'
             }`}
@@ -431,6 +469,13 @@ export default function AdminSidebar({
             type="button"
             onClick={onLogout}
             title="Sair do painel"
+            aria-label="Sair do painel"
+            onMouseEnter={(e) => {
+              if (!isMini) return;
+              const rect = e.currentTarget.getBoundingClientRect();
+              setMiniTooltip({ label: 'Sair', top: rect.top + rect.height / 2 });
+            }}
+            onMouseLeave={() => setMiniTooltip(null)}
             className={`w-full rounded-xl bg-red-950/40 hover:bg-red-950/80 border border-red-900/60 hover:border-red-700 text-red-400 hover:text-red-200 text-xs font-semibold flex items-center justify-center gap-1.5 transition-colors ${
               isMini ? 'h-10' : 'py-2 px-2.5'
             }`}
@@ -444,8 +489,18 @@ export default function AdminSidebar({
         {!isMobileDrawer && (
           <button
             type="button"
-            onClick={onToggleCollapse}
+            onClick={() => {
+              setMiniTooltip(null);
+              onToggleCollapse();
+            }}
             title={isMini ? 'Expandir barra lateral' : 'Recolher para modo ícones'}
+            aria-label={isMini ? 'Expandir barra lateral' : 'Recolher menu lateral'}
+            onMouseEnter={(e) => {
+              if (!isMini) return;
+              const rect = e.currentTarget.getBoundingClientRect();
+              setMiniTooltip({ label: 'Expandir menu', top: rect.top + rect.height / 2 });
+            }}
+            onMouseLeave={() => setMiniTooltip(null)}
             className={`w-full rounded-xl bg-zinc-900/50 hover:bg-zinc-900 border border-zinc-800/80 hover:border-zinc-700 text-zinc-400 hover:text-zinc-200 text-[11px] font-semibold flex items-center justify-center gap-2 transition-colors ${
               isMini ? 'h-9' : 'py-1.5 px-3'
             }`}
@@ -485,14 +540,43 @@ export default function AdminSidebar({
           </div>
         </div>
 
-        <button
-          type="button"
-          onClick={handleRefreshClick}
-          title="Atualizar dados"
-          className="p-2 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-zinc-800 text-zinc-300 hover:text-white transition-colors shrink-0"
-        >
-          <RefreshCw className={`w-4 h-4 ${refreshing ? 'animate-spin text-lycoris-400' : ''}`} />
-        </button>
+        <div className="flex items-center gap-2 shrink-0">
+          {passwordAction && (
+            <button
+              type="button"
+              onClick={passwordAction.onClick}
+              title={
+                passwordAction.needsPasswordChange
+                  ? 'Alerta: troque sua primeira senha padrão'
+                  : 'Alterar sua senha de acesso'
+              }
+              aria-label={
+                passwordAction.needsPasswordChange
+                  ? 'Trocar primeira senha padrão'
+                  : 'Alterar sua senha de acesso'
+              }
+              className={`relative p-2 rounded-xl border transition-colors shrink-0 ${
+                passwordAction.needsPasswordChange
+                  ? 'bg-amber-950/80 border-gothic-gold/75 text-gothic-gold shadow-[0_0_14px_rgba(218,175,55,0.3)]'
+                  : 'bg-zinc-900 hover:bg-zinc-800 border-zinc-800 text-zinc-300 hover:text-gothic-gold'
+              }`}
+            >
+              <Lock className="w-4 h-4" />
+              {passwordAction.needsPasswordChange && (
+                <span className="absolute -top-0.5 -right-0.5 w-2.5 h-2.5 rounded-full bg-lycoris-500 ring-2 ring-zinc-950 animate-pulse" />
+              )}
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={handleRefreshClick}
+            title="Atualizar dados"
+            aria-label="Atualizar dados do painel"
+            className="p-2 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-zinc-800 text-zinc-300 hover:text-white transition-colors shrink-0"
+          >
+            <RefreshCw className={`w-4 h-4 ${refreshing ? 'animate-spin text-lycoris-400' : ''}`} />
+          </button>
+        </div>
       </header>
 
       {/* Sidebar Desktop Fixa à Esquerda */}

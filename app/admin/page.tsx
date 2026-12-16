@@ -171,6 +171,8 @@ export default function AdminPage() {
   const [pointsShopSection, setPointsShopSection] = useState<PointsShopFocusSection | null>(null);
   const [pointsJumpNonce, setPointsJumpNonce] = useState(0);
   const [notification, setNotification] = useState<string | null>(null);
+  const [permissionsHydrating, setPermissionsHydrating] = useState(false);
+  const [passwordModalOpen, setPasswordModalOpen] = useState(false);
 
   const canAccess = (mod: AdminModuleKey) =>
     isMasterUnlocked || Boolean(level1Modules[mod]);
@@ -183,6 +185,7 @@ export default function AdminPage() {
   useEffect(() => {
     if (sessionStorage.getItem(TOKEN_KEY)) {
       setIsAuthenticated(true);
+      setPermissionsHydrating(true);
       if (sessionStorage.getItem(MASTER_TOKEN_KEY)) {
         setIsMasterUnlocked(true);
       }
@@ -191,19 +194,29 @@ export default function AdminPage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  // Reseta o scroll ao trocar de aba ou loja no painel administrativo
+  // Reseta o scroll instantaneamente ao trocar de aba ou loja (ignorando scroll-smooth no <html>)
   useEffect(() => {
     if (typeof window === 'undefined') return;
-    try {
-      window.scrollTo(0, 0);
-    } catch {
-      // ignora em WebViews restritos
-    }
-    if (document.documentElement) document.documentElement.scrollTop = 0;
-    if (document.body) document.body.scrollTop = 0;
-    if (mainContentRef.current) {
-      mainContentRef.current.scrollTop = 0;
-    }
+    const resetScrollInstant = () => {
+      const html = document.documentElement;
+      const prevBehavior = html ? html.style.scrollBehavior : '';
+      if (html) html.style.scrollBehavior = 'auto';
+      try {
+        window.scrollTo(0, 0);
+      } catch {
+        // ignora em WebViews restritos
+      }
+      if (html) html.scrollTop = 0;
+      if (document.body) document.body.scrollTop = 0;
+      if (mainContentRef.current) {
+        mainContentRef.current.scrollTop = 0;
+      }
+      if (html) html.style.scrollBehavior = prevBehavior;
+    };
+
+    resetScrollInstant();
+    const rafId = window.requestAnimationFrame(resetScrollInstant);
+    return () => window.cancelAnimationFrame(rafId);
   }, [activeTab, selectedStoreId, isCreatingStore]);
 
   const showToast = (msg: string) => {
@@ -262,12 +275,14 @@ export default function AdminPage() {
         setPointsTransfers([]);
         setIsCreatingStore(false);
         setShowLoginPassword(false);
+        setPasswordModalOpen(false);
         setActiveTab('dashboard');
         setCurrentAdmin({
           id: accountId || (isMaster ? 'master' : ''),
           label: label || (isMaster ? 'Administrador Principal' : 'Administrador'),
           isMaster: Boolean(isMaster || masterToken),
         });
+        setPermissionsHydrating(true);
         setIsAuthenticated(true);
         fetchDashboardData();
       } else {
@@ -308,6 +323,8 @@ export default function AdminPage() {
     setIsCreatingStore(false);
     setNeedsPasswordChange(false);
     setShowLoginPassword(false);
+    setPermissionsHydrating(false);
+    setPasswordModalOpen(false);
     setActiveTab('dashboard');
     setPasswordInput('');
   };
@@ -396,6 +413,8 @@ export default function AdminPage() {
           if (Array.isArray(acc.accounts)) setAccounts(acc.accounts);
         }
         return true;
+      }).finally(() => {
+        setPermissionsHydrating(false);
       });
 
       // 2. Carregamento progressivo em paralelo: cada card atualiza assim que sua própria API responde
@@ -911,13 +930,15 @@ export default function AdminPage() {
         </div>
       )}
 
-      {/* Cadeadinho discreto no canto para troca de senha (exclusivo para contas criadas pelo Admin Principal) */}
+      {/* Cadeadinho discreto no canto (Desktop) + modal controlado (Desktop e Mobile Topbar) */}
       {!isMasterUnlocked && currentAdmin.id && (
         <ChangePasswordWidget
           userLabel={currentAdmin.label}
           needsPasswordChange={needsPasswordChange}
           onPasswordChanged={() => setNeedsPasswordChange(false)}
           showToast={showToast}
+          open={passwordModalOpen}
+          onOpenChange={setPasswordModalOpen}
         />
       )}
 
@@ -931,6 +952,15 @@ export default function AdminPage() {
           onSelect: () => setActiveTab('dashboard'),
         }}
         groups={sidebarGroups}
+        loading={permissionsHydrating}
+        passwordAction={
+          !isMasterUnlocked && currentAdmin.id
+            ? {
+                needsPasswordChange,
+                onClick: () => setPasswordModalOpen(true),
+              }
+            : null
+        }
         collapsed={sidebarCollapsed}
         onToggleCollapse={() => setSidebarCollapsed((prev) => !prev)}
         mobileOpen={mobileMenuOpen}
@@ -979,30 +1009,46 @@ export default function AdminPage() {
             key={`${activeTab}-${selectedStoreId}-${isCreatingStore ? 'new' : 'view'}`}
             className="lycoris-tab-panel"
           >
-          {activeTab === 'dashboard' && (
-            <DashboardTab
-              events={events}
-              pendingPosts={pendingPosts}
-              allComments={allComments}
-              polls={polls}
-              giveaways={giveaways}
-              wheels={wheels}
-              pixMessages={pixMessages}
-              supporterPoints={supporterPoints}
-              pointsConfig={pointsConfig}
-              shopConfig={shopConfig}
-              shopItems={shopItems}
-              shopRedemptions={shopRedemptions}
-              shopFeedbacks={shopFeedbacks}
-              supporterAccounts={supporterAccounts}
-              pointsTransfers={pointsTransfers}
-              canAccess={canAccess}
-              onNavigateTab={(tab) => setActiveTab(tab)}
-              onNavigatePointsSection={navigatePointsSection}
-              onReloadDashboard={fetchDashboardData}
-              showToast={showToast}
-            />
-          )}
+          {activeTab === 'dashboard' &&
+            (permissionsHydrating && sidebarGroups.length === 0 ? (
+              <div className="space-y-5">
+                <div className="grid grid-cols-2 lg:grid-cols-4 gap-3.5">
+                  {[1, 2, 3, 4].map((n) => (
+                    <div
+                      key={n}
+                      className="h-28 rounded-2xl bg-zinc-950/80 border border-zinc-800/80 animate-pulse"
+                    />
+                  ))}
+                </div>
+                <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+                  <div className="h-44 rounded-2xl bg-zinc-950/80 border border-zinc-800/80 animate-pulse" />
+                  <div className="h-44 rounded-2xl bg-zinc-950/80 border border-zinc-800/80 animate-pulse" />
+                </div>
+              </div>
+            ) : (
+              <DashboardTab
+                events={events}
+                pendingPosts={pendingPosts}
+                allComments={allComments}
+                polls={polls}
+                giveaways={giveaways}
+                wheels={wheels}
+                pixMessages={pixMessages}
+                supporterPoints={supporterPoints}
+                pointsConfig={pointsConfig}
+                shopConfig={shopConfig}
+                shopItems={shopItems}
+                shopRedemptions={shopRedemptions}
+                shopFeedbacks={shopFeedbacks}
+                supporterAccounts={supporterAccounts}
+                pointsTransfers={pointsTransfers}
+                canAccess={canAccess}
+                onNavigateTab={(tab) => setActiveTab(tab)}
+                onNavigatePointsSection={navigatePointsSection}
+                onReloadDashboard={fetchDashboardData}
+                showToast={showToast}
+              />
+            ))}
 
           {activeTab === 'events' && canAccess('events') && (
             <EventsTab

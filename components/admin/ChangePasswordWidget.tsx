@@ -10,6 +10,8 @@ interface ChangePasswordWidgetProps {
   needsPasswordChange: boolean;
   onPasswordChanged: () => void;
   showToast: (msg: string) => void;
+  open?: boolean;
+  onOpenChange?: (nextOpen: boolean) => void;
 }
 
 export default function ChangePasswordWidget({
@@ -17,8 +19,15 @@ export default function ChangePasswordWidget({
   needsPasswordChange,
   onPasswordChanged,
   showToast,
+  open: controlledOpen,
+  onOpenChange,
 }: ChangePasswordWidgetProps) {
-  const [open, setOpen] = useState(false);
+  const [internalOpen, setInternalOpen] = useState(false);
+  const open = controlledOpen !== undefined ? controlledOpen : internalOpen;
+  const setOpen = (next: boolean) => {
+    if (onOpenChange) onOpenChange(next);
+    else setInternalOpen(next);
+  };
   const [mounted, setMounted] = useState(false);
   const [currentPassword, setCurrentPassword] = useState('');
   const [newPassword, setNewPassword] = useState('');
@@ -98,8 +107,8 @@ export default function ChangePasswordWidget({
 
   return (
     <>
-      {/* Cadeadinho discreto no canto inferior direito */}
-      <div className="fixed bottom-4 right-4 z-40 group">
+      {/* Cadeadinho discreto no canto inferior direito (apenas Desktop; no mobile fica na barra superior sem sobrepor botões) */}
+      <div className="hidden lg:block fixed bottom-4 right-4 z-40 group">
         <button
           type="button"
           onClick={() => {

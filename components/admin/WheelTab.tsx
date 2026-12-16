@@ -1183,112 +1183,138 @@ export default function WheelTab({
                             : 'bg-zinc-900/75 border-zinc-800'
                   }`}
                 >
-                  <div className="flex items-center gap-1.5">
-                    <span
-                      title="Arraste para reordenar"
-                      className="text-zinc-600 hover:text-zinc-300 cursor-grab active:cursor-grabbing shrink-0"
-                    >
-                      <GripVertical className="w-3.5 h-3.5" />
-                    </span>
-                    <div className="flex flex-col shrink-0">
-                      <button
-                        type="button"
-                        disabled={idx === 0}
-                        onClick={() => handleMoveSlice(idx, idx - 1)}
-                        title="Mover para cima"
-                        className="text-zinc-500 hover:text-gothic-gold disabled:opacity-25 leading-none"
-                      >
-                        <ArrowUp className="w-3 h-3" />
-                      </button>
-                      <button
-                        type="button"
-                        disabled={idx === slices.length - 1}
-                        onClick={() => handleMoveSlice(idx, idx + 1)}
-                        title="Mover para baixo"
-                        className="text-zinc-500 hover:text-gothic-gold disabled:opacity-25 leading-none"
-                      >
-                        <ArrowDown className="w-3 h-3" />
-                      </button>
+                  <div className="flex flex-col sm:flex-row sm:items-center gap-2">
+                    <div className="flex items-center justify-between sm:justify-start gap-1.5 min-w-0 sm:flex-1">
+                      <div className="flex items-center gap-1.5 min-w-0 sm:flex-1">
+                        <span
+                          title="Arraste para reordenar"
+                          className="hidden sm:inline-flex text-zinc-600 hover:text-zinc-300 cursor-grab active:cursor-grabbing shrink-0"
+                        >
+                          <GripVertical className="w-3.5 h-3.5" />
+                        </span>
+                        <div className="flex sm:flex-col items-center gap-1 sm:gap-0 shrink-0">
+                          <button
+                            type="button"
+                            disabled={idx === 0}
+                            onClick={() => handleMoveSlice(idx, idx - 1)}
+                            title="Mover para cima"
+                            aria-label="Mover fatia para cima"
+                            className="p-1 sm:p-0 rounded bg-zinc-950 sm:bg-transparent border border-zinc-800 sm:border-0 text-zinc-400 sm:text-zinc-500 hover:text-gothic-gold disabled:opacity-25 leading-none"
+                          >
+                            <ArrowUp className="w-3 h-3" />
+                          </button>
+                          <button
+                            type="button"
+                            disabled={idx === slices.length - 1}
+                            onClick={() => handleMoveSlice(idx, idx + 1)}
+                            title="Mover para baixo"
+                            aria-label="Mover fatia para baixo"
+                            className="p-1 sm:p-0 rounded bg-zinc-950 sm:bg-transparent border border-zinc-800 sm:border-0 text-zinc-400 sm:text-zinc-500 hover:text-gothic-gold disabled:opacity-25 leading-none"
+                          >
+                            <ArrowDown className="w-3 h-3" />
+                          </button>
+                        </div>
+                        <span className="text-[11px] sm:text-[10px] font-mono font-bold text-zinc-400 sm:text-zinc-500 w-6 sm:w-5 shrink-0">
+                          #{idx + 1}
+                        </span>
+                        <input
+                          required
+                          maxLength={80}
+                          placeholder="Conteúdo / Prêmio da fatia"
+                          value={slice.label}
+                          onChange={(e) => handleUpdateSlice(idx, { label: e.target.value })}
+                          className="hidden sm:block flex-1 min-w-0 px-2.5 py-1.5 text-xs rounded-lg bg-zinc-950 border border-zinc-800 text-white placeholder-zinc-500 focus:outline-none focus:border-lycoris-500"
+                        />
+                      </div>
+
+                      {/* Controles de %, Cadeado e Remover — visíveis na direita tanto no mobile quanto no desktop */}
+                      <div className="flex items-center gap-1 shrink-0">
+                        <div
+                          className="flex items-center gap-1 shrink-0"
+                          title={
+                            slice.locked
+                              ? 'Porcentagem travada (não será alterada ao clicar em Nivelar %)'
+                              : 'Chance em % (aceita 0% absoluto ou frações como 0.01%)'
+                          }
+                        >
+                          <input
+                            type="number"
+                            step="any"
+                            min="0"
+                            max="1000"
+                            value={slice.weight}
+                            disabled={Boolean(slice.locked)}
+                            onChange={(e) => {
+                              if (slice.locked) return;
+                              const raw = e.target.value;
+                              if (raw === '') {
+                                handleUpdateSlice(idx, { weight: 0 });
+                                return;
+                              }
+                              const parsed = Number(raw);
+                              handleUpdateSlice(idx, {
+                                weight:
+                                  Number.isFinite(parsed) && parsed >= 0
+                                    ? Math.round(parsed * 10000) / 10000
+                                    : 0,
+                              });
+                            }}
+                            className={`w-16 sm:w-20 px-2 py-1.5 text-xs font-mono text-right rounded-lg bg-zinc-950 border focus:outline-none ${
+                              slice.locked
+                                ? 'border-gothic-gold/55 text-gothic-gold/90 opacity-85 cursor-not-allowed'
+                                : 'border-zinc-800 text-gothic-gold focus:border-gothic-gold'
+                            }`}
+                          />
+                          <span className="text-[10px] text-zinc-400 font-mono">%</span>
+                          <button
+                            type="button"
+                            onClick={() => handleUpdateSlice(idx, { locked: !slice.locked })}
+                            title={
+                              slice.locked
+                                ? 'Porcentagem travada — clique para destravar'
+                                : 'Travar % desta fatia (protege ao usar Nivelar %)'
+                            }
+                            aria-label={
+                              slice.locked
+                                ? 'Destravar porcentagem da fatia'
+                                : 'Travar porcentagem da fatia'
+                            }
+                            className={`p-1.5 rounded-lg border transition-colors ${
+                              slice.locked
+                                ? 'bg-amber-950/75 border-gothic-gold/65 text-gothic-gold hover:bg-amber-900/70'
+                                : 'bg-zinc-950 border-zinc-800 text-zinc-500 hover:text-zinc-200 hover:border-zinc-600'
+                            }`}
+                          >
+                            {slice.locked ? (
+                              <Lock className="w-3.5 h-3.5" />
+                            ) : (
+                              <Unlock className="w-3.5 h-3.5" />
+                            )}
+                          </button>
+                        </div>
+                        {slices.length > 2 && (
+                          <button
+                            type="button"
+                            onClick={() => handleRemoveSlice(idx)}
+                            title="Remover campo"
+                            aria-label="Remover fatia"
+                            className="p-1.5 rounded-lg bg-zinc-950 border border-zinc-800 text-zinc-500 hover:text-red-400"
+                          >
+                            <X className="w-3.5 h-3.5" />
+                          </button>
+                        )}
+                      </div>
                     </div>
-                    <span className="text-[10px] font-mono text-zinc-500 w-5 shrink-0">
-                      #{idx + 1}
-                    </span>
+
+                    {/* Input de texto em largura total no mobile (< sm) */}
                     <input
                       required
                       maxLength={80}
                       placeholder="Conteúdo / Prêmio da fatia"
                       value={slice.label}
                       onChange={(e) => handleUpdateSlice(idx, { label: e.target.value })}
-                      className="flex-1 px-2.5 py-1.5 text-xs rounded-lg bg-zinc-950 border border-zinc-800 text-white placeholder-zinc-500 focus:outline-none focus:border-lycoris-500"
+                      className="sm:hidden w-full px-2.5 py-2 text-xs rounded-lg bg-zinc-950 border border-zinc-800 text-white placeholder-zinc-500 focus:outline-none focus:border-lycoris-500"
                     />
-                    <div
-                      className="flex items-center gap-1 shrink-0"
-                      title={
-                        slice.locked
-                          ? 'Porcentagem travada (não será alterada ao clicar em Nivelar %)'
-                          : 'Chance em % (aceita 0% absoluto ou frações como 0.01%)'
-                      }
-                    >
-                      <input
-                        type="number"
-                        step="any"
-                        min="0"
-                        max="1000"
-                        value={slice.weight}
-                        disabled={Boolean(slice.locked)}
-                        onChange={(e) => {
-                          if (slice.locked) return;
-                          const raw = e.target.value;
-                          if (raw === '') {
-                            handleUpdateSlice(idx, { weight: 0 });
-                            return;
-                          }
-                          const parsed = Number(raw);
-                          handleUpdateSlice(idx, {
-                            weight:
-                              Number.isFinite(parsed) && parsed >= 0
-                                ? Math.round(parsed * 10000) / 10000
-                                : 0,
-                          });
-                        }}
-                        className={`w-20 px-2 py-1.5 text-xs font-mono text-right rounded-lg bg-zinc-950 border focus:outline-none ${
-                          slice.locked
-                            ? 'border-gothic-gold/55 text-gothic-gold/90 opacity-85 cursor-not-allowed'
-                            : 'border-zinc-800 text-gothic-gold focus:border-gothic-gold'
-                        }`}
-                      />
-                      <span className="text-[10px] text-zinc-400 font-mono">%</span>
-                      <button
-                        type="button"
-                        onClick={() => handleUpdateSlice(idx, { locked: !slice.locked })}
-                        title={
-                          slice.locked
-                            ? 'Porcentagem travada — clique para destravar'
-                            : 'Travar % desta fatia (protege ao usar Nivelar %)'
-                        }
-                        className={`p-1.5 rounded-lg border transition-colors ${
-                          slice.locked
-                            ? 'bg-amber-950/75 border-gothic-gold/65 text-gothic-gold hover:bg-amber-900/70'
-                            : 'bg-zinc-950 border-zinc-800 text-zinc-500 hover:text-zinc-200 hover:border-zinc-600'
-                        }`}
-                      >
-                        {slice.locked ? (
-                          <Lock className="w-3.5 h-3.5" />
-                        ) : (
-                          <Unlock className="w-3.5 h-3.5" />
-                        )}
-                      </button>
-                    </div>
-                    {slices.length > 2 && (
-                      <button
-                        type="button"
-                        onClick={() => handleRemoveSlice(idx)}
-                        title="Remover campo"
-                        className="p-1.5 rounded-lg bg-zinc-950 border border-zinc-800 text-zinc-500 hover:text-red-400"
-                      >
-                        <X className="w-3.5 h-3.5" />
-                      </button>
-                    )}
                   </div>
 
                   {/* Personalização visual do campo: Cor de Fundo, Cor do Texto e Imagem de Fundo */}

@@ -1125,42 +1125,42 @@ export default function PointsTab({
         )}
 
         {/* Sub-abas + Busca + Ordenação */}
-        <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-zinc-800/80">
-          <div className="inline-flex rounded-xl bg-zinc-900 border border-zinc-800 p-1">
+        <div className="flex flex-col sm:flex-row sm:flex-wrap sm:items-center gap-2 pt-2 border-t border-zinc-800/80">
+          <div className="flex items-center gap-1 w-full sm:w-auto overflow-x-auto no-scrollbar rounded-xl bg-zinc-900 border border-zinc-800 p-1">
             <button
               type="button"
               onClick={() => setViewMode('wallets')}
-              className={`px-3 py-1.5 rounded-lg text-xs font-bold inline-flex items-center gap-1.5 transition-colors ${
+              className={`px-3 py-1.5 rounded-lg text-xs font-bold inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-colors ${
                 viewMode === 'wallets'
                   ? 'bg-lycoris-600 text-white'
                   : 'text-zinc-400 hover:text-white'
               }`}
             >
-              <Trophy className="w-3.5 h-3.5" />
+              <Trophy className="w-3.5 h-3.5 shrink-0" />
               Carteiras & Ranking ({supporters.length})
             </button>
             <button
               type="button"
               onClick={() => setViewMode('ledger')}
-              className={`px-3 py-1.5 rounded-lg text-xs font-bold inline-flex items-center gap-1.5 transition-colors ${
+              className={`px-3 py-1.5 rounded-lg text-xs font-bold inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-colors ${
                 viewMode === 'ledger'
                   ? 'bg-lycoris-600 text-white'
                   : 'text-zinc-400 hover:text-white'
               }`}
             >
-              <History className="w-3.5 h-3.5" />
+              <History className="w-3.5 h-3.5 shrink-0" />
               Extrato ({ledger.length})
             </button>
             <button
               type="button"
               onClick={() => setViewMode('shop')}
-              className={`px-3 py-1.5 rounded-lg text-xs font-bold inline-flex items-center gap-1.5 transition-colors ${
+              className={`px-3 py-1.5 rounded-lg text-xs font-bold inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-colors ${
                 viewMode === 'shop'
                   ? 'bg-gradient-to-r from-lycoris-600 to-amber-600 text-white'
                   : 'text-gothic-gold hover:text-white'
               }`}
             >
-              <ShoppingBag className="w-3.5 h-3.5" />
+              <ShoppingBag className="w-3.5 h-3.5 shrink-0" />
               Loja de Pontos
             </button>
           </div>
