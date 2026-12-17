@@ -11,7 +11,7 @@ export const metadata: Metadata = {
   title: 'Lycoris Garden • Painel Admin',
   description:
     'Painel administrativo do Lycoris Garden VR: gerencie pontos, lojas, roletas, sorteios e overlays OBS.',
-  manifest: '/api/pwa/manifest?app=admin',
+  manifest: '/admin/manifest.webmanifest',
   appleWebApp: {
     capable: true,
     title: 'Lycoris Admin',

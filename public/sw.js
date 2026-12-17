@@ -1,5 +1,5 @@
 /* Lycoris Garden VR — Production-Safe Service Worker (PWA) */
-const CACHE_NAME = 'lycoris-pwa-v1';
+const CACHE_NAME = 'lycoris-pwa-v2';
 const STATIC_PRECACHE = [
   '/offline.html',
   '/icons/icon-192.png',
@@ -38,10 +38,11 @@ self.addEventListener('fetch', (event) => {
   const url = new URL(request.url);
   if (url.origin !== self.location.origin) return;
 
-  // NUNCA intercepta APIs (autenticação, check-in, saldos, PIX) nem Overlays OBS
+  // NUNCA intercepta APIs (autenticação, check-in, saldos, PIX), manifestos PWA nem Overlays OBS
   if (
     url.pathname.startsWith('/api/') ||
     url.pathname.startsWith('/overlay/') ||
+    url.pathname.endsWith('.webmanifest') ||
     url.pathname === '/sw.js'
   ) {
     return;

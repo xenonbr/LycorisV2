@@ -2,6 +2,10 @@
 const nextConfig = {
   reactStrictMode: true,
   poweredByHeader: false,
+  // Garante que generateMetadata dinâmico (incluindo <link rel="manifest"> de cada loja)
+  // seja sempre renderizado dentro de <head> e nunca streamed dentro de <body> (Next 15.2+),
+  // pois Chrome/Android ignora <link rel="manifest"> fora de <head> e bloqueia instalação PWA.
+  htmlLimitedBots: /.*/,
   images: {
     remotePatterns: [
       { protocol: 'https', hostname: 'ryeiymuisgdqglkvxgbs.supabase.co' },

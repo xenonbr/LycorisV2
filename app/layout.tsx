@@ -29,7 +29,7 @@ export const metadata: Metadata = {
   title: "Lycoris Garden | Comunidade VRChat Oficial",
   description:
     "Mais do que plantas, criamos ambientes vivos. Refúgio noturno e místico para encontros no VRChat sob o luar carmesim. Fotografia, ambientação gótica e eventos comunitários.",
-  manifest: "/api/pwa/manifest?app=main",
+  manifest: "/manifest.webmanifest",
   appleWebApp: {
     capable: true,
     title: "Lycoris Garden VR",

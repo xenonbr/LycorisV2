@@ -1,4 +1,5 @@
 import type { Metadata, Viewport } from 'next';
+import { redirect } from 'next/navigation';
 import PointsShopPublicClient from '@/components/PointsShopPublicClient';
 import { resolveShopConfigByKey } from '@/lib/supporterAuth';
 import { getOrCreatePointsConfig } from '@/lib/points';
@@ -49,7 +50,7 @@ export async function generateMetadata({
   return {
     title,
     description,
-    manifest: `/api/pwa/manifest?app=shop&key=${encodeURIComponent(resolvedKey)}`,
+    manifest: `/loja-pontos/${encodeURIComponent(resolvedKey)}/manifest.webmanifest`,
     appleWebApp: {
       capable: true,
       title: shortTitle,
@@ -72,5 +73,15 @@ export default async function PublicPointsShopPage({
   params: Promise<{ key: string }>;
 }) {
   const { key } = await params;
-  return <PointsShopPublicClient shopKey={key} />;
+  let decodedKey = key;
+  try {
+    decodedKey = decodeURIComponent(key);
+  } catch {
+    decodedKey = key;
+  }
+  const shop = await resolveShopConfigByKey(key).catch(() => null);
+  if (shop?.shop_key && decodedKey !== shop.shop_key) {
+    redirect(`/loja-pontos/${encodeURIComponent(shop.shop_key)}`);
+  }
+  return <PointsShopPublicClient shopKey={shop?.shop_key || key} />;
 }
