@@ -172,6 +172,10 @@ export default function PointsTab({
   const [savingCheckinConfig, setSavingCheckinConfig] = useState(false);
   const [checkinSubTab, setCheckinSubTab] = useState<'ranking' | 'history'>('ranking');
   const [checkinSearch, setCheckinSearch] = useState('');
+  const [checkinPage, setCheckinPage] = useState(1);
+  useEffect(() => {
+    setCheckinPage(1);
+  }, [checkinSubTab, checkinSearch, showCheckinConfig]);
   const [streakRankData, setStreakRankData] = useState<{
     today: string;
     activeRanking: StreakRankEntry[];
@@ -1555,67 +1559,95 @@ export default function PointsTab({
               );
             }
 
-            return (
-              <div className="space-y-2">
-                {filteredStreakRank.map((item, idx) => {
-                  const pos = idx + 1;
-                  const medalCls =
-                    pos === 1
-                      ? 'bg-amber-950/90 border-gothic-gold text-gothic-gold'
-                      : pos === 2
-                      ? 'bg-zinc-800/90 border-zinc-400 text-zinc-200'
-                      : pos === 3
-                      ? 'bg-orange-950/90 border-amber-600 text-amber-300'
-                      : 'bg-zinc-900 border-zinc-800 text-zinc-400';
+            const rankTotalPages = Math.max(1, Math.ceil(filteredStreakRank.length / PAGE_SIZE));
+            const safeRankPage = Math.min(checkinPage, rankTotalPages);
+            const pagedStreakRank = filteredStreakRank.slice(
+              (safeRankPage - 1) * PAGE_SIZE,
+              safeRankPage * PAGE_SIZE
+            );
 
-                  return (
-                    <div
-                      key={item.supporter_id}
-                      className="rounded-2xl bg-zinc-950/85 border border-zinc-800 hover:border-orange-500/45 px-4 py-3 flex flex-wrap items-center justify-between gap-3 transition-colors"
-                    >
-                      <div className="flex items-center gap-3 min-w-0">
-                        <span
-                          className={`w-8 h-8 rounded-xl border font-mono text-xs font-black flex items-center justify-center shrink-0 ${medalCls}`}
-                        >
-                          #{pos}
-                        </span>
-                        <div className="min-w-0">
-                          <div className="flex items-center gap-2 flex-wrap">
-                            <span className="font-serif text-sm font-bold text-white truncate">
-                              {item.display_nick}
-                            </span>
-                            {item.claimed_today ? (
-                              <span className="px-2 py-0.5 rounded-full bg-emerald-950/80 border border-emerald-500/45 text-emerald-300 text-[10px] font-bold inline-flex items-center gap-1">
-                                <CheckCircle2 className="w-3 h-3" /> Feito hoje
+            return (
+              <div className="space-y-3">
+                <div className="space-y-2">
+                  {pagedStreakRank.map((item, idx) => {
+                    const pos = (safeRankPage - 1) * PAGE_SIZE + idx + 1;
+                    const medalCls =
+                      pos === 1
+                        ? 'bg-amber-950/90 border-gothic-gold text-gothic-gold'
+                        : pos === 2
+                        ? 'bg-zinc-800/90 border-zinc-400 text-zinc-200'
+                        : pos === 3
+                        ? 'bg-orange-950/90 border-amber-600 text-amber-300'
+                        : 'bg-zinc-900 border-zinc-800 text-zinc-400';
+
+                    return (
+                      <div
+                        key={item.supporter_id}
+                        className="rounded-2xl bg-zinc-950/85 border border-zinc-800 hover:border-orange-500/45 px-4 py-3 flex flex-wrap items-center justify-between gap-3 transition-colors"
+                      >
+                        <div className="flex items-center gap-3 min-w-0">
+                          <span
+                            className={`w-8 h-8 rounded-xl border font-mono text-xs font-black flex items-center justify-center shrink-0 ${medalCls}`}
+                          >
+                            #{pos}
+                          </span>
+                          <div className="min-w-0">
+                            <div className="flex items-center gap-2 flex-wrap">
+                              <span className="font-serif text-sm font-bold text-white truncate">
+                                {item.display_nick}
                               </span>
-                            ) : (
-                              <span className="px-2 py-0.5 rounded-full bg-amber-950/75 border border-amber-500/40 text-amber-300 text-[10px] font-bold inline-flex items-center gap-1">
-                                <Clock className="w-3 h-3" /> Aguardando hoje
-                              </span>
-                            )}
+                              {item.claimed_today ? (
+                                <span className="px-2 py-0.5 rounded-full bg-emerald-950/80 border border-emerald-500/45 text-emerald-300 text-[10px] font-bold inline-flex items-center gap-1">
+                                  <CheckCircle2 className="w-3 h-3" /> Feito hoje
+                                </span>
+                              ) : (
+                                <span className="px-2 py-0.5 rounded-full bg-amber-950/75 border border-amber-500/40 text-amber-300 text-[10px] font-bold inline-flex items-center gap-1">
+                                  <Clock className="w-3 h-3" /> Aguardando hoje
+                                </span>
+                              )}
+                            </div>
+                            <p className="text-[11px] text-zinc-400 mt-0.5">
+                              Recorde: <strong className="text-zinc-200">{item.best_streak}d</strong> ·{' '}
+                              {item.total_checkins}{' '}
+                              {item.total_checkins === 1 ? 'check-in' : 'check-ins'} · Total ganho:{' '}
+                              <strong className="text-gothic-gold font-mono">
+                                +{item.total_points_earned.toLocaleString('pt-BR')}{' '}
+                                {config.currency_name}
+                              </strong>
+                            </p>
                           </div>
-                          <p className="text-[11px] text-zinc-400 mt-0.5">
-                            Recorde: <strong className="text-zinc-200">{item.best_streak}d</strong> ·{' '}
-                            {item.total_checkins}{' '}
-                            {item.total_checkins === 1 ? 'check-in' : 'check-ins'} · Total ganho:{' '}
-                            <strong className="text-gothic-gold font-mono">
-                              +{item.total_points_earned.toLocaleString('pt-BR')}{' '}
-                              {config.currency_name}
-                            </strong>
-                          </p>
+                        </div>
+
+                        <div className="flex items-center gap-2 shrink-0">
+                          <span className="px-3 py-1.5 rounded-xl bg-gradient-to-r from-orange-950/90 to-lycoris-950/80 border border-orange-500/55 text-orange-200 text-xs font-extrabold font-mono inline-flex items-center gap-1.5 shadow-[0_0_20px_-8px_rgba(249,115,22,0.55)]">
+                            <Flame className="w-4 h-4 text-orange-400" />
+                            {item.current_streak}{' '}
+                            {item.current_streak === 1 ? 'dia' : 'dias'}
+                          </span>
                         </div>
                       </div>
+                    );
+                  })}
+                </div>
 
-                      <div className="flex items-center gap-2 shrink-0">
-                        <span className="px-3 py-1.5 rounded-xl bg-gradient-to-r from-orange-950/90 to-lycoris-950/80 border border-orange-500/55 text-orange-200 text-xs font-extrabold font-mono inline-flex items-center gap-1.5 shadow-[0_0_20px_-8px_rgba(249,115,22,0.55)]">
-                          <Flame className="w-4 h-4 text-orange-400" />
-                          {item.current_streak}{' '}
-                          {item.current_streak === 1 ? 'dia' : 'dias'}
-                        </span>
-                      </div>
-                    </div>
-                  );
-                })}
+                {rankTotalPages > 1 && (
+                  <div className="flex flex-wrap items-center justify-center gap-1.5 pt-2">
+                    {Array.from({ length: rankTotalPages }, (_, i) => i + 1).map((p) => (
+                      <button
+                        key={p}
+                        type="button"
+                        onClick={() => setCheckinPage(p)}
+                        className={`min-w-[34px] h-8 px-2.5 rounded-lg text-xs font-bold border transition-colors ${
+                          safeRankPage === p
+                            ? 'bg-orange-600 border-orange-500 text-white'
+                            : 'bg-zinc-950 border-zinc-800 text-zinc-400 hover:text-white hover:border-zinc-700'
+                        }`}
+                      >
+                        {p}
+                      </button>
+                    ))}
+                  </div>
+                )}
               </div>
             );
           }
@@ -1634,47 +1666,75 @@ export default function PointsTab({
             );
           }
 
-          return (
-            <div className="rounded-2xl bg-zinc-950/85 border border-zinc-800 divide-y divide-zinc-800/70 overflow-hidden">
-              {filteredHistory.map((h) => {
-                const [yy, mm, dd] = h.checkin_date.split('-');
-                const brDate = yy && mm && dd ? `${dd}/${mm}/${yy}` : h.checkin_date;
-                const hasBonus = h.bonus_points > 0;
-                return (
-                  <div
-                    key={h.id}
-                    className="px-4 py-3 flex flex-wrap items-center justify-between gap-2 text-xs hover:bg-white/[0.015] transition-colors"
-                  >
-                    <div className="min-w-0 space-y-0.5">
-                      <div className="flex flex-wrap items-center gap-2">
-                        <span className="font-bold text-white">{h.display_nick}</span>
-                        <span className="px-2 py-0.5 rounded-full bg-orange-950/80 border border-orange-500/45 text-orange-200 text-[10px] font-bold inline-flex items-center gap-1">
-                          <Flame className="w-3 h-3 text-orange-400" />
-                          Dia {h.streak_day}
-                        </span>
-                        {hasBonus && (
-                          <span className="px-2 py-0.5 rounded-full bg-amber-950/85 border border-gothic-gold/60 text-gothic-gold text-[10px] font-bold inline-flex items-center gap-1">
-                            <Gift className="w-3 h-3" />
-                            Bônus +{h.bonus_points.toLocaleString('pt-BR')}!
-                          </span>
-                        )}
-                      </div>
-                      <p className="text-[11px] text-zinc-500">
-                        Data oficial: <span className="text-zinc-300 font-mono">{brDate}</span> ·{' '}
-                        {new Date(h.created_at).toLocaleTimeString('pt-BR', {
-                          hour: '2-digit',
-                          minute: '2-digit',
-                        })}
-                      </p>
-                    </div>
+          const histTotalPages = Math.max(1, Math.ceil(filteredHistory.length / PAGE_SIZE));
+          const safeHistPage = Math.min(checkinPage, histTotalPages);
+          const pagedHistory = filteredHistory.slice(
+            (safeHistPage - 1) * PAGE_SIZE,
+            safeHistPage * PAGE_SIZE
+          );
 
-                    <span className="px-2.5 py-1 rounded-xl bg-emerald-950/60 border border-emerald-500/40 text-emerald-300 font-mono font-bold text-xs inline-flex items-center gap-1 shrink-0">
-                      +{h.total_points.toLocaleString('pt-BR')}
-                      <CurrencyBadgeIcon config={config} sizeClass="w-3.5 h-3.5" />
-                    </span>
-                  </div>
-                );
-              })}
+          return (
+            <div className="space-y-3">
+              <div className="rounded-2xl bg-zinc-950/85 border border-zinc-800 divide-y divide-zinc-800/70 overflow-hidden">
+                {pagedHistory.map((h) => {
+                  const [yy, mm, dd] = h.checkin_date.split('-');
+                  const brDate = yy && mm && dd ? `${dd}/${mm}/${yy}` : h.checkin_date;
+                  const hasBonus = h.bonus_points > 0;
+                  return (
+                    <div
+                      key={h.id}
+                      className="px-4 py-3 flex flex-wrap items-center justify-between gap-2 text-xs hover:bg-white/[0.015] transition-colors"
+                    >
+                      <div className="min-w-0 space-y-0.5">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span className="font-bold text-white">{h.display_nick}</span>
+                          <span className="px-2 py-0.5 rounded-full bg-orange-950/80 border border-orange-500/45 text-orange-200 text-[10px] font-bold inline-flex items-center gap-1">
+                            <Flame className="w-3 h-3 text-orange-400" />
+                            Dia {h.streak_day}
+                          </span>
+                          {hasBonus && (
+                            <span className="px-2 py-0.5 rounded-full bg-amber-950/85 border border-gothic-gold/60 text-gothic-gold text-[10px] font-bold inline-flex items-center gap-1">
+                              <Gift className="w-3 h-3" />
+                              Bônus +{h.bonus_points.toLocaleString('pt-BR')}!
+                            </span>
+                          )}
+                        </div>
+                        <p className="text-[11px] text-zinc-500">
+                          Data oficial: <span className="text-zinc-300 font-mono">{brDate}</span> ·{' '}
+                          {new Date(h.created_at).toLocaleTimeString('pt-BR', {
+                            hour: '2-digit',
+                            minute: '2-digit',
+                          })}
+                        </p>
+                      </div>
+
+                      <span className="px-2.5 py-1 rounded-xl bg-emerald-950/60 border border-emerald-500/40 text-emerald-300 font-mono font-bold text-xs inline-flex items-center gap-1 shrink-0">
+                        +{h.total_points.toLocaleString('pt-BR')}
+                        <CurrencyBadgeIcon config={config} sizeClass="w-3.5 h-3.5" />
+                      </span>
+                    </div>
+                  );
+                })}
+              </div>
+
+              {histTotalPages > 1 && (
+                <div className="flex flex-wrap items-center justify-center gap-1.5 pt-2">
+                  {Array.from({ length: histTotalPages }, (_, i) => i + 1).map((p) => (
+                    <button
+                      key={p}
+                      type="button"
+                      onClick={() => setCheckinPage(p)}
+                      className={`min-w-[34px] h-8 px-2.5 rounded-lg text-xs font-bold border transition-colors ${
+                        safeHistPage === p
+                          ? 'bg-orange-600 border-orange-500 text-white'
+                          : 'bg-zinc-950 border-zinc-800 text-zinc-400 hover:text-white hover:border-zinc-700'
+                      }`}
+                    >
+                      {p}
+                    </button>
+                  ))}
+                </div>
+              )}
             </div>
           );
         })()
@@ -1848,7 +1908,7 @@ export default function PointsTab({
       )}
 
       {/* Paginação Numerada (apenas Carteiras e Extrato) */}
-      {viewMode !== 'shop' && totalPages > 1 && (
+      {!showCheckinConfig && viewMode !== 'shop' && totalPages > 1 && (
         <div className="flex flex-wrap items-center justify-center gap-1.5 pt-2">
           {Array.from({ length: totalPages }, (_, i) => i + 1).map((p) => (
             <button
