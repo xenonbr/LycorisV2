@@ -724,9 +724,9 @@ export default function PointsShopPublicClient({ shopKey }: { shopKey: string })
             </div>
           )}
 
-          <div className="p-6 sm:p-8 space-y-5 relative z-10">
-            <div className="flex flex-wrap items-start justify-between gap-4">
-              <div className="space-y-2 max-w-2xl">
+          <div className="p-4 sm:p-8 space-y-4 sm:space-y-5 relative z-10">
+            <div className="flex flex-col sm:flex-row sm:flex-wrap items-stretch sm:items-start justify-between gap-4">
+              <div className="space-y-2 max-w-2xl min-w-0">
                 <div className="flex flex-wrap items-center gap-2">
                   <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-zinc-900/90 border border-gothic-gold/45 text-gothic-gold text-xs font-bold">
                     {renderCurrencyIcon('w-4 h-4')}
@@ -743,7 +743,7 @@ export default function PointsShopPublicClient({ shopKey }: { shopKey: string })
                     </button>
                   )}
                 </div>
-                <h1 className="font-serif text-3xl sm:text-4xl font-black text-white tracking-wide">
+                <h1 className="font-serif text-2xl sm:text-4xl font-black text-white tracking-wide break-words">
                   {shop.shop_title}
                 </h1>
                 {shop.shop_subtitle && (
@@ -751,15 +751,15 @@ export default function PointsShopPublicClient({ shopKey }: { shopKey: string })
                 )}
               </div>
 
-              <div className="flex flex-wrap items-center gap-2">
-                <div className="px-4 py-2.5 rounded-2xl bg-zinc-900/85 border border-zinc-800 text-center">
-                  <span className="block text-[10px] uppercase tracking-wider text-zinc-500 font-bold">
+              <div className="grid grid-cols-2 gap-2.5 w-full sm:w-auto sm:flex sm:items-center">
+                <div className="px-3 sm:px-4 py-2.5 rounded-2xl bg-zinc-900/85 border border-zinc-800 text-center min-w-0">
+                  <span className="block text-[10px] uppercase tracking-wider text-zinc-500 font-bold leading-tight">
                     Itens no Catálogo
                   </span>
                   <span className="font-serif text-xl font-bold text-white">{items.length}</span>
                 </div>
-                <div className="px-4 py-2.5 rounded-2xl bg-zinc-900/85 border border-zinc-800 text-center">
-                  <span className="block text-[10px] uppercase tracking-wider text-zinc-500 font-bold">
+                <div className="px-3 sm:px-4 py-2.5 rounded-2xl bg-zinc-900/85 border border-zinc-800 text-center min-w-0">
+                  <span className="block text-[10px] uppercase tracking-wider text-zinc-500 font-bold leading-tight">
                     Participantes
                   </span>
                   <span className="font-serif text-xl font-bold text-gothic-gold">
@@ -770,38 +770,38 @@ export default function PointsShopPublicClient({ shopKey }: { shopKey: string })
             </div>
 
             {/* Barra de Conta / Carteira do Apoiador */}
-            <div className="rounded-2xl bg-gradient-to-r from-lycoris-950/65 via-zinc-900/85 to-zinc-900/85 border border-lycoris-500/35 px-4 py-3 flex flex-wrap items-center justify-between gap-3">
+            <div className="rounded-2xl bg-gradient-to-r from-lycoris-950/65 via-zinc-900/85 to-zinc-900/85 border border-lycoris-500/35 px-3.5 sm:px-4 py-3 flex flex-col sm:flex-row sm:flex-wrap items-stretch sm:items-center justify-between gap-3 overflow-hidden">
               {walletMe?.authenticated && walletMe.account ? (
                 <>
                   <div className="flex items-center gap-3 min-w-0">
                     <div className="w-9 h-9 rounded-xl bg-lycoris-950 border border-lycoris-500/45 flex items-center justify-center shrink-0">
                       <Wallet className="w-4 h-4 text-lycoris-300" />
                     </div>
-                    <div className="min-w-0">
-                      <p className="text-xs font-bold text-white truncate">
-                        @{walletMe.account.username}
+                    <div className="min-w-0 flex-1">
+                      <p className="text-xs font-bold text-white flex flex-wrap items-center gap-x-2 gap-y-0.5">
+                        <span className="truncate max-w-full">@{walletMe.account.username}</span>
                         {walletMe.wallet ? (
-                          <span className="ml-2 font-mono text-gothic-gold">
+                          <span className="font-mono text-gothic-gold whitespace-nowrap">
                             {walletMe.wallet.balance.toLocaleString('pt-BR')} {currency.currency_name}
                           </span>
                         ) : walletMe.account.link_status === 'pending' ? (
-                          <span className="ml-2 px-2 py-0.5 rounded-full bg-amber-950/80 border border-amber-500/40 text-amber-300 text-[10px]">
+                          <span className="px-2 py-0.5 rounded-full bg-amber-950/80 border border-amber-500/40 text-amber-300 text-[10px]">
                             Vínculo pendente
                           </span>
                         ) : (
-                          <span className="ml-2 px-2 py-0.5 rounded-full bg-zinc-800 text-zinc-300 text-[10px]">
+                          <span className="px-2 py-0.5 rounded-full bg-zinc-800 text-zinc-300 text-[10px]">
                             Sem carteira vinculada
                           </span>
                         )}
                       </p>
-                      <p className="text-[11px] text-zinc-400">
+                      <p className="text-[11px] text-zinc-400 leading-snug">
                         {walletMe.wallet
                           ? `Carteira "${walletMe.wallet.display_nick}" conectada — envie pontos ou resgate prêmios abaixo!`
                           : 'Clique em Minha Carteira para vincular seu nick de pontos.'}
                       </p>
                     </div>
                   </div>
-                  <div className="flex flex-wrap items-center gap-2 shrink-0">
+                  <div className="w-full sm:w-auto flex flex-wrap items-center gap-2">
                     {walletMe.wallet && shop.transfers_enabled !== false && (
                       <button
                         type="button"
@@ -809,9 +809,9 @@ export default function PointsShopPublicClient({ shopKey }: { shopKey: string })
                           setWalletModalTab('transfer');
                           setWalletModalOpen(true);
                         }}
-                        className="px-3.5 py-2 rounded-xl bg-lycoris-600 hover:bg-lycoris-500 text-white text-xs font-bold inline-flex items-center gap-1.5 shadow-md transition-colors"
+                        className="flex-1 sm:flex-none min-w-[125px] justify-center px-3 sm:px-3.5 py-2 rounded-xl bg-lycoris-600 hover:bg-lycoris-500 text-white text-xs font-bold inline-flex items-center gap-1.5 shadow-md transition-colors whitespace-nowrap"
                       >
-                        <Send className="w-3.5 h-3.5" />
+                        <Send className="w-3.5 h-3.5 shrink-0" />
                         Enviar {currency.currency_name}
                       </button>
                     )}
@@ -824,9 +824,9 @@ export default function PointsShopPublicClient({ shopKey }: { shopKey: string })
                           setWalletModalTab('redemptions');
                           setWalletModalOpen(true);
                         }}
-                        className="px-3.5 py-2 rounded-xl bg-amber-950/75 hover:bg-amber-900/75 border border-gothic-gold/55 text-gothic-gold text-xs font-bold inline-flex items-center gap-1.5 shadow-md transition-colors"
+                        className="flex-1 sm:flex-none min-w-[125px] justify-center px-3 sm:px-3.5 py-2 rounded-xl bg-amber-950/75 hover:bg-amber-900/75 border border-gothic-gold/55 text-gothic-gold text-xs font-bold inline-flex items-center gap-1.5 shadow-md transition-colors whitespace-nowrap"
                       >
-                        <KeyRound className="w-3.5 h-3.5" />
+                        <KeyRound className="w-3.5 h-3.5 shrink-0" />
                         Meus Códigos (
                         {
                           walletMe.redemptions.filter(
@@ -842,9 +842,9 @@ export default function PointsShopPublicClient({ shopKey }: { shopKey: string })
                         setWalletModalTab(walletMe.wallet ? 'redemptions' : 'transfer');
                         setWalletModalOpen(true);
                       }}
-                      className="px-3.5 py-2 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-zinc-700 text-zinc-100 text-xs font-semibold inline-flex items-center gap-1.5 transition-colors"
+                      className="flex-1 sm:flex-none min-w-[125px] justify-center px-3 sm:px-3.5 py-2 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-zinc-700 text-zinc-100 text-xs font-semibold inline-flex items-center gap-1.5 transition-colors whitespace-nowrap"
                     >
-                      <Wallet className="w-3.5 h-3.5 text-gothic-gold" />
+                      <Wallet className="w-3.5 h-3.5 text-gothic-gold shrink-0" />
                       Minha Carteira
                     </button>
                   </div>
@@ -855,11 +855,11 @@ export default function PointsShopPublicClient({ shopKey }: { shopKey: string })
                     <div className="w-9 h-9 rounded-xl bg-lycoris-950/80 border border-lycoris-500/40 flex items-center justify-center shrink-0">
                       <Wallet className="w-4 h-4 text-lycoris-400" />
                     </div>
-                    <div className="min-w-0">
+                    <div className="min-w-0 flex-1">
                       <p className="text-xs font-bold text-white">
                         Acesse sua Carteira de {currency.currency_name}
                       </p>
-                      <p className="text-[11px] text-zinc-400">
+                      <p className="text-[11px] text-zinc-400 leading-snug">
                         Entre ou crie sua conta para enviar pontos para amigos, ver seu extrato e
                         resgatar prêmios direto na loja.
                       </p>
@@ -872,9 +872,9 @@ export default function PointsShopPublicClient({ shopKey }: { shopKey: string })
                       setWalletModalOpen(true);
                     }}
                     style={{ backgroundColor: accent }}
-                    className="px-4 py-2 rounded-xl hover:brightness-110 text-white text-xs font-bold inline-flex items-center gap-1.5 shadow-lg transition-all shrink-0"
+                    className="w-full sm:w-auto justify-center px-4 py-2 rounded-xl hover:brightness-110 text-white text-xs font-bold inline-flex items-center gap-1.5 shadow-lg transition-all shrink-0"
                   >
-                    <Wallet className="w-3.5 h-3.5" />
+                    <Wallet className="w-3.5 h-3.5 shrink-0" />
                     Entrar / Criar Conta
                   </button>
                 </>
