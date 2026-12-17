@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import { supabaseAdmin, isSupabaseConfigured } from '@/lib/supabase';
 import { getOrCreatePointsConfig } from '@/lib/points';
 import { syncLivePixForOwner } from '@/lib/livepixSync';
+import { getStreakRankForOwner } from '@/lib/streakRank';
 
 export const dynamic = 'force-dynamic';
 
@@ -187,7 +188,7 @@ export async function GET(request: Request) {
     // Auto-sync LivePix com throttle interno de 6s por conta
     await syncLivePixForOwner(ownerId).catch(() => {});
 
-    const [pointsConfig, supportersRes, wheelsRes] = await Promise.all([
+    const [pointsConfig, supportersRes, wheelsRes, streakData] = await Promise.all([
       getOrCreatePointsConfig(ownerId),
       supabaseAdmin
         .from('supporter_points')
@@ -202,6 +203,7 @@ export async function GET(request: Request) {
             .select('id, title')
             .eq('created_by_id', ownerId)
         : Promise.resolve({ data: [] }),
+      getStreakRankForOwner(ownerId, { rankLimit: 50, historyLimit: 1 }),
     ]);
 
     const allSupporters = supportersRes.data || [];
@@ -212,6 +214,16 @@ export async function GET(request: Request) {
           balance: Number(s.balance || 0),
           total_earned: Number(s.total_earned || 0),
           pix_count: Number(s.pix_count || 0),
+        }))
+      : [];
+
+    const streakRanking = pointsConfig.checkin_enabled
+      ? streakData.activeRanking.map((s, idx) => ({
+          rank: idx + 1,
+          display_nick: s.display_nick,
+          current_streak: s.current_streak,
+          best_streak: s.best_streak,
+          claimed_today: s.claimed_today,
         }))
       : [];
 
@@ -257,20 +269,25 @@ export async function GET(request: Request) {
       }
     }
 
-    return NextResponse.json({
-      currency: {
-        currency_name: pointsConfig.currency_name,
-        currency_symbol: pointsConfig.currency_symbol,
-        currency_icon_url: pointsConfig.currency_icon_url || null,
-        points_per_brl: pointsConfig.points_per_brl,
+    return NextResponse.json(
+      {
+        currency: {
+          currency_name: pointsConfig.currency_name,
+          currency_symbol: pointsConfig.currency_symbol,
+          currency_icon_url: pointsConfig.currency_icon_url || null,
+          points_per_brl: pointsConfig.points_per_brl,
+        },
+        ranking,
+        streakRanking,
+        streakActiveCount: pointsConfig.checkin_enabled ? streakData.totalActiveCount : 0,
+        superWins,
+        lookup: lookupResult,
+        stats: {
+          totalSupporters: allSupporters.length,
+        },
       },
-      ranking,
-      superWins,
-      lookup: lookupResult,
-      stats: {
-        totalSupporters: allSupporters.length,
-      },
-    });
+      { headers: { 'Cache-Control': 'no-store' } }
+    );
   }
 
   // Auto-sync LivePix (throttle 6s) na carga inicial para garantir pontos sempre atualizados
@@ -287,18 +304,25 @@ export async function GET(request: Request) {
   const brazilDayStartIso = `${brazilDayStr}T00:00:00-03:00`;
 
   // Todas as consultas estritamente isoladas pelo owner_id desta loja
-  const [pointsConfig, itemsRes, supportersRes, wheelsRes, feedbacksRes, todayRedemptionsRes] =
-    await Promise.all([
-      getOrCreatePointsConfig(ownerId),
-      supabaseAdmin
-        .from('points_shop_items')
-        .select(
-          'id, name, description, price_points, image_url, badge_label, stock, daily_limit, variants, reward_type, wheel_id, spin_count, is_active, sort_order'
-        )
-        .eq('owner_id', ownerId)
-        .eq('is_active', true)
-        .order('sort_order', { ascending: true })
-        .order('created_at', { ascending: false }),
+  const [
+    pointsConfig,
+    itemsRes,
+    supportersRes,
+    wheelsRes,
+    feedbacksRes,
+    todayRedemptionsRes,
+    streakData,
+  ] = await Promise.all([
+    getOrCreatePointsConfig(ownerId),
+    supabaseAdmin
+      .from('points_shop_items')
+      .select(
+        'id, name, description, price_points, image_url, badge_label, stock, daily_limit, variants, reward_type, wheel_id, spin_count, is_active, sort_order'
+      )
+      .eq('owner_id', ownerId)
+      .eq('is_active', true)
+      .order('sort_order', { ascending: true })
+      .order('created_at', { ascending: false }),
     supabaseAdmin
       .from('supporter_points')
       .select('id, display_nick, nick_normalized, balance, total_earned, total_spent, pix_count')
@@ -327,9 +351,20 @@ export async function GET(request: Request) {
       .neq('status', 'cancelled')
       .not('item_id', 'is', null)
       .gte('created_at', brazilDayStartIso),
+    getStreakRankForOwner(ownerId, { rankLimit: 50, historyLimit: 1 }),
   ]);
 
   const allSupporters = supportersRes.data || [];
+
+  const streakRanking = pointsConfig.checkin_enabled
+    ? streakData.activeRanking.map((s, idx) => ({
+        rank: idx + 1,
+        display_nick: s.display_nick,
+        current_streak: s.current_streak,
+        best_streak: s.best_streak,
+        claimed_today: s.claimed_today,
+      }))
+    : [];
 
   // Ranking Top 20 público (sem expor IDs sensíveis)
   const ranking = shopConfig.show_ranking
@@ -565,6 +600,8 @@ export async function GET(request: Request) {
       items: enrichedItems,
       feedbacks: feedbacksRes.data || [],
       ranking,
+      streakRanking,
+      streakActiveCount: pointsConfig.checkin_enabled ? streakData.totalActiveCount : 0,
       walletDirectory,
       superWins,
       wheels: publicWheels,

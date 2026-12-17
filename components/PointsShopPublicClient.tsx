@@ -37,7 +37,7 @@ import {
 } from '@/lib/types';
 import { formatSuperWinTimeWindow, groupSuperWinsByWindow } from '@/lib/superWinGroups';
 import PointsShopWheelBlock from './PointsShopWheelBlock';
-import DailyCheckinCard from './DailyCheckinCard';
+import DailyCheckinCard, { PublicStreakRankItem } from './DailyCheckinCard';
 import MyPrizesDeliveryCard from './MyPrizesDeliveryCard';
 import PwaInstallPrompt, { usePwaInstallStatus } from './PwaInstallPrompt';
 import {
@@ -118,6 +118,8 @@ interface PublicShopData {
     total_earned: number;
     pix_count: number;
   }[];
+  streakRanking?: PublicStreakRankItem[];
+  streakActiveCount?: number;
   walletDirectory?: WalletDirectoryEntry[];
   superWins: {
     id: string;
@@ -362,6 +364,13 @@ export default function PointsShopPublicClient({ shopKey }: { shopKey: string })
           ...prev,
           currency: json.currency || prev.currency,
           ranking: Array.isArray(json.ranking) ? json.ranking : prev.ranking,
+          streakRanking: Array.isArray(json.streakRanking)
+            ? json.streakRanking
+            : prev.streakRanking,
+          streakActiveCount:
+            typeof json.streakActiveCount === 'number'
+              ? json.streakActiveCount
+              : prev.streakActiveCount,
           superWins: Array.isArray(json.superWins) ? json.superWins : prev.superWins,
           stats: json.stats || prev.stats,
         };
@@ -899,6 +908,9 @@ export default function PointsShopPublicClient({ shopKey }: { shopKey: string })
             isAuthenticated={Boolean(walletMe?.authenticated)}
             isLinked={Boolean(walletMe?.account?.link_status === 'linked' && walletMe?.wallet)}
             checkinState={walletMe?.checkin ?? null}
+            streakRanking={data.streakRanking || []}
+            streakActiveCount={data.streakActiveCount || 0}
+            currentWalletNick={walletMe?.wallet?.display_nick ?? null}
             onOpenWalletAuth={() => {
               setWalletModalTab('transfer');
               setWalletModalOpen(true);

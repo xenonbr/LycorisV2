@@ -17,6 +17,14 @@ import {
 } from 'lucide-react';
 import { WalletCheckinState } from '@/lib/types';
 
+export interface PublicStreakRankItem {
+  rank: number;
+  display_nick: string;
+  current_streak: number;
+  best_streak: number;
+  claimed_today: boolean;
+}
+
 interface DailyCheckinCardProps {
   shopKey: string;
   currency: {
@@ -35,8 +43,20 @@ interface DailyCheckinCardProps {
   isAuthenticated: boolean;
   isLinked: boolean;
   checkinState: WalletCheckinState | null;
+  streakRanking?: PublicStreakRankItem[];
+  streakActiveCount?: number;
+  currentWalletNick?: string | null;
   onOpenWalletAuth: () => void;
   onClaimed: (message: string) => Promise<void> | void;
+}
+
+function normalizeNick(raw?: string | null): string {
+  return String(raw || '')
+    .trim()
+    .replace(/^@+/, '')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase();
 }
 
 const WEEKDAYS_PT = ['D', 'S', 'T', 'Q', 'Q', 'S', 'S'];
@@ -79,6 +99,9 @@ export default function DailyCheckinCard({
   isAuthenticated,
   isLinked,
   checkinState,
+  streakRanking = [],
+  streakActiveCount = 0,
+  currentWalletNick = null,
   onOpenWalletAuth,
   onClaimed,
 }: DailyCheckinCardProps) {
@@ -219,14 +242,21 @@ export default function DailyCheckinCard({
     }
   };
 
+  const normMyNick = normalizeNick(currentWalletNick);
+  const top5Streak = streakRanking.slice(0, 5);
+  const myStreakEntry = normMyNick
+    ? streakRanking.find((r) => normalizeNick(r.display_nick) === normMyNick) || null
+    : null;
+  const myOutsideTop5 = Boolean(myStreakEntry && myStreakEntry.rank > 5);
+
   return (
     <section
       id="daily-checkin-section"
       className="scroll-mt-6 rounded-3xl bg-gradient-to-br from-orange-950/35 via-zinc-950/92 to-lycoris-950/30 border border-orange-500/35 p-5 sm:p-6 backdrop-blur-xl shadow-[0_0_45px_-20px_rgba(249,115,22,0.45)]"
     >
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-center">
+      <div className="grid grid-cols-1 xl:grid-cols-12 gap-4 sm:gap-5 items-stretch">
         {/* Coluna Esquerda: Status da Ofensiva, Progresso e Botão de Check-in */}
-        <div className="lg:col-span-7 space-y-4">
+        <div className="xl:col-span-5 flex flex-col justify-center space-y-4">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex items-center gap-2.5">
               <div className="w-10 h-10 rounded-2xl bg-gradient-to-br from-orange-500/25 to-lycoris-600/25 border border-orange-400/50 flex items-center justify-center shrink-0">
@@ -383,102 +413,236 @@ export default function DailyCheckinCard({
           </div>
         </div>
 
-        {/* Coluna Direita: Calendário Mensal de Ofensiva */}
-        <div className="lg:col-span-5 rounded-2xl bg-black/60 border border-zinc-800/90 p-3.5 sm:p-4 space-y-3">
-          <div className="flex items-center justify-between gap-2">
-            <button
-              type="button"
-              onClick={handlePrevMonth}
-              aria-label="Mês anterior"
-              className="p-1.5 rounded-lg bg-zinc-900 hover:bg-zinc-800 border border-zinc-800 text-zinc-400 hover:text-white transition-colors"
-            >
-              <ChevronLeft className="w-3.5 h-3.5" />
-            </button>
-            <span className="font-serif text-xs sm:text-sm font-bold text-white tracking-wide">
-              {MONTHS_PT[viewMonth]} {viewYear}
-            </span>
-            <button
-              type="button"
-              onClick={handleNextMonth}
-              aria-label="Próximo mês"
-              className="p-1.5 rounded-lg bg-zinc-900 hover:bg-zinc-800 border border-zinc-800 text-zinc-400 hover:text-white transition-colors"
-            >
-              <ChevronRight className="w-3.5 h-3.5" />
-            </button>
-          </div>
-
-          <div className="grid grid-cols-7 gap-1 text-center">
-            {WEEKDAYS_PT.map((w, idx) => (
-              <div
-                key={`${w}-${idx}`}
-                className="text-[10px] font-bold text-zinc-500 uppercase py-0.5"
-              >
-                {w}
+        {/* Coluna Direita: Mini Rank Top 5 Ofensiva + Calendário Mensal */}
+        <div className="xl:col-span-7 grid grid-cols-1 md:grid-cols-12 gap-3.5 items-stretch">
+          {/* Mini Rank Top 5 Ofensiva */}
+          <div className="md:col-span-5 rounded-2xl bg-black/60 border border-orange-500/25 p-3.5 flex flex-col justify-between gap-2.5">
+            <div className="space-y-2.5">
+              <div className="flex items-center justify-between gap-2">
+                <span className="font-serif text-xs sm:text-[13px] font-bold text-white flex items-center gap-1.5">
+                  <Flame className="w-3.5 h-3.5 text-orange-400 shrink-0" />
+                  Top 5 Ofensiva
+                </span>
+                {streakActiveCount > 0 && (
+                  <span className="px-2 py-0.5 rounded-full bg-orange-950/80 border border-orange-500/40 text-[10px] font-mono font-bold text-orange-200 shrink-0">
+                    {streakActiveCount} {streakActiveCount === 1 ? 'ativa' : 'ativas'}
+                  </span>
+                )}
               </div>
-            ))}
-            {calendarCells.map((cell, idx) => {
-              if (!cell) {
-                return <div key={`empty-${idx}`} className="h-8" />;
-              }
-              const isChecked = historySet.has(cell.iso);
-              const isBonusDay = bonusSet.has(cell.iso);
-              const isToday = cell.iso === todayIso;
-              const isFuture = cell.iso > todayIso;
 
-              return (
-                <button
-                  key={cell.iso}
-                  type="button"
-                  disabled={!isToday || !isAuthenticated || !isLinked || claimedToday || claiming}
-                  onClick={isToday && isAuthenticated && isLinked && !claimedToday ? handleClaim : undefined}
-                  title={
-                    isBonusDay
-                      ? `${cell.day}/${viewMonth + 1} — Check-in + Bônus de Ofensiva!`
-                      : isChecked
-                      ? `${cell.day}/${viewMonth + 1} — Check-in concluído`
-                      : isToday
-                      ? 'Hoje — clique para fazer seu check-in!'
-                      : `${cell.day}/${viewMonth + 1}`
-                  }
-                  className={`relative h-8 rounded-lg flex items-center justify-center text-[11px] font-mono font-bold transition-all ${
-                    isBonusDay
-                      ? 'bg-gradient-to-br from-amber-500/35 to-gothic-gold/25 border border-gothic-gold text-gothic-gold shadow-[0_0_12px_rgba(218,175,55,0.35)]'
-                      : isChecked
-                      ? 'bg-gradient-to-br from-orange-600/35 to-lycoris-600/35 border border-orange-400/70 text-orange-100'
-                      : isToday
-                      ? 'bg-lycoris-950/70 border-2 border-lycoris-500 text-white animate-pulse cursor-pointer hover:bg-lycoris-900/80'
-                      : isFuture
-                      ? 'bg-zinc-950/40 border border-zinc-900 text-zinc-600'
-                      : 'bg-zinc-900/55 border border-zinc-800/70 text-zinc-500'
-                  }`}
-                >
-                  <span>{cell.day}</span>
-                  {isBonusDay ? (
-                    <Gift className="w-2.5 h-2.5 text-gothic-gold absolute -top-1 -right-1" />
-                  ) : isChecked ? (
-                    <Flame className="w-2.5 h-2.5 text-orange-400 absolute -top-1 -right-1" />
-                  ) : null}
-                </button>
-              );
-            })}
+              {top5Streak.length === 0 ? (
+                <div className="rounded-xl bg-zinc-950/70 border border-dashed border-zinc-800 px-3 py-6 text-center space-y-1">
+                  <Flame className="w-5 h-5 text-orange-400/60 mx-auto" />
+                  <p className="text-[11px] font-semibold text-zinc-400">
+                    Nenhuma ofensiva ativa ainda
+                  </p>
+                  <p className="text-[10px] text-zinc-500">
+                    Faça seu check-in e assuma o #1!
+                  </p>
+                </div>
+              ) : (
+                <div className="space-y-1.5">
+                  {top5Streak.map((item) => {
+                    const isMe = Boolean(
+                      normMyNick && normalizeNick(item.display_nick) === normMyNick
+                    );
+                    const medal =
+                      item.rank === 1
+                        ? '🥇'
+                        : item.rank === 2
+                        ? '🥈'
+                        : item.rank === 3
+                        ? '🥉'
+                        : `#${item.rank}`;
+
+                    return (
+                      <div
+                        key={`${item.rank}-${item.display_nick}`}
+                        className={`rounded-xl border px-2.5 py-1.5 flex items-center justify-between gap-2 text-xs transition-colors ${
+                          isMe
+                            ? 'bg-orange-950/60 border-orange-400/70 shadow-[0_0_16px_-8px_rgba(249,115,22,0.75)]'
+                            : item.rank === 1
+                            ? 'bg-amber-950/35 border-gothic-gold/40'
+                            : 'bg-zinc-950/70 border-zinc-800/80'
+                        }`}
+                      >
+                        <div className="flex items-center gap-1.5 min-w-0">
+                          <span
+                            className={`w-5 text-center font-mono text-[11px] font-black shrink-0 ${
+                              item.rank === 1
+                                ? 'text-gothic-gold'
+                                : item.rank <= 3
+                                ? 'text-zinc-200'
+                                : 'text-zinc-500'
+                            }`}
+                          >
+                            {medal}
+                          </span>
+                          <span
+                            className={`truncate font-semibold text-[11px] ${
+                              isMe ? 'text-orange-200 font-bold' : 'text-zinc-100'
+                            }`}
+                            title={item.display_nick}
+                          >
+                            {item.display_nick}
+                          </span>
+                          {isMe && (
+                            <span className="px-1.5 py-0.2 rounded bg-orange-500/25 border border-orange-400/50 text-[9px] font-bold text-orange-200 shrink-0">
+                              Você
+                            </span>
+                          )}
+                        </div>
+
+                        <div className="flex items-center gap-1 shrink-0">
+                          {item.claimed_today && (
+                            <CheckCircle2
+                              className="w-3 h-3 text-emerald-400 shrink-0"
+                              aria-label="Check-in feito hoje"
+                            />
+                          )}
+                          <span className="px-1.5 py-0.5 rounded-md bg-orange-950/85 border border-orange-500/45 text-orange-200 font-mono text-[10px] font-extrabold inline-flex items-center gap-0.5">
+                            <Flame className="w-2.5 h-2.5 text-orange-400" />
+                            {item.current_streak}d
+                          </span>
+                        </div>
+                      </div>
+                    );
+                  })}
+
+                  {myOutsideTop5 && myStreakEntry && (
+                    <div className="pt-1.5 mt-1 border-t border-dashed border-zinc-800">
+                      <div className="rounded-xl border border-orange-400/65 bg-orange-950/55 px-2.5 py-1.5 flex items-center justify-between gap-2 text-xs">
+                        <div className="flex items-center gap-1.5 min-w-0">
+                          <span className="w-5 text-center font-mono text-[10px] font-black text-orange-300 shrink-0">
+                            #{myStreakEntry.rank}
+                          </span>
+                          <span className="truncate font-bold text-[11px] text-orange-100">
+                            {myStreakEntry.display_nick}
+                          </span>
+                          <span className="px-1.5 py-0.2 rounded bg-orange-500/25 border border-orange-400/50 text-[9px] font-bold text-orange-200 shrink-0">
+                            Você
+                          </span>
+                        </div>
+                        <span className="px-1.5 py-0.5 rounded-md bg-orange-950/85 border border-orange-500/45 text-orange-200 font-mono text-[10px] font-extrabold inline-flex items-center gap-0.5 shrink-0">
+                          <Flame className="w-2.5 h-2.5 text-orange-400" />
+                          {myStreakEntry.current_streak}d
+                        </span>
+                      </div>
+                    </div>
+                  )}
+                </div>
+              )}
+            </div>
+
+            <p className="text-[10px] text-zinc-500 text-center pt-1.5 border-t border-zinc-800/75">
+              Atualizado ao vivo • Dias seguidos
+            </p>
           </div>
 
-          <div className="space-y-1.5 pt-1.5 border-t border-zinc-800/80">
-            <div className="flex flex-wrap items-center justify-center gap-3 text-[10px] text-zinc-400">
-              <span className="inline-flex items-center gap-1">
-                <Flame className="w-3 h-3 text-orange-400" /> Feito
-              </span>
-              <span className="inline-flex items-center gap-1">
-                <Gift className="w-3 h-3 text-gothic-gold" /> Bônus
-              </span>
-              <span className="inline-flex items-center gap-1">
-                <span className="w-2.5 h-2.5 rounded border-2 border-lycoris-500 inline-block" /> Hoje
-              </span>
+          {/* Calendário Mensal de Ofensiva */}
+          <div className="md:col-span-7 rounded-2xl bg-black/60 border border-zinc-800/90 p-3.5 sm:p-4 space-y-3 flex flex-col justify-between">
+            <div className="space-y-3">
+              <div className="flex items-center justify-between gap-2">
+                <button
+                  type="button"
+                  onClick={handlePrevMonth}
+                  aria-label="Mês anterior"
+                  className="p-1.5 rounded-lg bg-zinc-900 hover:bg-zinc-800 border border-zinc-800 text-zinc-400 hover:text-white transition-colors"
+                >
+                  <ChevronLeft className="w-3.5 h-3.5" />
+                </button>
+                <span className="font-serif text-xs sm:text-sm font-bold text-white tracking-wide">
+                  {MONTHS_PT[viewMonth]} {viewYear}
+                </span>
+                <button
+                  type="button"
+                  onClick={handleNextMonth}
+                  aria-label="Próximo mês"
+                  className="p-1.5 rounded-lg bg-zinc-900 hover:bg-zinc-800 border border-zinc-800 text-zinc-400 hover:text-white transition-colors"
+                >
+                  <ChevronRight className="w-3.5 h-3.5" />
+                </button>
+              </div>
+
+              <div className="grid grid-cols-7 gap-1 text-center">
+                {WEEKDAYS_PT.map((w, idx) => (
+                  <div
+                    key={`${w}-${idx}`}
+                    className="text-[10px] font-bold text-zinc-500 uppercase py-0.5"
+                  >
+                    {w}
+                  </div>
+                ))}
+                {calendarCells.map((cell, idx) => {
+                  if (!cell) {
+                    return <div key={`empty-${idx}`} className="h-8" />;
+                  }
+                  const isChecked = historySet.has(cell.iso);
+                  const isBonusDay = bonusSet.has(cell.iso);
+                  const isToday = cell.iso === todayIso;
+                  const isFuture = cell.iso > todayIso;
+
+                  return (
+                    <button
+                      key={cell.iso}
+                      type="button"
+                      disabled={!isToday || !isAuthenticated || !isLinked || claimedToday || claiming}
+                      onClick={
+                        isToday && isAuthenticated && isLinked && !claimedToday
+                          ? handleClaim
+                          : undefined
+                      }
+                      title={
+                        isBonusDay
+                          ? `${cell.day}/${viewMonth + 1} — Check-in + Bônus de Ofensiva!`
+                          : isChecked
+                          ? `${cell.day}/${viewMonth + 1} — Check-in concluído`
+                          : isToday
+                          ? 'Hoje — clique para fazer seu check-in!'
+                          : `${cell.day}/${viewMonth + 1}`
+                      }
+                      className={`relative h-8 rounded-lg flex items-center justify-center text-[11px] font-mono font-bold transition-all ${
+                        isBonusDay
+                          ? 'bg-gradient-to-br from-amber-500/35 to-gothic-gold/25 border border-gothic-gold text-gothic-gold shadow-[0_0_12px_rgba(218,175,55,0.35)]'
+                          : isChecked
+                          ? 'bg-gradient-to-br from-orange-600/35 to-lycoris-600/35 border border-orange-400/70 text-orange-100'
+                          : isToday
+                          ? 'bg-lycoris-950/70 border-2 border-lycoris-500 text-white animate-pulse cursor-pointer hover:bg-lycoris-900/80'
+                          : isFuture
+                          ? 'bg-zinc-950/40 border border-zinc-900 text-zinc-600'
+                          : 'bg-zinc-900/55 border border-zinc-800/70 text-zinc-500'
+                      }`}
+                    >
+                      <span>{cell.day}</span>
+                      {isBonusDay ? (
+                        <Gift className="w-2.5 h-2.5 text-gothic-gold absolute -top-1 -right-1" />
+                      ) : isChecked ? (
+                        <Flame className="w-2.5 h-2.5 text-orange-400 absolute -top-1 -right-1" />
+                      ) : null}
+                    </button>
+                  );
+                })}
+              </div>
             </div>
-            <p className="text-[10px] text-zinc-500 flex items-center justify-center gap-1 text-center">
-              <ShieldCheck className="w-3 h-3 text-emerald-400/80 shrink-0" />
-              Horário oficial de Brasília • validado no servidor
-            </p>
+
+            <div className="space-y-1.5 pt-1.5 border-t border-zinc-800/80">
+              <div className="flex flex-wrap items-center justify-center gap-3 text-[10px] text-zinc-400">
+                <span className="inline-flex items-center gap-1">
+                  <Flame className="w-3 h-3 text-orange-400" /> Feito
+                </span>
+                <span className="inline-flex items-center gap-1">
+                  <Gift className="w-3 h-3 text-gothic-gold" /> Bônus
+                </span>
+                <span className="inline-flex items-center gap-1">
+                  <span className="w-2.5 h-2.5 rounded border-2 border-lycoris-500 inline-block" />{' '}
+                  Hoje
+                </span>
+              </div>
+              <p className="text-[10px] text-zinc-500 flex items-center justify-center gap-1 text-center">
+                <ShieldCheck className="w-3 h-3 text-emerald-400/80 shrink-0" />
+                Horário oficial de Brasília • validado no servidor
+              </p>
+            </div>
           </div>
         </div>
       </div>
