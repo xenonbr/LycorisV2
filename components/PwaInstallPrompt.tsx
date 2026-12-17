@@ -26,8 +26,8 @@ interface PwaInstallPromptProps {
   iconFallback?: string | null;
   /** Cor de destaque em HEX */
   accentColor?: string;
-  /** 'popup' = card destacado para lojas; 'subtle' = banner discreto no canto para landing/admin */
-  variant?: 'popup' | 'subtle';
+  /** 'popup' = card destacado; 'subtle' = banner discreto; 'corner-button' = botão fixo no cantinho inferior com X que volta ao recarregar */
+  variant?: 'popup' | 'subtle' | 'corner-button';
   /** Atraso (ms) antes de exibir o pop-up automaticamente */
   delayMs?: number;
   /** Exibe também um botão compacto flutuante/manual se controlado externamente */
@@ -126,6 +126,8 @@ export default function PwaInstallPrompt({
   const [isIos, setIsIos] = useState(false);
   const [isIosSafari, setIsIosSafari] = useState(false);
   const [visible, setVisible] = useState(false);
+  const [cornerDismissed, setCornerDismissed] = useState(false);
+  const [cornerGuideOpen, setCornerGuideOpen] = useState(false);
   const [installing, setInstalling] = useState(false);
   const [installedToast, setInstalledToast] = useState(false);
 
@@ -156,6 +158,7 @@ export default function PwaInstallPrompt({
     const onInstalled = () => {
       setStandalone(true);
       setVisible(false);
+      setCornerGuideOpen(false);
       setDeferredPrompt(null);
       setInstalledToast(true);
       window.setTimeout(() => setInstalledToast(false), 4500);
@@ -173,6 +176,15 @@ export default function PwaInstallPrompt({
   // Controla abertura automática (respeitando dispensa de 7 dias) ou abertura manual via botão
   useEffect(() => {
     if (!mounted || standalone) return;
+
+    // No modo corner-button, sempre exibe o botão no cantinho a cada recarregamento (até clicar no X)
+    if (variant === 'corner-button') {
+      if (forceOpen) {
+        setCornerDismissed(false);
+        setCornerGuideOpen(true);
+      }
+      return;
+    }
 
     if (forceOpen) {
       setVisible(true);
@@ -198,17 +210,25 @@ export default function PwaInstallPrompt({
     }, delayMs);
 
     return () => window.clearTimeout(timer);
-  }, [mounted, standalone, deferredPrompt, isIos, storageKey, delayMs, forceOpen]);
+  }, [mounted, standalone, deferredPrompt, isIos, storageKey, delayMs, forceOpen, variant]);
 
   const handleDismiss = useCallback(() => {
     setVisible(false);
-    safeSetStorage(storageKey, String(Date.now()));
+    setCornerGuideOpen(false);
+    if (variant !== 'corner-button') {
+      safeSetStorage(storageKey, String(Date.now()));
+    }
     onForceOpenClose?.();
-  }, [storageKey, onForceOpenClose]);
+  }, [storageKey, onForceOpenClose, variant]);
 
   const handleInstallClick = useCallback(async () => {
     const promptEv = deferredPrompt || window.__lycorisDeferredPwaPrompt;
-    if (!promptEv) return;
+    if (!promptEv) {
+      if (variant === 'corner-button') {
+        setCornerGuideOpen(true);
+      }
+      return;
+    }
     setInstalling(true);
     try {
       await promptEv.prompt();
@@ -217,16 +237,21 @@ export default function PwaInstallPrompt({
         window.__lycorisDeferredPwaPrompt = null;
         setDeferredPrompt(null);
         setVisible(false);
+        setCornerGuideOpen(false);
         onForceOpenClose?.();
-      } else {
+      } else if (variant !== 'corner-button') {
         handleDismiss();
       }
     } catch {
-      handleDismiss();
+      if (variant === 'corner-button') {
+        setCornerGuideOpen(true);
+      } else {
+        handleDismiss();
+      }
     } finally {
       setInstalling(false);
     }
-  }, [deferredPrompt, handleDismiss, onForceOpenClose]);
+  }, [deferredPrompt, handleDismiss, onForceOpenClose, variant]);
 
   if (!mounted) return null;
 
@@ -244,10 +269,65 @@ export default function PwaInstallPrompt({
     );
   }
 
-  if (standalone || !visible || typeof document === 'undefined') return null;
+  if (standalone || typeof document === 'undefined') return null;
 
-  // Pop-up destacado para Lojas de Pontos (com sugestão direta ao visitante)
-  if (variant === 'popup') {
+  // Botão fixo no cantinho inferior direito (sempre aparece ao recarregar a página, com X para ignorar)
+  if (variant === 'corner-button') {
+    if (cornerDismissed && !cornerGuideOpen) return null;
+
+    if (!cornerGuideOpen) {
+      return createPortal(
+        <div
+          role="region"
+          aria-label={`Baixar aplicativo ${appTitle}`}
+          className="fixed bottom-4 right-4 z-[95] flex items-center"
+        >
+          <div
+            style={{
+              borderColor: `${accentColor}75`,
+              boxShadow: `0 10px 30px -8px rgba(0,0,0,0.85), 0 0 22px -8px ${accentColor}88`,
+            }}
+            className="inline-flex items-center rounded-full bg-[#0c0c12]/95 border backdrop-blur-xl overflow-hidden"
+          >
+            <button
+              type="button"
+              disabled={installing}
+              onClick={handleInstallClick}
+              className="pl-3 pr-2.5 py-2 inline-flex items-center gap-2 text-xs font-extrabold text-white hover:bg-white/5 disabled:opacity-60 transition-colors"
+            >
+              <span
+                style={{ backgroundColor: `${accentColor}28`, borderColor: `${accentColor}66` }}
+                className="w-6 h-6 rounded-full border flex items-center justify-center shrink-0"
+              >
+                <Download className="w-3.5 h-3.5 text-gothic-gold" />
+              </span>
+              <span className="whitespace-nowrap">
+                {installing ? 'Instalando...' : 'Baixar App'}
+              </span>
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setCornerDismissed(true);
+                onForceOpenClose?.();
+              }}
+              aria-label="Ignorar sugestão de download"
+              title="Fechar"
+              className="px-2.5 py-2 border-l border-zinc-800/90 text-zinc-400 hover:text-white hover:bg-white/5 transition-colors inline-flex items-center justify-center"
+            >
+              <X className="w-3.5 h-3.5" />
+            </button>
+          </div>
+        </div>,
+        document.body
+      );
+    }
+  } else if (!visible) {
+    return null;
+  }
+
+  // Pop-up destacado para Lojas de Pontos (aberto direto ou ao tocar em "Baixar App" no cantinho)
+  if (variant === 'popup' || (variant === 'corner-button' && cornerGuideOpen)) {
     return createPortal(
       <div
         role="dialog"

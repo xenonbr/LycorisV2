@@ -2061,15 +2061,14 @@ export default function PointsShopPublicClient({ shopKey }: { shopKey: string })
           document.body
         )}
 
-      {/* Pop-up sugerindo instalar o App da Loja correspondente deste streamer */}
+      {/* Botão flutuante no cantinho inferior direito para baixar o App da Loja (volta ao recarregar, com X para ignorar) */}
       <PwaInstallPrompt
         appKey={`shop:${shop.shop_key}`}
         appTitle={shop.shop_title}
         description={`Acesse seu saldo de ${currency.currency_name}, check-in diário, envio de prêmios e resgates direto da tela inicial!`}
         iconUrl={currency.currency_icon_url || '/icons/icon-192.png'}
         accentColor={accent}
-        variant="popup"
-        delayMs={2000}
+        variant="corner-button"
         forceOpen={pwaPopupOpen}
         onForceOpenClose={() => setPwaPopupOpen(false)}
       />
