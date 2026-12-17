@@ -1,0 +1,242 @@
+import { NextResponse } from 'next/server';
+import { supabaseAdmin, isSupabaseConfigured } from '@/lib/supabase';
+import { resolveAdminSession, forbiddenMaster } from '@/lib/auth';
+import { DEFAULT_OVERLAY_THEME, OverlayThemeConfig } from '@/lib/types';
+import { getOrCreatePointsConfig } from '@/lib/points';
+import { getStreakRankForOwner } from '@/lib/streakRank';
+
+export const dynamic = 'force-dynamic';
+
+function sanitizeTheme(raw: unknown): OverlayThemeConfig {
+  const obj = (raw && typeof raw === 'object' ? raw : {}) as Record<string, unknown>;
+  const hex = (v: unknown, fb: string) =>
+    typeof v === 'string' && /^#[0-9a-fA-F]{6}$/.test(v.trim()) ? v.trim().toUpperCase() : fb;
+  const op = Number(obj.card_opacity);
+  const periodicInterval = Number(obj.periodic_interval_seconds);
+  const periodicDuration = Number(obj.periodic_duration_seconds);
+  return {
+    primary_color: hex(obj.primary_color, '#F97316'),
+    secondary_color: hex(obj.secondary_color, DEFAULT_OVERLAY_THEME.secondary_color),
+    card_bg_color: hex(obj.card_bg_color, DEFAULT_OVERLAY_THEME.card_bg_color),
+    card_opacity: Number.isFinite(op) ? Math.min(100, Math.max(0, Math.round(op))) : 88,
+    text_primary: hex(obj.text_primary, DEFAULT_OVERLAY_THEME.text_primary),
+    text_secondary: hex(obj.text_secondary, DEFAULT_OVERLAY_THEME.text_secondary),
+    ...(obj.is_enabled === false ? { is_enabled: false } : { is_enabled: true }),
+    periodic_enabled: Boolean(obj.periodic_enabled),
+    periodic_interval_seconds:
+      Number.isFinite(periodicInterval) && periodicInterval >= 10
+        ? Math.min(7200, Math.round(periodicInterval))
+        : 300,
+    periodic_duration_seconds:
+      Number.isFinite(periodicDuration) && periodicDuration >= 3
+        ? Math.min(600, Math.round(periodicDuration))
+        : 15,
+  };
+}
+
+export async function GET(request: Request) {
+  if (!isSupabaseConfigured || !supabaseAdmin) {
+    return NextResponse.json({ error: 'Supabase não configurado.' }, { status: 503 });
+  }
+
+  const url = new URL(request.url);
+  const isAdmin = url.searchParams.get('admin') === '1';
+  const singleId = String(url.searchParams.get('id') || '').trim();
+
+  if (isAdmin) {
+    const session = await resolveAdminSession(request);
+    if (!session || (!session.isMaster && !session.modules.overlays && !session.modules.points)) {
+      return forbiddenMaster();
+    }
+    const ownerId = session.accountId || 'master';
+    const { data, error } = await supabaseAdmin
+      .from('streak_rank_widgets')
+      .select('*')
+      .eq('owner_id', ownerId)
+      .order('created_at', { ascending: false });
+    if (error) return NextResponse.json({ error: error.message }, { status: 500 });
+    return NextResponse.json({ widgets: data || [] });
+  }
+
+  if (!singleId) {
+    return NextResponse.json({ error: 'ID obrigatório.' }, { status: 400 });
+  }
+
+  const { data: widget } = await supabaseAdmin
+    .from('streak_rank_widgets')
+    .select('*')
+    .eq('id', singleId)
+    .maybeSingle();
+
+  if (!widget) {
+    return NextResponse.json({ widget: null }, { status: 404 });
+  }
+
+  const widgetOwnerId = widget.owner_id || 'master';
+  const isEnabled =
+    widget.is_enabled !== false &&
+    (widget.theme_config as OverlayThemeConfig | null)?.is_enabled !== false;
+
+  if (!isEnabled) {
+    return NextResponse.json(
+      {
+        widget,
+        checkinConfig: null,
+        ranking: [],
+        totalActiveCount: 0,
+      },
+      { headers: { 'Cache-Control': 'no-store' } }
+    );
+  }
+
+  const limit = Math.min(20, Math.max(1, Number(widget.limit_items || 5)));
+
+  const [pointsConfig, streakData] = await Promise.all([
+    getOrCreatePointsConfig(widgetOwnerId),
+    getStreakRankForOwner(widgetOwnerId, { rankLimit: limit, historyLimit: 10 }),
+  ]);
+
+  return NextResponse.json(
+    {
+      widget,
+      checkinConfig: {
+        checkin_enabled: Boolean(pointsConfig.checkin_enabled),
+        checkin_daily_points: Number(pointsConfig.checkin_daily_points ?? 10),
+        checkin_streak_days: Number(pointsConfig.checkin_streak_days ?? 7),
+        checkin_streak_bonus: Number(pointsConfig.checkin_streak_bonus ?? 50),
+        currency_name: pointsConfig.currency_name,
+        currency_symbol: pointsConfig.currency_symbol,
+        currency_icon_url: pointsConfig.currency_icon_url || null,
+      },
+      today: streakData.today,
+      totalActiveCount: streakData.totalActiveCount,
+      claimedTodayCount: streakData.claimedTodayCount,
+      ranking: streakData.activeRanking,
+    },
+    { headers: { 'Cache-Control': 'no-store' } }
+  );
+}
+
+export async function POST(request: Request) {
+  const session = await resolveAdminSession(request);
+  if (!session || (!session.isMaster && !session.modules.overlays && !session.modules.points)) {
+    return forbiddenMaster();
+  }
+  if (!isSupabaseConfigured || !supabaseAdmin) {
+    return NextResponse.json({ error: 'Supabase não configurado.' }, { status: 503 });
+  }
+
+  try {
+    const body = await request.json();
+    const title = String(body.title || '').trim().slice(0, 120);
+    if (title.length < 2) {
+      return NextResponse.json(
+        { error: 'Informe um título para o rank de ofensiva.' },
+        { status: 400 }
+      );
+    }
+    const limit_items = Math.min(15, Math.max(1, Math.round(Number(body.limit_items || 5))));
+    const is_enabled = body.is_enabled !== false;
+
+    const { data, error } = await supabaseAdmin
+      .from('streak_rank_widgets')
+      .insert({
+        owner_id: session.accountId || 'master',
+        title,
+        limit_items,
+        is_enabled,
+        theme_config: sanitizeTheme(body.theme_config),
+      })
+      .select('*')
+      .single();
+
+    if (error) return NextResponse.json({ error: error.message }, { status: 500 });
+    return NextResponse.json({ widget: data }, { status: 201 });
+  } catch {
+    return NextResponse.json(
+      { error: 'Erro ao criar overlay de rank de ofensiva.' },
+      { status: 500 }
+    );
+  }
+}
+
+export async function PATCH(request: Request) {
+  const session = await resolveAdminSession(request);
+  if (!session || (!session.isMaster && !session.modules.overlays && !session.modules.points)) {
+    return forbiddenMaster();
+  }
+  if (!isSupabaseConfigured || !supabaseAdmin) {
+    return NextResponse.json({ error: 'Supabase não configurado.' }, { status: 503 });
+  }
+
+  try {
+    const body = await request.json();
+    const id = String(body.id || '').trim();
+    if (!id) return NextResponse.json({ error: 'ID obrigatório.' }, { status: 400 });
+
+    const ownerId = session.accountId || 'master';
+    const { data: existing } = await supabaseAdmin
+      .from('streak_rank_widgets')
+      .select('*')
+      .eq('id', id)
+      .maybeSingle();
+
+    if (!existing) return NextResponse.json({ error: 'Overlay não encontrado.' }, { status: 404 });
+    if (existing.owner_id !== ownerId) return forbiddenMaster();
+
+    const patch: Record<string, unknown> = {};
+    if (typeof body.title === 'string' && body.title.trim().length >= 2) {
+      patch.title = body.title.trim().slice(0, 120);
+    }
+    if (body.limit_items !== undefined) {
+      patch.limit_items = Math.min(15, Math.max(1, Math.round(Number(body.limit_items) || 5)));
+    }
+    if (typeof body.is_enabled === 'boolean') {
+      patch.is_enabled = body.is_enabled;
+      const prevTheme = (existing.theme_config || {}) as Record<string, unknown>;
+      patch.theme_config = sanitizeTheme({ ...prevTheme, is_enabled: body.is_enabled });
+    }
+    if (body.theme_config) {
+      patch.theme_config = sanitizeTheme(body.theme_config);
+    }
+
+    const { data: updated, error } = await supabaseAdmin
+      .from('streak_rank_widgets')
+      .update(patch)
+      .eq('id', id)
+      .eq('owner_id', ownerId)
+      .select('*')
+      .single();
+
+    if (error) return NextResponse.json({ error: error.message }, { status: 500 });
+    return NextResponse.json({ widget: updated });
+  } catch {
+    return NextResponse.json(
+      { error: 'Erro ao atualizar overlay de rank de ofensiva.' },
+      { status: 500 }
+    );
+  }
+}
+
+export async function DELETE(request: Request) {
+  const session = await resolveAdminSession(request);
+  if (!session || (!session.isMaster && !session.modules.overlays && !session.modules.points)) {
+    return forbiddenMaster();
+  }
+  if (!isSupabaseConfigured || !supabaseAdmin) {
+    return NextResponse.json({ error: 'Supabase não configurado.' }, { status: 503 });
+  }
+
+  const id = String(new URL(request.url).searchParams.get('id') || '').trim();
+  if (!id) return NextResponse.json({ error: 'ID obrigatório.' }, { status: 400 });
+
+  const ownerId = session.accountId || 'master';
+  const { error } = await supabaseAdmin
+    .from('streak_rank_widgets')
+    .delete()
+    .eq('id', id)
+    .eq('owner_id', ownerId);
+
+  if (error) return NextResponse.json({ error: error.message }, { status: 500 });
+  return NextResponse.json({ deletedId: id });
+}

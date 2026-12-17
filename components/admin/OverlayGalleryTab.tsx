@@ -29,6 +29,7 @@ import {
   Power,
   Settings2,
   X,
+  Flame,
 } from 'lucide-react';
 import {
   DEFAULT_OVERLAY_THEME,
@@ -37,6 +38,7 @@ import {
   PixGoal,
   PixathonTimer,
   PointsRankWidget,
+  StreakRankWidget,
   SupporterWidget,
 } from '@/lib/types';
 import { AdminPollItem } from './PollsTab';
@@ -49,7 +51,14 @@ import OverlayThemeEditor, {
   mergeOverlayTheme,
 } from './OverlayThemeEditor';
 
-type SubTab = 'gallery' | 'goals' | 'timers' | 'alerts' | 'supporters' | 'points_rank';
+type SubTab =
+  | 'gallery'
+  | 'goals'
+  | 'timers'
+  | 'alerts'
+  | 'supporters'
+  | 'points_rank'
+  | 'streak_rank';
 
 interface GalleryCacheEntry {
   goals: PixGoal[];
@@ -57,6 +66,7 @@ interface GalleryCacheEntry {
   rules: PixAlertRule[];
   widgets: SupporterWidget[];
   pointsRankWidgets: PointsRankWidget[];
+  streakRankWidgets: StreakRankWidget[];
   alertOwnerId: string;
 }
 
@@ -90,6 +100,9 @@ export default function OverlayGalleryTab({
   const [widgets, setWidgets] = useState<SupporterWidget[]>(cached?.widgets || []);
   const [pointsRankWidgets, setPointsRankWidgets] = useState<PointsRankWidget[]>(
     cached?.pointsRankWidgets || []
+  );
+  const [streakRankWidgets, setStreakRankWidgets] = useState<StreakRankWidget[]>(
+    cached?.streakRankWidgets || []
   );
   const [alertOwnerId, setAlertOwnerId] = useState<string>(
     cached?.alertOwnerId || ownerId || 'master'
@@ -150,6 +163,15 @@ export default function OverlayGalleryTab({
   const [prLimit, setPrLimit] = useState('5');
   const [prTheme, setPrTheme] = useState<OverlayThemeConfig>({
     ...DEFAULT_OVERLAY_THEME,
+  });
+
+  // Form states — Overlay Rank de Ofensiva
+  const [editingSrId, setEditingSrId] = useState<string | null>(null);
+  const [srTitle, setSrTitle] = useState('Rank de Ofensiva');
+  const [srLimit, setSrLimit] = useState('5');
+  const [srTheme, setSrTheme] = useState<OverlayThemeConfig>({
+    ...DEFAULT_OVERLAY_THEME,
+    primary_color: '#F97316',
   });
 
   // Modal de Simular PIX (pede nome do doador e valor em R$)
@@ -239,9 +261,10 @@ export default function OverlayGalleryTab({
       rules,
       widgets,
       pointsRankWidgets,
+      streakRankWidgets,
       alertOwnerId,
     });
-  }, [cacheKey, goals, timers, rules, widgets, pointsRankWidgets, alertOwnerId]);
+  }, [cacheKey, goals, timers, rules, widgets, pointsRankWidgets, streakRankWidgets, alertOwnerId]);
 
   const loadAll = useCallback(async (withBackgroundSync = false) => {
     const fetchOne = async <T,>(url: string, apply: (data: T) => void) => {
@@ -270,6 +293,9 @@ export default function OverlayGalleryTab({
       }),
       fetchOne<{ widgets?: PointsRankWidget[] }>('/api/overlays/points-rank?admin=1', (d) => {
         if (Array.isArray(d?.widgets)) setPointsRankWidgets(d.widgets);
+      }),
+      fetchOne<{ widgets?: StreakRankWidget[] }>('/api/overlays/streak-rank?admin=1', (d) => {
+        if (Array.isArray(d?.widgets)) setStreakRankWidgets(d.widgets);
       }),
     ]);
 
@@ -618,6 +644,52 @@ export default function OverlayGalleryTab({
     }
   };
 
+  // ==================== CRUD: RANK DE OFENSIVA ====================
+  const resetStreakRankForm = () => {
+    setEditingSrId(null);
+    setSrTitle('Rank de Ofensiva');
+    setSrLimit('5');
+    setSrTheme({ ...DEFAULT_OVERLAY_THEME, primary_color: '#F97316' });
+  };
+
+  const handleSaveStreakRank = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const payload = {
+      ...(editingSrId ? { id: editingSrId } : {}),
+      title: srTitle.trim(),
+      limit_items: Number(srLimit) || 5,
+      theme_config: srTheme,
+    };
+    const res = await api('/api/overlays/streak-rank', {
+      method: editingSrId ? 'PATCH' : 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    });
+    if (res.ok) {
+      showToast(
+        editingSrId
+          ? 'Overlay de Rank de Ofensiva atualizado!'
+          : 'Overlay de Rank de Ofensiva criado!'
+      );
+      resetStreakRankForm();
+      await loadAll();
+    } else {
+      const d = await res.json().catch(() => ({}));
+      showToast(d?.error || 'Erro ao salvar overlay de rank de ofensiva.');
+    }
+  };
+
+  const deleteStreakRank = async (id: string) => {
+    if (!confirm('Excluir este overlay de Rank de Ofensiva?')) return;
+    const res = await api(`/api/overlays/streak-rank?id=${encodeURIComponent(id)}`, {
+      method: 'DELETE',
+    });
+    if (res.ok) {
+      showToast('Overlay de Rank de Ofensiva removido.');
+      await loadAll();
+    }
+  };
+
   // ==================== ATIVAR / DESATIVAR RÁPIDO ====================
   const toggleOverlayEnabled = async (
     endpoint: string,
@@ -667,6 +739,7 @@ export default function OverlayGalleryTab({
     { id: 'alerts', label: 'Alertas + TTS', icon: BellRing, count: rules.length },
     { id: 'supporters', label: 'Apoiadores / Letreiro', icon: Crown, count: widgets.length },
     { id: 'points_rank', label: 'Rank de Pontos', icon: Coins, count: pointsRankWidgets.length },
+    { id: 'streak_rank', label: 'Rank de Ofensiva', icon: Flame, count: streakRankWidgets.length },
   ];
 
   return (
@@ -741,6 +814,13 @@ export default function OverlayGalleryTab({
                 className="px-3 py-1.5 rounded-lg bg-amber-950/60 border border-gothic-gold/60 text-gothic-gold text-xs font-semibold"
               >
                 + Novo Rank de Pontos
+              </button>
+              <button
+                type="button"
+                onClick={() => setSubTab('streak_rank')}
+                className="px-3 py-1.5 rounded-lg bg-orange-950/65 border border-orange-500/60 text-orange-200 text-xs font-semibold"
+              >
+                + Novo Rank de Ofensiva
               </button>
             </div>
           </div>
@@ -1175,6 +1255,96 @@ export default function OverlayGalleryTab({
                       className="ml-auto px-2.5 py-1.5 rounded-lg bg-amber-950/50 border border-gothic-gold/50 text-gothic-gold text-[11px] font-semibold inline-flex items-center gap-1"
                     >
                       {copiedKey === `pr-${pr.id}` ? <Check className="w-3 h-3" /> : <Radio className="w-3 h-3" />}
+                      Copiar OBS
+                    </button>
+                  </div>
+                </div>
+              );
+            })}
+
+            {/* Cards: Overlays de Rank de Ofensiva Ativa */}
+            {streakRankWidgets.map((sr) => {
+              const t = mergeOverlayTheme(sr.theme_config);
+              const isEnabled = sr.is_enabled !== false && sr.theme_config?.is_enabled !== false;
+              return (
+                <div
+                  key={sr.id}
+                  className={`rounded-2xl bg-zinc-950/90 border p-4 flex flex-col justify-between gap-4 transition-opacity ${
+                    isEnabled ? 'border-zinc-800' : 'border-zinc-800/60 opacity-65'
+                  }`}
+                >
+                  <div className="space-y-3">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="inline-flex items-center gap-1.5 text-xs font-bold text-orange-300 truncate">
+                        <Flame className="w-4 h-4 shrink-0 text-orange-400" /> {sr.title}
+                      </span>
+                      <div className="flex items-center gap-1.5 shrink-0">
+                        <button
+                          type="button"
+                          onClick={() =>
+                            toggleOverlayEnabled(
+                              '/api/overlays/streak-rank',
+                              sr.id,
+                              !isEnabled,
+                              `Rank de Ofensiva "${sr.title}"`
+                            )
+                          }
+                          title={isEnabled ? 'Desativar overlay no OBS' : 'Ativar overlay no OBS'}
+                          className={`px-2 py-0.5 rounded-full border text-[10px] font-bold inline-flex items-center gap-1 transition-colors ${
+                            isEnabled
+                              ? 'bg-emerald-950/80 border-emerald-500/50 text-emerald-300 hover:bg-emerald-900/70'
+                              : 'bg-zinc-900 border-zinc-700 text-zinc-400 hover:text-white'
+                          }`}
+                        >
+                          <Power className="w-2.5 h-2.5" />
+                          {isEnabled ? 'Ativo' : 'Desativado'}
+                        </button>
+                        <span className="text-[10px] font-mono text-zinc-400 bg-zinc-900 px-2 py-0.5 rounded">
+                          460×360
+                        </span>
+                      </div>
+                    </div>
+                    <div
+                      style={{
+                        backgroundColor: cardBgRgba(t),
+                        borderColor: `rgba(${hexToRgbString(t.primary_color)}, 0.65)`,
+                      }}
+                      className="rounded-xl border p-3 text-center"
+                    >
+                      <p style={{ color: t.text_primary }} className="font-serif text-sm font-bold">
+                        Top {sr.limit_items} Ofensiva Ativa
+                      </p>
+                      <p style={{ color: t.secondary_color }} className="text-[10px] mt-0.5">
+                        Dias consecutivos de check-in • Tempo real
+                      </p>
+                    </div>
+                  </div>
+                  <div className="flex flex-wrap gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setEditingSrId(sr.id);
+                        setSrTitle(sr.title);
+                        setSrLimit(String(sr.limit_items));
+                        setSrTheme(mergeOverlayTheme(sr.theme_config));
+                        setSubTab('streak_rank');
+                      }}
+                      className="px-2.5 py-1.5 rounded-lg bg-zinc-900 hover:bg-zinc-800 border border-zinc-700 text-zinc-200 text-[11px] font-semibold inline-flex items-center gap-1"
+                    >
+                      <Settings2 className="w-3 h-3 text-orange-400" /> Configurar
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        copyLink(`sr-${sr.id}`, `${origin}/overlay/ofensiva/${sr.id}`, '460×360')
+                      }
+                      className="ml-auto px-2.5 py-1.5 rounded-lg bg-orange-950/60 border border-orange-500/50 text-orange-200 text-[11px] font-semibold inline-flex items-center gap-1"
+                    >
+                      {copiedKey === `sr-${sr.id}` ? (
+                        <Check className="w-3 h-3" />
+                      ) : (
+                        <Radio className="w-3 h-3" />
+                      )}
                       Copiar OBS
                     </button>
                   </div>
@@ -2595,6 +2765,209 @@ export default function OverlayGalleryTab({
                       <button
                         type="button"
                         onClick={() => deletePointsRank(pr.id)}
+                        className="p-1.5 rounded-lg bg-zinc-900 border border-zinc-800 text-zinc-500 hover:text-red-400"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+                  </div>
+                );
+              })
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* ================= SUB-ABA 6: OVERLAY DE RANK DE OFENSIVA ATIVA ================= */}
+      {subTab === 'streak_rank' && (
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
+          <form
+            onSubmit={handleSaveStreakRank}
+            className="lg:col-span-6 rounded-2xl bg-zinc-950/90 border border-zinc-800 p-5 space-y-4"
+          >
+            <div className="flex items-center justify-between">
+              <h3 className="font-serif text-base font-bold text-white flex items-center gap-2">
+                <Flame className="w-4 h-4 text-orange-400" />
+                {editingSrId ? 'Editar Rank de Ofensiva' : 'Novo Overlay de Rank de Ofensiva'}
+              </h3>
+              {editingSrId && (
+                <button
+                  type="button"
+                  onClick={resetStreakRankForm}
+                  className="text-xs text-zinc-400 hover:text-white"
+                >
+                  Cancelar edição
+                </button>
+              )}
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div>
+                <label className="block text-[11px] text-zinc-400 mb-1">Título do Overlay</label>
+                <input
+                  required
+                  value={srTitle}
+                  onChange={(e) => setSrTitle(e.target.value)}
+                  placeholder="Ex: Rank de Ofensiva"
+                  className="w-full px-3 py-2 text-xs rounded-xl bg-zinc-900 border border-zinc-800 text-white"
+                />
+              </div>
+              <div>
+                <label className="block text-[11px] text-zinc-400 mb-1">Quantidade no Pódio</label>
+                <input
+                  type="number"
+                  min="1"
+                  max="15"
+                  value={srLimit}
+                  onChange={(e) => setSrLimit(e.target.value)}
+                  className="w-full px-3 py-2 text-xs font-mono rounded-xl bg-zinc-900 border border-zinc-800 text-white"
+                />
+              </div>
+            </div>
+
+            {/* Prévia ao vivo */}
+            <div
+              style={{
+                backgroundColor: cardBgRgba(srTheme),
+                borderColor: `rgba(${hexToRgbString(srTheme.primary_color)}, 0.65)`,
+              }}
+              className="rounded-2xl border p-4 space-y-2.5"
+            >
+              <div className="flex items-center justify-between gap-2">
+                <span
+                  style={{ color: srTheme.text_primary }}
+                  className="font-serif text-sm font-black inline-flex items-center gap-1.5"
+                >
+                  <Flame className="w-4 h-4" style={{ color: srTheme.primary_color }} />
+                  {srTitle || 'Rank de Ofensiva'}
+                </span>
+                <span style={{ color: srTheme.secondary_color }} className="text-[10px] font-bold">
+                  OFENSIVA ATIVA • TEMPO REAL
+                </span>
+              </div>
+              {[
+                { nick: 'Apoiador #1', days: '14 dias' },
+                { nick: 'Apoiador #2', days: '7 dias' },
+                { nick: 'Apoiador #3', days: '3 dias' },
+              ].map((demo, i) => (
+                <div
+                  key={demo.nick}
+                  className="flex items-center justify-between px-3 py-1.5 rounded-lg bg-black/30 border border-white/5 text-xs"
+                >
+                  <span style={{ color: srTheme.text_primary }} className="font-semibold">
+                    #{i + 1} {demo.nick}
+                  </span>
+                  <span
+                    style={{ color: srTheme.secondary_color }}
+                    className="font-mono font-bold inline-flex items-center gap-1"
+                  >
+                    <Flame className="w-3 h-3" style={{ color: srTheme.primary_color }} />
+                    {demo.days}
+                  </span>
+                </div>
+              ))}
+            </div>
+
+            <OverlayThemeEditor value={srTheme} onChange={setSrTheme} />
+
+            <button
+              type="submit"
+              className="w-full py-2.5 rounded-xl bg-gradient-to-r from-orange-600 to-lycoris-600 hover:brightness-110 text-white text-xs font-bold shadow-lycoris-glow inline-flex items-center justify-center gap-2"
+            >
+              <Plus className="w-4 h-4" />
+              {editingSrId ? 'Salvar Alterações' : 'Criar Overlay de Rank de Ofensiva'}
+            </button>
+          </form>
+
+          <div className="lg:col-span-6 space-y-3">
+            {streakRankWidgets.length === 0 ? (
+              <div className="rounded-2xl bg-zinc-950/75 border border-zinc-800 p-8 text-center text-xs text-zinc-400">
+                Nenhum overlay de Rank de Ofensiva criado ainda. Crie o primeiro ao lado e cole no
+                OBS (460×360) — ele exibe em tempo real todas as pessoas com check-in ativo!
+              </div>
+            ) : (
+              streakRankWidgets.map((sr) => {
+                const isEnabled = sr.is_enabled !== false && sr.theme_config?.is_enabled !== false;
+                return (
+                  <div
+                    key={sr.id}
+                    className={`rounded-2xl bg-zinc-950/90 border p-4 space-y-3 transition-opacity ${
+                      isEnabled ? 'border-zinc-800' : 'border-zinc-800/60 opacity-65'
+                    }`}
+                  >
+                    <div className="flex items-start justify-between gap-2">
+                      <div>
+                        <h4 className="font-serif text-sm font-bold text-white flex items-center gap-1.5">
+                          <Flame className="w-4 h-4 text-orange-400" />
+                          {sr.title}
+                        </h4>
+                        <p className="text-[11px] text-zinc-400 mt-0.5">
+                          Top {sr.limit_items} ofensivas ativas • OBS: 460×360
+                        </p>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          toggleOverlayEnabled(
+                            '/api/overlays/streak-rank',
+                            sr.id,
+                            !isEnabled,
+                            `Rank de Ofensiva "${sr.title}"`
+                          )
+                        }
+                        className={`px-2.5 py-1 rounded-full border text-[11px] font-bold inline-flex items-center gap-1 ${
+                          isEnabled
+                            ? 'bg-emerald-950/80 border-emerald-500/50 text-emerald-300'
+                            : 'bg-zinc-900 border-zinc-700 text-zinc-400'
+                        }`}
+                      >
+                        <Power className="w-3 h-3" />
+                        {isEnabled ? 'Ativo' : 'Desativado'}
+                      </button>
+                    </div>
+
+                    <div className="flex flex-wrap items-center gap-1.5 pt-2 border-t border-zinc-800/80">
+                      <button
+                        type="button"
+                        onClick={() =>
+                          copyLink(
+                            `sr-list-${sr.id}`,
+                            `${origin}/overlay/ofensiva/${sr.id}`,
+                            '460×360'
+                          )
+                        }
+                        className="px-2.5 py-1.5 rounded-lg bg-orange-950/60 border border-orange-500/50 text-orange-200 text-[11px] font-semibold inline-flex items-center gap-1"
+                      >
+                        {copiedKey === `sr-list-${sr.id}` ? (
+                          <Check className="w-3 h-3" />
+                        ) : (
+                          <Radio className="w-3 h-3" />
+                        )}
+                        Copiar Link OBS
+                      </button>
+                      <a
+                        href={`/overlay/ofensiva/${sr.id}`}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="p-1.5 rounded-lg bg-zinc-900 border border-zinc-800 text-zinc-400 hover:text-white"
+                      >
+                        <ExternalLink className="w-3.5 h-3.5" />
+                      </a>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setEditingSrId(sr.id);
+                          setSrTitle(sr.title);
+                          setSrLimit(String(sr.limit_items));
+                          setSrTheme(mergeOverlayTheme(sr.theme_config));
+                        }}
+                        className="p-1.5 rounded-lg bg-zinc-900 border border-zinc-800 text-zinc-400 hover:text-orange-400"
+                      >
+                        <Pencil className="w-3.5 h-3.5" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => deleteStreakRank(sr.id)}
                         className="p-1.5 rounded-lg bg-zinc-900 border border-zinc-800 text-zinc-500 hover:text-red-400"
                       >
                         <Trash2 className="w-3.5 h-3.5" />

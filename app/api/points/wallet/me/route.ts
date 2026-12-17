@@ -2,9 +2,19 @@ import { NextResponse } from 'next/server';
 import { supabaseAdmin, isSupabaseConfigured } from '@/lib/supabase';
 import { resolveAuthenticatedSupporter, resolveShopConfigByKey } from '@/lib/supporterAuth';
 import { getOrCreatePointsConfig } from '@/lib/points';
-import { WalletCheckinState } from '@/lib/types';
+import { WalletCheckinState, WalletPrizeDeliveryItem, WheelSlice } from '@/lib/types';
 
 export const dynamic = 'force-dynamic';
+
+function normalizeNickMatch(raw?: string | null): string {
+  return String(raw || '')
+    .trim()
+    .replace(/^@+/, '')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .replace(/\s+/g, ' ');
+}
 
 function getBrazilDateString(date = new Date()): string {
   const parts = new Intl.DateTimeFormat('en-CA', {
@@ -40,15 +50,19 @@ export async function GET(request: Request) {
 
   const account = await resolveAuthenticatedSupporter(request, shop.owner_id);
   if (!account) {
-    return NextResponse.json({
-      authenticated: false,
-      account: null,
-      wallet: null,
-      ledger: [],
-      redemptions: [],
-      dailyTransferred: 0,
-      checkin: null,
-    });
+    return NextResponse.json(
+      {
+        authenticated: false,
+        account: null,
+        wallet: null,
+        ledger: [],
+        redemptions: [],
+        prizes: [],
+        dailyTransferred: 0,
+        checkin: null,
+      },
+      { headers: { 'Cache-Control': 'no-store' } }
+    );
   }
 
   const ownerId = shop.owner_id;
@@ -104,63 +118,76 @@ export async function GET(request: Request) {
     refunded_at?: string | null;
     created_at: string;
   }[] = [];
+  let prizes: WalletPrizeDeliveryItem[] = [];
   let dailyTransferred = 0;
 
   if (account.link_status === 'linked' && account.supporter_id) {
     const since24h = new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString();
 
-    const [walletRes, allRankRes, ledgerRes, redemptionsRes, dailyRes, checkinsRes, bonusEarnedRes] =
-      await Promise.all([
-        supabaseAdmin
-          .from('supporter_points')
-          .select('id, display_nick, balance, total_earned, total_spent, pix_count')
-          .eq('id', account.supporter_id)
-          .eq('owner_id', ownerId)
-          .maybeSingle(),
-        supabaseAdmin
-          .from('supporter_points')
-          .select('id')
-          .eq('owner_id', ownerId)
-          .order('balance', { ascending: false })
-          .order('total_earned', { ascending: false }),
-        supabaseAdmin
-          .from('points_ledger')
-          .select('id, delta, reason, note, amount_brl, created_at')
-          .eq('owner_id', ownerId)
-          .eq('supporter_id', account.supporter_id)
-          .order('created_at', { ascending: false })
-          .limit(40),
-        supabaseAdmin
-          .from('points_shop_redemptions')
-          .select(
-            'id, item_name, item_image_url, price_points, status, note, delivery_code, source, delivered_at, refunded_at, created_at'
-          )
-          .eq('owner_id', ownerId)
-          .or(`supporter_id.eq.${account.supporter_id},account_id.eq.${account.id}`)
-          .order('created_at', { ascending: false })
-          .limit(30),
-        supabaseAdmin
-          .from('points_transfers')
-          .select('gross_amount')
-          .eq('owner_id', ownerId)
-          .eq('from_supporter_id', account.supporter_id)
-          .eq('status', 'completed')
-          .gte('created_at', since24h),
-        supabaseAdmin
-          .from('supporter_daily_checkins')
-          .select('checkin_date, streak_day, bonus_points')
-          .eq('owner_id', ownerId)
-          .eq('supporter_id', account.supporter_id)
-          .order('checkin_date', { ascending: false })
-          .limit(120),
-        supabaseAdmin
-          .from('supporter_daily_checkins')
-          .select('id')
-          .eq('owner_id', ownerId)
-          .or(`supporter_id.eq.${account.supporter_id},account_id.eq.${account.id}`)
-          .gt('bonus_points', 0)
-          .limit(1),
-      ]);
+    const [
+      walletRes,
+      allRankRes,
+      ledgerRes,
+      redemptionsRes,
+      dailyRes,
+      checkinsRes,
+      bonusEarnedRes,
+      wheelsRes,
+    ] = await Promise.all([
+      supabaseAdmin
+        .from('supporter_points')
+        .select('id, display_nick, balance, total_earned, total_spent, pix_count')
+        .eq('id', account.supporter_id)
+        .eq('owner_id', ownerId)
+        .maybeSingle(),
+      supabaseAdmin
+        .from('supporter_points')
+        .select('id')
+        .eq('owner_id', ownerId)
+        .order('balance', { ascending: false })
+        .order('total_earned', { ascending: false }),
+      supabaseAdmin
+        .from('points_ledger')
+        .select('id, delta, reason, note, amount_brl, created_at')
+        .eq('owner_id', ownerId)
+        .eq('supporter_id', account.supporter_id)
+        .order('created_at', { ascending: false })
+        .limit(40),
+      supabaseAdmin
+        .from('points_shop_redemptions')
+        .select(
+          'id, item_name, item_image_url, price_points, status, note, delivery_code, source, quantity, spins_count, delivered_at, refunded_at, created_at'
+        )
+        .eq('owner_id', ownerId)
+        .or(`supporter_id.eq.${account.supporter_id},account_id.eq.${account.id}`)
+        .order('created_at', { ascending: false })
+        .limit(30),
+      supabaseAdmin
+        .from('points_transfers')
+        .select('gross_amount')
+        .eq('owner_id', ownerId)
+        .eq('from_supporter_id', account.supporter_id)
+        .eq('status', 'completed')
+        .gte('created_at', since24h),
+      supabaseAdmin
+        .from('supporter_daily_checkins')
+        .select('checkin_date, streak_day, bonus_points')
+        .eq('owner_id', ownerId)
+        .eq('supporter_id', account.supporter_id)
+        .order('checkin_date', { ascending: false })
+        .limit(120),
+      supabaseAdmin
+        .from('supporter_daily_checkins')
+        .select('id')
+        .eq('owner_id', ownerId)
+        .or(`supporter_id.eq.${account.supporter_id},account_id.eq.${account.id}`)
+        .gt('bonus_points', 0)
+        .limit(1),
+      supabaseAdmin
+        .from('wheel_configs')
+        .select('id, title, slices')
+        .eq('created_by_id', ownerId),
+    ]);
 
     if (walletRes.data) {
       const rankIdx = (allRankRes.data || []).findIndex((r) => r.id === walletRes.data!.id);
@@ -184,7 +211,8 @@ export async function GET(request: Request) {
       created_at: l.created_at,
     }));
 
-    redemptions = (redemptionsRes.data || []).map((r) => ({
+    const rawRedemptions = redemptionsRes.data || [];
+    redemptions = rawRedemptions.map((r) => ({
       id: r.id,
       item_name: r.item_name,
       item_image_url: r.item_image_url || null,
@@ -197,6 +225,101 @@ export async function GET(request: Request) {
       refunded_at: r.refunded_at || null,
       created_at: r.created_at,
     }));
+
+    // Monta lista unificada de Prêmios Recebidos + Etapas de Envio (Roleta + Itens da Loja)
+    const prizeItems: WalletPrizeDeliveryItem[] = [];
+
+    // 1) Prêmios de Superganho na Roleta correspondentes ao nick vinculado desta carteira
+    const ownerWheels = (wheelsRes.data || []) as {
+      id: string;
+      title: string;
+      slices?: WheelSlice[] | null;
+    }[];
+    if (wallet && ownerWheels.length > 0) {
+      const targetNorm = normalizeNickMatch(wallet.display_nick);
+      const wheelIds = ownerWheels.map((w) => w.id);
+      const wheelById = new Map(ownerWheels.map((w) => [w.id, w]));
+
+      const { data: wheelSpins } = await supabaseAdmin
+        .from('wheel_spins')
+        .select(
+          'id, wheel_id, slice_index, slice_label, donor_name, prize_tier, delivery_status, delivery_updated_at, created_at'
+        )
+        .in('wheel_id', wheelIds)
+        .in('prize_tier', ['diamond', 'gold', 'bronze'])
+        .order('created_at', { ascending: false })
+        .limit(180);
+
+      for (const sp of wheelSpins || []) {
+        if (!targetNorm || normalizeNickMatch(sp.donor_name) !== targetNorm) continue;
+        const w = wheelById.get(sp.wheel_id);
+        const slices: WheelSlice[] = Array.isArray(w?.slices) ? w!.slices! : [];
+        let sliceImg: string | null = null;
+        const indexedSlice =
+          typeof sp.slice_index === 'number' && sp.slice_index >= 0 && sp.slice_index < slices.length
+            ? slices[sp.slice_index]
+            : null;
+        if (
+          indexedSlice?.bg_image_url &&
+          normalizeNickMatch(indexedSlice.label) === normalizeNickMatch(sp.slice_label)
+        ) {
+          sliceImg = indexedSlice.bg_image_url;
+        } else {
+          const matchedByLabel = slices.find(
+            (sl) =>
+              sl.bg_image_url &&
+              normalizeNickMatch(sl.label) === normalizeNickMatch(sp.slice_label)
+          );
+          sliceImg = matchedByLabel?.bg_image_url || indexedSlice?.bg_image_url || null;
+        }
+
+        const st =
+          sp.delivery_status === 'preparing' ||
+          sp.delivery_status === 'shipped' ||
+          sp.delivery_status === 'delivered'
+            ? sp.delivery_status
+            : 'pending';
+
+        prizeItems.push({
+          id: `wheel-${sp.id}`,
+          source: 'wheel',
+          prize_name: sp.slice_label || 'Superprêmio da Roleta',
+          image_url: sliceImg,
+          prize_tier:
+            sp.prize_tier === 'diamond' || sp.prize_tier === 'gold' || sp.prize_tier === 'bronze'
+              ? sp.prize_tier
+              : 'gold',
+          wheel_title: w?.title || 'Roleta de Prêmios',
+          delivery_status: st,
+          delivery_updated_at: sp.delivery_updated_at || null,
+          created_at: sp.created_at,
+        });
+      }
+    }
+
+    // 2) Prêmios físicos/digitais resgatados na Loja de Pontos (exclui tickets de giro de roleta)
+    for (const r of rawRedemptions) {
+      if (Number(r.spins_count || 0) > 0) continue;
+      if (r.status === 'refunded' || r.status === 'cancelled') continue;
+      const st: WalletPrizeDeliveryItem['delivery_status'] =
+        r.status === 'delivered' ? 'delivered' : 'pending';
+      prizeItems.push({
+        id: `shop-${r.id}`,
+        source: 'shop',
+        prize_name: r.item_name,
+        image_url: r.item_image_url || null,
+        prize_tier: 'shop',
+        delivery_status: st,
+        delivery_updated_at: r.delivered_at || null,
+        delivery_code: r.delivery_code || null,
+        note: r.note || null,
+        quantity: Number(r.quantity || 1),
+        created_at: r.created_at,
+      });
+    }
+
+    prizeItems.sort((a, b) => Date.parse(b.created_at) - Date.parse(a.created_at));
+    prizes = prizeItems.slice(0, 30);
 
     dailyTransferred = (dailyRes.data || []).reduce(
       (sum, row) => sum + Number(row.gross_amount || 0),
@@ -260,6 +383,7 @@ export async function GET(request: Request) {
       wallet,
       ledger,
       redemptions,
+      prizes,
       dailyTransferred,
       checkin,
     },

@@ -24,10 +24,15 @@ import {
   AlertTriangle,
   Flame,
   CalendarCheck2,
+  CheckCircle2,
+  Clock,
+  Gift,
 } from 'lucide-react';
 import {
+  CheckinHistoryItem,
   PointsConfig,
   PointsLedgerEntry,
+  StreakRankEntry,
   SupporterPointsRecord,
 } from '@/lib/types';
 import { supabase } from '@/lib/supabase';
@@ -165,6 +170,21 @@ export default function PointsTab({
   const [savingConfig, setSavingConfig] = useState(false);
   const [showCheckinConfig, setShowCheckinConfig] = useState(false);
   const [savingCheckinConfig, setSavingCheckinConfig] = useState(false);
+  const [checkinSubTab, setCheckinSubTab] = useState<'ranking' | 'history'>('ranking');
+  const [checkinSearch, setCheckinSearch] = useState('');
+  const [streakRankData, setStreakRankData] = useState<{
+    today: string;
+    activeRanking: StreakRankEntry[];
+    history: CheckinHistoryItem[];
+    totalActiveCount: number;
+    claimedTodayCount: number;
+  }>({
+    today: '',
+    activeRanking: [],
+    history: [],
+    totalActiveCount: 0,
+    claimedTodayCount: 0,
+  });
   const [uploadingIcon, setUploadingIcon] = useState(false);
   const [syncing, setSyncing] = useState(false);
   const [backfilling, setBackfilling] = useState(false);
@@ -210,6 +230,17 @@ export default function PointsTab({
         : [];
       setSupporters(supList);
       setLedger(Array.isArray(data.ledger) ? data.ledger : []);
+      if (data.streakRank) {
+        setStreakRankData({
+          today: String(data.streakRank.today || ''),
+          activeRanking: Array.isArray(data.streakRank.activeRanking)
+            ? data.streakRank.activeRanking
+            : [],
+          history: Array.isArray(data.streakRank.history) ? data.streakRank.history : [],
+          totalActiveCount: Number(data.streakRank.totalActiveCount || 0),
+          claimedTodayCount: Number(data.streakRank.claimedTodayCount || 0),
+        });
+      }
       onDataChangeRef.current?.({ supporters: supList, config: data.config || null });
     } catch {
       if (!silent) onStatusRef.current?.('error', 'Erro de conexão ao carregar sistema de pontos.');
@@ -1347,86 +1378,307 @@ export default function PointsTab({
           </div>
         )}
 
-        {/* Sub-abas + Busca + Ordenação */}
-        <div className="flex flex-col sm:flex-row sm:flex-wrap sm:items-center gap-2 pt-2 border-t border-zinc-800/80">
-          <div className="grid grid-cols-3 sm:inline-flex items-center gap-1 w-full sm:w-auto rounded-xl bg-zinc-900 border border-zinc-800 p-1">
-            <button
-              type="button"
-              onClick={() => setViewMode('wallets')}
-              className={`px-2 sm:px-3 py-2 sm:py-1.5 rounded-lg text-[11px] sm:text-xs font-bold inline-flex items-center justify-center gap-1 sm:gap-1.5 whitespace-nowrap transition-colors ${
-                viewMode === 'wallets'
-                  ? 'bg-lycoris-600 text-white'
-                  : 'text-zinc-400 hover:text-white'
-              }`}
-            >
-              <Trophy className="w-3.5 h-3.5 shrink-0" />
-              <span className="sm:hidden truncate">Ranking ({supporters.length})</span>
-              <span className="hidden sm:inline">Carteiras &amp; Ranking ({supporters.length})</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => setViewMode('ledger')}
-              className={`px-2 sm:px-3 py-2 sm:py-1.5 rounded-lg text-[11px] sm:text-xs font-bold inline-flex items-center justify-center gap-1 sm:gap-1.5 whitespace-nowrap transition-colors ${
-                viewMode === 'ledger'
-                  ? 'bg-lycoris-600 text-white'
-                  : 'text-zinc-400 hover:text-white'
-              }`}
-            >
-              <History className="w-3.5 h-3.5 shrink-0" />
-              <span className="truncate">Extrato ({ledger.length})</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => setViewMode('shop')}
-              className={`px-2 sm:px-3 py-2 sm:py-1.5 rounded-lg text-[11px] sm:text-xs font-bold inline-flex items-center justify-center gap-1 sm:gap-1.5 whitespace-nowrap transition-colors ${
-                viewMode === 'shop'
-                  ? 'bg-gradient-to-r from-lycoris-600 to-amber-600 text-white'
-                  : 'text-gothic-gold hover:text-white'
-              }`}
-            >
-              <ShoppingBag className="w-3.5 h-3.5 shrink-0" />
-              <span className="sm:hidden truncate">Loja</span>
-              <span className="hidden sm:inline">Loja de Pontos</span>
-            </button>
-          </div>
+        {/* Sub-abas + Busca + Ordenação (alterna para Rank de Ofensiva & Histórico quando Check-in Diário está ativo) */}
+        {showCheckinConfig ? (
+          <div className="flex flex-col sm:flex-row sm:flex-wrap sm:items-center gap-2 pt-2 border-t border-orange-500/25">
+            <div className="grid grid-cols-2 sm:inline-flex items-center gap-1 w-full sm:w-auto rounded-xl bg-zinc-900 border border-orange-500/30 p-1">
+              <button
+                type="button"
+                onClick={() => setCheckinSubTab('ranking')}
+                className={`px-3 py-2 sm:py-1.5 rounded-lg text-[11px] sm:text-xs font-bold inline-flex items-center justify-center gap-1.5 whitespace-nowrap transition-colors ${
+                  checkinSubTab === 'ranking'
+                    ? 'bg-gradient-to-r from-orange-600 to-lycoris-600 text-white'
+                    : 'text-zinc-400 hover:text-white'
+                }`}
+              >
+                <Flame className="w-3.5 h-3.5 shrink-0" />
+                <span className="truncate">
+                  Rank de Ofensiva ({streakRankData.activeRanking.length})
+                </span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setCheckinSubTab('history')}
+                className={`px-3 py-2 sm:py-1.5 rounded-lg text-[11px] sm:text-xs font-bold inline-flex items-center justify-center gap-1.5 whitespace-nowrap transition-colors ${
+                  checkinSubTab === 'history'
+                    ? 'bg-gradient-to-r from-orange-600 to-lycoris-600 text-white'
+                    : 'text-zinc-400 hover:text-white'
+                }`}
+              >
+                <History className="w-3.5 h-3.5 shrink-0" />
+                <span className="truncate">
+                  Histórico ({streakRankData.history.length})
+                </span>
+              </button>
+            </div>
 
-          {viewMode !== 'shop' && (
             <div className="relative w-full sm:flex-1 sm:min-w-[200px]">
               <Search className="w-3.5 h-3.5 text-zinc-500 absolute left-3 top-1/2 -translate-y-1/2" />
               <input
                 type="text"
-                value={search}
-                onChange={(e) => setSearch(e.target.value)}
+                value={checkinSearch}
+                onChange={(e) => setCheckinSearch(e.target.value)}
                 placeholder={
-                  viewMode === 'wallets'
-                    ? 'Buscar apoiador por nickname...'
-                    : 'Buscar no extrato por nick ou motivo...'
+                  checkinSubTab === 'ranking'
+                    ? 'Buscar apoiador no rank de ofensiva...'
+                    : 'Buscar no histórico de check-ins por nick ou data...'
                 }
-                className="w-full pl-9 pr-3 py-2 rounded-xl bg-zinc-900 border border-zinc-800 text-xs text-white placeholder-zinc-500 focus:outline-none focus:border-lycoris-500"
+                className="w-full pl-9 pr-3 py-2 rounded-xl bg-zinc-900 border border-zinc-800 text-xs text-white placeholder-zinc-500 focus:outline-none focus:border-orange-500"
               />
             </div>
-          )}
 
-          {viewMode === 'wallets' && (
-            <div className="flex w-full sm:w-auto items-center gap-2 px-3 py-2 sm:py-1.5 rounded-xl bg-zinc-900 border border-zinc-800 text-xs text-zinc-300">
-              <ArrowUpDown className="w-3.5 h-3.5 text-zinc-500 shrink-0" />
-              <select
-                value={sortBy}
-                onChange={(e) => setSortBy(e.target.value as typeof sortBy)}
-                className="flex-1 w-full bg-transparent text-xs text-zinc-200 focus:outline-none cursor-pointer"
+            <div className="flex items-center justify-between sm:justify-end gap-2 text-[11px]">
+              <span className="px-2.5 py-1.5 rounded-xl bg-emerald-950/60 border border-emerald-500/35 text-emerald-300 font-bold inline-flex items-center gap-1">
+                <CheckCircle2 className="w-3.5 h-3.5" />
+                Hoje: {streakRankData.claimedTodayCount}
+              </span>
+              <button
+                type="button"
+                onClick={() => setShowCheckinConfig(false)}
+                className="px-2.5 py-1.5 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-zinc-700 text-zinc-300 hover:text-white font-semibold transition-colors"
               >
-                <option value="balance" className="bg-zinc-950">Maior Saldo</option>
-                <option value="total_earned" className="bg-zinc-950">Mais Pontos Ganhos</option>
-                <option value="total_brl" className="bg-zinc-950">Maior Valor em R$</option>
-                <option value="recent" className="bg-zinc-950">Atividade Recente</option>
-              </select>
+                Voltar p/ Carteiras
+              </button>
             </div>
-          )}
-        </div>
+          </div>
+        ) : (
+          <div className="flex flex-col sm:flex-row sm:flex-wrap sm:items-center gap-2 pt-2 border-t border-zinc-800/80">
+            <div className="grid grid-cols-3 sm:inline-flex items-center gap-1 w-full sm:w-auto rounded-xl bg-zinc-900 border border-zinc-800 p-1">
+              <button
+                type="button"
+                onClick={() => setViewMode('wallets')}
+                className={`px-2 sm:px-3 py-2 sm:py-1.5 rounded-lg text-[11px] sm:text-xs font-bold inline-flex items-center justify-center gap-1 sm:gap-1.5 whitespace-nowrap transition-colors ${
+                  viewMode === 'wallets'
+                    ? 'bg-lycoris-600 text-white'
+                    : 'text-zinc-400 hover:text-white'
+                }`}
+              >
+                <Trophy className="w-3.5 h-3.5 shrink-0" />
+                <span className="sm:hidden truncate">Ranking ({supporters.length})</span>
+                <span className="hidden sm:inline">Carteiras &amp; Ranking ({supporters.length})</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setViewMode('ledger')}
+                className={`px-2 sm:px-3 py-2 sm:py-1.5 rounded-lg text-[11px] sm:text-xs font-bold inline-flex items-center justify-center gap-1 sm:gap-1.5 whitespace-nowrap transition-colors ${
+                  viewMode === 'ledger'
+                    ? 'bg-lycoris-600 text-white'
+                    : 'text-zinc-400 hover:text-white'
+                }`}
+              >
+                <History className="w-3.5 h-3.5 shrink-0" />
+                <span className="truncate">Extrato ({ledger.length})</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setViewMode('shop')}
+                className={`px-2 sm:px-3 py-2 sm:py-1.5 rounded-lg text-[11px] sm:text-xs font-bold inline-flex items-center justify-center gap-1 sm:gap-1.5 whitespace-nowrap transition-colors ${
+                  viewMode === 'shop'
+                    ? 'bg-gradient-to-r from-lycoris-600 to-amber-600 text-white'
+                    : 'text-gothic-gold hover:text-white'
+                }`}
+              >
+                <ShoppingBag className="w-3.5 h-3.5 shrink-0" />
+                <span className="sm:hidden truncate">Loja</span>
+                <span className="hidden sm:inline">Loja de Pontos</span>
+              </button>
+            </div>
+
+            {viewMode !== 'shop' && (
+              <div className="relative w-full sm:flex-1 sm:min-w-[200px]">
+                <Search className="w-3.5 h-3.5 text-zinc-500 absolute left-3 top-1/2 -translate-y-1/2" />
+                <input
+                  type="text"
+                  value={search}
+                  onChange={(e) => setSearch(e.target.value)}
+                  placeholder={
+                    viewMode === 'wallets'
+                      ? 'Buscar apoiador por nickname...'
+                      : 'Buscar no extrato por nick ou motivo...'
+                  }
+                  className="w-full pl-9 pr-3 py-2 rounded-xl bg-zinc-900 border border-zinc-800 text-xs text-white placeholder-zinc-500 focus:outline-none focus:border-lycoris-500"
+                />
+              </div>
+            )}
+
+            {viewMode === 'wallets' && (
+              <div className="flex w-full sm:w-auto items-center gap-2 px-3 py-2 sm:py-1.5 rounded-xl bg-zinc-900 border border-zinc-800 text-xs text-zinc-300">
+                <ArrowUpDown className="w-3.5 h-3.5 text-zinc-500 shrink-0" />
+                <select
+                  value={sortBy}
+                  onChange={(e) => setSortBy(e.target.value as typeof sortBy)}
+                  className="flex-1 w-full bg-transparent text-xs text-zinc-200 focus:outline-none cursor-pointer"
+                >
+                  <option value="balance" className="bg-zinc-950">Maior Saldo</option>
+                  <option value="total_earned" className="bg-zinc-950">Mais Pontos Ganhos</option>
+                  <option value="total_brl" className="bg-zinc-950">Maior Valor em R$</option>
+                  <option value="recent" className="bg-zinc-950">Atividade Recente</option>
+                </select>
+              </div>
+            )}
+          </div>
+        )}
       </div>
 
       {/* Lista Principal */}
-      {viewMode === 'shop' ? (
+      {showCheckinConfig ? (
+        (() => {
+          const q = checkinSearch.trim().toLowerCase();
+          const filteredStreakRank = q
+            ? streakRankData.activeRanking.filter((r) =>
+                r.display_nick.toLowerCase().includes(q)
+              )
+            : streakRankData.activeRanking;
+          const filteredHistory = q
+            ? streakRankData.history.filter(
+                (h) =>
+                  h.display_nick.toLowerCase().includes(q) ||
+                  h.checkin_date.includes(q)
+              )
+            : streakRankData.history;
+
+          if (checkinSubTab === 'ranking') {
+            if (filteredStreakRank.length === 0) {
+              return (
+                <div className="rounded-2xl bg-zinc-950/75 border border-orange-500/25 p-10 text-center space-y-2">
+                  <Flame className="w-8 h-8 text-orange-400/70 mx-auto" />
+                  <p className="text-sm font-bold text-white">
+                    {q
+                      ? `Nenhuma ofensiva ativa encontrada para "${checkinSearch}".`
+                      : 'Nenhuma ofensiva ativa ainda'}
+                  </p>
+                  <p className="text-xs text-zinc-400 max-w-md mx-auto">
+                    Assim que seus apoiadores fizerem check-in diário na loja, o ranking de dias
+                    consecutivos aparecerá aqui em tempo real.
+                  </p>
+                </div>
+              );
+            }
+
+            return (
+              <div className="space-y-2">
+                {filteredStreakRank.map((item, idx) => {
+                  const pos = idx + 1;
+                  const medalCls =
+                    pos === 1
+                      ? 'bg-amber-950/90 border-gothic-gold text-gothic-gold'
+                      : pos === 2
+                      ? 'bg-zinc-800/90 border-zinc-400 text-zinc-200'
+                      : pos === 3
+                      ? 'bg-orange-950/90 border-amber-600 text-amber-300'
+                      : 'bg-zinc-900 border-zinc-800 text-zinc-400';
+
+                  return (
+                    <div
+                      key={item.supporter_id}
+                      className="rounded-2xl bg-zinc-950/85 border border-zinc-800 hover:border-orange-500/45 px-4 py-3 flex flex-wrap items-center justify-between gap-3 transition-colors"
+                    >
+                      <div className="flex items-center gap-3 min-w-0">
+                        <span
+                          className={`w-8 h-8 rounded-xl border font-mono text-xs font-black flex items-center justify-center shrink-0 ${medalCls}`}
+                        >
+                          #{pos}
+                        </span>
+                        <div className="min-w-0">
+                          <div className="flex items-center gap-2 flex-wrap">
+                            <span className="font-serif text-sm font-bold text-white truncate">
+                              {item.display_nick}
+                            </span>
+                            {item.claimed_today ? (
+                              <span className="px-2 py-0.5 rounded-full bg-emerald-950/80 border border-emerald-500/45 text-emerald-300 text-[10px] font-bold inline-flex items-center gap-1">
+                                <CheckCircle2 className="w-3 h-3" /> Feito hoje
+                              </span>
+                            ) : (
+                              <span className="px-2 py-0.5 rounded-full bg-amber-950/75 border border-amber-500/40 text-amber-300 text-[10px] font-bold inline-flex items-center gap-1">
+                                <Clock className="w-3 h-3" /> Aguardando hoje
+                              </span>
+                            )}
+                          </div>
+                          <p className="text-[11px] text-zinc-400 mt-0.5">
+                            Recorde: <strong className="text-zinc-200">{item.best_streak}d</strong> ·{' '}
+                            {item.total_checkins}{' '}
+                            {item.total_checkins === 1 ? 'check-in' : 'check-ins'} · Total ganho:{' '}
+                            <strong className="text-gothic-gold font-mono">
+                              +{item.total_points_earned.toLocaleString('pt-BR')}{' '}
+                              {config.currency_name}
+                            </strong>
+                          </p>
+                        </div>
+                      </div>
+
+                      <div className="flex items-center gap-2 shrink-0">
+                        <span className="px-3 py-1.5 rounded-xl bg-gradient-to-r from-orange-950/90 to-lycoris-950/80 border border-orange-500/55 text-orange-200 text-xs font-extrabold font-mono inline-flex items-center gap-1.5 shadow-[0_0_20px_-8px_rgba(249,115,22,0.55)]">
+                          <Flame className="w-4 h-4 text-orange-400" />
+                          {item.current_streak}{' '}
+                          {item.current_streak === 1 ? 'dia' : 'dias'}
+                        </span>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            );
+          }
+
+          // Aba: Histórico de Resgates de Check-in
+          if (filteredHistory.length === 0) {
+            return (
+              <div className="rounded-2xl bg-zinc-950/75 border border-zinc-800 p-10 text-center space-y-2">
+                <CalendarCheck2 className="w-8 h-8 text-zinc-600 mx-auto" />
+                <p className="text-sm font-bold text-white">
+                  {q
+                    ? `Nenhum check-in encontrado para "${checkinSearch}".`
+                    : 'Nenhum resgate de check-in registrado ainda'}
+                </p>
+              </div>
+            );
+          }
+
+          return (
+            <div className="rounded-2xl bg-zinc-950/85 border border-zinc-800 divide-y divide-zinc-800/70 overflow-hidden">
+              {filteredHistory.map((h) => {
+                const [yy, mm, dd] = h.checkin_date.split('-');
+                const brDate = yy && mm && dd ? `${dd}/${mm}/${yy}` : h.checkin_date;
+                const hasBonus = h.bonus_points > 0;
+                return (
+                  <div
+                    key={h.id}
+                    className="px-4 py-3 flex flex-wrap items-center justify-between gap-2 text-xs hover:bg-white/[0.015] transition-colors"
+                  >
+                    <div className="min-w-0 space-y-0.5">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="font-bold text-white">{h.display_nick}</span>
+                        <span className="px-2 py-0.5 rounded-full bg-orange-950/80 border border-orange-500/45 text-orange-200 text-[10px] font-bold inline-flex items-center gap-1">
+                          <Flame className="w-3 h-3 text-orange-400" />
+                          Dia {h.streak_day}
+                        </span>
+                        {hasBonus && (
+                          <span className="px-2 py-0.5 rounded-full bg-amber-950/85 border border-gothic-gold/60 text-gothic-gold text-[10px] font-bold inline-flex items-center gap-1">
+                            <Gift className="w-3 h-3" />
+                            Bônus +{h.bonus_points.toLocaleString('pt-BR')}!
+                          </span>
+                        )}
+                      </div>
+                      <p className="text-[11px] text-zinc-500">
+                        Data oficial: <span className="text-zinc-300 font-mono">{brDate}</span> ·{' '}
+                        {new Date(h.created_at).toLocaleTimeString('pt-BR', {
+                          hour: '2-digit',
+                          minute: '2-digit',
+                        })}
+                      </p>
+                    </div>
+
+                    <span className="px-2.5 py-1 rounded-xl bg-emerald-950/60 border border-emerald-500/40 text-emerald-300 font-mono font-bold text-xs inline-flex items-center gap-1 shrink-0">
+                      +{h.total_points.toLocaleString('pt-BR')}
+                      <CurrencyBadgeIcon config={config} sizeClass="w-3.5 h-3.5" />
+                    </span>
+                  </div>
+                );
+              })}
+            </div>
+          );
+        })()
+      ) : viewMode === 'shop' ? (
         <PointsShopManager
           pointsConfig={config}
           supporters={supporters}

@@ -75,6 +75,7 @@ export interface WalletMeResponse {
     refunded_at?: string | null;
     created_at: string;
   }[];
+  prizes?: import('@/lib/types').WalletPrizeDeliveryItem[];
   dailyTransferred: number;
   checkin?: WalletCheckinState | null;
 }

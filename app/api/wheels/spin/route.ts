@@ -98,6 +98,44 @@ export async function POST(request: Request) {
       });
     }
 
+    if (action === 'archive_super_wins') {
+      const rawIds: string[] = Array.isArray(body.spin_ids)
+        ? body.spin_ids.map((x: unknown) => String(x || '').trim()).filter(Boolean)
+        : [];
+      const singleSpinId = String(body.spin_id || '').trim();
+      const targetIds = Array.from(
+        new Set(rawIds.length > 0 ? rawIds : singleSpinId ? [singleSpinId] : [])
+      ).slice(0, 100);
+      const archived = body.archived !== false;
+
+      if (targetIds.length === 0) {
+        return NextResponse.json({ error: 'ID do superganho é obrigatório.' }, { status: 400 });
+      }
+
+      const { data: updatedSpins, error: archErr } = await supabaseAdmin
+        .from('wheel_spins')
+        .update({
+          admin_archived: archived,
+          admin_archived_at: archived ? new Date().toISOString() : null,
+        })
+        .in('id', targetIds)
+        .eq('wheel_id', wheel_id)
+        .select('*');
+
+      if (archErr || !updatedSpins || updatedSpins.length === 0) {
+        return NextResponse.json(
+          { error: 'Não foi possível atualizar o arquivamento.', details: archErr?.message },
+          { status: archErr ? 500 : 404 }
+        );
+      }
+
+      return NextResponse.json({
+        archived,
+        spins: updatedSpins,
+        updatedCount: updatedSpins.length,
+      });
+    }
+
     const slices: WheelSlice[] = Array.isArray(wheel.slices) ? wheel.slices : [];
     if (slices.length < 2) {
       return NextResponse.json(

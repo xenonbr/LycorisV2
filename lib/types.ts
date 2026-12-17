@@ -261,6 +261,8 @@ export interface WheelSpinRecord {
   prize_tier?: 'bronze' | 'gold' | 'diamond' | null;
   delivery_status?: WheelDeliveryStatus | null;
   delivery_updated_at?: string | null;
+  admin_archived?: boolean | null;
+  admin_archived_at?: string | null;
   status: 'queued' | 'completed' | 'cancelled';
   created_at: string;
 }
@@ -474,6 +476,54 @@ export interface PointsRankWidget {
   limit_items: number;
   is_enabled: boolean;
   theme_config: OverlayThemeConfig;
+  created_at: string;
+}
+
+export interface StreakRankWidget {
+  id: string;
+  owner_id: string;
+  title: string;
+  limit_items: number;
+  is_enabled: boolean;
+  theme_config: OverlayThemeConfig;
+  created_at: string;
+}
+
+export interface StreakRankEntry {
+  supporter_id: string;
+  display_nick: string;
+  current_streak: number;
+  best_streak: number;
+  total_checkins: number;
+  total_points_earned: number;
+  claimed_today: boolean;
+  last_checkin_date: string;
+}
+
+export interface CheckinHistoryItem {
+  id: string;
+  supporter_id: string;
+  display_nick: string;
+  checkin_date: string;
+  streak_day: number;
+  base_points: number;
+  bonus_points: number;
+  total_points: number;
+  created_at: string;
+}
+
+export interface WalletPrizeDeliveryItem {
+  id: string;
+  source: 'wheel' | 'shop';
+  prize_name: string;
+  image_url?: string | null;
+  prize_tier?: 'diamond' | 'gold' | 'bronze' | 'shop' | null;
+  wheel_title?: string | null;
+  delivery_status: 'pending' | 'preparing' | 'shipped' | 'delivered' | 'refunded';
+  delivery_updated_at?: string | null;
+  delivery_code?: string | null;
+  note?: string | null;
+  quantity?: number;
   created_at: string;
 }
 

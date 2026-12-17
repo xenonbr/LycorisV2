@@ -41,6 +41,8 @@ import {
   CheckCircle2,
   Lock,
   Unlock,
+  Archive,
+  ArchiveRestore,
 } from 'lucide-react';
 import {
   PixIntegrationConfig,
@@ -491,7 +493,10 @@ export default function WheelTab({
   const [draggedIdx, setDraggedIdx] = useState<number | null>(null);
   const [dragOverIdx, setDragOverIdx] = useState<number | null>(null);
   const [superWinFilter, setSuperWinFilter] = useState<'all' | 'diamond' | 'gold' | 'bronze'>('all');
+  const [superWinArchiveTab, setSuperWinArchiveTab] = useState<'active' | 'archived'>('active');
+  const [superWinsExpanded, setSuperWinsExpanded] = useState(false);
   const [updatingDeliveryId, setUpdatingDeliveryId] = useState<string | null>(null);
+  const [archivingGroupId, setArchivingGroupId] = useState<string | null>(null);
   const [internalTestReport, setInternalTestReport] = useState<{
     wheelId: string;
     totalSpins: number;
@@ -966,6 +971,67 @@ export default function WheelTab({
       await refreshWheels();
     } finally {
       setUpdatingDeliveryId(null);
+    }
+  };
+
+  const handleToggleArchiveSuperWin = async (
+    wheelId: string,
+    groupId: string,
+    spinIds: string[],
+    archived: boolean
+  ) => {
+    if (!spinIds || spinIds.length === 0) return;
+    const idSet = new Set(spinIds);
+    const nowIso = archived ? new Date().toISOString() : null;
+    setArchivingGroupId(groupId);
+    setWheels((prev) =>
+      prev.map((w) =>
+        w.id !== wheelId
+          ? w
+          : {
+              ...w,
+              super_wins: (w.super_wins || []).map((sp) =>
+                idSet.has(sp.id)
+                  ? { ...sp, admin_archived: archived, admin_archived_at: nowIso }
+                  : sp
+              ),
+              spins: (w.spins || []).map((sp) =>
+                idSet.has(sp.id)
+                  ? { ...sp, admin_archived: archived, admin_archived_at: nowIso }
+                  : sp
+              ),
+            }
+      )
+    );
+
+    try {
+      const res = await api('/api/wheels/spin', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          wheel_id: wheelId,
+          action: 'archive_super_wins',
+          spin_ids: spinIds,
+          archived,
+        }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (res.ok) {
+        showToast(
+          archived
+            ? 'Vencedor arquivado no painel interno (continua visível na loja).'
+            : 'Vencedor restaurado para os ativos.'
+        );
+        await refreshWheels();
+      } else {
+        showToast(data?.error || 'Erro ao arquivar vencedor.');
+        await refreshWheels();
+      }
+    } catch {
+      showToast('Erro de conexão ao arquivar vencedor.');
+      await refreshWheels();
+    } finally {
+      setArchivingGroupId(null);
     }
   };
 
@@ -2063,13 +2129,24 @@ export default function WheelTab({
             {/* Histórico de Vencedores dos Superganhos (Bronze, Ouro e Diamond) — Unificado por ganhador (2h) */}
             {(() => {
               const allSuperWins = selectedWheel.super_wins || [];
-              const groupedSuperWins = groupSuperWinsByWindow(allSuperWins, {
+              const activeRaw = allSuperWins.filter((sp) => !sp.admin_archived);
+              const archivedRaw = allSuperWins.filter((sp) => Boolean(sp.admin_archived));
+
+              const groupedActive = groupSuperWinsByWindow(activeRaw, {
                 fallbackDonor: 'Giro Manual',
               });
+              const groupedArchived = groupSuperWinsByWindow(archivedRaw, {
+                fallbackDonor: 'Giro Manual',
+              });
+
+              const currentGrouped =
+                superWinArchiveTab === 'archived' ? groupedArchived : groupedActive;
+              const currentRawCount =
+                superWinArchiveTab === 'archived' ? archivedRaw.length : activeRaw.length;
               const filteredGroups =
                 superWinFilter === 'all'
-                  ? groupedSuperWins
-                  : groupedSuperWins.filter((g) => g.tiers.includes(superWinFilter));
+                  ? currentGrouped
+                  : currentGrouped.filter((g) => g.tiers.includes(superWinFilter));
 
               const tierMeta = {
                 diamond: {
@@ -2093,21 +2170,87 @@ export default function WheelTab({
               } as const;
 
               return (
-                <div className="rounded-2xl bg-zinc-950/90 border border-gothic-gold/30 p-5 space-y-3">
-                  <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="rounded-2xl bg-zinc-950/90 border border-gothic-gold/30 p-5 space-y-3.5">
+                  <div className="flex flex-wrap items-start justify-between gap-2.5">
                     <div>
-                      <h4 className="font-serif text-sm font-bold text-white flex items-center gap-2">
+                      <h4 className="font-serif text-sm sm:text-base font-bold text-white flex items-center gap-2">
                         <Trophy className="w-4 h-4 text-gothic-gold" />
-                        Vencedores de Superganhos ({groupedSuperWins.length}
-                        {allSuperWins.length > groupedSuperWins.length
-                          ? ` envios · ${allSuperWins.length} prêmios`
+                        Vencedores de Superganhos ({currentGrouped.length}
+                        {currentRawCount > currentGrouped.length
+                          ? ` envios · ${currentRawCount} prêmios`
                           : ''}
                         )
                       </h4>
-                      <p className="text-[10px] text-zinc-500 mt-0.5">
-                        Prêmios da mesma pessoa em até 2h são unificados em um único pacote de entrega.
+                      <p className="text-[11px] text-zinc-500 mt-0.5">
+                        Prêmios da mesma pessoa em até 2h são unificados em um pacote. Arquivar oculta
+                        apenas aqui no painel interno — a loja pública não é afetada.
                       </p>
                     </div>
+
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => setSuperWinsExpanded((v) => !v)}
+                        className="px-2.5 py-1 rounded-lg bg-zinc-900 hover:bg-zinc-800 border border-zinc-700 text-[10px] font-bold text-zinc-200 inline-flex items-center gap-1 transition-colors"
+                        title={superWinsExpanded ? 'Reduzir altura da lista' : 'Expandir lista'}
+                      >
+                        {superWinsExpanded ? (
+                          <>
+                            <Minimize2 className="w-3 h-3" /> Reduzir
+                          </>
+                        ) : (
+                          <>
+                            <Maximize2 className="w-3 h-3" /> Expandir
+                          </>
+                        )}
+                      </button>
+
+                      {allSuperWins.length > 0 && (
+                        <button
+                          type="button"
+                          onClick={() => handleSpin(selectedWheel.id, 'clear_super_wins')}
+                          className="px-2 py-1 rounded-lg text-[11px] text-zinc-400 hover:text-red-400 hover:bg-red-950/30 inline-flex items-center gap-1 transition-colors"
+                        >
+                          <Trash2 className="w-3 h-3" /> Limpar
+                        </button>
+                      )}
+                    </div>
+                  </div>
+
+                  {/* Barra de Abas (Ativos / Arquivados) + Filtros de Tier */}
+                  <div className="flex flex-wrap items-center justify-between gap-2 pt-1 border-t border-zinc-800/80">
+                    <div className="inline-flex items-center gap-1 p-0.5 rounded-xl bg-black/60 border border-zinc-800">
+                      <button
+                        type="button"
+                        onClick={() => setSuperWinArchiveTab('active')}
+                        className={`px-2.5 py-1 rounded-lg text-[11px] font-bold inline-flex items-center gap-1.5 transition-colors ${
+                          superWinArchiveTab === 'active'
+                            ? 'bg-gothic-gold text-zinc-950'
+                            : 'text-zinc-400 hover:text-white'
+                        }`}
+                      >
+                        <span>Ativos</span>
+                        <span className="font-mono text-[10px] opacity-85">
+                          ({groupedActive.length})
+                        </span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setSuperWinArchiveTab('archived')}
+                        className={`px-2.5 py-1 rounded-lg text-[11px] font-bold inline-flex items-center gap-1.5 transition-colors ${
+                          superWinArchiveTab === 'archived'
+                            ? 'bg-zinc-700 text-white'
+                            : 'text-zinc-400 hover:text-white'
+                        }`}
+                      >
+                        <Archive className="w-3 h-3" />
+                        <span>Arquivados</span>
+                        <span className="font-mono text-[10px] opacity-85">
+                          ({groupedArchived.length})
+                        </span>
+                      </button>
+                    </div>
+
                     <div className="flex flex-wrap items-center gap-1">
                       {(
                         [
@@ -2130,24 +2273,21 @@ export default function WheelTab({
                           {f.label}
                         </button>
                       ))}
-                      {allSuperWins.length > 0 && (
-                        <button
-                          type="button"
-                          onClick={() => handleSpin(selectedWheel.id, 'clear_super_wins')}
-                          className="ml-1 text-[11px] text-zinc-400 hover:text-red-400 inline-flex items-center gap-1"
-                        >
-                          <Trash2 className="w-3 h-3" /> Limpar
-                        </button>
-                      )}
                     </div>
                   </div>
 
                   {filteredGroups.length === 0 ? (
-                    <p className="text-xs text-zinc-500 text-center py-4">
-                      Nenhum vencedor de Superganho registrado ainda neste filtro.
+                    <p className="text-xs text-zinc-500 text-center py-6">
+                      {superWinArchiveTab === 'archived'
+                        ? 'Nenhum vencedor arquivado neste filtro.'
+                        : 'Nenhum vencedor de Superganho ativo neste filtro.'}
                     </p>
                   ) : (
-                    <div className="rounded-xl bg-black/45 border border-zinc-800/80 divide-y divide-zinc-800/60 max-h-96 overflow-y-auto">
+                    <div
+                      className={`rounded-xl bg-black/45 border border-zinc-800/80 divide-y divide-zinc-800/60 overflow-y-auto transition-all ${
+                        superWinsExpanded ? 'max-h-[82vh]' : 'max-h-[560px]'
+                      }`}
+                    >
                       {filteredGroups.map((group) => {
                         const meta = tierMeta[group.highestTier] || tierMeta.gold;
                         const TierIcon = meta.Icon;
@@ -2174,11 +2314,13 @@ export default function WheelTab({
                               };
                         const DeliveryIcon = deliveryMeta.Icon;
                         const isUpdating = updatingDeliveryId === group.id;
+                        const isArchiving = archivingGroupId === group.id;
+                        const isArchivedView = superWinArchiveTab === 'archived';
 
                         return (
                           <div
                             key={group.id}
-                            className="px-3.5 py-2.5 space-y-2 text-xs"
+                            className="px-4 py-3.5 space-y-2.5 text-xs hover:bg-white/[0.015] transition-colors"
                           >
                             <div className="flex flex-wrap items-center justify-between gap-2">
                               <div className="flex items-center gap-2 min-w-0">
@@ -2188,7 +2330,7 @@ export default function WheelTab({
                                   <TierIcon className="w-3 h-3" />
                                   {meta.label}
                                 </span>
-                                <span className="font-bold text-white truncate">
+                                <span className="font-bold text-white text-sm truncate">
                                   {group.donor_name}
                                 </span>
                                 {group.totalPrizes > 1 && (
@@ -2197,6 +2339,41 @@ export default function WheelTab({
                                   </span>
                                 )}
                               </div>
+
+                              <button
+                                type="button"
+                                disabled={isArchiving}
+                                onClick={() =>
+                                  handleToggleArchiveSuperWin(
+                                    selectedWheel.id,
+                                    group.id,
+                                    group.spinIds,
+                                    !isArchivedView
+                                  )
+                                }
+                                title={
+                                  isArchivedView
+                                    ? 'Restaurar para vencedores ativos'
+                                    : 'Arquivar vencedor (oculta apenas no painel interno)'
+                                }
+                                className={`px-2.5 py-1 rounded-lg border text-[10px] font-bold inline-flex items-center gap-1 disabled:opacity-50 transition-colors ${
+                                  isArchivedView
+                                    ? 'bg-emerald-950/50 hover:bg-emerald-900/60 border-emerald-500/40 text-emerald-300'
+                                    : 'bg-zinc-900 hover:bg-zinc-800 border-zinc-700 text-zinc-300 hover:text-white'
+                                }`}
+                              >
+                                {isArchivedView ? (
+                                  <>
+                                    <ArchiveRestore className="w-3 h-3" />
+                                    Restaurar
+                                  </>
+                                ) : (
+                                  <>
+                                    <Archive className="w-3 h-3" />
+                                    Arquivar
+                                  </>
+                                )}
+                              </button>
                             </div>
 
                             {/* Lista de prêmios ganhos na janela de 2h */}
@@ -2207,7 +2384,7 @@ export default function WheelTab({
                                 return (
                                   <span
                                     key={p.key}
-                                    className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-lg border text-[11px] font-semibold ${pMeta.pillCls}`}
+                                    className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border text-[11px] font-semibold ${pMeta.pillCls}`}
                                   >
                                     <PIcon className="w-3 h-3 shrink-0" />
                                     {p.count > 1 && (
@@ -2215,7 +2392,7 @@ export default function WheelTab({
                                         {p.count}×
                                       </span>
                                     )}
-                                    <span className="truncate max-w-[200px]">{p.label}</span>
+                                    <span className="truncate max-w-[240px]">{p.label}</span>
                                   </span>
                                 );
                               })}
@@ -2234,7 +2411,7 @@ export default function WheelTab({
                               </div>
 
                               <label
-                                className={`inline-flex items-center gap-1.5 pl-2 pr-1.5 py-0.5 rounded-full border text-[11px] font-semibold transition-colors ${
+                                className={`inline-flex items-center gap-1.5 pl-2.5 pr-1.5 py-1 rounded-full border text-[11px] font-semibold transition-colors ${
                                   deliveryMeta.cls
                                 } ${isUpdating ? 'opacity-60 pointer-events-none' : ''}`}
                               >

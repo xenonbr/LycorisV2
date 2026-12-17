@@ -8,6 +8,7 @@ import {
   getOrCreatePointsConfig,
 } from '@/lib/points';
 import { syncShopKeyWithCurrency } from '@/lib/pointsShopKey';
+import { getStreakRankForOwner } from '@/lib/streakRank';
 
 export const dynamic = 'force-dynamic';
 
@@ -29,7 +30,7 @@ export async function GET(request: Request) {
 
   const config = await getOrCreatePointsConfig(ownerId);
 
-  const [{ data: supporters, error: supErr }, { data: ledger, error: ledErr }] =
+  const [{ data: supporters, error: supErr }, { data: ledger, error: ledErr }, streakRank] =
     await Promise.all([
       supabaseAdmin
         .from('supporter_points')
@@ -44,6 +45,7 @@ export async function GET(request: Request) {
         .eq('owner_id', ownerId)
         .order('created_at', { ascending: false })
         .limit(150),
+      getStreakRankForOwner(ownerId, { historyLimit: 100 }),
     ]);
 
   if (supErr || ledErr) {
@@ -62,6 +64,7 @@ export async function GET(request: Request) {
     config,
     supporters: list,
     ledger: ledger || [],
+    streakRank,
     summary: {
       totalBalance,
       totalEarned,
