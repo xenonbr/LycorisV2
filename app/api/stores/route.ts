@@ -3,7 +3,7 @@ import { supabaseAdmin, isSupabaseConfigured } from '@/lib/supabase';
 import { INITIAL_PARTNER_STORES } from '@/lib/mockData';
 import { PartnerStore, SupporterCrystalStyle } from '@/lib/types';
 import {
-  isMasterAdminRequest,
+  isMasterAdminSessionValid,
   canAccessPartnerStore,
   resolveAdminSession,
   forbiddenMaster,
@@ -129,7 +129,7 @@ export async function GET(request: Request) {
 }
 
 export async function POST(request: Request) {
-  if (!isMasterAdminRequest(request)) return forbiddenMaster();
+  if (!(await isMasterAdminSessionValid(request))) return forbiddenMaster();
   try {
     const body = await request.json();
     const name = String(body.name || '').trim();
@@ -175,7 +175,7 @@ export async function PUT(request: Request) {
 
     // Modo 1: Reordenar lojas (exclusivo Admin Mestre)
     if (Array.isArray(body.order)) {
-      if (!isMasterAdminRequest(request)) return forbiddenMaster();
+      if (!(await isMasterAdminSessionValid(request))) return forbiddenMaster();
       const orderIds: string[] = body.order.map((id: any) => String(id));
       const reordered = [...current]
         .map((s) => {
@@ -228,7 +228,7 @@ export async function PUT(request: Request) {
 }
 
 export async function DELETE(request: Request) {
-  if (!isMasterAdminRequest(request)) return forbiddenMaster();
+  if (!(await isMasterAdminSessionValid(request))) return forbiddenMaster();
   try {
     const id = new URL(request.url).searchParams.get('id');
     if (!id) {

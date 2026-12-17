@@ -600,12 +600,14 @@ export interface AdminAccount {
   password: string;
   modules: Record<AdminModuleKey, boolean>;
   password_changed_by_user?: boolean;
+  password_version?: number;
   created_at: string;
 }
 
 // Config de acesso: apenas a senha mestra + contas individuais, cada uma com seus próprios módulos liberados
 export interface AdminAccessConfig {
   level2Password: string;
+  level2PasswordVersion?: number;
   accounts: AdminAccount[];
 }
 

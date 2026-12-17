@@ -1,32 +1,70 @@
+const crypto = require('crypto');
+const net = require('net');
 const express = require('express');
 const { TikTokLiveConnection } = require('tiktok-live-connector');
 
 const app = express();
-app.use(express.json());
+app.use(express.json({ limit: '64kb' }));
 
 const PORT = Number(process.env.PORT || 8080);
 const WORKER_SECRET = (process.env.WORKER_SECRET || '').trim();
 const EULER_API_KEY = (process.env.EULER_API_KEY || '').trim();
+const ALLOWED_WEBHOOK_ORIGIN = (process.env.ALLOWED_WEBHOOK_ORIGIN || '').trim().replace(/\/+$/, '');
 
 // Mapa multi-tenant: 1 conexão ativa por owner_id
 const activeConnections = new Map();
+
+function safeEqual(a, b) {
+  const ba = Buffer.from(String(a || ''));
+  const bb = Buffer.from(String(b || ''));
+  return ba.length === bb.length && crypto.timingSafeEqual(ba, bb);
+}
+
+function isSafeWebhookUrl(rawUrl) {
+  try {
+    const u = new URL(String(rawUrl || '').trim());
+    if (u.protocol !== 'https:' && !(process.env.NODE_ENV !== 'production' && u.protocol === 'http:')) {
+      return false;
+    }
+    if (u.username || u.password) return false;
+    if (ALLOWED_WEBHOOK_ORIGIN && u.origin !== ALLOWED_WEBHOOK_ORIGIN) {
+      return false;
+    }
+    if (!u.pathname.endsWith('/api/tiktok/webhook')) {
+      return false;
+    }
+    const host = u.hostname.toLowerCase();
+    if (host === 'localhost' || host.endsWith('.localhost') || host.endsWith('.local') || host.endsWith('.internal')) {
+      return false;
+    }
+    if (net.isIP(host)) {
+      if (host === '::1' || host.startsWith('127.') || host.startsWith('10.') || host.startsWith('169.254.') || host.startsWith('192.168.')) {
+        return false;
+      }
+    }
+    return true;
+  } catch {
+    return false;
+  }
+}
 
 function checkAuth(req, res, next) {
   if (!WORKER_SECRET) {
     return res.status(500).json({ error: 'WORKER_SECRET não configurado no servidor.' });
   }
   const incoming = String(req.headers['x-worker-secret'] || '').trim();
-  if (incoming !== WORKER_SECRET) {
+  if (!safeEqual(incoming, WORKER_SECRET)) {
     return res.status(403).json({ error: 'WORKER_SECRET inválido.' });
   }
   next();
 }
 
 async function notifyWebhook(webhookUrl, payload) {
-  if (!webhookUrl) return;
+  if (!webhookUrl || !isSafeWebhookUrl(webhookUrl)) return;
   try {
     await fetch(webhookUrl, {
       method: 'POST',
+      redirect: 'error',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(payload),
     });
@@ -73,6 +111,10 @@ app.post('/connect', checkAuth, async (req, res) => {
 
   if (!ownerId || !username || !webhookUrl) {
     return res.status(400).json({ error: 'owner_id, tiktok_username e webhook_url são obrigatórios.' });
+  }
+
+  if (!isSafeWebhookUrl(webhookUrl)) {
+    return res.status(400).json({ error: 'webhook_url inválida ou não permitida.' });
   }
 
   cleanupOwner(ownerId);

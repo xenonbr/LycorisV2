@@ -1,4 +1,6 @@
 import { randomBytes } from 'crypto';
+import { promises as dns } from 'dns';
+import net from 'net';
 import { NextResponse } from 'next/server';
 import { supabaseAdmin, isSupabaseConfigured } from '@/lib/supabase';
 import { resolveAdminSession, forbiddenMaster } from '@/lib/auth';
@@ -19,11 +21,84 @@ function normalizeUsername(raw: string): string {
   return raw.trim().replace(/^@+/, '').replace(/\s+/g, '').slice(0, 64);
 }
 
+function isPrivateOrReservedIp(ip: string): boolean {
+  const clean = ip.trim().toLowerCase();
+  if (clean.startsWith('::ffff:')) {
+    return isPrivateOrReservedIp(clean.slice(7));
+  }
+  const ipVer = net.isIP(clean);
+  if (ipVer === 4) {
+    const parts = clean.split('.').map(Number);
+    if (parts.length !== 4 || parts.some((n) => !Number.isInteger(n) || n < 0 || n > 255)) {
+      return true;
+    }
+    const [a, b] = parts;
+    if (a === 0 || a === 10 || a === 127) return true;
+    if (a === 100 && b >= 64 && b <= 127) return true; // CGNAT
+    if (a === 169 && b === 254) return true; // Link-local / Cloud metadata
+    if (a === 172 && b >= 16 && b <= 31) return true;
+    if (a === 192 && b === 168) return true;
+    if (a === 192 && b === 0 && (parts[2] === 0 || parts[2] === 2)) return true;
+    if (a === 198 && (b === 18 || b === 19)) return true;
+    if (a >= 224) return true; // Multicast / Reserved
+    return false;
+  }
+  if (ipVer === 6) {
+    if (clean === '::1' || clean === '::') return true;
+    if (clean.startsWith('fc') || clean.startsWith('fd')) return true; // ULA
+    if (clean.startsWith('fe8') || clean.startsWith('fe9') || clean.startsWith('fea') || clean.startsWith('feb')) {
+      return true; // Link-local
+    }
+    if (clean.startsWith('ff')) return true; // Multicast
+    return false;
+  }
+  return true;
+}
+
 function normalizeWorkerUrl(raw: string): string {
   const trimmed = raw.trim().replace(/\/+$/, '');
-  if (!trimmed) return '';
-  if (!/^https?:\/\//i.test(trimmed)) return '';
-  return trimmed.slice(0, 300);
+  if (!trimmed || trimmed.length > 300) return '';
+  try {
+    const u = new URL(trimmed);
+    const allowHttp = process.env.NODE_ENV !== 'production';
+    if (u.protocol !== 'https:' && !(allowHttp && u.protocol === 'http:')) {
+      return '';
+    }
+    if (u.username || u.password) return '';
+    const host = u.hostname.toLowerCase();
+    if (
+      !host ||
+      host === 'localhost' ||
+      host.endsWith('.localhost') ||
+      host.endsWith('.local') ||
+      host.endsWith('.internal')
+    ) {
+      return '';
+    }
+    if (net.isIP(host) && isPrivateOrReservedIp(host)) {
+      return '';
+    }
+    return `${u.origin}${u.pathname}`.replace(/\/+$/, '');
+  } catch {
+    return '';
+  }
+}
+
+async function assertSafeWorkerUrlForFetch(workerUrl: string): Promise<boolean> {
+  const clean = normalizeWorkerUrl(workerUrl);
+  if (!clean) return false;
+  try {
+    const u = new URL(clean);
+    const host = u.hostname.toLowerCase();
+    if (net.isIP(host)) {
+      return !isPrivateOrReservedIp(host);
+    }
+    const resolved = await dns.lookup(host, { all: true });
+    if (!resolved || resolved.length === 0) return false;
+    return resolved.every((entry) => !isPrivateOrReservedIp(entry.address));
+  } catch {
+    return false;
+  }
 }
 
 function sanitizeCommandsConfig(input: Partial<TikTokCommandsConfig> | null | undefined): TikTokCommandsConfig {
@@ -80,10 +155,29 @@ async function getOrCreateTikTokConfig(ownerId: string) {
 }
 
 function getRequestOrigin(request: Request): string {
+  const envOrigin = (
+    process.env.NEXT_PUBLIC_APP_URL ||
+    process.env.APP_URL ||
+    (process.env.VERCEL_PROJECT_PRODUCTION_URL
+      ? `https://${process.env.VERCEL_PROJECT_PRODUCTION_URL}`
+      : '')
+  )
+    .trim()
+    .replace(/\/+$/, '');
+
+  if (envOrigin) {
+    try {
+      const parsed = new URL(envOrigin);
+      if (parsed.protocol === 'https:' || parsed.protocol === 'http:') {
+        return parsed.origin;
+      }
+    } catch {
+      // ignora env inválida
+    }
+  }
+
   const url = new URL(request.url);
-  const proto = request.headers.get('x-forwarded-proto') || url.protocol.replace(':', '');
-  const host = request.headers.get('x-forwarded-host') || request.headers.get('host') || url.host;
-  return `${proto}://${host}`;
+  return url.origin;
 }
 
 export async function GET(request: Request) {
@@ -212,9 +306,9 @@ export async function POST(request: Request) {
         { status: 400 }
       );
     }
-    if (!workerUrl) {
+    if (!workerUrl || !(await assertSafeWorkerUrlForFetch(workerUrl))) {
       return NextResponse.json(
-        { error: 'Informe a URL do Micro-Worker online (Railway, Render ou Koyeb) antes de conectar.' },
+        { error: 'URL do Micro-Worker inválida ou não permitida. Use uma URL pública HTTPS válida (Railway, Render ou Koyeb).' },
         { status: 400 }
       );
     }
@@ -239,6 +333,7 @@ export async function POST(request: Request) {
       const timeout = setTimeout(() => controller.abort(), 14000);
       const workerRes = await fetch(`${workerUrl}/connect`, {
         method: 'POST',
+        redirect: 'error',
         headers: {
           'Content-Type': 'application/json',
           'x-worker-secret': current.worker_secret,
@@ -255,8 +350,12 @@ export async function POST(request: Request) {
       const workerData = await workerRes.json().catch(() => ({}));
 
       if (!workerRes.ok) {
+        const safeWorkerErr =
+          typeof workerData?.error === 'string' && workerData.error.trim()
+            ? workerData.error.trim().slice(0, 200)
+            : null;
         const errMsg =
-          workerData?.error ||
+          safeWorkerErr ||
           `Micro-Worker retornou erro HTTP ${workerRes.status}. Verifique o WORKER_SECRET e se a live está online.`;
         const nextStatus = workerRes.status === 404 || workerData?.offline ? 'offline' : 'error';
         const { data: updated } = await supabaseAdmin
@@ -318,12 +417,13 @@ export async function POST(request: Request) {
 
   // 3) Desconectar da live
   if (action === 'disconnect') {
-    if (current.worker_url) {
+    if (current.worker_url && (await assertSafeWorkerUrlForFetch(current.worker_url))) {
       try {
         const controller = new AbortController();
         const timeout = setTimeout(() => controller.abort(), 8000);
         await fetch(`${current.worker_url}/disconnect`, {
           method: 'POST',
+          redirect: 'error',
           headers: {
             'Content-Type': 'application/json',
             'x-worker-secret': current.worker_secret,

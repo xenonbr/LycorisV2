@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server';
 import { supabaseAdmin, isSupabaseConfigured } from '@/lib/supabase';
+import { checkRateLimit, tooManyRequests } from '@/lib/auth';
 import {
   hashSecret,
   resolveShopConfigByKey,
@@ -13,6 +14,9 @@ import { normalizeSupporterNick } from '@/lib/points';
 export const dynamic = 'force-dynamic';
 
 export async function POST(request: Request) {
+  const rl = checkRateLimit(request, 'wallet-register', 6, 60_000);
+  if (!rl.allowed) return tooManyRequests(rl.retryAfterSec);
+
   if (!isSupabaseConfigured || !supabaseAdmin) {
     return NextResponse.json({ error: 'Supabase não configurado.' }, { status: 503 });
   }
@@ -23,6 +27,12 @@ export async function POST(request: Request) {
     const shop = await resolveShopConfigByKey(shopKey);
     if (!shop) {
       return NextResponse.json({ error: 'Loja não encontrada.' }, { status: 404 });
+    }
+    if (!shop.is_active) {
+      return NextResponse.json(
+        { error: 'Esta loja está offline no momento.' },
+        { status: 403 }
+      );
     }
 
     const userCheck = validateSupporterUsername(String(body?.username || ''));
@@ -147,6 +157,26 @@ export async function POST(request: Request) {
     }
 
     const nowIso = new Date().toISOString();
+
+    // Reserva atomicamente o código de vínculo antes de criar a conta (evita race condition)
+    if (linkCodeId) {
+      const { data: claimedCode } = await supabaseAdmin
+        .from('supporter_link_codes')
+        .update({ used_at: nowIso })
+        .eq('id', linkCodeId)
+        .eq('owner_id', ownerId)
+        .is('used_at', null)
+        .select('id')
+        .maybeSingle();
+
+      if (!claimedCode) {
+        return NextResponse.json(
+          { error: 'Código de vínculo inválido ou já utilizado.' },
+          { status: 409 }
+        );
+      }
+    }
+
     const { data: created, error } = await supabaseAdmin
       .from('supporter_accounts')
       .insert({
@@ -170,8 +200,15 @@ export async function POST(request: Request) {
       .single();
 
     if (error || !created) {
+      if (linkCodeId) {
+        await supabaseAdmin
+          .from('supporter_link_codes')
+          .update({ used_at: null })
+          .eq('id', linkCodeId)
+          .is('used_by_account_id', null);
+      }
       return NextResponse.json(
-        { error: 'Não foi possível criar sua conta. Tente novamente.', details: error?.message },
+        { error: 'Não foi possível criar sua conta. Tente novamente.' },
         { status: error?.code === '23505' ? 409 : 500 }
       );
     }

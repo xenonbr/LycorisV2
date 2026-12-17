@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server';
 import { supabaseAdmin, isSupabaseConfigured } from '@/lib/supabase';
+import { checkRateLimit, tooManyRequests } from '@/lib/auth';
 import {
   normalizeSupporterUsername,
   resolveShopConfigByKey,
@@ -11,6 +12,9 @@ import {
 export const dynamic = 'force-dynamic';
 
 export async function POST(request: Request) {
+  const rl = checkRateLimit(request, 'wallet-login', 12, 60_000);
+  if (!rl.allowed) return tooManyRequests(rl.retryAfterSec);
+
   if (!isSupabaseConfigured || !supabaseAdmin) {
     return NextResponse.json({ error: 'Supabase não configurado.' }, { status: 503 });
   }
@@ -28,6 +32,14 @@ export async function POST(request: Request) {
     if (!usernameNorm || !password) {
       return NextResponse.json({ error: 'Informe usuário e senha.' }, { status: 400 });
     }
+
+    const userRl = checkRateLimit(
+      request,
+      `wallet-login-user:${shop.owner_id}:${usernameNorm}`,
+      8,
+      60_000
+    );
+    if (!userRl.allowed) return tooManyRequests(userRl.retryAfterSec);
 
     const { data: account } = await supabaseAdmin
       .from('supporter_accounts')

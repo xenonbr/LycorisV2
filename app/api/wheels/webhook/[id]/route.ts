@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import { supabaseAdmin, isSupabaseConfigured } from '@/lib/supabase';
 import { safeEqual } from '@/lib/auth';
 import { fetchLivePixMessages, recordPixMessage } from '@/lib/livepix';
+import { syncLivePixForOwner } from '@/lib/livepixSync';
 import { queueSpinsForSingleWheel } from '@/lib/wheelSpinQueue';
 import { WheelSlice } from '@/lib/types';
 
@@ -107,16 +108,24 @@ export async function POST(
   let flagged = false;
   let msgCreatedAt: string | undefined;
 
-  if (hasOAuth && resourceId) {
-    const { messages } = await fetchLivePixMessages(lpClientId, lpClientSecret, 20);
-    const match = messages.find((m) => m.id === resourceId) || messages[0];
-    if (match) {
-      if (match.username) donorName = match.username;
-      if (match.amountBrl !== null) amountBrl = match.amountBrl;
-      messageText = match.message;
-      flagged = match.flagged;
-      msgCreatedAt = match.createdAt;
+  if (hasOAuth) {
+    if (!resourceId) {
+      const syncRes = await syncLivePixForOwner(wheelOwnerId, { force: true, limit: 20 });
+      return NextResponse.json(
+        { received: true, synced: syncRes.synced, queued: syncRes.queuedWheels },
+        { status: 200 }
+      );
     }
+    const { messages } = await fetchLivePixMessages(lpClientId, lpClientSecret, 25);
+    const match = messages.find((m) => m.id === resourceId);
+    if (!match) {
+      return NextResponse.json({ received: true, ignored: 'unverified_livepix_event' }, { status: 200 });
+    }
+    if (match.username) donorName = match.username;
+    if (match.amountBrl !== null) amountBrl = match.amountBrl;
+    messageText = match.message;
+    flagged = match.flagged;
+    msgCreatedAt = match.createdAt;
   }
 
   // Registra automaticamente na tabela "Mensagens PIX" (mesmo que o valor seja menor que o mínimo da roleta)

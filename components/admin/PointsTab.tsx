@@ -36,7 +36,7 @@ import {
   SupporterPointsRecord,
 } from '@/lib/types';
 import { supabase } from '@/lib/supabase';
-import { api, compressImageFile, formatBytes } from './adminApi';
+import { api, compressImageFile, escapeCsvCell, formatBytes } from './adminApi';
 import PointsShopManager, { PointsShopFocusSection } from './PointsShopManager';
 
 function CurrencyBadgeIcon({
@@ -651,7 +651,7 @@ export default function PointsTab({
     const header = ['Posição', 'Apoiador', 'Saldo Atual', 'Total Ganho', 'Total Gasto', 'Total PIX (R$)', 'Qtd PIX'];
     const rows = filteredSupporters.map((s, idx) => [
       String(idx + 1),
-      `"${s.display_nick.replace(/"/g, '""')}"`,
+      escapeCsvCell(s.display_nick),
       String(s.balance),
       String(s.total_earned),
       String(s.total_spent),

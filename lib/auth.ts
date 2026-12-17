@@ -83,6 +83,7 @@ function getSigningSecret(): string {
 
 let cachedAccessConfig: AdminAccessConfig = {
   level2Password: getEnvMasterPassword(),
+  level2PasswordVersion: 1,
   accounts: [],
 };
 let cacheLoadedAt = 0;
@@ -112,12 +113,14 @@ async function ensurePrivateBucket(): Promise<void> {
 function normalizeAccount(raw: any): AdminAccount | null {
   const password = String(raw?.password || '').trim();
   if (password.length < 3) return null;
+  const pv = Math.max(1, Math.trunc(Number(raw?.password_version || 1) || 1));
   return {
     id: String(raw?.id || crypto.randomUUID()),
     label: String(raw?.label || 'Acesso').trim().slice(0, 60) || 'Acesso',
     password,
     modules: buildModules(raw?.modules, false),
     password_changed_by_user: Boolean(raw?.password_changed_by_user),
+    password_version: pv,
     created_at: raw?.created_at || new Date().toISOString(),
   };
 }
@@ -178,6 +181,10 @@ export async function getAdminAccessConfig(): Promise<AdminAccessConfig> {
           cachedAccessConfig = {
             level2Password:
               String(parsed.level2Password || '').trim() || getEnvMasterPassword(),
+            level2PasswordVersion: Math.max(
+              1,
+              Math.trunc(Number(parsed.level2PasswordVersion || 1) || 1)
+            ),
             accounts,
           };
           cacheLoadedAt = Date.now();
@@ -196,6 +203,10 @@ export async function saveAdminAccessConfig(
 ): Promise<AdminAccessConfig> {
   const sanitized: AdminAccessConfig = {
     level2Password: String(next.level2Password || '').trim() || getEnvMasterPassword(),
+    level2PasswordVersion: Math.max(
+      1,
+      Math.trunc(Number(next.level2PasswordVersion || 1) || 1)
+    ),
     accounts: (Array.isArray(next.accounts) ? next.accounts : [])
       .map(normalizeAccount)
       .filter(Boolean) as AdminAccount[],
@@ -312,6 +323,7 @@ export async function verifyAdminCredentials(password: string): Promise<{
   authenticated: boolean;
   isMaster: boolean;
   accountId: string;
+  passwordVersion: number;
   label?: string;
   modules: Record<AdminModuleKey, boolean>;
 }> {
@@ -320,7 +332,7 @@ export async function verifyAdminCredentials(password: string): Promise<{
   const none = buildModules(null, false);
 
   if (!input) {
-    return { authenticated: false, isMaster: false, accountId: '', modules: none };
+    return { authenticated: false, isMaster: false, accountId: '', passwordVersion: 1, modules: none };
   }
 
   if (config.level2Password && safeEqual(input, config.level2Password)) {
@@ -328,6 +340,7 @@ export async function verifyAdminCredentials(password: string): Promise<{
       authenticated: true,
       isMaster: true,
       accountId: 'master',
+      passwordVersion: config.level2PasswordVersion || 1,
       label: 'Administrador Principal',
       modules: buildModules(null, true),
     };
@@ -339,44 +352,94 @@ export async function verifyAdminCredentials(password: string): Promise<{
         authenticated: true,
         isMaster: false,
         accountId: acc.id,
+        passwordVersion: acc.password_version || 1,
         label: acc.label,
         modules: acc.modules,
       };
     }
   }
 
-  return { authenticated: false, isMaster: false, accountId: '', modules: none };
+  return { authenticated: false, isMaster: false, accountId: '', passwordVersion: 1, modules: none };
 }
 
 // ============================================================================
-// TOKENS: o token carrega o ID da conta (exp.idBase64.assinatura)
+// TOKENS: o token carrega o ID da conta e a versão da senha (exp.idBase64.pv.assinatura)
 // ============================================================================
-export function createAdminToken(accountId = 'master'): string {
+export function createAdminToken(accountId = 'master', passwordVersion = 1): string {
   const exp = String(Date.now() + TOKEN_TTL_MS);
   const id = Buffer.from(accountId, 'utf-8').toString('base64url');
-  const payload = `${exp}.${id}`;
+  const pv = String(Math.max(1, Math.trunc(passwordVersion || 1)));
+  const payload = `${exp}.${id}.${pv}`;
   return `${payload}.${sign(payload)}`;
 }
 
-export function createMasterToken(): string {
+export function createMasterToken(passwordVersion = 1): string {
   const exp = String(Date.now() + TOKEN_TTL_MS);
-  return `${exp}.${sign(`master:${exp}`)}`;
+  const pv = String(Math.max(1, Math.trunc(passwordVersion || 1)));
+  return `${exp}.${pv}.${sign(`master:${exp}:${pv}`)}`;
 }
 
-function parseAdminToken(request: Request): { accountId: string } | null {
+function parseAdminToken(request: Request): { accountId: string; passwordVersion: number } | null {
   const header = request.headers.get('authorization') || '';
   const token = header.startsWith('Bearer ') ? header.slice(7) : '';
   const parts = token.split('.');
-  if (parts.length !== 3) return null;
-  const [exp, id, sig] = parts;
-  if (!exp || !id || !sig) return null;
-  if (!safeEqual(sig, sign(`${exp}.${id}`))) return null;
-  if (!(Number(exp) > Date.now())) return null;
-  try {
-    return { accountId: Buffer.from(id, 'base64url').toString('utf-8') };
-  } catch {
-    return null;
+
+  if (parts.length === 4) {
+    const [exp, id, pvStr, sig] = parts;
+    if (!exp || !id || !pvStr || !sig) return null;
+    if (!safeEqual(sig, sign(`${exp}.${id}.${pvStr}`))) return null;
+    if (!(Number(exp) > Date.now())) return null;
+    try {
+      return {
+        accountId: Buffer.from(id, 'base64url').toString('utf-8'),
+        passwordVersion: Math.max(1, Math.trunc(Number(pvStr) || 1)),
+      };
+    } catch {
+      return null;
+    }
   }
+
+  // Compatibilidade transitória com tokens legados (3 partes = versão 1)
+  if (parts.length === 3) {
+    const [exp, id, sig] = parts;
+    if (!exp || !id || !sig) return null;
+    if (!safeEqual(sig, sign(`${exp}.${id}`))) return null;
+    if (!(Number(exp) > Date.now())) return null;
+    try {
+      return {
+        accountId: Buffer.from(id, 'base64url').toString('utf-8'),
+        passwordVersion: 1,
+      };
+    } catch {
+      return null;
+    }
+  }
+
+  return null;
+}
+
+function parseMasterToken(request: Request): { passwordVersion: number } | null {
+  if (!parseAdminToken(request)) return null;
+  const masterToken = request.headers.get('x-master-token') || '';
+  const parts = masterToken.split('.');
+
+  if (parts.length === 3) {
+    const [exp, pvStr, sig] = parts;
+    if (!exp || !pvStr || !sig) return null;
+    if (!safeEqual(sig, sign(`master:${exp}:${pvStr}`))) return null;
+    if (!(Number(exp) > Date.now())) return null;
+    return { passwordVersion: Math.max(1, Math.trunc(Number(pvStr) || 1)) };
+  }
+
+  if (parts.length === 2) {
+    const [exp, sig] = parts;
+    if (!exp || !sig) return null;
+    if (!safeEqual(sig, sign(`master:${exp}`))) return null;
+    if (!(Number(exp) > Date.now())) return null;
+    return { passwordVersion: 1 };
+  }
+
+  return null;
 }
 
 export function isAdminRequest(request: Request): boolean {
@@ -384,12 +447,14 @@ export function isAdminRequest(request: Request): boolean {
 }
 
 export function isMasterAdminRequest(request: Request): boolean {
-  if (!isAdminRequest(request)) return false;
-  const masterToken = request.headers.get('x-master-token') || '';
-  const [exp, sig] = masterToken.split('.');
-  if (!exp || !sig) return false;
-  if (!safeEqual(sig, sign(`master:${exp}`))) return false;
-  return Number(exp) > Date.now();
+  return parseMasterToken(request) !== null;
+}
+
+export async function isMasterAdminSessionValid(request: Request): Promise<boolean> {
+  const parsedMaster = parseMasterToken(request);
+  if (!parsedMaster) return false;
+  const config = await getAdminAccessConfig();
+  return parsedMaster.passwordVersion === (config.level2PasswordVersion || 1);
 }
 
 export interface AdminSession {
@@ -399,12 +464,17 @@ export interface AdminSession {
   modules: Record<AdminModuleKey, boolean>;
 }
 
-// Resolve a sessão atual. Se a conta foi removida pelo admin mestre, a sessão deixa de valer na hora.
+// Resolve a sessão atual. Se a conta foi removida OU teve a senha alterada, a sessão deixa de valer imediatamente.
 export async function resolveAdminSession(request: Request): Promise<AdminSession | null> {
   const parsed = parseAdminToken(request);
   if (!parsed) return null;
 
-  if (isMasterAdminRequest(request)) {
+  const config = await getAdminAccessConfig();
+  const parsedMaster = parseMasterToken(request);
+  if (parsedMaster) {
+    if (parsedMaster.passwordVersion !== (config.level2PasswordVersion || 1)) {
+      return null;
+    }
     return {
       isMaster: true,
       accountId: parsed.accountId,
@@ -413,9 +483,9 @@ export async function resolveAdminSession(request: Request): Promise<AdminSessio
     };
   }
 
-  const config = await getAdminAccessConfig();
   const acc = config.accounts.find((a) => a.id === parsed.accountId);
   if (!acc) return null;
+  if (parsed.passwordVersion !== (acc.password_version || 1)) return null;
 
   return {
     isMaster: false,
@@ -497,18 +567,18 @@ export function computeIpTag(ipHash: string): string {
   return `#${String(ipHash || '000000').slice(0, 6).toUpperCase()}`;
 }
 
-export function createSignedNickCookieValue(authorName: string): string {
-  const clean = String(authorName || '').trim();
+export function createSignedCookieValue(purpose: string, value: string): string {
+  const clean = String(value || '').trim();
   const b64 = Buffer.from(clean, 'utf-8').toString('base64url');
-  const sig = sign(`nick:${b64}`);
+  const sig = sign(`${purpose}:${b64}`);
   return `${b64}.${sig}`;
 }
 
-export function verifySignedNickCookieValue(cookieVal?: string | null): string | null {
+export function verifySignedCookieValue(purpose: string, cookieVal?: string | null): string | null {
   if (!cookieVal) return null;
   const [b64, sig] = String(cookieVal).split('.');
   if (!b64 || !sig) return null;
-  if (!safeEqual(sig, sign(`nick:${b64}`))) return null;
+  if (!safeEqual(sig, sign(`${purpose}:${b64}`))) return null;
   try {
     const decoded = Buffer.from(b64, 'base64url').toString('utf-8').trim();
     return decoded || null;
@@ -517,11 +587,28 @@ export function verifySignedNickCookieValue(cookieVal?: string | null): string |
   }
 }
 
+export function createSignedNickCookieValue(authorName: string): string {
+  return createSignedCookieValue('nick', authorName);
+}
+
+export function verifySignedNickCookieValue(cookieVal?: string | null): string | null {
+  return verifySignedCookieValue('nick', cookieVal);
+}
+
 export function parseCookieHeader(request: Request, name: string): string | null {
   const raw = request.headers.get('cookie') || '';
   for (const part of raw.split(';')) {
-    const [k, ...v] = part.trim().split('=');
-    if (k === name) return decodeURIComponent(v.join('='));
+    const idx = part.indexOf('=');
+    if (idx === -1) continue;
+    const k = part.slice(0, idx).trim();
+    if (k === name) {
+      const val = part.slice(idx + 1).trim();
+      try {
+        return decodeURIComponent(val);
+      } catch {
+        return val;
+      }
+    }
   }
   return null;
 }

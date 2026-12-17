@@ -3,6 +3,7 @@ import { supabaseAdmin, isSupabaseConfigured } from '@/lib/supabase';
 import { safeEqual } from '@/lib/auth';
 import { fetchLivePixMessages, recordPixMessage } from '@/lib/livepix';
 import { dispatchLivePixToOverlays } from '@/lib/livepixDispatch';
+import { syncLivePixForOwner } from '@/lib/livepixSync';
 import { queueSpinsForSingleWheel } from '@/lib/wheelSpinQueue';
 
 export const dynamic = 'force-dynamic';
@@ -83,16 +84,25 @@ export async function POST(request: Request) {
     }
   }
 
-  if (clientId && clientSecret && resourceId) {
-    const { messages } = await fetchLivePixMessages(clientId, clientSecret, 20);
-    const match = messages.find((m) => m.id === resourceId) || messages[0];
-    if (match) {
-      senderNick = match.username;
-      messageText = match.message;
-      amountBrl = match.amountBrl;
-      flagged = match.flagged;
-      createdAt = match.createdAt;
+  if (clientId && clientSecret) {
+    if (!resourceId) {
+      // Ping de webhook sem resourceId: sincroniza apenas PIX reais verificados diretamente via OAuth LivePix
+      const syncRes = await syncLivePixForOwner(ownerId, { force: true, limit: 20 });
+      return NextResponse.json(
+        { received: true, synced: syncRes.synced, imported: syncRes.imported, queuedWheelSpins: syncRes.queuedWheels },
+        { status: 200 }
+      );
     }
+    const { messages } = await fetchLivePixMessages(clientId, clientSecret, 25);
+    const match = messages.find((m) => m.id === resourceId);
+    if (!match) {
+      return NextResponse.json({ received: true, ignored: 'unverified_livepix_event' }, { status: 200 });
+    }
+    senderNick = match.username;
+    messageText = match.message;
+    amountBrl = match.amountBrl;
+    flagged = match.flagged;
+    createdAt = match.createdAt;
   }
 
   await recordPixMessage({

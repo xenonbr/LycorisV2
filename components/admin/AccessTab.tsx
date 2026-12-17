@@ -8,6 +8,8 @@ import {
   AdminCategoryName,
   api,
   isStoreEnabledInModules,
+  MASTER_TOKEN_KEY,
+  TOKEN_KEY,
 } from './adminApi';
 
 interface AccessTabProps {
@@ -79,6 +81,20 @@ export default function AccessTab({
       });
       const data = await res.json().catch(() => ({}));
       if (res.ok) {
+        if (typeof data.token === 'string' && data.token) {
+          try {
+            sessionStorage.setItem(TOKEN_KEY, data.token);
+          } catch {
+            // ignora
+          }
+        }
+        if (typeof data.masterToken === 'string' && data.masterToken) {
+          try {
+            sessionStorage.setItem(MASTER_TOKEN_KEY, data.masterToken);
+          } catch {
+            // ignora
+          }
+        }
         if (Array.isArray(data.accounts)) setAccounts(data.accounts);
         if (typeof data.level2Password === 'string') setLevel2PasswordEdit(data.level2Password);
         showToast(toastMessage);

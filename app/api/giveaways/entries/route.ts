@@ -9,6 +9,7 @@ import {
   computeIpHash,
   parseCookieHeader,
 } from '@/lib/auth';
+import { broadcastGiveawayUpdate } from '@/lib/giveawayBroadcast';
 
 export const dynamic = 'force-dynamic';
 
@@ -227,12 +228,13 @@ export async function POST(request: Request) {
         );
       }
       return NextResponse.json(
-        { error: 'Não foi possível registrar sua participação.', details: insErr.message },
+        { error: 'Não foi possível registrar sua participação.' },
         { status: 500 }
       );
     }
 
     cookieMap[giveaway_id] = inserted.id;
+    void broadcastGiveawayUpdate(giveaway_id);
 
     return NextResponse.json(
       { success: true, entry: inserted },
@@ -263,6 +265,28 @@ export async function PATCH(request: Request) {
       return NextResponse.json({ error: 'Parâmetros inválidos.' }, { status: 400 });
     }
 
+    const { data: existingEntry } = await supabaseAdmin
+      .from('giveaway_entries')
+      .select('id, giveaway_id')
+      .eq('id', id)
+      .maybeSingle();
+
+    if (!existingEntry) {
+      return NextResponse.json({ error: 'Participante não encontrado.' }, { status: 404 });
+    }
+
+    if (!session.isMaster) {
+      const { data: parentGw } = await supabaseAdmin
+        .from('giveaways')
+        .select('id, created_by_id')
+        .eq('id', existingEntry.giveaway_id)
+        .maybeSingle();
+
+      if (!parentGw || (parentGw.created_by_id && parentGw.created_by_id !== session.accountId)) {
+        return forbiddenMaster();
+      }
+    }
+
     const { data, error } = await supabaseAdmin
       .from('giveaway_entries')
       .update({ status })
@@ -274,6 +298,7 @@ export async function PATCH(request: Request) {
       return NextResponse.json({ error: 'Erro ao atualizar participante.' }, { status: 500 });
     }
 
+    void broadcastGiveawayUpdate(existingEntry.giveaway_id);
     return NextResponse.json({ entry: data });
   } catch {
     return NextResponse.json({ error: 'Erro ao atualizar participante.' }, { status: 500 });
@@ -326,6 +351,7 @@ export async function DELETE(request: Request) {
       })
       .eq('id', giveawayId);
 
+    void broadcastGiveawayUpdate(giveawayId);
     return NextResponse.json({ clearedAll: true, giveaway_id: giveawayId });
   }
 
@@ -333,10 +359,33 @@ export async function DELETE(request: Request) {
     return NextResponse.json({ error: 'ID da inscrição é obrigatório.' }, { status: 400 });
   }
 
+  const { data: existingEntry } = await supabaseAdmin
+    .from('giveaway_entries')
+    .select('id, giveaway_id')
+    .eq('id', id)
+    .maybeSingle();
+
+  if (!existingEntry) {
+    return NextResponse.json({ error: 'Participante não encontrado.' }, { status: 404 });
+  }
+
+  if (!session.isMaster) {
+    const { data: parentGw } = await supabaseAdmin
+      .from('giveaways')
+      .select('id, created_by_id')
+      .eq('id', existingEntry.giveaway_id)
+      .maybeSingle();
+
+    if (!parentGw || (parentGw.created_by_id && parentGw.created_by_id !== session.accountId)) {
+      return forbiddenMaster();
+    }
+  }
+
   const { error } = await supabaseAdmin.from('giveaway_entries').delete().eq('id', id);
   if (error) {
     return NextResponse.json({ error: 'Erro ao remover participante.' }, { status: 500 });
   }
 
+  void broadcastGiveawayUpdate(existingEntry.giveaway_id);
   return NextResponse.json({ deletedId: id });
 }

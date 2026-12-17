@@ -340,7 +340,7 @@ export async function POST(request: Request) {
     let createdCode: string | null = null;
 
     for (let attempt = 0; attempt < 5; attempt++) {
-      const code = generateFriendlyCode('LYC', 4);
+      const code = generateFriendlyCode('LYC', 8);
       const { data: inserted, error } = await supabaseAdmin
         .from('supporter_link_codes')
         .insert({

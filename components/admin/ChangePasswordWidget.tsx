@@ -3,7 +3,7 @@
 import React, { useEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Lock, KeyRound, Eye, EyeOff, X, CheckCircle2, AlertCircle } from 'lucide-react';
-import { api } from './adminApi';
+import { api, TOKEN_KEY } from './adminApi';
 
 interface ChangePasswordWidgetProps {
   userLabel: string;
@@ -95,6 +95,13 @@ export default function ChangePasswordWidget({
         return;
       }
 
+      if (typeof data.token === 'string' && data.token) {
+        try {
+          sessionStorage.setItem(TOKEN_KEY, data.token);
+        } catch {
+          // ignora se storage estiver bloqueado
+        }
+      }
       onPasswordChanged();
       showToast('Sua senha pessoal foi atualizada com sucesso!');
       handleClose();

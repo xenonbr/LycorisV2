@@ -30,6 +30,21 @@ function sanitizeUrl(raw: unknown): string | null {
   return null;
 }
 
+async function resolveOwnedWheelId(rawWheelId: unknown, ownerId: string): Promise<string | null> {
+  if (!supabaseAdmin || typeof rawWheelId !== 'string') return null;
+  const candidate = rawWheelId.trim();
+  if (!candidate) return null;
+  const { data: wheel } = await supabaseAdmin
+    .from('wheel_configs')
+    .select('id, created_by_id')
+    .eq('id', candidate)
+    .maybeSingle();
+  if (!wheel || String(wheel.created_by_id || 'master') !== ownerId) {
+    return null;
+  }
+  return wheel.id;
+}
+
 export async function GET(request: Request) {
   if (!isSupabaseConfigured || !supabaseAdmin) {
     return NextResponse.json({ error: 'Supabase não configurado.' }, { status: 503 });
@@ -113,6 +128,7 @@ export async function POST(request: Request) {
     const minAmount = Math.max(0, Number(body.min_amount ?? 1));
     const maxRaw = body.max_amount !== '' && body.max_amount != null ? Number(body.max_amount) : null;
     const maxAmount = maxRaw !== null && Number.isFinite(maxRaw) && maxRaw >= minAmount ? maxRaw : null;
+    const ownedTriggerWheelId = await resolveOwnedWheelId(body.trigger_wheel_id, ownerId);
 
     const { data, error } = await supabaseAdmin
       .from('pix_alert_rules')
@@ -128,10 +144,7 @@ export async function POST(request: Request) {
         tts_min_amount: Math.max(0, Number(body.tts_min_amount ?? 5)),
         tts_voice: typeof body.tts_voice === 'string' && body.tts_voice.trim() ? body.tts_voice.trim().slice(0, 120) : null,
         tts_rate: Math.min(2, Math.max(0.5, Number(body.tts_rate || 1))),
-        trigger_wheel_id:
-          typeof body.trigger_wheel_id === 'string' && body.trigger_wheel_id.trim()
-            ? body.trigger_wheel_id.trim()
-            : null,
+        trigger_wheel_id: ownedTriggerWheelId,
         theme_config: sanitizeTheme(body.theme_config),
         is_active: body.is_active !== false,
       })
@@ -204,10 +217,7 @@ export async function PATCH(request: Request) {
       patch.tts_rate = Math.min(2, Math.max(0.5, Number(body.tts_rate) || 1));
     }
     if (body.trigger_wheel_id !== undefined) {
-      patch.trigger_wheel_id =
-        typeof body.trigger_wheel_id === 'string' && body.trigger_wheel_id.trim()
-          ? body.trigger_wheel_id.trim()
-          : null;
+      patch.trigger_wheel_id = await resolveOwnedWheelId(body.trigger_wheel_id, ownerId);
     }
     if (body.theme_config) patch.theme_config = sanitizeTheme(body.theme_config);
     if (typeof body.is_active === 'boolean') patch.is_active = body.is_active;

@@ -1,11 +1,15 @@
 import { NextResponse } from 'next/server';
 import { supabaseAdmin, isSupabaseConfigured } from '@/lib/supabase';
+import { checkRateLimit, tooManyRequests } from '@/lib/auth';
 import { resolveAuthenticatedSupporter, resolveShopConfigByKey } from '@/lib/supporterAuth';
 import { cleanDisplayNick, normalizeSupporterNick } from '@/lib/points';
 
 export const dynamic = 'force-dynamic';
 
 export async function POST(request: Request) {
+  const rl = checkRateLimit(request, 'wallet-transfer', 15, 60_000);
+  if (!rl.allowed) return tooManyRequests(rl.retryAfterSec);
+
   if (!isSupabaseConfigured || !supabaseAdmin) {
     return NextResponse.json({ error: 'Supabase não configurado.' }, { status: 503 });
   }
@@ -15,6 +19,18 @@ export async function POST(request: Request) {
     const shop = await resolveShopConfigByKey(String(body?.shop_key || ''));
     if (!shop) {
       return NextResponse.json({ error: 'Loja não encontrada.' }, { status: 404 });
+    }
+    if (!shop.is_active) {
+      return NextResponse.json(
+        { error: 'Esta loja está offline no momento.' },
+        { status: 403 }
+      );
+    }
+    if (shop.transfers_enabled === false) {
+      return NextResponse.json(
+        { error: 'Transferências entre apoiadores estão desativadas nesta loja.' },
+        { status: 400 }
+      );
     }
 
     const account = await resolveAuthenticatedSupporter(request, shop.owner_id);
@@ -34,6 +50,13 @@ export async function POST(request: Request) {
     const amount = Math.trunc(Number(body?.amount || 0));
     if (!Number.isFinite(amount) || amount <= 0) {
       return NextResponse.json({ error: 'Informe uma quantidade válida de pontos.' }, { status: 400 });
+    }
+    const minTransfer = Number(shop.transfer_min_amount ?? 0);
+    if (minTransfer > 0 && amount < minTransfer) {
+      return NextResponse.json(
+        { error: `O valor mínimo por transferência é ${minTransfer} pontos.` },
+        { status: 400 }
+      );
     }
 
     const message = String(body?.message || '').trim().slice(0, 120);
@@ -57,6 +80,27 @@ export async function POST(request: Request) {
       if (existing) {
         toSupporterId = existing.id;
       } else {
+        // Verifica saldo do remetente ANTES de criar nova carteira (impede poluição de supporter_points com saldo zero)
+        const { data: senderWallet } = await supabaseAdmin
+          .from('supporter_points')
+          .select('id, balance, nick_normalized')
+          .eq('id', account.supporter_id)
+          .eq('owner_id', shop.owner_id)
+          .maybeSingle();
+
+        if (!senderWallet || Number(senderWallet.balance || 0) < amount) {
+          return NextResponse.json(
+            { error: `Saldo insuficiente. Você tem ${Number(senderWallet?.balance || 0)} pontos disponíveis.` },
+            { status: 400 }
+          );
+        }
+        if (senderWallet.nick_normalized === norm) {
+          return NextResponse.json(
+            { error: 'Você não pode transferir pontos para a própria carteira.' },
+            { status: 400 }
+          );
+        }
+
         const { data: createdWallet } = await supabaseAdmin
           .from('supporter_points')
           .insert({
@@ -104,7 +148,7 @@ export async function POST(request: Request) {
 
     if (rpcErr) {
       return NextResponse.json(
-        { error: 'Não foi possível concluir a transferência.', details: rpcErr.message },
+        { error: 'Não foi possível concluir a transferência.' },
         { status: 500 }
       );
     }

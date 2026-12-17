@@ -100,7 +100,8 @@ export default function GiveawayPublicClient({ giveawayId }: { giveawayId: strin
     if (supabase) {
       try {
         channel = supabase
-          .channel(`giveaway-public-${giveawayId}`)
+          .channel(`giveaway-events-${giveawayId}`)
+          .on('broadcast', { event: 'giveaway-updated' }, () => fetchGiveaway())
           .on(
             'postgres_changes',
             {

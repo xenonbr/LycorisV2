@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import { supabaseAdmin, isSupabaseConfigured } from '@/lib/supabase';
 import { resolveAdminSession, forbiddenMaster } from '@/lib/auth';
+import { broadcastGiveawayUpdate } from '@/lib/giveawayBroadcast';
 
 export const dynamic = 'force-dynamic';
 
@@ -74,6 +75,7 @@ export async function POST(request: Request) {
       if (updErr) {
         return NextResponse.json({ error: 'Erro ao resetar overlay.' }, { status: 500 });
       }
+      void broadcastGiveawayUpdate(giveaway_id);
       return NextResponse.json({ giveaway: updated });
     }
 
@@ -88,6 +90,7 @@ export async function POST(request: Request) {
       if (updErr) {
         return NextResponse.json({ error: 'Erro ao atualizar estado.' }, { status: 500 });
       }
+      void broadcastGiveawayUpdate(giveaway_id);
       return NextResponse.json({ giveaway: updated });
     }
 
@@ -141,6 +144,7 @@ export async function POST(request: Request) {
         return NextResponse.json({ error: 'Erro ao iniciar giro da roleta.' }, { status: 500 });
       }
 
+      void broadcastGiveawayUpdate(giveaway_id);
       return NextResponse.json({
         giveaway: updated,
         winner: {

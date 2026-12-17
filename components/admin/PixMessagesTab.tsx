@@ -20,7 +20,7 @@ import {
   Calendar,
 } from 'lucide-react';
 import { PixIntegrationConfig, PixMessageRecord } from '@/lib/types';
-import { api } from './adminApi';
+import { api, escapeCsvCell } from './adminApi';
 
 interface PixMessagesTabProps {
   messages: PixMessageRecord[];
@@ -410,11 +410,11 @@ export default function PixMessagesTab({
     const header = 'Nickname,ValorBRL,Mensagem,Origem,DataHora\n';
     const rows = filtered
       .map((m) => {
-        const nick = `"${String(m.sender_nick || '').replace(/"/g, '""')}"`;
+        const nick = escapeCsvCell(m.sender_nick || '');
         const val = m.amount_brl != null ? Number(m.amount_brl).toFixed(2) : '';
-        const msg = `"${String(m.message || '').replace(/"/g, '""')}"`;
-        const src = `"${m.source}"`;
-        const dt = `"${new Date(m.created_at).toLocaleString('pt-BR')}"`;
+        const msg = escapeCsvCell(m.message || '');
+        const src = escapeCsvCell(m.source);
+        const dt = escapeCsvCell(new Date(m.created_at).toLocaleString('pt-BR'));
         return `${nick},${val},${msg},${src},${dt}`;
       })
       .join('\n');

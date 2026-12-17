@@ -3,7 +3,9 @@ import {
   getAdminAccessConfig,
   saveAdminAccessConfig,
   resolveAdminSession,
-  isMasterAdminRequest,
+  isMasterAdminSessionValid,
+  createAdminToken,
+  createMasterToken,
   unauthorized,
   forbiddenMaster,
   buildModules,
@@ -46,7 +48,7 @@ export async function GET(request: Request) {
 
 // PUT: apenas o Admin mestre altera a senha mestra e gerencia contas/permissões individuais
 export async function PUT(request: Request) {
-  if (!isMasterAdminRequest(request)) return forbiddenMaster();
+  if (!(await isMasterAdminSessionValid(request))) return forbiddenMaster();
 
   try {
     const body = await request.json();
@@ -56,6 +58,10 @@ export async function PUT(request: Request) {
       typeof body.level2Password === 'string' && body.level2Password.trim().length >= 3
         ? body.level2Password.trim()
         : current.level2Password;
+    const masterPasswordChanged = !safeEqual(nextMaster, current.level2Password || '');
+    const nextMasterVersion = masterPasswordChanged
+      ? (current.level2PasswordVersion || 1) + 1
+      : current.level2PasswordVersion || 1;
 
     let nextAccounts: AdminAccount[] = current.accounts;
 
@@ -90,7 +96,12 @@ export async function PUT(request: Request) {
         seenPasswords.add(password);
 
         const existingAcc = current.accounts.find((a) => a.id === String(item?.id || ''));
-        const passwordWasResetByAdmin = !existingAcc || existingAcc.password !== password;
+        const passwordWasResetByAdmin = !existingAcc || !safeEqual(existingAcc.password, password);
+        const nextVersion = existingAcc
+          ? passwordWasResetByAdmin
+            ? (existingAcc.password_version || 1) + 1
+            : existingAcc.password_version || 1
+          : 1;
 
         cleaned.push({
           id: String(item?.id || crypto.randomUUID()),
@@ -100,6 +111,7 @@ export async function PUT(request: Request) {
           password_changed_by_user: passwordWasResetByAdmin
             ? false
             : Boolean(existingAcc?.password_changed_by_user),
+          password_version: nextVersion,
           created_at: item?.created_at || new Date().toISOString(),
         });
       }
@@ -108,10 +120,19 @@ export async function PUT(request: Request) {
 
     const saved = await saveAdminAccessConfig({
       level2Password: nextMaster,
+      level2PasswordVersion: nextMasterVersion,
       accounts: nextAccounts,
     });
 
-    return NextResponse.json(saved);
+    return NextResponse.json({
+      ...saved,
+      ...(masterPasswordChanged
+        ? {
+            token: createAdminToken('master', nextMasterVersion),
+            masterToken: createMasterToken(nextMasterVersion),
+          }
+        : {}),
+    });
   } catch (err: any) {
     return NextResponse.json(
       { error: err.message || 'Erro ao salvar configurações de acesso' },
@@ -123,7 +144,7 @@ export async function PUT(request: Request) {
 // PATCH: permite que o próprio usuário (criado pelo Admin Principal) troque sua senha pessoal
 // A nova senha continua visível e gerenciável normalmente pelo Admin Principal.
 export async function PATCH(request: Request) {
-  const rl = checkRateLimit(request, 'self-password-change', 8, 60_000);
+  const rl = checkRateLimit(request, 'self-password-change', 5, 60_000);
   if (!rl.allowed) return tooManyRequests(rl.retryAfterSec);
 
   const session = await resolveAdminSession(request);
@@ -180,25 +201,33 @@ export async function PATCH(request: Request) {
     );
     if (collidesWithMaster || collidesWithOther) {
       return NextResponse.json(
-        { error: 'Essa senha não está disponível. Escolha outra combinação.' },
-        { status: 409 }
+        { error: 'Não foi possível definir essa senha. Escolha uma combinação mais forte e única.' },
+        { status: 400 }
       );
     }
 
+    const nextVersion = (myAccount.password_version || 1) + 1;
     const nextAccounts = config.accounts.map((a) =>
       a.id === myAccount.id
-        ? { ...a, password: newPassword, password_changed_by_user: true }
+        ? {
+            ...a,
+            password: newPassword,
+            password_changed_by_user: true,
+            password_version: nextVersion,
+          }
         : a
     );
 
     await saveAdminAccessConfig({
       level2Password: config.level2Password,
+      level2PasswordVersion: config.level2PasswordVersion || 1,
       accounts: nextAccounts,
     });
 
     return NextResponse.json({
       success: true,
       needsPasswordChange: false,
+      token: createAdminToken(myAccount.id, nextVersion),
       message: 'Sua senha foi atualizada com sucesso!',
     });
   } catch (err: any) {

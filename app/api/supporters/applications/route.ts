@@ -1,7 +1,7 @@
 import { NextResponse } from 'next/server';
 import { supabaseAdmin, isSupabaseConfigured } from '@/lib/supabase';
 import {
-  isMasterAdminRequest,
+  isMasterAdminSessionValid,
   forbiddenMaster,
   checkRateLimit,
   tooManyRequests,
@@ -60,7 +60,7 @@ async function saveApplications(list: SupporterApplication[]): Promise<void> {
 
 // GET (Exclusivo Admin Mestre): lista todas as solicitações de filiação pendentes
 export async function GET(request: Request) {
-  if (!isMasterAdminRequest(request)) return forbiddenMaster();
+  if (!(await isMasterAdminSessionValid(request))) return forbiddenMaster();
   const list = await getApplications();
   return NextResponse.json(list);
 }
@@ -136,7 +136,7 @@ export async function POST(request: Request) {
 
 // DELETE (Exclusivo Admin Mestre): recusa ou remove solicitação concluída da fila
 export async function DELETE(request: Request) {
-  if (!isMasterAdminRequest(request)) return forbiddenMaster();
+  if (!(await isMasterAdminSessionValid(request))) return forbiddenMaster();
 
   const { searchParams } = new URL(request.url);
   const id = searchParams.get('id');

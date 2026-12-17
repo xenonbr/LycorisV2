@@ -1,11 +1,15 @@
 import { NextResponse } from 'next/server';
 import { supabaseAdmin, isSupabaseConfigured } from '@/lib/supabase';
+import { checkRateLimit, tooManyRequests } from '@/lib/auth';
 import { resolveAuthenticatedSupporter, resolveShopConfigByKey } from '@/lib/supporterAuth';
 import { queueShopRedeemWheelSpins } from '@/lib/wheelSpinQueue';
 
 export const dynamic = 'force-dynamic';
 
 export async function POST(request: Request) {
+  const rl = checkRateLimit(request, 'wallet-redeem', 15, 60_000);
+  if (!rl.allowed) return tooManyRequests(rl.retryAfterSec);
+
   if (!isSupabaseConfigured || !supabaseAdmin) {
     return NextResponse.json({ error: 'Supabase não configurado.' }, { status: 503 });
   }
@@ -15,6 +19,12 @@ export async function POST(request: Request) {
     const shop = await resolveShopConfigByKey(String(body?.shop_key || ''));
     if (!shop) {
       return NextResponse.json({ error: 'Loja não encontrada.' }, { status: 404 });
+    }
+    if (!shop.is_active) {
+      return NextResponse.json(
+        { error: 'Esta loja está offline no momento.' },
+        { status: 403 }
+      );
     }
 
     const account = await resolveAuthenticatedSupporter(request, shop.owner_id);
@@ -58,7 +68,7 @@ export async function POST(request: Request) {
 
     if (rpcErr) {
       return NextResponse.json(
-        { error: 'Não foi possível concluir o resgate.', details: rpcErr.message },
+        { error: 'Não foi possível concluir o resgate.' },
         { status: 500 }
       );
     }

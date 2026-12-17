@@ -129,6 +129,58 @@ export async function GET(request: Request) {
     return NextResponse.json({ error: 'Loja não encontrada.' }, { status: 404 });
   }
 
+  // Quando a loja está offline/rascunho, nunca expõe catálogo, ranking, carteiras, roletas ou owner_id
+  if (!shopConfig.is_active) {
+    return NextResponse.json(
+      {
+        shop: {
+          shop_key: shopConfig.shop_key,
+          shop_title: shopConfig.shop_title,
+          shop_subtitle: shopConfig.shop_subtitle,
+          redeem_instructions: '',
+          banner_url: shopConfig.banner_url,
+          accent_color: shopConfig.accent_color,
+          is_active: false,
+          show_ranking: false,
+          show_super_wins: false,
+          show_wheel_showcase: false,
+          show_feedbacks: false,
+          featured_wheel_id: null,
+          transfers_enabled: false,
+          self_redeem_enabled: false,
+          transfer_min_amount: 10,
+          transfer_daily_limit: 0,
+          transfer_fee_percent: 0,
+        },
+        currency: {
+          currency_name: 'Pontos',
+          currency_symbol: '🌸',
+          currency_icon_url: null,
+          points_per_brl: 10,
+        },
+        checkin: {
+          enabled: false,
+          daily_points: 0,
+          streak_days: 7,
+          streak_bonus: 0,
+          repeat_bonus: false,
+        },
+        items: [],
+        feedbacks: [],
+        ranking: [],
+        streakRanking: [],
+        streakActiveCount: 0,
+        walletDirectory: [],
+        superWins: [],
+        wheels: [],
+        recentSpins: [],
+        lookup: null,
+        stats: { totalSupporters: 0 },
+      },
+      { headers: { 'Cache-Control': 'no-store' } }
+    );
+  }
+
   const ownerId = shopConfig.owner_id;
 
   // Modo leve para polling de fallback da roleta ao vivo na loja (sem carregar 500 apoiadores/itens)

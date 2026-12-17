@@ -8,6 +8,7 @@ import {
   parseCookieHeader,
 } from '@/lib/auth';
 import { GiveawayStatus } from '@/lib/types';
+import { broadcastGiveawayUpdate } from '@/lib/giveawayBroadcast';
 
 export const dynamic = 'force-dynamic';
 
@@ -326,6 +327,7 @@ export async function PATCH(request: Request) {
       );
     }
 
+    void broadcastGiveawayUpdate(id);
     return NextResponse.json({ giveaway: updated });
   } catch {
     return NextResponse.json({ error: 'Erro ao atualizar sorteio.' }, { status: 500 });

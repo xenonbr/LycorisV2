@@ -87,6 +87,13 @@ export function formatBytes(bytes: number) {
   return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
 }
 
+// Neutraliza fórmulas em planilhas (Excel/LibreOffice/Google Sheets) contra CSV Formula Injection
+export function escapeCsvCell(value: unknown): string {
+  const raw = String(value ?? '');
+  const safe = /^[\t\r\n ]*[=+\-@]/.test(raw) ? `'${raw}` : raw;
+  return `"${safe.replace(/"/g, '""')}"`;
+}
+
 // Comprime imagem no navegador para WebP (max 1920px, qualidade 82%) antes de subir
 export async function compressImageFile(file: File, maxDim = 1920, quality = 0.82): Promise<File> {
   return new Promise((resolve, reject) => {

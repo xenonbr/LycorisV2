@@ -27,7 +27,7 @@ import {
 } from 'lucide-react';
 import { Giveaway, GiveawayEntry, GiveawayStatus } from '@/lib/types';
 import { supabase } from '@/lib/supabase';
-import { api } from './adminApi';
+import { api, escapeCsvCell } from './adminApi';
 
 export interface AdminGiveawayItem extends Giveaway {
   entries?: GiveawayEntry[];
@@ -127,7 +127,8 @@ export default function GiveawaysTab({
     if (supabase && selectedId) {
       try {
         channel = supabase
-          .channel(`admin-giveaway-${selectedId}`)
+          .channel(`giveaway-events-${selectedId}`)
+          .on('broadcast', { event: 'giveaway-updated' }, () => refreshGiveaways())
           .on(
             'postgres_changes',
             {
@@ -362,9 +363,9 @@ export default function GiveawaysTab({
     const header = 'Nick,Status,InscritoEm\n';
     const rows = entries
       .map((e) => {
-        const nick = `"${String(e.participant_nick || '').replace(/"/g, '""')}"`;
-        const st = `"${e.status}"`;
-        const dt = `"${new Date(e.created_at).toLocaleString('pt-BR')}"`;
+        const nick = escapeCsvCell(e.participant_nick || '');
+        const st = escapeCsvCell(e.status);
+        const dt = escapeCsvCell(new Date(e.created_at).toLocaleString('pt-BR'));
         return `${nick},${st},${dt}`;
       })
       .join('\n');

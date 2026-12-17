@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server';
 import { supabaseAdmin, isSupabaseConfigured } from '@/lib/supabase';
+import { safeEqual } from '@/lib/auth';
 import { TikTokCommandsConfig } from '@/lib/types';
 
 export const dynamic = 'force-dynamic';
@@ -25,8 +26,8 @@ export async function POST(request: Request) {
   const url = new URL(request.url);
   const ownerId = (url.searchParams.get('owner') || '').trim();
   const token = (
-    url.searchParams.get('token') ||
     request.headers.get('x-tiktok-token') ||
+    url.searchParams.get('token') ||
     ''
   ).trim();
 
@@ -40,7 +41,11 @@ export async function POST(request: Request) {
     .eq('owner_id', ownerId)
     .maybeSingle();
 
-  if (!integration || integration.webhook_token !== token) {
+  if (
+    !integration ||
+    !integration.webhook_token ||
+    !safeEqual(String(integration.webhook_token), token)
+  ) {
     return NextResponse.json({ error: 'Token inválido.' }, { status: 403 });
   }
 

@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server';
 import { supabaseAdmin, isSupabaseConfigured } from '@/lib/supabase';
+import { checkRateLimit, tooManyRequests } from '@/lib/auth';
 import {
   hashSecret,
   normalizeSupporterUsername,
@@ -13,6 +14,9 @@ import {
 export const dynamic = 'force-dynamic';
 
 export async function POST(request: Request) {
+  const rl = checkRateLimit(request, 'wallet-reset-password', 6, 60_000);
+  if (!rl.allowed) return tooManyRequests(rl.retryAfterSec);
+
   if (!isSupabaseConfigured || !supabaseAdmin) {
     return NextResponse.json({ error: 'Supabase não configurado.' }, { status: 503 });
   }
@@ -37,6 +41,14 @@ export async function POST(request: Request) {
         { status: 400 }
       );
     }
+
+    const accRl = checkRateLimit(
+      request,
+      `wallet-reset-user:${shop.owner_id}:${usernameNorm}`,
+      5,
+      300_000
+    );
+    if (!accRl.allowed) return tooManyRequests(accRl.retryAfterSec);
 
     if (resetCode.startsWith('LYC-')) {
       return NextResponse.json(

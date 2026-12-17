@@ -1,11 +1,15 @@
 import { NextResponse } from 'next/server';
 import { supabaseAdmin, isSupabaseConfigured } from '@/lib/supabase';
+import { checkRateLimit, tooManyRequests } from '@/lib/auth';
 import { resolveAuthenticatedSupporter, resolveShopConfigByKey } from '@/lib/supporterAuth';
 import { normalizeSupporterNick } from '@/lib/points';
 
 export const dynamic = 'force-dynamic';
 
 export async function POST(request: Request) {
+  const rl = checkRateLimit(request, 'wallet-link', 8, 60_000);
+  if (!rl.allowed) return tooManyRequests(rl.retryAfterSec);
+
   if (!isSupabaseConfigured || !supabaseAdmin) {
     return NextResponse.json({ error: 'Supabase não configurado.' }, { status: 503 });
   }
@@ -15,6 +19,12 @@ export async function POST(request: Request) {
     const shop = await resolveShopConfigByKey(String(body?.shop_key || ''));
     if (!shop) {
       return NextResponse.json({ error: 'Loja não encontrada.' }, { status: 404 });
+    }
+    if (!shop.is_active) {
+      return NextResponse.json(
+        { error: 'Esta loja está offline no momento.' },
+        { status: 403 }
+      );
     }
 
     const account = await resolveAuthenticatedSupporter(request, shop.owner_id);
@@ -74,6 +84,23 @@ export async function POST(request: Request) {
         );
       }
 
+      // Reserva atomicamente o código antes de vincular (previne race condition)
+      const { data: claimedCode } = await supabaseAdmin
+        .from('supporter_link_codes')
+        .update({ used_by_account_id: account.id, used_at: nowIso })
+        .eq('id', codeRow.id)
+        .eq('owner_id', ownerId)
+        .is('used_at', null)
+        .select('id')
+        .maybeSingle();
+
+      if (!claimedCode) {
+        return NextResponse.json(
+          { error: 'Código de vínculo inválido ou já utilizado.' },
+          { status: 409 }
+        );
+      }
+
       const { error: updErr } = await supabaseAdmin
         .from('supporter_accounts')
         .update({
@@ -87,16 +114,15 @@ export async function POST(request: Request) {
         .eq('owner_id', ownerId);
 
       if (updErr) {
+        await supabaseAdmin
+          .from('supporter_link_codes')
+          .update({ used_by_account_id: null, used_at: null })
+          .eq('id', codeRow.id);
         return NextResponse.json(
-          { error: 'Não foi possível vincular a carteira.', details: updErr.message },
+          { error: 'Não foi possível vincular a carteira.' },
           { status: 500 }
         );
       }
-
-      await supabaseAdmin
-        .from('supporter_link_codes')
-        .update({ used_by_account_id: account.id, used_at: nowIso })
-        .eq('id', codeRow.id);
 
       return NextResponse.json({
         ok: true,

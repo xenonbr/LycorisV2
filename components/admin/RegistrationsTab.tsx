@@ -12,7 +12,7 @@ import {
 } from 'lucide-react';
 import { EventRegistration, VRChatEvent } from '@/lib/types';
 import { getEventWindowStatus } from '@/lib/eventStatus';
-import { api } from './adminApi';
+import { api, escapeCsvCell } from './adminApi';
 import RaffleModal from './RaffleModal';
 
 interface RegistrationsTabProps {
@@ -170,7 +170,6 @@ export default function RegistrationsTab({
     const list = targetEventId
       ? visibleRegistrations.filter((r) => r.event_id === targetEventId)
       : filteredRegistrations;
-    const esc = (v: string) => `"${String(v ?? '').replace(/"/g, '""')}"`;
     const rows = [
       ['Evento', 'Nome', 'Usuario', 'Observacoes', 'Inscrito em'],
       ...list.map((r) => [
@@ -181,7 +180,7 @@ export default function RegistrationsTab({
         new Date(r.created_at).toLocaleString('pt-BR'),
       ]),
     ];
-    const csv = '\uFEFF' + rows.map((r) => r.map(esc).join(',')).join('\n');
+    const csv = '\uFEFF' + rows.map((r) => r.map(escapeCsvCell).join(',')).join('\n');
     const url = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' }));
     const a = document.createElement('a');
     a.href = url;

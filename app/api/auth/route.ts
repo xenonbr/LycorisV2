@@ -24,7 +24,7 @@ export async function POST(request: Request) {
       if (check.authenticated && check.isMaster) {
         return NextResponse.json({
           authenticated: true,
-          masterToken: createMasterToken(),
+          masterToken: createMasterToken(check.passwordVersion),
           message: 'Acesso de Administrador Principal liberado',
         });
       }
@@ -37,8 +37,8 @@ export async function POST(request: Request) {
     if (check.authenticated) {
       return NextResponse.json({
         authenticated: true,
-        token: createAdminToken(check.accountId),
-        masterToken: check.isMaster ? createMasterToken() : undefined,
+        token: createAdminToken(check.accountId, check.passwordVersion),
+        masterToken: check.isMaster ? createMasterToken(check.passwordVersion) : undefined,
         accountId: check.accountId,
         isMaster: check.isMaster,
         label: check.label,

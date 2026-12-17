@@ -19,16 +19,14 @@ async function ensureBucket() {
     'image/jpeg',
     'image/png',
     'image/gif',
+    'audio/mpeg',
+    'audio/wav',
+    'audio/x-wav',
+    'audio/ogg',
     'application/json',
   ];
   if (!buckets?.some((b) => b.name === BUCKET_NAME)) {
     await supabaseAdmin.storage.createBucket(BUCKET_NAME, {
-      public: true,
-      fileSizeLimit: 10 * 1024 * 1024,
-      allowedMimeTypes,
-    });
-  } else {
-    await supabaseAdmin.storage.updateBucket(BUCKET_NAME, {
       public: true,
       fileSizeLimit: 10 * 1024 * 1024,
       allowedMimeTypes,

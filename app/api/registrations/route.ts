@@ -9,6 +9,8 @@ import {
   computeIpHash,
   computeIpTag,
   parseCookieHeader,
+  createSignedCookieValue,
+  verifySignedCookieValue,
 } from '@/lib/auth';
 import { getEventsExtras } from '@/lib/eventOwnership';
 import { getEventRegistrationState } from '@/lib/eventStatus';
@@ -81,8 +83,10 @@ async function saveRegIdentities(store: RegIdentityStore): Promise<void> {
 function getCookieRegIds(request: Request): Set<string> {
   const raw = parseCookieHeader(request, REG_COOKIE_NAME);
   if (!raw) return new Set();
+  const verified = verifySignedCookieValue('event-regs', raw);
+  if (!verified) return new Set();
   return new Set(
-    raw
+    verified
       .split(',')
       .map((s) => s.trim())
       .filter(Boolean)
@@ -90,8 +94,13 @@ function getCookieRegIds(request: Request): Set<string> {
 }
 
 function buildRegCookieHeader(ids: Set<string>): string {
-  const value = encodeURIComponent(Array.from(ids).slice(-30).join(','));
-  return `${REG_COOKIE_NAME}=${value}; Path=/; Max-Age=${60 * 60 * 24 * 180}; SameSite=Lax; HttpOnly`;
+  const secureAttr = process.env.NODE_ENV === 'production' ? '; Secure' : '';
+  const list = Array.from(ids).slice(-30).filter(Boolean);
+  if (list.length === 0) {
+    return `${REG_COOKIE_NAME}=; Path=/; Max-Age=0; SameSite=Lax; HttpOnly${secureAttr}`;
+  }
+  const signed = createSignedCookieValue('event-regs', list.join(','));
+  return `${REG_COOKIE_NAME}=${encodeURIComponent(signed)}; Path=/; Max-Age=${60 * 60 * 24 * 180}; SameSite=Lax; HttpOnly${secureAttr}`;
 }
 
 async function fetchAllActiveRegistrations(eventId?: string | null): Promise<any[]> {
@@ -264,16 +273,9 @@ export async function POST(request: Request) {
     );
 
     if (existingByUsername) {
-      const meta = store.byRegId[existingByUsername.id];
-      // Se era uma inscrição anterior sem vínculo de IP ou do mesmo IP, vincula ao IP atual e avisa que já está cadastrado (permitindo cancelar)
-      if (!meta || meta.ipHash === ipHash) {
-        store.byRegId[existingByUsername.id] = {
-          ipHash,
-          ipTag,
-          eventId: event_id,
-          updatedAt: new Date().toISOString(),
-        };
-        await saveRegIdentities(store);
+      const existingMeta = store.byRegId[existingByUsername.id];
+      // Só devolve os dados e renova o cookie se o IP atual corresponder comprovadamente ao dono da inscrição
+      if (existingMeta && existingMeta.ipHash === ipHash) {
         cookieIds.add(existingByUsername.id);
 
         return NextResponse.json(
@@ -297,7 +299,7 @@ export async function POST(request: Request) {
       }
 
       return NextResponse.json(
-        { error: 'Este usuário já está inscrito neste evento por outro participante.' },
+        { error: 'Este usuário já está inscrito neste evento.' },
         { status: 409 }
       );
     }

@@ -171,7 +171,8 @@ export async function dispatchLivePixToOverlays(params: {
       rulesQuery = supabaseAdmin
         .from('pix_alert_rules')
         .select('*')
-        .eq('id', params.targetRuleId);
+        .eq('id', params.targetRuleId)
+        .eq('owner_id', ownerId);
     }
 
     const { data: rules } = await rulesQuery;
@@ -203,16 +204,17 @@ export async function dispatchLivePixToOverlays(params: {
         is_test: Boolean(params.isTest),
       });
 
-      // Se a regra tiver uma Wheel of Fortune vinculada, dispara um giro automaticamente
+      // Se a regra tiver uma Wheel of Fortune vinculada do MESMO dono, dispara um giro automaticamente
       if (matched.trigger_wheel_id && !params.isTest) {
         const { data: wheel } = await supabaseAdmin
           .from('wheel_configs')
-          .select('id, slices')
+          .select('id, slices, created_by_id')
           .eq('id', matched.trigger_wheel_id)
           .maybeSingle();
 
+        const wheelOwner = String(wheel?.created_by_id || 'master');
         const slices: WheelSlice[] = Array.isArray(wheel?.slices) ? wheel.slices : [];
-        if (wheel && slices.length >= 2) {
+        if (wheel && wheelOwner === ownerId && slices.length >= 2) {
           const idx = pickWeightedSliceIndex(slices);
           const chosen = slices[idx];
           await supabaseAdmin.from('wheel_spins').insert({

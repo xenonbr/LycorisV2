@@ -196,11 +196,12 @@ export default function GiveawayOverlayClient({ giveawayId }: { giveawayId: stri
     // Fallback de polling a cada 2 segundos
     const interval = window.setInterval(fetchState, 2000);
 
-    // Supabase Realtime para atualizações instantâneas de giveaways e giveaway_entries
+    // Supabase Realtime (Broadcast + fallback postgres_changes) para atualizações instantâneas
     let channel: ReturnType<NonNullable<typeof supabase>['channel']> | null = null;
     if (supabase) {
       channel = supabase
-        .channel(`giveaway-overlay-${giveawayId}`)
+        .channel(`giveaway-events-${giveawayId}`)
+        .on('broadcast', { event: 'giveaway-updated' }, () => fetchState())
         .on(
           'postgres_changes',
           {
