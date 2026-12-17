@@ -7,6 +7,7 @@ import EventsSection from '@/components/EventsSection';
 import GallerySection from '@/components/GallerySection';
 import SupportersSection from '@/components/SupportersSection';
 import Footer from '@/components/Footer';
+import PwaInstallPrompt from '@/components/PwaInstallPrompt';
 
 export default function HomePage() {
   return (
@@ -34,6 +35,17 @@ export default function HomePage() {
 
       {/* Rodapé Oficial */}
       <Footer />
+
+      {/* Sugestão discreta de instalação do PWA na Landing Page */}
+      <PwaInstallPrompt
+        appKey="main"
+        appTitle="Lycoris Garden VR"
+        description="Adicione o Lycoris Garden VR à tela inicial para acompanhar eventos, galeria e comunidade com 1 toque."
+        iconUrl="/icons/icon-192.png"
+        accentColor="#E11D48"
+        variant="subtle"
+        delayMs={3500}
+      />
     </main>
   );
 }

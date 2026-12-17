@@ -26,6 +26,7 @@ import {
   Disc3,
   MessageSquareHeart,
   ZoomIn,
+  Download,
 } from 'lucide-react';
 import { supabase } from '@/lib/supabase';
 import {
@@ -38,6 +39,7 @@ import { formatSuperWinTimeWindow, groupSuperWinsByWindow } from '@/lib/superWin
 import PointsShopWheelBlock from './PointsShopWheelBlock';
 import DailyCheckinCard from './DailyCheckinCard';
 import MyPrizesDeliveryCard from './MyPrizesDeliveryCard';
+import PwaInstallPrompt, { usePwaInstallStatus } from './PwaInstallPrompt';
 import {
   PointsShopWalletModal,
   RedeemConfirmModal,
@@ -175,6 +177,8 @@ export default function PointsShopPublicClient({ shopKey }: { shopKey: string })
   const [redeemToast, setRedeemToast] = useState<string | null>(null);
   const [lightboxFeedback, setLightboxFeedback] = useState<PublicShopFeedback | null>(null);
   const [showAllFeedbacksModal, setShowAllFeedbacksModal] = useState(false);
+  const pwaStatus = usePwaInstallStatus();
+  const [pwaPopupOpen, setPwaPopupOpen] = useState(false);
 
   const fetchWalletMe = useCallback(async () => {
     try {
@@ -714,9 +718,21 @@ export default function PointsShopPublicClient({ shopKey }: { shopKey: string })
           <div className="p-6 sm:p-8 space-y-5 relative z-10">
             <div className="flex flex-wrap items-start justify-between gap-4">
               <div className="space-y-2 max-w-2xl">
-                <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-zinc-900/90 border border-gothic-gold/45 text-gothic-gold text-xs font-bold">
-                  {renderCurrencyIcon('w-4 h-4')}
-                  <span>Moeda: {currency.currency_name}</span>
+                <div className="flex flex-wrap items-center gap-2">
+                  <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-zinc-900/90 border border-gothic-gold/45 text-gothic-gold text-xs font-bold">
+                    {renderCurrencyIcon('w-4 h-4')}
+                    <span>Moeda: {currency.currency_name}</span>
+                  </div>
+                  {pwaStatus.showInstallAction && (
+                    <button
+                      type="button"
+                      onClick={() => setPwaPopupOpen(true)}
+                      className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-lycoris-950/90 hover:bg-lycoris-900/90 border border-lycoris-500/55 text-lycoris-200 hover:text-white text-xs font-bold transition-colors"
+                    >
+                      <Download className="w-3.5 h-3.5 text-gothic-gold" />
+                      <span>Instalar App</span>
+                    </button>
+                  )}
                 </div>
                 <h1 className="font-serif text-3xl sm:text-4xl font-black text-white tracking-wide">
                   {shop.shop_title}
@@ -2032,6 +2048,19 @@ export default function PointsShopPublicClient({ shopKey }: { shopKey: string })
           </div>,
           document.body
         )}
+
+      {/* Pop-up sugerindo instalar o App da Loja correspondente deste streamer */}
+      <PwaInstallPrompt
+        appKey={`shop:${shop.shop_key}`}
+        appTitle={shop.shop_title}
+        description={`Acesse seu saldo de ${currency.currency_name}, check-in diário, envio de prêmios e resgates direto da tela inicial!`}
+        iconUrl={currency.currency_icon_url || '/icons/icon-192.png'}
+        accentColor={accent}
+        variant="popup"
+        delayMs={2000}
+        forceOpen={pwaPopupOpen}
+        onForceOpenClose={() => setPwaPopupOpen(false)}
+      />
     </div>
   );
 }

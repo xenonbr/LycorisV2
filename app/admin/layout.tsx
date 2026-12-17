@@ -1,0 +1,48 @@
+import type { Metadata, Viewport } from 'next';
+import PwaInstallPrompt from '@/components/PwaInstallPrompt';
+
+export const viewport: Viewport = {
+  width: 'device-width',
+  initialScale: 1,
+  themeColor: '#09090D',
+};
+
+export const metadata: Metadata = {
+  title: 'Lycoris Garden • Painel Admin',
+  description:
+    'Painel administrativo do Lycoris Garden VR: gerencie pontos, lojas, roletas, sorteios e overlays OBS.',
+  manifest: '/api/pwa/manifest?app=admin',
+  appleWebApp: {
+    capable: true,
+    title: 'Lycoris Admin',
+    statusBarStyle: 'black-translucent',
+  },
+  icons: {
+    icon: [
+      { url: '/icons/admin-192.png', type: 'image/png', sizes: '192x192' },
+      { url: '/icons/admin-512.png', type: 'image/png', sizes: '512x512' },
+    ],
+    apple: [{ url: '/icons/admin-192.png', sizes: '192x192', type: 'image/png' }],
+  },
+};
+
+export default function AdminLayout({
+  children,
+}: Readonly<{
+  children: React.ReactNode;
+}>) {
+  return (
+    <>
+      {children}
+      <PwaInstallPrompt
+        appKey="admin"
+        appTitle="Lycoris Admin"
+        description="Instale o painel como app para gerenciar sua loja, roletas, pontos e entregas com acesso rápido."
+        iconUrl="/icons/admin-192.png"
+        accentColor="#DAAF37"
+        variant="subtle"
+        delayMs={3200}
+      />
+    </>
+  );
+}

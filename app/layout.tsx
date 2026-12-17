@@ -3,11 +3,12 @@ import { Cinzel, Inter } from "next/font/google";
 import "./globals.css";
 import InitialPageLoader from "@/components/InitialPageLoader";
 import ScrollToTop from "@/components/ScrollToTop";
+import PwaServiceWorkerRegister from "@/components/PwaServiceWorkerRegister";
 
 export const viewport: Viewport = {
   width: "device-width",
   initialScale: 1,
-  themeColor: "#080808",
+  themeColor: "#09090D",
 };
 
 const cinzel = Cinzel({
@@ -28,6 +29,12 @@ export const metadata: Metadata = {
   title: "Lycoris Garden | Comunidade VRChat Oficial",
   description:
     "Mais do que plantas, criamos ambientes vivos. Refúgio noturno e místico para encontros no VRChat sob o luar carmesim. Fotografia, ambientação gótica e eventos comunitários.",
+  manifest: "/api/pwa/manifest?app=main",
+  appleWebApp: {
+    capable: true,
+    title: "Lycoris Garden VR",
+    statusBarStyle: "black-translucent",
+  },
   keywords: [
     "VRChat",
     "Lycoris Garden",
@@ -40,11 +47,12 @@ export const metadata: Metadata = {
   authors: [{ name: "Lycoris Garden Team" }],
   icons: {
     icon: [
+      { url: "/icons/icon-192.png", type: "image/png", sizes: "192x192" },
+      { url: "/icons/icon-512.png", type: "image/png", sizes: "512x512" },
       { url: "/favicon.png", type: "image/png", sizes: "256x256" },
-      { url: "/icon.png", type: "image/png", sizes: "256x256" },
     ],
     shortcut: "/favicon.png",
-    apple: [{ url: "/apple-icon.png", sizes: "180x180", type: "image/png" }],
+    apple: [{ url: "/icons/icon-192.png", sizes: "192x192", type: "image/png" }],
   },
   openGraph: {
     title: "Lycoris Garden | Comunidade VRChat Oficial",
@@ -78,6 +86,7 @@ export default function RootLayout({
   return (
     <html lang="pt-BR" className={`${cinzel.variable} ${inter.variable} dark scroll-smooth`}>
       <body className="bg-gothic-bg text-zinc-100 font-sans selection:bg-lycoris-600 selection:text-white antialiased min-h-screen relative overflow-x-hidden">
+        <PwaServiceWorkerRegister />
         <ScrollToTop />
         <InitialPageLoader>{children}</InitialPageLoader>
       </body>
