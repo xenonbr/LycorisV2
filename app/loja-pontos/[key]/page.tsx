@@ -57,9 +57,10 @@ export async function generateMetadata({
     },
     icons: {
       icon: [
-        { url: '/icons/icon-192.png', type: 'image/png', sizes: '192x192' },
-        { url: '/icons/icon-512.png', type: 'image/png', sizes: '512x512' },
+        { url: '/favicon.png', type: 'image/png', sizes: '256x256' },
+        { url: '/icon.png', type: 'image/png', sizes: '256x256' },
       ],
+      shortcut: '/favicon.png',
       apple: [{ url: '/icons/icon-192.png', sizes: '192x192', type: 'image/png' }],
     },
   };
