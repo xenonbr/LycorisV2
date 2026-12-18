@@ -703,8 +703,27 @@ export default function PointsShopPublicClient({ shopKey }: { shopKey: string })
   } as const;
 
   return (
-    <div className="min-h-screen pt-24 pb-20 px-4 sm:px-6 lg:px-8">
-      <div className="max-w-7xl mx-auto space-y-8">
+    <div className="min-h-screen pt-5 sm:pt-7 pb-20 px-4 sm:px-6 lg:px-8">
+      <div className="max-w-7xl mx-auto space-y-6 sm:space-y-8">
+        {/* Topo oficial: Flor Lycoris + Lycoris Garden redirecionando para a landing page */}
+        <div className="flex justify-center">
+          <Link
+            href="/"
+            aria-label="Ir para a página inicial do Lycoris Garden"
+            className="group inline-flex flex-col items-center gap-1.5 px-4 py-1.5 rounded-2xl transition-all hover:bg-white/[0.03]"
+          >
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img
+              src="/favicon.png"
+              alt="Lycoris Garden"
+              className="w-12 h-12 sm:w-14 sm:h-14 object-contain drop-shadow-[0_0_16px_rgba(225,29,72,0.55)] group-hover:scale-110 transition-transform duration-300"
+            />
+            <span className="font-serif text-sm sm:text-base font-bold tracking-[0.2em] uppercase text-zinc-100 group-hover:text-white transition-colors">
+              Lycoris <span className="text-lycoris-500">Garden</span>
+            </span>
+          </Link>
+        </div>
+
         {/* Hero / Cabeçalho da Loja */}
         <section
           style={{
