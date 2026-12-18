@@ -212,9 +212,18 @@ export default function DailyCheckinCard({
         });
         return;
       }
-      const msg = json.hit_bonus
+      const extras: string[] = [];
+      if (json.freeze_used) extras.push('❄️ Pétala Congelada salvou sua ofensiva!');
+      if (json.elixir_used) extras.push('🧪 Elixir 2x dobrou seus pontos base!');
+      if (json.fog_applied) extras.push('🕸️ Névoa reduziu seus pontos base (-50%).');
+      if (json.dropped_relic) {
+        extras.push('🎁 Você ganhou +1 Relíquia grátis na mochila do Grimório!');
+      }
+
+      const baseMsg = json.hit_bonus
         ? `🎉 Ofensiva Dia ${json.streak_day}! Você ganhou +${Number(json.base_points).toLocaleString('pt-BR')} + ${Number(json.bonus_points).toLocaleString('pt-BR')} de BÔNUS (+${Number(json.total_points).toLocaleString('pt-BR')} ${currency.currency_name})!`
         : `🔥 Check-in concluído (Ofensiva Dia ${json.streak_day})! +${Number(json.total_points).toLocaleString('pt-BR')} ${currency.currency_name} adicionados à sua carteira.`;
+      const msg = extras.length > 0 ? `${baseMsg} ${extras.join(' ')}` : baseMsg;
       setFeedback({ type: 'success', text: msg });
       await onClaimed(msg);
     } catch {

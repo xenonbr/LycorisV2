@@ -27,6 +27,7 @@ import {
   CheckCircle2,
   Clock,
   Gift,
+  BookOpen,
 } from 'lucide-react';
 import {
   CheckinHistoryItem,
@@ -38,6 +39,7 @@ import {
 import { supabase } from '@/lib/supabase';
 import { api, compressImageFile, escapeCsvCell, formatBytes } from './adminApi';
 import PointsShopManager, { PointsShopFocusSection } from './PointsShopManager';
+import GrimoireAdminPanel from './GrimoireAdminPanel';
 
 function CurrencyBadgeIcon({
   config,
@@ -126,6 +128,26 @@ const REASON_LABELS: Record<PointsLedgerEntry['reason'], { label: string; tone: 
     label: 'Roleta (-)',
     tone: 'bg-rose-950/80 border-rose-500/40 text-rose-300',
   },
+  grimoire_buy: {
+    label: 'Grimório (Compra)',
+    tone: 'bg-purple-950/80 border-purple-500/45 text-purple-200',
+  },
+  grimoire_use: {
+    label: 'Grimório (Relíquia)',
+    tone: 'bg-amber-950/80 border-gothic-gold/50 text-gothic-gold',
+  },
+  grimoire_curse: {
+    label: 'Grimório (Maldição)',
+    tone: 'bg-rose-950/85 border-rose-500/55 text-rose-200',
+  },
+  grimoire_defense: {
+    label: 'Grimório (Defesa)',
+    tone: 'bg-sky-950/85 border-sky-400/50 text-sky-200',
+  },
+  grimoire_seal: {
+    label: 'Grimório (Selo)',
+    tone: 'bg-red-950/85 border-red-500/50 text-red-200',
+  },
 };
 
 export default function PointsTab({
@@ -169,6 +191,7 @@ export default function PointsTab({
   const [showConfig, setShowConfig] = useState(false);
   const [savingConfig, setSavingConfig] = useState(false);
   const [showCheckinConfig, setShowCheckinConfig] = useState(false);
+  const [showGrimoireConfig, setShowGrimoireConfig] = useState(false);
   const [savingCheckinConfig, setSavingCheckinConfig] = useState(false);
   const [checkinSubTab, setCheckinSubTab] = useState<'ranking' | 'history'>('ranking');
   const [checkinSearch, setCheckinSearch] = useState('');
@@ -856,7 +879,10 @@ export default function PointsTab({
 
           <button
             type="button"
-            onClick={() => setShowCheckinConfig((v) => !v)}
+            onClick={() => {
+              setShowGrimoireConfig(false);
+              setShowCheckinConfig((v) => !v);
+            }}
             className={`px-3 py-2 rounded-xl border text-xs font-semibold inline-flex items-center gap-1.5 transition-colors ${
               showCheckinConfig
                 ? 'bg-orange-950/80 border-orange-400/75 text-orange-200'
@@ -872,6 +898,22 @@ export default function PointsTab({
                 config.checkin_enabled ? 'bg-emerald-400 animate-pulse' : 'bg-zinc-600'
               }`}
             />
+          </button>
+
+          <button
+            type="button"
+            onClick={() => {
+              setShowCheckinConfig(false);
+              setShowGrimoireConfig((v) => !v);
+            }}
+            className={`px-3 py-2 rounded-xl border text-xs font-semibold inline-flex items-center gap-1.5 transition-colors ${
+              showGrimoireConfig
+                ? 'bg-lycoris-950/90 border-gothic-gold/75 text-gothic-gold'
+                : 'bg-zinc-900 hover:bg-zinc-800 border-zinc-700 text-zinc-200'
+            }`}
+          >
+            <BookOpen className="w-3.5 h-3.5 text-gothic-gold" />
+            <span>Grimório</span>
           </button>
 
           <button
@@ -1383,7 +1425,7 @@ export default function PointsTab({
         )}
 
         {/* Sub-abas + Busca + Ordenação (alterna para Rank de Ofensiva & Histórico quando Check-in Diário está ativo) */}
-        {showCheckinConfig ? (
+        {showGrimoireConfig ? null : showCheckinConfig ? (
           <div className="flex flex-col sm:flex-row sm:flex-wrap sm:items-center gap-2 pt-2 border-t border-orange-500/25">
             <div className="grid grid-cols-2 sm:inline-flex items-center gap-1 w-full sm:w-auto rounded-xl bg-zinc-900 border border-orange-500/30 p-1">
               <button
@@ -1525,7 +1567,13 @@ export default function PointsTab({
       </div>
 
       {/* Lista Principal */}
-      {showCheckinConfig ? (
+      {showGrimoireConfig ? (
+        <GrimoireAdminPanel
+          currencyName={config.currency_name}
+          supporters={supporters}
+          onNotify={(type, text) => onStatusRef.current?.(type, text)}
+        />
+      ) : showCheckinConfig ? (
         (() => {
           const q = checkinSearch.trim().toLowerCase();
           const filteredStreakRank = q
@@ -1908,7 +1956,7 @@ export default function PointsTab({
       )}
 
       {/* Paginação Numerada (apenas Carteiras e Extrato) */}
-      {!showCheckinConfig && viewMode !== 'shop' && totalPages > 1 && (
+      {!showCheckinConfig && !showGrimoireConfig && viewMode !== 'shop' && totalPages > 1 && (
         <div className="flex flex-wrap items-center justify-center gap-1.5 pt-2">
           {Array.from({ length: totalPages }, (_, i) => i + 1).map((p) => (
             <button

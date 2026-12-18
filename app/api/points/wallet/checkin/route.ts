@@ -62,6 +62,8 @@ export async function POST(request: Request) {
     const result = rpcRes as {
       ok?: boolean;
       already_claimed?: boolean;
+      blood_seal_locked?: boolean;
+      blood_seal_toll?: number;
       error?: string;
       checkin_date?: string;
       streak_day?: number;
@@ -70,6 +72,10 @@ export async function POST(request: Request) {
       total_points?: number;
       hit_bonus?: boolean;
       new_balance?: number;
+      freeze_used?: boolean;
+      elixir_used?: boolean;
+      fog_applied?: boolean;
+      dropped_relic?: string | null;
     } | null;
 
     if (!result?.ok) {
@@ -77,6 +83,8 @@ export async function POST(request: Request) {
         {
           error: result?.error || 'Não foi possível realizar o check-in diário.',
           already_claimed: Boolean(result?.already_claimed),
+          blood_seal_locked: Boolean(result?.blood_seal_locked),
+          blood_seal_toll: Number(result?.blood_seal_toll || 0),
         },
         { status: 400, headers: { 'Cache-Control': 'no-store' } }
       );
@@ -92,6 +100,10 @@ export async function POST(request: Request) {
         total_points: Number(result.total_points || 0),
         hit_bonus: Boolean(result.hit_bonus),
         new_balance: Number(result.new_balance || 0),
+        freeze_used: Boolean(result.freeze_used),
+        elixir_used: Boolean(result.elixir_used),
+        fog_applied: Boolean(result.fog_applied),
+        dropped_relic: result.dropped_relic || null,
       },
       { headers: { 'Cache-Control': 'no-store' } }
     );

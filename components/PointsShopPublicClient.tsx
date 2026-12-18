@@ -39,6 +39,10 @@ import { formatSuperWinTimeWindow, groupSuperWinsByWindow } from '@/lib/superWin
 import PointsShopWheelBlock from './PointsShopWheelBlock';
 import DailyCheckinCard, { PublicStreakRankItem } from './DailyCheckinCard';
 import MyPrizesDeliveryCard from './MyPrizesDeliveryCard';
+import GrimoireShopSection, {
+  GrimoirePayload,
+  PendingCurseAlertBanner,
+} from './GrimoireShopSection';
 import PwaInstallPrompt, { usePwaInstallStatus } from './PwaInstallPrompt';
 import {
   PointsShopWalletModal,
@@ -181,6 +185,24 @@ export default function PointsShopPublicClient({ shopKey }: { shopKey: string })
   const [showAllFeedbacksModal, setShowAllFeedbacksModal] = useState(false);
   const pwaStatus = usePwaInstallStatus();
   const [pwaPopupOpen, setPwaPopupOpen] = useState(false);
+  const [grimoire, setGrimoire] = useState<GrimoirePayload | null>(null);
+  const [grimoireBusy, setGrimoireBusy] = useState<string | null>(null);
+  const [vengeanceTargetId, setVengeanceTargetId] = useState<string | null>(null);
+
+  const fetchGrimoire = useCallback(async () => {
+    try {
+      const qs = new URLSearchParams({ shop_key: shopKey });
+      const res = await fetch(`/api/points/wallet/grimoire?${qs.toString()}`, {
+        cache: 'no-store',
+      });
+      if (res.ok) {
+        const json: GrimoirePayload = await res.json();
+        setGrimoire(json);
+      }
+    } catch {
+      // silencioso
+    }
+  }, [shopKey]);
 
   const fetchWalletMe = useCallback(async () => {
     try {
@@ -197,7 +219,8 @@ export default function PointsShopPublicClient({ shopKey }: { shopKey: string })
 
   useEffect(() => {
     fetchWalletMe();
-  }, [fetchWalletMe]);
+    fetchGrimoire();
+  }, [fetchWalletMe, fetchGrimoire]);
 
   const prevBalancesRef = useRef<Map<string, number> | null>(null);
   const lookupQueryRef = useRef<string>('');
@@ -381,10 +404,11 @@ export default function PointsShopPublicClient({ shopKey }: { shopKey: string })
       }
 
       fetchWalletMe();
+      fetchGrimoire();
     } catch {
       // ignora oscilação temporária de rede
     }
-  }, [shopKey, trackRankChanges, fetchWalletMe]);
+  }, [shopKey, trackRankChanges, fetchWalletMe, fetchGrimoire]);
 
   useEffect(() => {
     fetchShop();
@@ -918,6 +942,47 @@ export default function PointsShopPublicClient({ shopKey }: { shopKey: string })
           </div>
         </section>
 
+        {/* Alerta Dramático de Maldição Pairando / Selo de Sangue (topo prioritário p/ revide imediato!) */}
+        <PendingCurseAlertBanner
+          grimoire={grimoire}
+          currencyName={currency.currency_name}
+          isLinked={Boolean(walletMe?.account?.link_status === 'linked' && walletMe?.wallet)}
+          busyAction={grimoireBusy}
+          onRespondCurse={async (curseId, responseAction) => {
+            const key = `${responseAction}:${curseId || 'state'}`;
+            setGrimoireBusy(key);
+            try {
+              const res = await fetch('/api/points/wallet/grimoire', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({
+                  shop_key: shopKey,
+                  action: 'respond_curse',
+                  curse_id: curseId,
+                  response_action: responseAction,
+                }),
+              });
+              const json = await res.json().catch(() => ({}));
+              if (!res.ok || !json?.ok) {
+                setRedeemToast(json?.error || 'Não foi possível responder à maldição.');
+                return;
+              }
+              setRedeemToast(json.message || 'Defesa ativada com sucesso!');
+              await Promise.all([
+                fetchGrimoire(),
+                fetchWalletMe(),
+                fetchShop(lookupQueryRef.current || undefined),
+              ]);
+            } finally {
+              setGrimoireBusy(null);
+            }
+          }}
+          onVengeance={(targetId) => {
+            setVengeanceTargetId(targetId);
+            document.getElementById('grimoire-section')?.scrollIntoView({ behavior: 'smooth' });
+          }}
+        />
+
         {/* Check-in Diário & Ofensiva com Calendário (visível quando ativado pelo streamer) */}
         {data.checkin?.enabled && (
           <DailyCheckinCard
@@ -936,10 +1001,39 @@ export default function PointsShopPublicClient({ shopKey }: { shopKey: string })
             }}
             onClaimed={async (msg) => {
               setRedeemToast(msg);
-              await Promise.all([fetchWalletMe(), fetchShop(lookupQueryRef.current || undefined)]);
+              await Promise.all([
+                fetchWalletMe(),
+                fetchGrimoire(),
+                fetchShop(lookupQueryRef.current || undefined),
+              ]);
             }}
           />
         )}
+
+        {/* Grimório da Lycoris — Relíquias, Maldições, Mochila e Crônicas do Jardim */}
+        <GrimoireShopSection
+          shopKey={shopKey}
+          currencyName={currency.currency_name}
+          accentColor={accent}
+          isAuthenticated={Boolean(walletMe?.authenticated)}
+          isLinked={Boolean(walletMe?.account?.link_status === 'linked' && walletMe?.wallet)}
+          mySupporterId={walletMe?.wallet?.id ?? null}
+          myBalance={Number(walletMe?.wallet?.balance ?? 0)}
+          grimoire={grimoire}
+          onRefreshAll={async () => {
+            await Promise.all([
+              fetchGrimoire(),
+              fetchWalletMe(),
+              fetchShop(lookupQueryRef.current || undefined),
+            ]);
+          }}
+          onOpenWalletModal={() => {
+            setWalletModalTab('transfer');
+            setWalletModalOpen(true);
+          }}
+          preselectedTargetId={vengeanceTargetId}
+          onClearPreselectedTarget={() => setVengeanceTargetId(null)}
+        />
 
         {/* Meus Prêmios & Acompanhamento de Envio (exibido automaticamente para contas vinculadas com prêmios) */}
         {walletMe?.authenticated &&

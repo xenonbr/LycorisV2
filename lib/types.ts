@@ -354,7 +354,12 @@ export interface PointsLedgerEntry {
     | 'backfill'
     | 'reset'
     | 'wheel_win'
-    | 'wheel_loss';
+    | 'wheel_loss'
+    | 'grimoire_buy'
+    | 'grimoire_use'
+    | 'grimoire_curse'
+    | 'grimoire_defense'
+    | 'grimoire_seal';
   note: string;
   amount_brl?: number | null;
   external_event_id?: string | null;
@@ -797,4 +802,20 @@ export interface PointsTransferRecord {
   status: 'completed' | 'reversed';
   reversed_at?: string | null;
   created_at: string;
+}
+
+export interface GrimoireOverlayWidget {
+  id: string;
+  owner_id: string;
+  title: string;
+  duration_seconds: number;
+  sound_url?: string | null;
+  enable_sound: boolean;
+  show_curses: boolean;
+  show_defenses: boolean;
+  show_buffs: boolean;
+  is_enabled: boolean;
+  theme_config: OverlayThemeConfig;
+  created_at: string;
+  updated_at?: string;
 }

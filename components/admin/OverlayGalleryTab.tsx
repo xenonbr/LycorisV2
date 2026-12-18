@@ -30,9 +30,11 @@ import {
   Settings2,
   X,
   Flame,
+  BookOpen,
 } from 'lucide-react';
 import {
   DEFAULT_OVERLAY_THEME,
+  GrimoireOverlayWidget,
   OverlayThemeConfig,
   PixAlertRule,
   PixGoal,
@@ -58,7 +60,8 @@ type SubTab =
   | 'alerts'
   | 'supporters'
   | 'points_rank'
-  | 'streak_rank';
+  | 'streak_rank'
+  | 'grimoire_alerts';
 
 interface GalleryCacheEntry {
   goals: PixGoal[];
@@ -67,6 +70,7 @@ interface GalleryCacheEntry {
   widgets: SupporterWidget[];
   pointsRankWidgets: PointsRankWidget[];
   streakRankWidgets: StreakRankWidget[];
+  grimoireWidgets: GrimoireOverlayWidget[];
   alertOwnerId: string;
 }
 
@@ -103,6 +107,9 @@ export default function OverlayGalleryTab({
   );
   const [streakRankWidgets, setStreakRankWidgets] = useState<StreakRankWidget[]>(
     cached?.streakRankWidgets || []
+  );
+  const [grimoireWidgets, setGrimoireWidgets] = useState<GrimoireOverlayWidget[]>(
+    cached?.grimoireWidgets || []
   );
   const [alertOwnerId, setAlertOwnerId] = useState<string>(
     cached?.alertOwnerId || ownerId || 'master'
@@ -172,6 +179,19 @@ export default function OverlayGalleryTab({
   const [srTheme, setSrTheme] = useState<OverlayThemeConfig>({
     ...DEFAULT_OVERLAY_THEME,
     primary_color: '#F97316',
+  });
+
+  // Form states — Overlay Grimório (Alertas de Relíquias & Maldições)
+  const [editingGrId, setEditingGrId] = useState<string | null>(null);
+  const [grTitle, setGrTitle] = useState('Crônicas do Grimório');
+  const [grDuration, setGrDuration] = useState('7');
+  const [grEnableSound, setGrEnableSound] = useState(true);
+  const [grShowCurses, setGrShowCurses] = useState(true);
+  const [grShowDefenses, setGrShowDefenses] = useState(true);
+  const [grShowBuffs, setGrShowBuffs] = useState(true);
+  const [grTheme, setGrTheme] = useState<OverlayThemeConfig>({
+    ...DEFAULT_OVERLAY_THEME,
+    primary_color: '#E11D48',
   });
 
   // Modal de Simular PIX (pede nome do doador e valor em R$)
@@ -262,9 +282,20 @@ export default function OverlayGalleryTab({
       widgets,
       pointsRankWidgets,
       streakRankWidgets,
+      grimoireWidgets,
       alertOwnerId,
     });
-  }, [cacheKey, goals, timers, rules, widgets, pointsRankWidgets, streakRankWidgets, alertOwnerId]);
+  }, [
+    cacheKey,
+    goals,
+    timers,
+    rules,
+    widgets,
+    pointsRankWidgets,
+    streakRankWidgets,
+    grimoireWidgets,
+    alertOwnerId,
+  ]);
 
   const loadAll = useCallback(async (withBackgroundSync = false) => {
     const fetchOne = async <T,>(url: string, apply: (data: T) => void) => {
@@ -296,6 +327,9 @@ export default function OverlayGalleryTab({
       }),
       fetchOne<{ widgets?: StreakRankWidget[] }>('/api/overlays/streak-rank?admin=1', (d) => {
         if (Array.isArray(d?.widgets)) setStreakRankWidgets(d.widgets);
+      }),
+      fetchOne<{ widgets?: GrimoireOverlayWidget[] }>('/api/overlays/grimoire?admin=1', (d) => {
+        if (Array.isArray(d?.widgets)) setGrimoireWidgets(d.widgets);
       }),
     ]);
 
@@ -690,6 +724,73 @@ export default function OverlayGalleryTab({
     }
   };
 
+  // ==================== CRUD: GRIMÓRIO (ALERTAS DE RELÍQUIAS & MALDIÇÕES) ====================
+  const resetGrimoireForm = () => {
+    setEditingGrId(null);
+    setGrTitle('Crônicas do Grimório');
+    setGrDuration('7');
+    setGrEnableSound(true);
+    setGrShowCurses(true);
+    setGrShowDefenses(true);
+    setGrShowBuffs(true);
+    setGrTheme({ ...DEFAULT_OVERLAY_THEME, primary_color: '#E11D48' });
+  };
+
+  const handleSaveGrimoire = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const payload = {
+      ...(editingGrId ? { id: editingGrId } : {}),
+      title: grTitle.trim() || 'Crônicas do Grimório',
+      duration_seconds: Number(grDuration) || 7,
+      enable_sound: grEnableSound,
+      show_curses: grShowCurses,
+      show_defenses: grShowDefenses,
+      show_buffs: grShowBuffs,
+      theme_config: grTheme,
+    };
+    const res = await api('/api/overlays/grimoire', {
+      method: editingGrId ? 'PATCH' : 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    });
+    if (res.ok) {
+      showToast(
+        editingGrId
+          ? 'Overlay do Grimório atualizado!'
+          : 'Overlay do Grimório criado! Cole o link no OBS.'
+      );
+      resetGrimoireForm();
+      await loadAll();
+    } else {
+      const d = await res.json().catch(() => ({}));
+      showToast(d?.error || 'Erro ao salvar overlay do Grimório.');
+    }
+  };
+
+  const deleteGrimoireWidget = async (id: string) => {
+    if (!confirm('Excluir este overlay do Grimório?')) return;
+    const res = await api(`/api/overlays/grimoire?id=${encodeURIComponent(id)}`, {
+      method: 'DELETE',
+    });
+    if (res.ok) {
+      showToast('Overlay do Grimório removido.');
+      await loadAll();
+    }
+  };
+
+  const triggerGrimoireTest = async () => {
+    const res = await api('/api/overlays/grimoire', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ action: 'test_alert' }),
+    });
+    if (res.ok) {
+      showToast('Alerta de teste do Grimório disparado no OBS!');
+    } else {
+      showToast('Erro ao disparar alerta de teste.');
+    }
+  };
+
   // ==================== ATIVAR / DESATIVAR RÁPIDO ====================
   const toggleOverlayEnabled = async (
     endpoint: string,
@@ -740,6 +841,7 @@ export default function OverlayGalleryTab({
     { id: 'supporters', label: 'Apoiadores / Letreiro', icon: Crown, count: widgets.length },
     { id: 'points_rank', label: 'Rank de Pontos', icon: Coins, count: pointsRankWidgets.length },
     { id: 'streak_rank', label: 'Rank de Ofensiva', icon: Flame, count: streakRankWidgets.length },
+    { id: 'grimoire_alerts', label: 'Grimório (Alertas)', icon: BookOpen, count: grimoireWidgets.length },
   ];
 
   return (
@@ -821,6 +923,13 @@ export default function OverlayGalleryTab({
                 className="px-3 py-1.5 rounded-lg bg-orange-950/65 border border-orange-500/60 text-orange-200 text-xs font-semibold"
               >
                 + Novo Rank de Ofensiva
+              </button>
+              <button
+                type="button"
+                onClick={() => setSubTab('grimoire_alerts')}
+                className="px-3 py-1.5 rounded-lg bg-lycoris-950/75 border border-lycoris-500/60 text-lycoris-200 text-xs font-semibold"
+              >
+                + Novo Alerta Grimório
               </button>
             </div>
           </div>
@@ -1341,6 +1450,102 @@ export default function OverlayGalleryTab({
                       className="ml-auto px-2.5 py-1.5 rounded-lg bg-orange-950/60 border border-orange-500/50 text-orange-200 text-[11px] font-semibold inline-flex items-center gap-1"
                     >
                       {copiedKey === `sr-${sr.id}` ? (
+                        <Check className="w-3 h-3" />
+                      ) : (
+                        <Radio className="w-3 h-3" />
+                      )}
+                      Copiar OBS
+                    </button>
+                  </div>
+                </div>
+              );
+            })}
+
+            {/* Cards dos Overlays de Alertas do Grimório */}
+            {grimoireWidgets.map((gw) => {
+              const t = mergeOverlayTheme(gw.theme_config);
+              const isEnabled = gw.is_enabled !== false && gw.theme_config?.is_enabled !== false;
+              return (
+                <div
+                  key={gw.id}
+                  className={`rounded-2xl bg-zinc-950/90 border p-4 flex flex-col justify-between gap-4 transition-opacity ${
+                    isEnabled ? 'border-lycoris-500/35' : 'border-zinc-800/60 opacity-65'
+                  }`}
+                >
+                  <div className="space-y-3">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="inline-flex items-center gap-1.5 text-xs font-bold text-lycoris-300">
+                        <BookOpen className="w-4 h-4 text-gothic-gold" />
+                        Alertas do Grimório
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          toggleOverlayEnabled(
+                            '/api/overlays/grimoire',
+                            gw.id,
+                            !isEnabled,
+                            `Overlay Grimório "${gw.title}"`
+                          )
+                        }
+                        className={`px-2 py-0.5 rounded-full border text-[10px] font-bold inline-flex items-center gap-1 ${
+                          isEnabled
+                            ? 'bg-emerald-950/80 border-emerald-500/50 text-emerald-300'
+                            : 'bg-zinc-900 border-zinc-700 text-zinc-400'
+                        }`}
+                      >
+                        <Power className="w-2.5 h-2.5" />
+                        {isEnabled ? 'Ativo' : 'Off'}
+                      </button>
+                    </div>
+                    <div
+                      style={{
+                        backgroundColor: cardBgRgba(t),
+                        borderColor: `rgba(${hexToRgbString(t.primary_color)}, 0.55)`,
+                      }}
+                      className="rounded-xl border p-3 text-center"
+                    >
+                      <p style={{ color: t.text_primary }} className="font-serif text-sm font-bold">
+                        🩸 {gw.title}
+                      </p>
+                      <p style={{ color: t.secondary_color }} className="text-[10px] mt-0.5">
+                        Maldições, Espelhos &amp; Relíquias ao vivo • {gw.duration_seconds}s
+                      </p>
+                    </div>
+                  </div>
+                  <div className="flex flex-wrap gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setEditingGrId(gw.id);
+                        setGrTitle(gw.title);
+                        setGrDuration(String(gw.duration_seconds || 7));
+                        setGrEnableSound(gw.enable_sound !== false);
+                        setGrShowCurses(gw.show_curses !== false);
+                        setGrShowDefenses(gw.show_defenses !== false);
+                        setGrShowBuffs(gw.show_buffs !== false);
+                        setGrTheme(mergeOverlayTheme(gw.theme_config));
+                        setSubTab('grimoire_alerts');
+                      }}
+                      className="px-2.5 py-1.5 rounded-lg bg-zinc-900 hover:bg-zinc-800 border border-zinc-700 text-zinc-200 text-[11px] font-semibold inline-flex items-center gap-1"
+                    >
+                      <Settings2 className="w-3 h-3 text-gothic-gold" /> Configurar
+                    </button>
+                    <button
+                      type="button"
+                      onClick={triggerGrimoireTest}
+                      className="px-2.5 py-1.5 rounded-lg bg-amber-950/60 hover:bg-amber-900/60 border border-gothic-gold/50 text-gothic-gold text-[11px] font-semibold inline-flex items-center gap-1"
+                    >
+                      <Zap className="w-3 h-3" /> Testar
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        copyLink(`gr-${gw.id}`, `${origin}/overlay/grimorio/${gw.id}`, '740×260')
+                      }
+                      className="ml-auto px-2.5 py-1.5 rounded-lg bg-lycoris-950/70 border border-lycoris-500/55 text-lycoris-200 text-[11px] font-semibold inline-flex items-center gap-1"
+                    >
+                      {copiedKey === `gr-${gw.id}` ? (
                         <Check className="w-3 h-3" />
                       ) : (
                         <Radio className="w-3 h-3" />
@@ -2968,6 +3173,227 @@ export default function OverlayGalleryTab({
                       <button
                         type="button"
                         onClick={() => deleteStreakRank(sr.id)}
+                        className="p-1.5 rounded-lg bg-zinc-900 border border-zinc-800 text-zinc-500 hover:text-red-400"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+                  </div>
+                );
+              })
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* ==================== SUB-ABA: GRIMÓRIO (ALERTAS DE RELÍQUIAS & MALDIÇÕES) ==================== */}
+      {subTab === 'grimoire_alerts' && (
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
+          <form
+            onSubmit={handleSaveGrimoire}
+            className="lg:col-span-6 rounded-2xl bg-zinc-950/90 border border-lycoris-500/35 p-5 space-y-4"
+          >
+            <div className="flex items-center justify-between gap-2">
+              <h3 className="font-serif text-base font-bold text-white flex items-center gap-2">
+                <BookOpen className="w-4 h-4 text-gothic-gold" />
+                {editingGrId ? 'Editar Overlay do Grimório' : 'Novo Overlay do Grimório'}
+              </h3>
+              {editingGrId && (
+                <button
+                  type="button"
+                  onClick={resetGrimoireForm}
+                  className="text-xs text-zinc-400 hover:text-white"
+                >
+                  Cancelar edição
+                </button>
+              )}
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+              <div className="sm:col-span-2">
+                <label className="block text-[11px] uppercase tracking-wider text-zinc-400 font-bold mb-1">
+                  Título / Selo do Overlay
+                </label>
+                <input
+                  type="text"
+                  required
+                  value={grTitle}
+                  onChange={(e) => setGrTitle(e.target.value)}
+                  placeholder="Ex: Crônicas do Grimório"
+                  className="w-full px-3 py-2 rounded-xl bg-black border border-zinc-700 text-xs text-white"
+                />
+              </div>
+              <div>
+                <label className="block text-[11px] uppercase tracking-wider text-zinc-400 font-bold mb-1">
+                  Duração (seg)
+                </label>
+                <input
+                  type="number"
+                  min={3}
+                  max={20}
+                  value={grDuration}
+                  onChange={(e) => setGrDuration(e.target.value)}
+                  className="w-full px-3 py-2 rounded-xl bg-black border border-zinc-700 text-xs font-mono text-white"
+                />
+              </div>
+            </div>
+
+            <div className="rounded-xl bg-black/50 border border-zinc-800 p-3 space-y-2 text-xs text-zinc-200">
+              <p className="text-[11px] font-bold text-zinc-400 uppercase tracking-wider">
+                Quais eventos disparam alerta na live?
+              </p>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                <label className="inline-flex items-center gap-2 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={grShowCurses}
+                    onChange={(e) => setGrShowCurses(e.target.checked)}
+                    className="w-4 h-4 accent-lycoris-600"
+                  />
+                  🩸 Maldições lançadas &amp; executadas
+                </label>
+                <label className="inline-flex items-center gap-2 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={grShowDefenses}
+                    onChange={(e) => setGrShowDefenses(e.target.checked)}
+                    className="w-4 h-4 accent-sky-500"
+                  />
+                  🪞 Espelhos, Barreiras &amp; Pétala Congelada
+                </label>
+                <label className="inline-flex items-center gap-2 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={grShowBuffs}
+                    onChange={(e) => setGrShowBuffs(e.target.checked)}
+                    className="w-4 h-4 accent-amber-500"
+                  />
+                  ✨ Elixires, Flor do Eclipse &amp; Drops
+                </label>
+                <label className="inline-flex items-center gap-2 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={grEnableSound}
+                    onChange={(e) => setGrEnableSound(e.target.checked)}
+                    className="w-4 h-4 accent-emerald-500"
+                  />
+                  🔊 Som gótico ao disparar alerta
+                </label>
+              </div>
+            </div>
+
+            <OverlayThemeEditor value={grTheme} onChange={setGrTheme} />
+
+            <button
+              type="submit"
+              className="w-full py-2.5 rounded-xl bg-gradient-to-r from-lycoris-600 to-rose-700 hover:brightness-110 text-white text-xs font-bold shadow-lycoris-glow inline-flex items-center justify-center gap-2"
+            >
+              <Plus className="w-4 h-4" />
+              {editingGrId ? 'Salvar Alterações' : 'Criar Overlay de Alertas do Grimório'}
+            </button>
+          </form>
+
+          <div className="lg:col-span-6 space-y-3">
+            {grimoireWidgets.length === 0 ? (
+              <div className="rounded-2xl bg-zinc-950/75 border border-zinc-800 p-8 text-center text-xs text-zinc-400">
+                Nenhum overlay do Grimório criado ainda. Crie o primeiro ao lado e cole no OBS
+                (740×260) para mostrar ao vivo quando alguém lançar ou revidar uma maldição!
+              </div>
+            ) : (
+              grimoireWidgets.map((gw) => {
+                const isEnabled = gw.is_enabled !== false && gw.theme_config?.is_enabled !== false;
+                return (
+                  <div
+                    key={gw.id}
+                    className={`rounded-2xl bg-zinc-950/90 border p-4 space-y-3 transition-opacity ${
+                      isEnabled ? 'border-zinc-800' : 'border-zinc-800/60 opacity-65'
+                    }`}
+                  >
+                    <div className="flex items-start justify-between gap-2">
+                      <div>
+                        <h4 className="font-serif text-sm font-bold text-white flex items-center gap-1.5">
+                          <BookOpen className="w-4 h-4 text-gothic-gold" />
+                          {gw.title}
+                        </h4>
+                        <p className="text-[11px] text-zinc-400 mt-0.5">
+                          Duração: {gw.duration_seconds}s • OBS recomendado: 740×260
+                        </p>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          toggleOverlayEnabled(
+                            '/api/overlays/grimoire',
+                            gw.id,
+                            !isEnabled,
+                            `Overlay Grimório "${gw.title}"`
+                          )
+                        }
+                        className={`px-2.5 py-1 rounded-full border text-[11px] font-bold inline-flex items-center gap-1 ${
+                          isEnabled
+                            ? 'bg-emerald-950/80 border-emerald-500/50 text-emerald-300'
+                            : 'bg-zinc-900 border-zinc-700 text-zinc-400'
+                        }`}
+                      >
+                        <Power className="w-3 h-3" />
+                        {isEnabled ? 'Ativo' : 'Desativado'}
+                      </button>
+                    </div>
+
+                    <div className="flex flex-wrap items-center gap-1.5 pt-2 border-t border-zinc-800/80">
+                      <button
+                        type="button"
+                        onClick={() =>
+                          copyLink(
+                            `gr-list-${gw.id}`,
+                            `${origin}/overlay/grimorio/${gw.id}`,
+                            '740×260'
+                          )
+                        }
+                        className="px-2.5 py-1.5 rounded-lg bg-lycoris-950/70 border border-lycoris-500/55 text-lycoris-200 text-[11px] font-semibold inline-flex items-center gap-1"
+                      >
+                        {copiedKey === `gr-list-${gw.id}` ? (
+                          <Check className="w-3 h-3" />
+                        ) : (
+                          <Radio className="w-3 h-3" />
+                        )}
+                        Copiar Link OBS
+                      </button>
+                      <button
+                        type="button"
+                        onClick={triggerGrimoireTest}
+                        className="px-2.5 py-1.5 rounded-lg bg-amber-950/65 hover:bg-amber-900/65 border border-gothic-gold/55 text-gothic-gold text-[11px] font-semibold inline-flex items-center gap-1"
+                      >
+                        <Zap className="w-3 h-3" />
+                        Testar Alerta no OBS
+                      </button>
+                      <a
+                        href={`/overlay/grimorio/${gw.id}`}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="p-1.5 rounded-lg bg-zinc-900 border border-zinc-800 text-zinc-400 hover:text-white"
+                      >
+                        <ExternalLink className="w-3.5 h-3.5" />
+                      </a>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setEditingGrId(gw.id);
+                          setGrTitle(gw.title);
+                          setGrDuration(String(gw.duration_seconds || 7));
+                          setGrEnableSound(gw.enable_sound !== false);
+                          setGrShowCurses(gw.show_curses !== false);
+                          setGrShowDefenses(gw.show_defenses !== false);
+                          setGrShowBuffs(gw.show_buffs !== false);
+                          setGrTheme(mergeOverlayTheme(gw.theme_config));
+                        }}
+                        className="p-1.5 rounded-lg bg-zinc-900 border border-zinc-800 text-zinc-400 hover:text-gothic-gold"
+                      >
+                        <Pencil className="w-3.5 h-3.5" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => deleteGrimoireWidget(gw.id)}
                         className="p-1.5 rounded-lg bg-zinc-900 border border-zinc-800 text-zinc-500 hover:text-red-400"
                       >
                         <Trash2 className="w-3.5 h-3.5" />
