@@ -37,13 +37,13 @@ export function buildMainManifest() {
     categories: ['social', 'entertainment'],
     icons: [
       {
-        src: '/icons/icon-192.png',
+        src: '/icons/icon-192.png?v=2',
         sizes: '192x192',
         type: 'image/png',
         purpose: 'any',
       },
       {
-        src: '/icons/icon-512.png',
+        src: '/icons/icon-512.png?v=2',
         sizes: '512x512',
         type: 'image/png',
         purpose: 'any',
@@ -75,13 +75,13 @@ export function buildAdminManifest() {
     categories: ['utilities', 'productivity'],
     icons: [
       {
-        src: '/icons/admin-192.png',
+        src: '/icons/admin-192.png?v=2',
         sizes: '192x192',
         type: 'image/png',
         purpose: 'any',
       },
       {
-        src: '/icons/admin-512.png',
+        src: '/icons/admin-512.png?v=2',
         sizes: '512x512',
         type: 'image/png',
         purpose: 'any',
@@ -131,13 +131,13 @@ export async function buildShopManifest(rawShopKey: string) {
     categories: ['shopping', 'entertainment'],
     icons: [
       {
-        src: '/icons/icon-192.png',
+        src: '/icons/icon-192.png?v=2',
         sizes: '192x192',
         type: 'image/png',
         purpose: 'any',
       },
       {
-        src: '/icons/icon-512.png',
+        src: '/icons/icon-512.png?v=2',
         sizes: '512x512',
         type: 'image/png',
         purpose: 'any',

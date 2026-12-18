@@ -1,11 +1,11 @@
 /* Lycoris Garden VR — Production-Safe Service Worker (PWA) */
-const CACHE_NAME = 'lycoris-pwa-v2';
+const CACHE_NAME = 'lycoris-pwa-v3';
 const STATIC_PRECACHE = [
   '/offline.html',
-  '/icons/icon-192.png',
-  '/icons/icon-512.png',
-  '/icons/admin-192.png',
-  '/icons/admin-512.png',
+  '/icons/icon-192.png?v=2',
+  '/icons/icon-512.png?v=2',
+  '/icons/admin-192.png?v=2',
+  '/icons/admin-512.png?v=2',
 ];
 
 self.addEventListener('install', (event) => {
