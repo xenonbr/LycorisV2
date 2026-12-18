@@ -151,7 +151,7 @@ export async function POST(request: Request) {
     if (action === 'grant_relic') {
       const supporterId = String(body.supporter_id || '').trim();
       const relicKey = String(body.relic_key || '').trim();
-      const qty = Math.min(20, Math.max(1, Math.round(Number(body.quantity || 1))));
+      const qty = Math.min(999, Math.max(1, Math.round(Number(body.quantity || 1))));
 
       if (!supporterId || !isValidRelicKey(relicKey)) {
         return NextResponse.json({ error: 'Apoiador ou relíquia inválida.' }, { status: 400 });

@@ -47,7 +47,7 @@ export const GRIMOIRE_RELIC_CATALOG: GrimoireRelicCatalogItem[] = [
     defaultPower: 2,
     powerUnit: 'dia(s) cortado(s)',
     powerMin: 1,
-    powerMax: 10,
+    powerMax: 365,
     accentHex: '#E11D48',
   },
   {
@@ -62,8 +62,8 @@ export const GRIMOIRE_RELIC_CATALOG: GrimoireRelicCatalogItem[] = [
     defaultCost: 120,
     defaultPower: 40,
     powerUnit: 'pontos drenados',
-    powerMin: 5,
-    powerMax: 5000,
+    powerMin: 1,
+    powerMax: 10000000,
     accentHex: '#BE123C',
   },
   {
@@ -94,8 +94,8 @@ export const GRIMOIRE_RELIC_CATALOG: GrimoireRelicCatalogItem[] = [
     defaultCost: 140,
     defaultPower: 30,
     powerUnit: 'pontos de pedágio',
-    powerMin: 5,
-    powerMax: 2000,
+    powerMin: 1,
+    powerMax: 10000000,
     accentHex: '#DC2626',
   },
   {
@@ -128,7 +128,7 @@ export const GRIMOIRE_RELIC_CATALOG: GrimoireRelicCatalogItem[] = [
     defaultPower: 24,
     powerUnit: 'hora(s) imune',
     powerMin: 1,
-    powerMax: 168,
+    powerMax: 720,
     accentHex: '#10B981',
     selfActivatable: true,
   },
@@ -179,7 +179,7 @@ export const GRIMOIRE_RELIC_CATALOG: GrimoireRelicCatalogItem[] = [
     defaultPower: 1,
     powerUnit: 'dia(s) extra',
     powerMin: 1,
-    powerMax: 3,
+    powerMax: 365,
     accentHex: '#F59E0B',
     selfActivatable: true,
   },
@@ -295,7 +295,7 @@ export function sanitizeRelicsSettings(
         enabled: e.enabled !== false,
         cost:
           Number.isFinite(rawCost) && rawCost >= 0
-            ? Math.min(100000, Math.round(rawCost))
+            ? Math.min(10000000, Math.round(rawCost))
             : item.defaultCost,
         power: Number.isFinite(rawPower)
           ? Math.min(item.powerMax, Math.max(item.powerMin, Math.round(rawPower)))
@@ -315,22 +315,22 @@ export function normalizeGrimoireConfig(
     owner_id: ownerId,
     is_enabled: Boolean(row?.is_enabled ?? false),
     defense_window_hours: Math.min(
-      48,
+      720,
       Math.max(1, Math.round(Number(row?.defense_window_hours ?? 12)))
     ),
     daily_attack_limit: Math.min(
-      50,
+      9999,
       Math.max(1, Math.round(Number(row?.daily_attack_limit ?? 3)))
     ),
     target_cooldown_hours: Math.min(
-      72,
+      720,
       Math.max(0, Math.round(Number(row?.target_cooldown_hours ?? 6)))
     ),
     checkin_drop_enabled: row?.checkin_drop_enabled !== false,
     checkin_drop_mode:
       row?.checkin_drop_mode === 'every_n_days' ? 'every_n_days' : 'streak_bonus',
     checkin_drop_every_days: Math.min(
-      30,
+      365,
       Math.max(1, Math.round(Number(row?.checkin_drop_every_days ?? 3)))
     ),
     relics_settings: sanitizeRelicsSettings(row?.relics_settings),

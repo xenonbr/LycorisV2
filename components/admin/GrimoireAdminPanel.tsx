@@ -22,6 +22,77 @@ import {
 } from '@/lib/grimoire';
 import { api } from './adminApi';
 
+interface FreeNumberInputProps {
+  value: number;
+  min?: number;
+  max?: number;
+  fallback?: number;
+  onChangeValue: (next: number) => void;
+  className?: string;
+  placeholder?: string;
+}
+
+function FreeNumberInput({
+  value,
+  min = 0,
+  max,
+  fallback,
+  onChangeValue,
+  className,
+  placeholder,
+}: FreeNumberInputProps) {
+  const [draft, setDraft] = useState<string>(String(value));
+  const [focused, setFocused] = useState(false);
+
+  useEffect(() => {
+    if (!focused) {
+      setDraft(String(value));
+    }
+  }, [value, focused]);
+
+  const commit = (raw: string) => {
+    const cleaned = raw.replace(/\D+/g, '');
+    if (cleaned === '') {
+      const fb = fallback !== undefined ? fallback : min;
+      setDraft(String(fb));
+      onChangeValue(fb);
+      return;
+    }
+    let parsed = Math.trunc(Number(cleaned));
+    if (!Number.isFinite(parsed)) parsed = fallback !== undefined ? fallback : min;
+    if (parsed < min) parsed = min;
+    if (max !== undefined && parsed > max) parsed = max;
+    setDraft(String(parsed));
+    onChangeValue(parsed);
+  };
+
+  return (
+    <input
+      type="text"
+      inputMode="numeric"
+      pattern="[0-9]*"
+      value={draft}
+      placeholder={placeholder}
+      onFocus={() => setFocused(true)}
+      onChange={(e) => {
+        const digitsOnly = e.target.value.replace(/\D+/g, '');
+        setDraft(digitsOnly);
+        if (digitsOnly !== '') {
+          const parsed = Math.trunc(Number(digitsOnly));
+          if (Number.isFinite(parsed)) {
+            onChangeValue(parsed);
+          }
+        }
+      }}
+      onBlur={() => {
+        setFocused(false);
+        commit(draft);
+      }}
+      className={className}
+    />
+  );
+}
+
 interface GrimoireAdminPanelProps {
   currencyName: string;
   supporters: SupporterPointsRecord[];
@@ -128,7 +199,7 @@ export default function GrimoireAdminPanel({
           action: 'grant_relic',
           supporter_id: giftSupporterId,
           relic_key: giftRelicKey,
-          quantity: Math.max(1, Math.min(20, Number(giftQty) || 1)),
+          quantity: Math.max(1, Math.min(999, Number(giftQty) || 1)),
         }),
       });
       const data = await res.json().catch(() => ({}));
@@ -231,18 +302,13 @@ export default function GrimoireAdminPanel({
             <label className="block text-[11px] font-bold text-zinc-300">
               ⏳ Janela Pairando (horas p/ revide)
             </label>
-            <input
-              type="number"
+            <FreeNumberInput
               min={1}
-              max={48}
+              max={720}
+              fallback={12}
               value={config.defense_window_hours}
-              onChange={(e) =>
-                setConfig((p) => ({
-                  ...p,
-                  defense_window_hours: Math.min(48, Math.max(1, Number(e.target.value) || 12)),
-                }))
-              }
-              className="w-full px-3 py-1.5 rounded-lg bg-zinc-950 border border-zinc-700 text-sm font-mono text-white"
+              onChangeValue={(v) => setConfig((p) => ({ ...p, defense_window_hours: v }))}
+              className="w-full px-3 py-1.5 rounded-lg bg-zinc-950 border border-zinc-700 text-sm font-mono text-white focus:border-lycoris-500 focus:outline-none"
             />
           </div>
 
@@ -250,18 +316,13 @@ export default function GrimoireAdminPanel({
             <label className="block text-[11px] font-bold text-zinc-300">
               ⚔️ Máx. ataques/dia por pessoa
             </label>
-            <input
-              type="number"
+            <FreeNumberInput
               min={1}
-              max={50}
+              max={9999}
+              fallback={3}
               value={config.daily_attack_limit}
-              onChange={(e) =>
-                setConfig((p) => ({
-                  ...p,
-                  daily_attack_limit: Math.min(50, Math.max(1, Number(e.target.value) || 3)),
-                }))
-              }
-              className="w-full px-3 py-1.5 rounded-lg bg-zinc-950 border border-zinc-700 text-sm font-mono text-white"
+              onChangeValue={(v) => setConfig((p) => ({ ...p, daily_attack_limit: v }))}
+              className="w-full px-3 py-1.5 rounded-lg bg-zinc-950 border border-zinc-700 text-sm font-mono text-white focus:border-lycoris-500 focus:outline-none"
             />
           </div>
 
@@ -269,18 +330,13 @@ export default function GrimoireAdminPanel({
             <label className="block text-[11px] font-bold text-zinc-300">
               🛡️ Descanso da vítima (horas)
             </label>
-            <input
-              type="number"
+            <FreeNumberInput
               min={0}
-              max={72}
+              max={720}
+              fallback={0}
               value={config.target_cooldown_hours}
-              onChange={(e) =>
-                setConfig((p) => ({
-                  ...p,
-                  target_cooldown_hours: Math.min(72, Math.max(0, Number(e.target.value) || 0)),
-                }))
-              }
-              className="w-full px-3 py-1.5 rounded-lg bg-zinc-950 border border-zinc-700 text-sm font-mono text-white"
+              onChangeValue={(v) => setConfig((p) => ({ ...p, target_cooldown_hours: v }))}
+              className="w-full px-3 py-1.5 rounded-lg bg-zinc-950 border border-zinc-700 text-sm font-mono text-white focus:border-lycoris-500 focus:outline-none"
             />
           </div>
         </div>
@@ -320,21 +376,13 @@ export default function GrimoireAdminPanel({
               {config.checkin_drop_mode === 'every_n_days' && (
                 <div className="inline-flex items-center gap-1.5">
                   <span className="text-zinc-400">A cada</span>
-                  <input
-                    type="number"
+                  <FreeNumberInput
                     min={1}
-                    max={30}
+                    max={365}
+                    fallback={3}
                     value={config.checkin_drop_every_days}
-                    onChange={(e) =>
-                      setConfig((p) => ({
-                        ...p,
-                        checkin_drop_every_days: Math.min(
-                          30,
-                          Math.max(1, Number(e.target.value) || 3)
-                        ),
-                      }))
-                    }
-                    className="w-16 px-2 py-1 rounded-lg bg-zinc-950 border border-zinc-700 text-xs font-mono text-white text-center"
+                    onChangeValue={(v) => setConfig((p) => ({ ...p, checkin_drop_every_days: v }))}
+                    className="w-20 px-2 py-1 rounded-lg bg-zinc-950 border border-zinc-700 text-xs font-mono text-white text-center focus:border-lycoris-500 focus:outline-none"
                   />
                   <span className="text-zinc-400">dias</span>
                 </div>
@@ -348,6 +396,7 @@ export default function GrimoireAdminPanel({
       <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-3">
         {GRIMOIRE_RELIC_CATALOG.map((item) => {
           const rule = config.relics_settings[item.key];
+          const isFixedPower = item.powerMin === item.powerMax;
           const catBadge =
             item.category === 'curse'
               ? { label: 'Maldição', cls: 'bg-rose-950/80 border-rose-500/45 text-rose-200', Icon: Swords }
@@ -399,17 +448,13 @@ export default function GrimoireAdminPanel({
                   <label className="block text-[10px] uppercase tracking-wider text-zinc-500 font-bold mb-1">
                     Preço ({currencyName})
                   </label>
-                  <input
-                    type="number"
+                  <FreeNumberInput
                     min={0}
-                    max={100000}
+                    max={10000000}
+                    fallback={0}
                     value={rule.cost}
-                    onChange={(e) =>
-                      updateRelic(item.key, {
-                        cost: Math.max(0, Math.min(100000, Number(e.target.value) || 0)),
-                      })
-                    }
-                    className="w-full px-2.5 py-1.5 rounded-lg bg-black border border-zinc-700 text-xs font-mono text-gothic-gold"
+                    onChangeValue={(v) => updateRelic(item.key, { cost: v })}
+                    className="w-full px-2.5 py-1.5 rounded-lg bg-black border border-zinc-700 text-xs font-mono text-gothic-gold focus:border-gothic-gold focus:outline-none"
                   />
                 </div>
 
@@ -417,22 +462,20 @@ export default function GrimoireAdminPanel({
                   <label className="block text-[10px] uppercase tracking-wider text-zinc-500 font-bold mb-1">
                     Força ({item.powerUnit})
                   </label>
-                  <input
-                    type="number"
-                    min={item.powerMin}
-                    max={item.powerMax}
-                    disabled={item.powerMin === item.powerMax}
-                    value={rule.power}
-                    onChange={(e) =>
-                      updateRelic(item.key, {
-                        power: Math.min(
-                          item.powerMax,
-                          Math.max(item.powerMin, Number(e.target.value) || item.defaultPower)
-                        ),
-                      })
-                    }
-                    className="w-full px-2.5 py-1.5 rounded-lg bg-black border border-zinc-700 disabled:opacity-50 text-xs font-mono text-white"
-                  />
+                  {isFixedPower ? (
+                    <div className="w-full px-2.5 py-1.5 rounded-lg bg-zinc-900/70 border border-zinc-800 text-xs font-mono text-zinc-400">
+                      {item.defaultPower} {item.powerUnit} (fixo)
+                    </div>
+                  ) : (
+                    <FreeNumberInput
+                      min={item.powerMin}
+                      max={item.powerMax}
+                      fallback={item.defaultPower}
+                      value={rule.power}
+                      onChangeValue={(v) => updateRelic(item.key, { power: v })}
+                      className="w-full px-2.5 py-1.5 rounded-lg bg-black border border-zinc-700 text-xs font-mono text-white focus:border-lycoris-500 focus:outline-none"
+                    />
+                  )}
                 </div>
               </div>
 
@@ -483,12 +526,16 @@ export default function GrimoireAdminPanel({
             </select>
             <div className="flex gap-2">
               <input
-                type="number"
-                min={1}
-                max={20}
+                type="text"
+                inputMode="numeric"
+                pattern="[0-9]*"
                 value={giftQty}
-                onChange={(e) => setGiftQty(e.target.value)}
-                className="w-16 px-2 py-2 rounded-xl bg-black border border-zinc-700 text-xs font-mono text-white text-center"
+                onChange={(e) => setGiftQty(e.target.value.replace(/\D+/g, ''))}
+                onBlur={() => {
+                  const n = Math.min(999, Math.max(1, Number(giftQty) || 1));
+                  setGiftQty(String(n));
+                }}
+                className="w-16 px-2 py-2 rounded-xl bg-black border border-zinc-700 text-xs font-mono text-white text-center focus:border-gothic-gold focus:outline-none"
               />
               <button
                 type="button"
