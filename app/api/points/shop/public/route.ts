@@ -630,6 +630,10 @@ export async function GET(request: Request) {
         featured_wheel_id: shopConfig.featured_wheel_id || null,
         transfers_enabled: shopConfig.transfers_enabled !== false,
         self_redeem_enabled: shopConfig.self_redeem_enabled !== false,
+        allow_self_create_wallet: shopConfig.allow_self_create_wallet !== false,
+        self_create_wallet_requires_approval: Boolean(
+          shopConfig.self_create_wallet_requires_approval
+        ),
         transfer_min_amount: Number(shopConfig.transfer_min_amount ?? 10),
         transfer_daily_limit: Number(shopConfig.transfer_daily_limit ?? 5000),
         transfer_fee_percent: Number(shopConfig.transfer_fee_percent ?? 0),

@@ -42,10 +42,146 @@ export async function POST(request: Request) {
     }
 
     const ownerId = shop.owner_id;
+    const action = String(body?.action || '').trim();
     const rawCode = String(body?.link_code || '').trim().toUpperCase();
     const rawSupporterId = String(body?.supporter_id || '').trim();
     const rawNick = String(body?.nick || '').trim().slice(0, 80);
     const nowIso = new Date().toISOString();
+
+    // Fluxo 0: Criar Nova Carteira (saldo 0) para conta já existente sem carteira vinculada
+    if (action === 'create_new_wallet') {
+      if (shop.allow_self_create_wallet === false) {
+        return NextResponse.json(
+          { error: 'A criação automática de nova carteira está desativada nesta loja.' },
+          { status: 403 }
+        );
+      }
+
+      const createRl = checkRateLimit(request, `wallet-create-new:${ownerId}`, 3, 24 * 60 * 60_000);
+      if (!createRl.allowed) {
+        return NextResponse.json(
+          {
+            error:
+              'Limite temporário de criação de novas carteiras atingido neste dispositivo. Tente novamente mais tarde.',
+          },
+          { status: 429 }
+        );
+      }
+
+      const cleanWalletNick = (rawNick || account.display_name || account.username)
+        .replace(/\s+/g, ' ')
+        .trim();
+      const normNick = normalizeSupporterNick(cleanWalletNick);
+      if (cleanWalletNick.length < 2 || normNick.length < 2) {
+        return NextResponse.json(
+          { error: 'Informe um nick válido (mínimo 2 caracteres) para criar sua carteira.' },
+          { status: 400 }
+        );
+      }
+
+      const { data: existingWallet } = await supabaseAdmin
+        .from('supporter_points')
+        .select('id, display_nick')
+        .eq('owner_id', ownerId)
+        .eq('nick_normalized', normNick)
+        .maybeSingle();
+
+      if (existingWallet) {
+        return NextResponse.json(
+          {
+            error: `Já existe uma carteira com o nick "${existingWallet.display_nick}" nesta loja! Solicite vínculo pelo nick abaixo ou use um código do streamer.`,
+          },
+          { status: 409 }
+        );
+      }
+
+      if (shop.self_create_wallet_requires_approval) {
+        const { error: reqErr } = await supabaseAdmin
+          .from('supporter_accounts')
+          .update({
+            requested_supporter_id: null,
+            requested_nick: cleanWalletNick,
+            link_status: 'pending',
+            updated_at: nowIso,
+          })
+          .eq('id', account.id)
+          .eq('owner_id', ownerId);
+
+        if (reqErr) {
+          return NextResponse.json(
+            { error: 'Erro ao solicitar criação da carteira.' },
+            { status: 500 }
+          );
+        }
+
+        return NextResponse.json({
+          ok: true,
+          link_status: 'pending',
+          message:
+            'Pedido de nova carteira enviado! Assim que o streamer aprovar, sua carteira será liberada.',
+        });
+      }
+
+      const { data: newWallet, error: walletErr } = await supabaseAdmin
+        .from('supporter_points')
+        .insert({
+          owner_id: ownerId,
+          nick_normalized: normNick,
+          display_nick: cleanWalletNick,
+          balance: 0,
+          total_earned: 0,
+          total_spent: 0,
+          total_brl: 0,
+          pix_count: 0,
+          last_activity_at: nowIso,
+          created_at: nowIso,
+        })
+        .select('id, display_nick')
+        .single();
+
+      if (walletErr || !newWallet) {
+        return NextResponse.json(
+          {
+            error:
+              walletErr?.code === '23505'
+                ? `Já existe uma carteira com o nick "${cleanWalletNick}" nesta loja!`
+                : 'Não foi possível criar sua nova carteira agora.',
+          },
+          { status: walletErr?.code === '23505' ? 409 : 500 }
+        );
+      }
+
+      const { error: linkErr } = await supabaseAdmin
+        .from('supporter_accounts')
+        .update({
+          supporter_id: newWallet.id,
+          requested_supporter_id: null,
+          requested_nick: null,
+          link_status: 'linked',
+          updated_at: nowIso,
+        })
+        .eq('id', account.id)
+        .eq('owner_id', ownerId);
+
+      if (linkErr) {
+        await supabaseAdmin
+          .from('supporter_points')
+          .delete()
+          .eq('id', newWallet.id)
+          .eq('owner_id', ownerId)
+          .eq('balance', 0);
+        return NextResponse.json(
+          { error: 'Não foi possível vincular a nova carteira.' },
+          { status: 500 }
+        );
+      }
+
+      return NextResponse.json({
+        ok: true,
+        link_status: 'linked',
+        message: `Carteira "${newWallet.display_nick}" criada e liberada! Você já pode fazer Check-in Diário e ganhar pontos.`,
+      });
+    }
 
     // Fluxo 1: Código de vínculo rápido gerado pelo streamer (vínculo imediato)
     if (rawCode) {

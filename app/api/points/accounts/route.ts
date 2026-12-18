@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import { supabaseAdmin, isSupabaseConfigured } from '@/lib/supabase';
 import { resolveAdminSession, forbiddenMaster } from '@/lib/auth';
 import { generateFriendlyCode, hashSecret } from '@/lib/supporterAuth';
+import { normalizeSupporterNick } from '@/lib/points';
 
 export const dynamic = 'force-dynamic';
 
@@ -47,7 +48,7 @@ export async function GET(request: Request) {
     supabaseAdmin
       .from('points_shop_config')
       .select(
-        'transfers_enabled, self_redeem_enabled, transfer_min_amount, transfer_daily_limit, transfer_fee_percent'
+        'transfers_enabled, self_redeem_enabled, allow_self_create_wallet, self_create_wallet_requires_approval, transfer_min_amount, transfer_daily_limit, transfer_fee_percent'
       )
       .eq('owner_id', ownerId)
       .maybeSingle(),
@@ -88,6 +89,10 @@ export async function GET(request: Request) {
     settings: {
       transfers_enabled: shopRes.data?.transfers_enabled !== false,
       self_redeem_enabled: shopRes.data?.self_redeem_enabled !== false,
+      allow_self_create_wallet: shopRes.data?.allow_self_create_wallet !== false,
+      self_create_wallet_requires_approval: Boolean(
+        shopRes.data?.self_create_wallet_requires_approval
+      ),
       transfer_min_amount: Number(shopRes.data?.transfer_min_amount ?? 10),
       transfer_daily_limit: Number(shopRes.data?.transfer_daily_limit ?? 5000),
       transfer_fee_percent: Number(shopRes.data?.transfer_fee_percent ?? 0),
@@ -115,10 +120,14 @@ export async function POST(request: Request) {
   const action = String(body?.action || '').trim();
   const nowIso = new Date().toISOString();
 
-  // 1) Salvar configurações de Transferências P2P e Auto-Resgate
+  // 1) Salvar configurações de Transferências P2P, Auto-Resgate e Nova Carteira
   if (action === 'update_wallet_settings') {
     const transfers_enabled = Boolean(body?.transfers_enabled);
     const self_redeem_enabled = Boolean(body?.self_redeem_enabled);
+    const allow_self_create_wallet = body?.allow_self_create_wallet !== false;
+    const self_create_wallet_requires_approval = Boolean(
+      body?.self_create_wallet_requires_approval
+    );
     const transfer_min_amount = Math.max(
       1,
       Math.min(1000000, Math.trunc(Number(body?.transfer_min_amount ?? 10) || 10))
@@ -137,6 +146,8 @@ export async function POST(request: Request) {
       .update({
         transfers_enabled,
         self_redeem_enabled,
+        allow_self_create_wallet,
+        self_create_wallet_requires_approval,
         transfer_min_amount,
         transfer_daily_limit,
         transfer_fee_percent,
@@ -153,6 +164,8 @@ export async function POST(request: Request) {
       settings: {
         transfers_enabled,
         self_redeem_enabled,
+        allow_self_create_wallet,
+        self_create_wallet_requires_approval,
         transfer_min_amount,
         transfer_daily_limit,
         transfer_fee_percent,
@@ -160,7 +173,7 @@ export async function POST(request: Request) {
     });
   }
 
-  // 2) Aprovar vínculo (1 clique — pode receber supporter_id explícito ou usar requested_supporter_id)
+  // 2) Aprovar vínculo (1 clique — vincula carteira existente OU cria carteira nova se pedido veio só com nick)
   if (action === 'approve_link') {
     const accountId = String(body?.account_id || '').trim();
     const explicitSupporterId = String(body?.supporter_id || '').trim();
@@ -170,7 +183,7 @@ export async function POST(request: Request) {
 
     const { data: acc } = await supabaseAdmin
       .from('supporter_accounts')
-      .select('id, requested_supporter_id')
+      .select('id, requested_supporter_id, requested_nick, display_name, username')
       .eq('id', accountId)
       .eq('owner_id', ownerId)
       .maybeSingle();
@@ -179,7 +192,41 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: 'Conta não encontrada.' }, { status: 404 });
     }
 
-    const targetSupporterId = explicitSupporterId || acc.requested_supporter_id;
+    let targetSupporterId = explicitSupporterId || acc.requested_supporter_id;
+    if (!targetSupporterId && acc.requested_nick) {
+      const cleanNick = String(acc.requested_nick).replace(/\s+/g, ' ').trim();
+      const normNick = normalizeSupporterNick(cleanNick);
+
+      const { data: existingW } = await supabaseAdmin
+        .from('supporter_points')
+        .select('id')
+        .eq('owner_id', ownerId)
+        .eq('nick_normalized', normNick)
+        .maybeSingle();
+
+      if (existingW) {
+        targetSupporterId = existingW.id;
+      } else if (normNick.length >= 2) {
+        const { data: createdW } = await supabaseAdmin
+          .from('supporter_points')
+          .insert({
+            owner_id: ownerId,
+            nick_normalized: normNick,
+            display_nick: cleanNick,
+            balance: 0,
+            total_earned: 0,
+            total_spent: 0,
+            total_brl: 0,
+            pix_count: 0,
+            last_activity_at: nowIso,
+            created_at: nowIso,
+          })
+          .select('id')
+          .single();
+        if (createdW) targetSupporterId = createdW.id;
+      }
+    }
+
     if (!targetSupporterId) {
       return NextResponse.json(
         { error: 'Selecione a carteira do ranking para vincular a esta conta.' },

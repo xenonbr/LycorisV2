@@ -94,6 +94,8 @@ interface CurrencyMeta {
 interface ShopWalletRules {
   transfers_enabled: boolean;
   self_redeem_enabled: boolean;
+  allow_self_create_wallet?: boolean;
+  self_create_wallet_requires_approval?: boolean;
   transfer_min_amount: number;
   transfer_daily_limit: number;
   transfer_fee_percent: number;
@@ -209,13 +211,18 @@ export function PointsShopWalletModal({
   const [confirmPassword, setConfirmPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const [showConfirmPassword, setShowConfirmPassword] = useState(false);
-  const [regLinkMode, setRegLinkMode] = useState<'none' | 'nick' | 'code'>('nick');
+  const allowSelfCreate = rules.allow_self_create_wallet !== false;
+  const [regLinkMode, setRegLinkMode] = useState<'new' | 'none' | 'nick' | 'code'>(
+    allowSelfCreate ? 'new' : 'nick'
+  );
+  const [regNewWalletNick, setRegNewWalletNick] = useState('');
   const [regSupporterId, setRegSupporterId] = useState('');
   const [regNickText, setRegNickText] = useState('');
   const [regLinkCode, setRegLinkCode] = useState('');
   const [resetCode, setResetCode] = useState('');
 
   // Link wallet fields (when logged in but unlinked)
+  const [createWalletNick, setCreateWalletNick] = useState('');
   const [linkSearch, setLinkSearch] = useState('');
   const [selectedLinkId, setSelectedLinkId] = useState('');
   const [linkCodeInput, setLinkCodeInput] = useState('');
@@ -356,7 +363,12 @@ export function PointsShopWalletModal({
           username,
           display_name: displayName || username,
           password,
-          ...(regLinkMode === 'code' && regLinkCode.trim()
+          ...(regLinkMode === 'new' && allowSelfCreate
+            ? {
+                create_new_wallet: true,
+                wallet_nick: (regNewWalletNick || displayName || username).trim(),
+              }
+            : regLinkMode === 'code' && regLinkCode.trim()
             ? { link_code: regLinkCode.trim() }
             : regLinkMode === 'nick'
             ? {
@@ -424,6 +436,43 @@ export function PointsShopWalletModal({
     try {
       await fetch('/api/points/wallet/logout', { method: 'POST' });
       await onRefreshAll();
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleCreateNewWallet = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const targetNick = (createWalletNick || account?.display_name || account?.username || '').trim();
+    if (targetNick.length < 2) {
+      setFeedback({ type: 'error', text: 'Informe um nick válido (mínimo 2 caracteres).' });
+      return;
+    }
+    setBusy(true);
+    setFeedback(null);
+    try {
+      const res = await fetch('/api/points/wallet/link', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          shop_key: shopKey,
+          action: 'create_new_wallet',
+          nick: targetNick,
+        }),
+      });
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        setFeedback({ type: 'error', text: json?.error || 'Não foi possível criar sua carteira.' });
+      } else {
+        setCreateWalletNick('');
+        setFeedback({
+          type: 'success',
+          text: json?.message || 'Nova carteira criada com sucesso!',
+        });
+        await onRefreshAll();
+      }
+    } catch {
+      setFeedback({ type: 'error', text: 'Erro de conexão.' });
     } finally {
       setBusy(false);
     }
@@ -765,16 +814,19 @@ export function PointsShopWalletModal({
                   </div>
                 </div>
 
-                {/* Vínculo opcional já no cadastro */}
+                {/* Vínculo ou criação de carteira já no cadastro */}
                 <div className="rounded-2xl bg-zinc-950/80 border border-zinc-800 p-3.5 space-y-2.5">
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <span className="text-[11px] font-bold text-gothic-gold inline-flex items-center gap-1.5">
                       <Link2 className="w-3.5 h-3.5" />
-                      Vincular minha carteira de {currency.currency_name}
+                      Carteira de {currency.currency_name}
                     </span>
-                    <div className="flex gap-1">
+                    <div className="flex flex-wrap gap-1">
                       {(
                         [
+                          ...(allowSelfCreate
+                            ? ([{ id: 'new', label: '✨ Nova Carteira' }] as const)
+                            : []),
                           { id: 'nick', label: 'Por Nick' },
                           { id: 'code', label: 'Código' },
                           { id: 'none', label: 'Depois' },
@@ -784,10 +836,12 @@ export function PointsShopWalletModal({
                           key={m.id}
                           type="button"
                           onClick={() => setRegLinkMode(m.id)}
-                          className={`px-2 py-0.5 rounded-lg text-[10px] font-bold border ${
+                          className={`px-2 py-0.5 rounded-lg text-[10px] font-bold border transition-colors ${
                             regLinkMode === m.id
-                              ? 'bg-lycoris-600 border-lycoris-500 text-white'
-                              : 'bg-zinc-900 border-zinc-800 text-zinc-400'
+                              ? m.id === 'new'
+                                ? 'bg-emerald-600 border-emerald-400 text-white'
+                                : 'bg-lycoris-600 border-lycoris-500 text-white'
+                              : 'bg-zinc-900 border-zinc-800 text-zinc-400 hover:text-zinc-200'
                           }`}
                         >
                           {m.label}
@@ -795,6 +849,31 @@ export function PointsShopWalletModal({
                       ))}
                     </div>
                   </div>
+
+                  {regLinkMode === 'new' && allowSelfCreate && (
+                    <div className="space-y-1.5">
+                      <input
+                        type="text"
+                        value={regNewWalletNick}
+                        onChange={(e) => setRegNewWalletNick(e.target.value)}
+                        placeholder={
+                          displayName.trim() || username.trim()
+                            ? `Nick da carteira (padrão: ${displayName.trim() || username.trim()})`
+                            : 'Nick da carteira (ex: seu nick da live/LivePix)'
+                        }
+                        className="w-full px-3 py-2 rounded-xl bg-black/70 border border-emerald-500/35 text-xs text-white focus:outline-none focus:border-emerald-400"
+                      />
+                      <p className="text-[10px] text-zinc-300 leading-relaxed">
+                        <strong className="text-emerald-300">Ainda não mandou PIX?</strong> Criamos
+                        sua carteira zerada{' '}
+                        {rules.self_create_wallet_requires_approval
+                          ? 'para aprovação rápida do streamer'
+                          : 'na hora para você começar a ganhar pontos no Check-in Diário'}
+                        ! Use o mesmo nick do LivePix para que futuros PIX caiam nela
+                        automaticamente.
+                      </p>
+                    </div>
+                  )}
 
                   {regLinkMode === 'nick' && (
                     <div className="space-y-1.5">
@@ -1011,6 +1090,45 @@ export function PointsShopWalletModal({
                 Seu pedido anterior foi recusado. Selecione seu nick correto ou use um código do
                 streamer abaixo.
               </div>
+            )}
+
+            {/* Criar nova carteira (saldo 0 — para quem ainda não tem PIX registrado) */}
+            {allowSelfCreate && (
+              <form
+                onSubmit={handleCreateNewWallet}
+                className="rounded-2xl bg-gradient-to-br from-emerald-950/45 via-zinc-950/90 to-zinc-950/90 border border-emerald-500/45 p-4 space-y-2.5"
+              >
+                <div className="text-xs font-bold text-emerald-300 flex items-center gap-1.5">
+                  <Wallet className="w-4 h-4 shrink-0" />
+                  <span>
+                    ✨ Criar Nova Carteira{' '}
+                    {rules.self_create_wallet_requires_approval
+                      ? '(solicitar criação)'
+                      : '(libera na hora)'}
+                  </span>
+                </div>
+                <p className="text-[11px] text-zinc-300 leading-relaxed">
+                  Ainda não enviou nenhum PIX? Crie uma carteira nova zerada agora para começar a
+                  ganhar {currency.currency_name} no <strong>Check-in Diário</strong>! Use o mesmo
+                  nick do LivePix para que futuros PIX caiam direto nela.
+                </p>
+                <div className="flex flex-col sm:flex-row gap-2">
+                  <input
+                    type="text"
+                    value={createWalletNick}
+                    onChange={(e) => setCreateWalletNick(e.target.value)}
+                    placeholder={`Nick da carteira (padrão: ${account.display_name || account.username})`}
+                    className="flex-1 px-3 py-2 rounded-xl bg-black/70 border border-emerald-500/35 text-xs text-white focus:outline-none focus:border-emerald-400"
+                  />
+                  <button
+                    type="submit"
+                    disabled={busy}
+                    className="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 text-white text-xs font-extrabold shrink-0"
+                  >
+                    {busy ? 'Criando...' : 'Criar Nova Carteira'}
+                  </button>
+                </div>
+              </form>
             )}
 
             {/* Vínculo imediato por código */}

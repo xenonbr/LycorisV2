@@ -681,6 +681,8 @@ export interface PointsShopConfig {
   featured_wheel_id?: string | null;
   transfers_enabled?: boolean;
   self_redeem_enabled?: boolean;
+  allow_self_create_wallet?: boolean;
+  self_create_wallet_requires_approval?: boolean;
   transfer_min_amount?: number;
   transfer_daily_limit?: number;
   transfer_fee_percent?: number;

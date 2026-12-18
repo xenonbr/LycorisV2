@@ -51,6 +51,10 @@ export async function POST(request: Request) {
     const rawLinkCode = String(body?.link_code || '').trim().toUpperCase();
     const rawRequestedNick = String(body?.requested_nick || '').trim().slice(0, 80);
     const rawRequestedSupporterId = String(body?.requested_supporter_id || '').trim();
+    const wantsCreateNewWallet = Boolean(body?.create_new_wallet);
+    const rawWalletNick = String(body?.wallet_nick || displayName || userCheck.username)
+      .trim()
+      .slice(0, 80);
 
     // Verifica duplicidade de username nesta loja
     const { data: existingUser } = await supabaseAdmin
@@ -68,13 +72,98 @@ export async function POST(request: Request) {
     }
 
     let linkedSupporterId: string | null = null;
+    let newlyCreatedWalletId: string | null = null;
     let linkCodeId: string | null = null;
     let requestedSupporterId: string | null = null;
     let requestedNick: string | null = null;
     let linkStatus: 'unlinked' | 'pending' | 'linked' = 'unlinked';
 
-    // Opção A: Vínculo imediato por código LYC-XXXX gerado pelo streamer
-    if (rawLinkCode) {
+    // Opção 0: Criar Nova Carteira (saldo 0) automaticamente para usuários sem PIX ainda
+    if (wantsCreateNewWallet) {
+      if (shop.allow_self_create_wallet === false) {
+        return NextResponse.json(
+          { error: 'A criação automática de nova carteira está desativada nesta loja.' },
+          { status: 403 }
+        );
+      }
+
+      const createRl = checkRateLimit(request, `wallet-create-new:${ownerId}`, 3, 24 * 60 * 60_000);
+      if (!createRl.allowed) {
+        return NextResponse.json(
+          {
+            error:
+              'Limite temporário de criação de novas carteiras atingido neste dispositivo. Tente novamente mais tarde.',
+          },
+          { status: 429 }
+        );
+      }
+
+      const cleanWalletNick = rawWalletNick.replace(/\s+/g, ' ').trim();
+      const normNick = normalizeSupporterNick(cleanWalletNick);
+      if (cleanWalletNick.length < 2 || normNick.length < 2) {
+        return NextResponse.json(
+          { error: 'Informe um nick válido (mínimo 2 caracteres) para criar sua carteira.' },
+          { status: 400 }
+        );
+      }
+
+      // Garante que não sobrescreve nem duplica carteira já existente (ex: apoiador que já mandou PIX)
+      const { data: existingWallet } = await supabaseAdmin
+        .from('supporter_points')
+        .select('id, display_nick')
+        .eq('owner_id', ownerId)
+        .eq('nick_normalized', normNick)
+        .maybeSingle();
+
+      if (existingWallet) {
+        return NextResponse.json(
+          {
+            error: `Já existe uma carteira com o nick "${existingWallet.display_nick}" nesta loja! Use a opção "Por Nick" ou "Código" para vincular sua carteira existente.`,
+          },
+          { status: 409 }
+        );
+      }
+
+      if (shop.self_create_wallet_requires_approval) {
+        requestedNick = cleanWalletNick;
+        linkStatus = 'pending';
+      } else {
+        const walletNowIso = new Date().toISOString();
+        const { data: newWallet, error: walletErr } = await supabaseAdmin
+          .from('supporter_points')
+          .insert({
+            owner_id: ownerId,
+            nick_normalized: normNick,
+            display_nick: cleanWalletNick,
+            balance: 0,
+            total_earned: 0,
+            total_spent: 0,
+            total_brl: 0,
+            pix_count: 0,
+            last_activity_at: walletNowIso,
+            created_at: walletNowIso,
+          })
+          .select('id')
+          .single();
+
+        if (walletErr || !newWallet) {
+          return NextResponse.json(
+            {
+              error:
+                walletErr?.code === '23505'
+                  ? `Já existe uma carteira com o nick "${cleanWalletNick}" nesta loja! Use "Por Nick" para vincular.`
+                  : 'Não foi possível criar sua nova carteira agora.',
+            },
+            { status: walletErr?.code === '23505' ? 409 : 500 }
+          );
+        }
+
+        linkedSupporterId = newWallet.id;
+        newlyCreatedWalletId = newWallet.id;
+        linkStatus = 'linked';
+      }
+    } else if (rawLinkCode) {
+      // Opção A: Vínculo imediato por código LYC-XXXX gerado pelo streamer
       const { data: codeRow } = await supabaseAdmin
         .from('supporter_link_codes')
         .select('*')
@@ -207,6 +296,14 @@ export async function POST(request: Request) {
           .eq('id', linkCodeId)
           .is('used_by_account_id', null);
       }
+      if (newlyCreatedWalletId) {
+        await supabaseAdmin
+          .from('supporter_points')
+          .delete()
+          .eq('id', newlyCreatedWalletId)
+          .eq('owner_id', ownerId)
+          .eq('balance', 0);
+      }
       return NextResponse.json(
         { error: 'Não foi possível criar sua conta. Tente novamente.' },
         { status: error?.code === '23505' ? 409 : 500 }
@@ -243,11 +340,13 @@ export async function POST(request: Request) {
           is_blocked: created.is_blocked,
         },
         message:
-          linkStatus === 'linked'
+          newlyCreatedWalletId
+            ? 'Conta e nova carteira criadas! Você já pode fazer Check-in Diário e acumular pontos.'
+            : linkStatus === 'linked'
             ? 'Conta criada e carteira vinculada com sucesso!'
             : linkStatus === 'pending'
             ? 'Conta criada! Seu pedido de vínculo foi enviado ao streamer para aprovação.'
-            : 'Conta criada com sucesso! Agora vincule sua carteira de pontos.',
+            : 'Conta criada com sucesso! Agora vincule ou crie sua carteira de pontos.',
       },
       { status: 201 }
     );

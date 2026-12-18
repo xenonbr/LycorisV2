@@ -77,6 +77,8 @@ interface PublicShopData {
     featured_wheel_id?: string | null;
     transfers_enabled?: boolean;
     self_redeem_enabled?: boolean;
+    allow_self_create_wallet?: boolean;
+    self_create_wallet_requires_approval?: boolean;
     transfer_min_amount?: number;
     transfer_daily_limit?: number;
     transfer_fee_percent?: number;
@@ -1956,6 +1958,8 @@ export default function PointsShopPublicClient({ shopKey }: { shopKey: string })
         rules={{
           transfers_enabled: shop.transfers_enabled !== false,
           self_redeem_enabled: shop.self_redeem_enabled !== false,
+          allow_self_create_wallet: shop.allow_self_create_wallet !== false,
+          self_create_wallet_requires_approval: Boolean(shop.self_create_wallet_requires_approval),
           transfer_min_amount: Number(shop.transfer_min_amount ?? 10),
           transfer_daily_limit: Number(shop.transfer_daily_limit ?? 5000),
           transfer_fee_percent: Number(shop.transfer_fee_percent ?? 0),
@@ -1963,7 +1967,11 @@ export default function PointsShopPublicClient({ shopKey }: { shopKey: string })
         walletMe={walletMe}
         walletDirectory={data.walletDirectory || []}
         onRefreshAll={async () => {
-          await Promise.all([fetchWalletMe(), fetchShop(lookupQueryRef.current || undefined)]);
+          await Promise.all([
+            fetchWalletMe(),
+            fetchGrimoire(),
+            fetchShop(lookupQueryRef.current || undefined),
+          ]);
         }}
       />
 

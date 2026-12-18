@@ -239,6 +239,8 @@ export default function PointsAccountsSection({
   // Settings form
   const [transfersEnabled, setTransfersEnabled] = useState(true);
   const [selfRedeemEnabled, setSelfRedeemEnabled] = useState(true);
+  const [allowSelfCreateWallet, setAllowSelfCreateWallet] = useState(true);
+  const [selfCreateRequiresApproval, setSelfCreateRequiresApproval] = useState(false);
   const [minAmount, setMinAmount] = useState(10);
   const [dailyLimit, setDailyLimit] = useState(5000);
   const [feePercent, setFeePercent] = useState(0);
@@ -267,6 +269,8 @@ export default function PointsAccountsSection({
         if (data.settings) {
           setTransfersEnabled(Boolean(data.settings.transfers_enabled));
           setSelfRedeemEnabled(Boolean(data.settings.self_redeem_enabled));
+          setAllowSelfCreateWallet(data.settings.allow_self_create_wallet !== false);
+          setSelfCreateRequiresApproval(Boolean(data.settings.self_create_wallet_requires_approval));
           setMinAmount(Number(data.settings.transfer_min_amount ?? 10));
           setDailyLimit(Number(data.settings.transfer_daily_limit ?? 5000));
           setFeePercent(Number(data.settings.transfer_fee_percent ?? 0));
@@ -366,6 +370,8 @@ export default function PointsAccountsSection({
           action: 'update_wallet_settings',
           transfers_enabled: transfersEnabled,
           self_redeem_enabled: selfRedeemEnabled,
+          allow_self_create_wallet: allowSelfCreateWallet,
+          self_create_wallet_requires_approval: selfCreateRequiresApproval,
           transfer_min_amount: minAmount,
           transfer_daily_limit: dailyLimit,
           transfer_fee_percent: feePercent,
@@ -486,6 +492,44 @@ export default function PointsAccountsSection({
                 checked={selfRedeemEnabled}
                 onChange={(e) => setSelfRedeemEnabled(e.target.checked)}
                 className="w-4 h-4 accent-lycoris-600"
+              />
+            </label>
+
+            <label className="flex items-center justify-between gap-2 rounded-xl bg-zinc-950 border border-emerald-500/30 px-3.5 py-2.5 cursor-pointer">
+              <div>
+                <p className="text-xs font-bold text-white">
+                  Permitir criar nova carteira sem PIX
+                </p>
+                <p className="text-[10px] text-zinc-400">
+                  Usuários novos criam carteira zerada para participar do Check-in Diário.
+                </p>
+              </div>
+              <input
+                type="checkbox"
+                checked={allowSelfCreateWallet}
+                onChange={(e) => setAllowSelfCreateWallet(e.target.checked)}
+                className="w-4 h-4 accent-emerald-500"
+              />
+            </label>
+
+            <label
+              className={`flex items-center justify-between gap-2 rounded-xl bg-zinc-950 border border-zinc-800 px-3.5 py-2.5 cursor-pointer transition-opacity ${
+                allowSelfCreateWallet ? '' : 'opacity-45 pointer-events-none'
+              }`}
+            >
+              <div>
+                <p className="text-xs font-bold text-white">
+                  Exigir aprovação manual p/ nova carteira
+                </p>
+                <p className="text-[10px] text-zinc-400">
+                  Desligado = libera automaticamente na hora (padrão).
+                </p>
+              </div>
+              <input
+                type="checkbox"
+                checked={selfCreateRequiresApproval}
+                onChange={(e) => setSelfCreateRequiresApproval(e.target.checked)}
+                className="w-4 h-4 accent-amber-500"
               />
             </label>
           </div>
