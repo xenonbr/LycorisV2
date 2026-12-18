@@ -1020,6 +1020,7 @@ export default function PointsShopPublicClient({ shopKey }: { shopKey: string })
           isAuthenticated={Boolean(walletMe?.authenticated)}
           isLinked={Boolean(walletMe?.account?.link_status === 'linked' && walletMe?.wallet)}
           mySupporterId={walletMe?.wallet?.id ?? null}
+          myWalletNick={walletMe?.wallet?.display_nick ?? null}
           myBalance={Number(walletMe?.wallet?.balance ?? 0)}
           grimoire={grimoire}
           onRefreshAll={async () => {

@@ -78,17 +78,26 @@ export async function GET(request: Request) {
     let incomingCurses: unknown[] = [];
     let outgoingCurses: unknown[] = [];
     let recentResolvedAgainstMe: unknown[] = [];
+    let myEvents: Record<string, unknown>[] = [];
+    let myWalletNick: string | null = null;
     let attacksUsedToday = 0;
 
     if (account && account.link_status === 'linked' && account.supporter_id) {
       const sid = account.supporter_id;
       const [
+        { data: walletRow },
         { data: invRows },
         { data: stateRow },
         { data: incoming },
         { data: outgoing },
         { data: recentHit },
       ] = await Promise.all([
+        supabaseAdmin
+          .from('supporter_points')
+          .select('display_nick')
+          .eq('owner_id', ownerId)
+          .eq('id', sid)
+          .maybeSingle(),
         supabaseAdmin
           .from('supporter_relic_inventory')
           .select('relic_key, quantity')
@@ -125,6 +134,40 @@ export async function GET(request: Request) {
           .order('resolved_at', { ascending: false })
           .limit(5),
       ]);
+
+      myWalletNick = walletRow?.display_nick || null;
+
+      if (myWalletNick) {
+        const [{ data: asActor }, { data: asTarget }] = await Promise.all([
+          supabaseAdmin
+            .from('grimoire_events')
+            .select('*')
+            .eq('owner_id', ownerId)
+            .neq('event_type', 'test')
+            .eq('actor_nick', myWalletNick)
+            .order('created_at', { ascending: false })
+            .limit(30),
+          supabaseAdmin
+            .from('grimoire_events')
+            .select('*')
+            .eq('owner_id', ownerId)
+            .neq('event_type', 'test')
+            .eq('target_nick', myWalletNick)
+            .order('created_at', { ascending: false })
+            .limit(30),
+        ]);
+
+        const mergedMap = new Map<string, Record<string, unknown>>();
+        for (const ev of [...(asActor || []), ...(asTarget || [])]) {
+          if (ev?.id) mergedMap.set(String(ev.id), ev as Record<string, unknown>);
+        }
+        myEvents = Array.from(mergedMap.values())
+          .sort(
+            (a, b) =>
+              Date.parse(String(b.created_at || 0)) - Date.parse(String(a.created_at || 0))
+          )
+          .slice(0, 35);
+      }
 
       inventory = {};
       for (const r of invRows || []) {
@@ -182,6 +225,8 @@ export async function GET(request: Request) {
         owner_id: ownerId,
         config,
         events: events || [],
+        myEvents,
+        myWalletNick,
         inventory,
         state,
         incomingCurses,

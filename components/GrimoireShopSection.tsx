@@ -8,11 +8,13 @@ import {
   BookOpen,
   Clock,
   Flame,
+  Globe,
   ScrollText,
   Search,
   Shield,
   Sparkles,
   Swords,
+  User,
   X,
 } from 'lucide-react';
 import { supabase } from '@/lib/supabase';
@@ -38,6 +40,8 @@ export interface GrimoirePayload {
   owner_id: string;
   config: GrimoireConfig;
   events: GrimoireEventRecord[];
+  myEvents?: GrimoireEventRecord[];
+  myWalletNick?: string | null;
   inventory: Record<string, number>;
   state: SupporterGrimoireStateRecord | null;
   incomingCurses: GrimoireCurseRecord[];
@@ -45,6 +49,92 @@ export interface GrimoirePayload {
   recentResolvedAgainstMe: GrimoireCurseRecord[];
   attacksUsedToday?: number;
   targets: GrimoireTargetItem[];
+}
+
+function normalizeNick(raw?: string | null): string {
+  return String(raw || '')
+    .trim()
+    .replace(/^@+/, '')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase();
+}
+
+type PersonalEventRole = 'targeted' | 'attack' | 'defense' | 'buff';
+
+interface PersonalEventMeta {
+  role: PersonalEventRole;
+  badge: string;
+  badgeClass: string;
+  canCounterattack: boolean;
+  rivalNick: string | null;
+}
+
+function classifyPersonalEvent(
+  ev: GrimoireEventRecord,
+  normMyNick: string
+): PersonalEventMeta {
+  const isActor = Boolean(normMyNick) && normalizeNick(ev.actor_nick) === normMyNick;
+  const isTarget = Boolean(normMyNick) && normalizeNick(ev.target_nick) === normMyNick;
+
+  if (isTarget && !isActor && ['cast', 'applied', 'reflected'].includes(ev.event_type)) {
+    return {
+      role: 'targeted',
+      badge: ev.event_type === 'reflected' ? '🪞 Revide em você' : '🎯 Contra você',
+      badgeClass: 'bg-rose-950/90 border-rose-500/60 text-rose-200',
+      canCounterattack: Boolean(ev.actor_nick),
+      rivalNick: ev.actor_nick || null,
+    };
+  }
+
+  if (isActor && ['cast', 'applied'].includes(ev.event_type)) {
+    return {
+      role: 'attack',
+      badge: ev.event_type === 'applied' ? '💥 Seu golpe caiu' : '⚔️ Seu ataque',
+      badgeClass: 'bg-amber-950/80 border-amber-500/50 text-amber-200',
+      canCounterattack: false,
+      rivalNick: ev.target_nick || null,
+    };
+  }
+
+  if (isActor && ev.event_type === 'blocked') {
+    return {
+      role: 'attack',
+      badge: '🛡️ Bloqueado',
+      badgeClass: 'bg-zinc-900 border-zinc-700 text-zinc-300',
+      canCounterattack: false,
+      rivalNick: ev.target_nick || null,
+    };
+  }
+
+  if (
+    (isActor && ['reflected', 'purified', 'seal_broken'].includes(ev.event_type)) ||
+    (isTarget && ev.event_type === 'blocked') ||
+    (isActor &&
+      ev.event_type === 'buff' &&
+      ['petal_barrier', 'lycoris_mirror'].includes(ev.relic_key))
+  ) {
+    return {
+      role: 'defense',
+      badge:
+        ev.event_type === 'reflected'
+          ? '🪞 Seu revide'
+          : ev.event_type === 'purified'
+          ? '🌿 Purificado'
+          : '🛡️ Defesa',
+      badgeClass: 'bg-sky-950/85 border-sky-500/50 text-sky-200',
+      canCounterattack: false,
+      rivalNick: isActor ? ev.target_nick || null : ev.actor_nick || null,
+    };
+  }
+
+  return {
+    role: 'buff',
+    badge: ev.event_type === 'drop' ? '🎁 Relíquia ganha' : '✨ Buff / Efeito',
+    badgeClass: 'bg-amber-950/75 border-gothic-gold/50 text-gothic-gold',
+    canCounterattack: false,
+    rivalNick: null,
+  };
 }
 
 function formatCountdown(expiresAtIso: string, nowMs: number): string {
@@ -289,6 +379,7 @@ interface GrimoireShopSectionProps {
   isAuthenticated: boolean;
   isLinked: boolean;
   mySupporterId: string | null;
+  myWalletNick?: string | null;
   myBalance: number;
   grimoire: GrimoirePayload | null;
   onRefreshAll: () => Promise<void>;
@@ -304,6 +395,7 @@ export default function GrimoireShopSection({
   isAuthenticated,
   isLinked,
   mySupporterId,
+  myWalletNick,
   myBalance,
   grimoire,
   onRefreshAll,
@@ -312,6 +404,8 @@ export default function GrimoireShopSection({
   onClearPreselectedTarget,
 }: GrimoireShopSectionProps) {
   const [activeTab, setActiveTab] = useState<'curses' | 'defenses' | 'bag' | 'chronicles'>('curses');
+  const [chroniclesScope, setChroniclesScope] = useState<'personal' | 'garden'>('garden');
+  const [personalFilter, setPersonalFilter] = useState<'all' | 'targeted' | 'mine'>('all');
   const [busyKey, setBusyKey] = useState<string | null>(null);
   const [feedback, setFeedback] = useState<{ type: 'success' | 'error'; text: string } | null>(
     null
@@ -322,14 +416,53 @@ export default function GrimoireShopSection({
   const [targetSearch, setTargetSearch] = useState('');
   const [selectedTargetId, setSelectedTargetId] = useState('');
 
-  // Feed em tempo real (merge com Realtime)
+  // Feed em tempo real (global + pessoal)
   const [liveEvents, setLiveEvents] = useState<GrimoireEventRecord[]>([]);
+  const [liveMyEvents, setLiveMyEvents] = useState<GrimoireEventRecord[]>([]);
+
+  // Controle de última visita às Crônicas Pessoais (para abrir direto em "Minhas Crônicas" se foi alvo)
+  const effectiveNick = myWalletNick || grimoire?.myWalletNick || null;
+  const normMyNick = useMemo(() => normalizeNick(effectiveNick), [effectiveNick]);
+  const seenStorageKey = useMemo(
+    () =>
+      isLinked && mySupporterId
+        ? `lycoris_grimoire_my_chronicles_seen:${shopKey}:${mySupporterId}`
+        : null,
+    [isLinked, mySupporterId, shopKey]
+  );
+  const [lastSeenMs, setLastSeenMs] = useState<number>(0);
+  const [visitHighlightMs, setVisitHighlightMs] = useState<number | null>(null);
+  const [seenLoaded, setSeenLoaded] = useState(false);
+
+  useEffect(() => {
+    if (!seenStorageKey || typeof window === 'undefined') {
+      setLastSeenMs(0);
+      setSeenLoaded(false);
+      return;
+    }
+    try {
+      const raw = window.localStorage.getItem(seenStorageKey);
+      const parsed = raw ? Number(raw) : 0;
+      setLastSeenMs(Number.isFinite(parsed) && parsed > 0 ? parsed : 0);
+    } catch {
+      setLastSeenMs(0);
+    }
+    setSeenLoaded(true);
+  }, [seenStorageKey]);
 
   useEffect(() => {
     if (grimoire?.events) {
       setLiveEvents(grimoire.events);
     }
   }, [grimoire?.events]);
+
+  useEffect(() => {
+    if (grimoire?.myEvents) {
+      setLiveMyEvents(grimoire.myEvents);
+    } else if (!isLinked) {
+      setLiveMyEvents([]);
+    }
+  }, [grimoire?.myEvents, isLinked]);
 
   useEffect(() => {
     const ownerId = grimoire?.owner_id;
@@ -352,6 +485,16 @@ export default function GrimoireShopSection({
             if (prev.some((p) => p.id === ev.id)) return prev;
             return [ev, ...prev].slice(0, 20);
           });
+          if (
+            normMyNick &&
+            (normalizeNick(ev.actor_nick) === normMyNick ||
+              normalizeNick(ev.target_nick) === normMyNick)
+          ) {
+            setLiveMyEvents((prev) => {
+              if (prev.some((p) => p.id === ev.id)) return prev;
+              return [ev, ...prev].slice(0, 35);
+            });
+          }
         }
       )
       .subscribe();
@@ -359,7 +502,106 @@ export default function GrimoireShopSection({
     return () => {
       supabase?.removeChannel(channel);
     };
-  }, [grimoire?.owner_id, grimoire?.enabled]);
+  }, [grimoire?.owner_id, grimoire?.enabled, normMyNick]);
+
+  // Conta eventos novos CONTRA a carteira logada desde a última visita
+  const unreadTargetedCount = useMemo(() => {
+    if (!isLinked || !normMyNick || !seenLoaded) return 0;
+    return liveMyEvents.filter((ev) => {
+      const meta = classifyPersonalEvent(ev, normMyNick);
+      if (meta.role !== 'targeted') return false;
+      const ts = Date.parse(ev.created_at);
+      return Number.isFinite(ts) && ts > lastSeenMs;
+    }).length;
+  }, [isLinked, normMyNick, seenLoaded, liveMyEvents, lastSeenMs]);
+
+  // Marca Crônicas Pessoais como lidas (guardando o limite anterior p/ destacar cards "NOVO" nesta visita)
+  const markPersonalChroniclesSeen = useCallback(() => {
+    if (!seenStorageKey || typeof window === 'undefined') return;
+    const now = Date.now();
+    setVisitHighlightMs((prev) => (prev === null ? lastSeenMs : prev));
+    setLastSeenMs(now);
+    try {
+      window.localStorage.setItem(seenStorageKey, String(now));
+    } catch {
+      // ignora modo privado restrito
+    }
+  }, [seenStorageKey, lastSeenMs]);
+
+  const handleOpenChroniclesTab = useCallback(() => {
+    setActiveTab('chronicles');
+    if (isLinked && unreadTargetedCount > 0) {
+      setChroniclesScope('personal');
+      setPersonalFilter('all');
+      markPersonalChroniclesSeen();
+    } else if (isLinked && chroniclesScope === 'personal') {
+      markPersonalChroniclesSeen();
+    }
+  }, [isLinked, unreadTargetedCount, chroniclesScope, markPersonalChroniclesSeen]);
+
+  const handleSelectChroniclesScope = useCallback(
+    (scope: 'personal' | 'garden') => {
+      setChroniclesScope(scope);
+      if (scope === 'personal' && isLinked) {
+        markPersonalChroniclesSeen();
+      }
+    },
+    [isLinked, markPersonalChroniclesSeen]
+  );
+
+  // Resumo rápido das Crônicas Pessoais
+  const personalStats = useMemo(() => {
+    let targeted = 0;
+    let attacks = 0;
+    let defenses = 0;
+    for (const ev of liveMyEvents) {
+      const meta = classifyPersonalEvent(ev, normMyNick);
+      if (meta.role === 'targeted') targeted += 1;
+      else if (meta.role === 'attack') attacks += 1;
+      else if (meta.role === 'defense') defenses += 1;
+    }
+    return { targeted, attacks, defenses };
+  }, [liveMyEvents, normMyNick]);
+
+  const filteredPersonalEvents = useMemo(() => {
+    if (personalFilter === 'all') return liveMyEvents;
+    return liveMyEvents.filter((ev) => {
+      const meta = classifyPersonalEvent(ev, normMyNick);
+      if (personalFilter === 'targeted') return meta.role === 'targeted';
+      return meta.role !== 'targeted';
+    });
+  }, [liveMyEvents, personalFilter, normMyNick]);
+
+  // Atalho "Contra-atacar": abre o modal de maldição já mirando no atacante
+  const handleQuickCounterattack = useCallback(
+    (rivalNick: string) => {
+      if (!isAuthenticated || !isLinked) {
+        onOpenWalletModal();
+        return;
+      }
+      if (!grimoire?.enabled) return;
+      const firstCurse = GRIMOIRE_RELIC_CATALOG.find(
+        (r) => r.category === 'curse' && grimoire.config.relics_settings[r.key]?.enabled
+      );
+      if (!firstCurse) {
+        setFeedback({ type: 'error', text: 'Nenhuma maldição está habilitada nesta loja.' });
+        return;
+      }
+      const normRival = normalizeNick(rivalNick);
+      const foundTarget = (grimoire.targets || []).find(
+        (t) => t.id !== mySupporterId && normalizeNick(t.display_nick) === normRival
+      );
+      if (foundTarget) {
+        setSelectedTargetId(foundTarget.id);
+        setTargetSearch('');
+      } else {
+        setSelectedTargetId('');
+        setTargetSearch(rivalNick);
+      }
+      setCastingRelic(firstCurse.key);
+    },
+    [isAuthenticated, isLinked, onOpenWalletModal, grimoire, mySupporterId]
+  );
 
   // Se veio de botão "Vingar-se!", abre o seletor já na aba Maldições com o alvo pronto
   useEffect(() => {
@@ -580,15 +822,22 @@ export default function GrimoireShopSection({
         </button>
         <button
           type="button"
-          onClick={() => setActiveTab('chronicles')}
-          className={`px-3 py-2 rounded-xl text-xs font-bold inline-flex items-center justify-center gap-1.5 transition-all ${
+          onClick={handleOpenChroniclesTab}
+          className={`px-3 py-2 rounded-xl text-xs font-bold inline-flex items-center justify-center gap-1.5 transition-all relative ${
             activeTab === 'chronicles'
               ? 'bg-zinc-800 text-white shadow'
+              : unreadTargetedCount > 0
+              ? 'bg-rose-950/55 border border-rose-500/50 text-rose-100 hover:bg-rose-950/80'
               : 'text-zinc-400 hover:text-white'
           }`}
         >
           <ScrollText className="w-3.5 h-3.5 text-gothic-gold" />
           Crônicas ({liveEvents.length})
+          {unreadTargetedCount > 0 && (
+            <span className="px-1.5 py-0.5 rounded-full bg-rose-600 text-white text-[10px] font-black leading-none animate-pulse">
+              🎯 {unreadTargetedCount}
+            </span>
+          )}
         </button>
       </div>
 
@@ -900,47 +1149,269 @@ export default function GrimoireShopSection({
         </div>
       )}
 
-      {/* ABA 4: CRÔNICAS DO JARDIM (RIVALIDADE EM TEMPO REAL) */}
+      {/* ABA 4: CRÔNICAS (PESSOAIS & JARDIM EM TEMPO REAL) */}
       {activeTab === 'chronicles' && (
-        <div className="space-y-2">
-          {liveEvents.length === 0 ? (
-            <div className="rounded-2xl bg-black/50 border border-zinc-800 p-6 text-center text-xs text-zinc-400">
-              O jardim está silencioso... Seja o primeiro a ativar uma relíquia ou lançar uma
-              maldição!
+        <div className="space-y-3">
+          {/* Seletor de escopo: Minhas Crônicas vs Jardim */}
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="inline-flex items-center gap-1 bg-black/60 p-1 rounded-xl border border-zinc-800">
+              <button
+                type="button"
+                onClick={() => handleSelectChroniclesScope('personal')}
+                className={`px-3 py-1.5 rounded-lg text-xs font-bold inline-flex items-center gap-1.5 transition-all ${
+                  chroniclesScope === 'personal'
+                    ? 'bg-lycoris-600 text-white shadow'
+                    : 'text-zinc-400 hover:text-white'
+                }`}
+              >
+                <User className="w-3.5 h-3.5" />
+                Minhas Crônicas{isLinked ? ` (${liveMyEvents.length})` : ''}
+                {unreadTargetedCount > 0 && chroniclesScope !== 'personal' && (
+                  <span className="px-1.5 py-0.5 rounded-full bg-rose-500 text-white text-[10px] font-black leading-none animate-pulse">
+                    {unreadTargetedCount}
+                  </span>
+                )}
+              </button>
+              <button
+                type="button"
+                onClick={() => handleSelectChroniclesScope('garden')}
+                className={`px-3 py-1.5 rounded-lg text-xs font-bold inline-flex items-center gap-1.5 transition-all ${
+                  chroniclesScope === 'garden'
+                    ? 'bg-zinc-800 text-white shadow'
+                    : 'text-zinc-400 hover:text-white'
+                }`}
+              >
+                <Globe className="w-3.5 h-3.5 text-gothic-gold" />
+                Jardim ({liveEvents.length})
+              </button>
             </div>
-          ) : (
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
-              {liveEvents.slice(0, 12).map((ev) => {
-                const meta = isValidRelicKey(ev.relic_key)
-                  ? GRIMOIRE_RELIC_MAP[ev.relic_key]
-                  : null;
-                return (
-                  <div
-                    key={ev.id}
-                    style={{ borderColor: `${ev.accent_color || '#E11D48'}45` }}
-                    className="rounded-2xl bg-black/55 border p-3 flex items-start gap-2.5"
+
+            {chroniclesScope === 'personal' && isLinked && liveMyEvents.length > 0 && (
+              <div className="flex flex-wrap items-center gap-1 text-[11px]">
+                {(
+                  [
+                    { key: 'all', label: `Tudo (${liveMyEvents.length})` },
+                    { key: 'targeted', label: `🎯 Contra mim (${personalStats.targeted})` },
+                    {
+                      key: 'mine',
+                      label: `⚔️ Meus atos (${liveMyEvents.length - personalStats.targeted})`,
+                    },
+                  ] as const
+                ).map((opt) => (
+                  <button
+                    key={opt.key}
+                    type="button"
+                    onClick={() => setPersonalFilter(opt.key)}
+                    className={`px-2.5 py-1 rounded-lg border font-semibold transition-colors ${
+                      personalFilter === opt.key
+                        ? 'bg-lycoris-950/85 border-lycoris-500/70 text-white'
+                        : 'bg-zinc-950/80 border-zinc-800 text-zinc-400 hover:text-zinc-200'
+                    }`}
                   >
-                    <span className="w-8 h-8 rounded-xl bg-zinc-900 border border-zinc-800 flex items-center justify-center text-base shrink-0">
-                      {meta?.emoji || '🌹'}
-                    </span>
-                    <div className="min-w-0 flex-1">
-                      <p className="text-xs font-bold text-white leading-snug">{ev.headline}</p>
-                      {ev.detail && (
-                        <p className="text-[11px] text-zinc-400 leading-snug mt-0.5">{ev.detail}</p>
-                      )}
-                      <p className="text-[10px] font-mono text-zinc-500 mt-1">
-                        {new Date(ev.created_at).toLocaleString('pt-BR', {
-                          day: '2-digit',
-                          month: '2-digit',
-                          hour: '2-digit',
-                          minute: '2-digit',
-                        })}
+                    {opt.label}
+                  </button>
+                ))}
+              </div>
+            )}
+          </div>
+
+          {/* SUB-ABA: MINHAS CRÔNICAS */}
+          {chroniclesScope === 'personal' && (
+            <>
+              {!isAuthenticated || !isLinked ? (
+                <div className="rounded-2xl bg-black/55 border border-lycoris-500/35 p-6 text-center space-y-3">
+                  <p className="text-xs text-zinc-300">
+                    Entre na sua conta e vincule sua carteira para ver o histórico exclusivo de
+                    tudo o que aconteceu com você no Grimório (quem te atacou, revides, defesas e
+                    buffs).
+                  </p>
+                  <button
+                    type="button"
+                    onClick={onOpenWalletModal}
+                    className="px-4 py-2 rounded-xl bg-lycoris-600 hover:bg-lycoris-500 text-white text-xs font-bold inline-flex items-center gap-1.5"
+                  >
+                    <User className="w-3.5 h-3.5" />
+                    Entrar / Vincular Carteira
+                  </button>
+                </div>
+              ) : (
+                <div className="space-y-3">
+                  {/* Mini-placar pessoal */}
+                  <div className="grid grid-cols-3 gap-2 text-center">
+                    <div className="rounded-xl bg-rose-950/35 border border-rose-500/35 px-2.5 py-2">
+                      <p className="text-[10px] text-rose-300/90 font-semibold">🎯 Contra você</p>
+                      <p className="text-base font-black font-mono text-white">
+                        {personalStats.targeted}
+                      </p>
+                    </div>
+                    <div className="rounded-xl bg-amber-950/30 border border-amber-500/30 px-2.5 py-2">
+                      <p className="text-[10px] text-amber-200/90 font-semibold">⚔️ Lançados</p>
+                      <p className="text-base font-black font-mono text-white">
+                        {personalStats.attacks}
+                      </p>
+                    </div>
+                    <div className="rounded-xl bg-sky-950/30 border border-sky-500/30 px-2.5 py-2">
+                      <p className="text-[10px] text-sky-200/90 font-semibold">🛡️ Defesas/Revides</p>
+                      <p className="text-base font-black font-mono text-white">
+                        {personalStats.defenses}
                       </p>
                     </div>
                   </div>
-                );
-              })}
-            </div>
+
+                  {filteredPersonalEvents.length === 0 ? (
+                    <div className="rounded-2xl bg-black/50 border border-zinc-800 p-6 text-center text-xs text-zinc-400">
+                      {personalFilter === 'targeted'
+                        ? 'Ninguém ousou te atacar ainda... sua carteira está em paz!'
+                        : liveMyEvents.length === 0
+                        ? 'Sua crônica pessoal ainda está vazia. Lance uma maldição ou equipe uma defesa para começar!'
+                        : 'Nenhum registro encontrado neste filtro.'}
+                    </div>
+                  ) : (
+                    <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
+                      {filteredPersonalEvents.slice(0, 24).map((ev) => {
+                        const relicMeta = isValidRelicKey(ev.relic_key)
+                          ? GRIMOIRE_RELIC_MAP[ev.relic_key]
+                          : null;
+                        const pMeta = classifyPersonalEvent(ev, normMyNick);
+                        const evTs = Date.parse(ev.created_at);
+                        const isNewThisVisit =
+                          pMeta.role === 'targeted' &&
+                          visitHighlightMs !== null &&
+                          Number.isFinite(evTs) &&
+                          evTs > visitHighlightMs;
+
+                        return (
+                          <div
+                            key={ev.id}
+                            style={{
+                              borderColor:
+                                pMeta.role === 'targeted'
+                                  ? 'rgba(244, 63, 94, 0.55)'
+                                  : `${ev.accent_color || '#E11D48'}45`,
+                            }}
+                            className={`rounded-2xl border p-3 flex items-start gap-2.5 ${
+                              pMeta.role === 'targeted'
+                                ? 'bg-gradient-to-br from-rose-950/45 via-black/70 to-black/65'
+                                : 'bg-black/55'
+                            }`}
+                          >
+                            <span className="w-8 h-8 rounded-xl bg-zinc-900 border border-zinc-800 flex items-center justify-center text-base shrink-0">
+                              {relicMeta?.emoji || '🌹'}
+                            </span>
+                            <div className="min-w-0 flex-1 space-y-1">
+                              <div className="flex flex-wrap items-center gap-1.5">
+                                <span
+                                  className={`px-2 py-0.5 rounded-full border text-[10px] font-bold ${pMeta.badgeClass}`}
+                                >
+                                  {pMeta.badge}
+                                </span>
+                                {isNewThisVisit && (
+                                  <span className="px-1.5 py-0.5 rounded-full bg-rose-600 text-white text-[9px] font-black uppercase tracking-wider">
+                                    NOVO
+                                  </span>
+                                )}
+                              </div>
+                              <p className="text-xs font-bold text-white leading-snug">
+                                {ev.headline}
+                              </p>
+                              {ev.detail && (
+                                <p className="text-[11px] text-zinc-400 leading-snug">
+                                  {ev.detail}
+                                </p>
+                              )}
+                              <div className="flex flex-wrap items-center justify-between gap-2 pt-0.5">
+                                <p className="text-[10px] font-mono text-zinc-500">
+                                  {new Date(ev.created_at).toLocaleString('pt-BR', {
+                                    day: '2-digit',
+                                    month: '2-digit',
+                                    hour: '2-digit',
+                                    minute: '2-digit',
+                                  })}
+                                </p>
+                                {pMeta.canCounterattack &&
+                                  pMeta.rivalNick &&
+                                  curseRelics.length > 0 && (
+                                    <button
+                                      type="button"
+                                      onClick={() => handleQuickCounterattack(pMeta.rivalNick!)}
+                                      className="px-2.5 py-1 rounded-lg bg-gradient-to-r from-lycoris-600 to-rose-700 hover:brightness-110 text-white text-[10px] font-extrabold inline-flex items-center gap-1 shadow transition-all"
+                                    >
+                                      <Swords className="w-3 h-3" />
+                                      Contra-atacar {pMeta.rivalNick}
+                                    </button>
+                                  )}
+                              </div>
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  )}
+                </div>
+              )}
+            </>
+          )}
+
+          {/* SUB-ABA: CRÔNICAS DO JARDIM (GLOBAL) */}
+          {chroniclesScope === 'garden' && (
+            <>
+              {liveEvents.length === 0 ? (
+                <div className="rounded-2xl bg-black/50 border border-zinc-800 p-6 text-center text-xs text-zinc-400">
+                  O jardim está silencioso... Seja o primeiro a ativar uma relíquia ou lançar uma
+                  maldição!
+                </div>
+              ) : (
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
+                  {liveEvents.slice(0, 12).map((ev) => {
+                    const meta = isValidRelicKey(ev.relic_key)
+                      ? GRIMOIRE_RELIC_MAP[ev.relic_key]
+                      : null;
+                    const involvesMe =
+                      Boolean(normMyNick) &&
+                      (normalizeNick(ev.actor_nick) === normMyNick ||
+                        normalizeNick(ev.target_nick) === normMyNick);
+                    return (
+                      <div
+                        key={ev.id}
+                        style={{ borderColor: `${ev.accent_color || '#E11D48'}45` }}
+                        className={`rounded-2xl border p-3 flex items-start gap-2.5 ${
+                          involvesMe ? 'bg-lycoris-950/30' : 'bg-black/55'
+                        }`}
+                      >
+                        <span className="w-8 h-8 rounded-xl bg-zinc-900 border border-zinc-800 flex items-center justify-center text-base shrink-0">
+                          {meta?.emoji || '🌹'}
+                        </span>
+                        <div className="min-w-0 flex-1">
+                          <div className="flex items-start justify-between gap-1.5">
+                            <p className="text-xs font-bold text-white leading-snug">
+                              {ev.headline}
+                            </p>
+                            {involvesMe && (
+                              <span className="px-1.5 py-0.5 rounded-full bg-lycoris-600/30 border border-lycoris-500/50 text-lycoris-200 text-[9px] font-bold shrink-0">
+                                Você
+                              </span>
+                            )}
+                          </div>
+                          {ev.detail && (
+                            <p className="text-[11px] text-zinc-400 leading-snug mt-0.5">
+                              {ev.detail}
+                            </p>
+                          )}
+                          <p className="text-[10px] font-mono text-zinc-500 mt-1">
+                            {new Date(ev.created_at).toLocaleString('pt-BR', {
+                              day: '2-digit',
+                              month: '2-digit',
+                              hour: '2-digit',
+                              minute: '2-digit',
+                            })}
+                          </p>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </>
           )}
         </div>
       )}
@@ -975,6 +1446,35 @@ export default function GrimoireShopSection({
               </div>
 
               <div className="p-5 space-y-3">
+                {/* Seletor rápido de qual maldição lançar (útil ao contra-atacar direto das Crônicas) */}
+                {curseRelics.length > 1 && (
+                  <div className="flex flex-wrap gap-1.5">
+                    {curseRelics.map((c) => {
+                      const active = castingRelic === c.key;
+                      const cOwned = Number(inv[c.key] || 0);
+                      const cRule = cfg.relics_settings[c.key];
+                      return (
+                        <button
+                          key={c.key}
+                          type="button"
+                          onClick={() => setCastingRelic(c.key)}
+                          className={`px-2.5 py-1.5 rounded-xl border text-[11px] font-bold inline-flex items-center gap-1 transition-all ${
+                            active
+                              ? 'bg-rose-950/85 border-rose-400 text-white shadow'
+                              : 'bg-zinc-950 border-zinc-800 text-zinc-400 hover:text-white hover:border-zinc-600'
+                          }`}
+                        >
+                          <span>{c.emoji}</span>
+                          <span>{c.name.split(' ')[0]}</span>
+                          <span className="text-[10px] font-mono text-gothic-gold">
+                            {cOwned > 0 ? `(${cOwned}x)` : `${cRule.cost}`}
+                          </span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
+
                 <p className="text-xs text-zinc-300 bg-rose-950/40 border border-rose-500/30 rounded-xl p-3">
                   ⏳ A maldição ficará <strong>pairando por {cfg.defense_window_hours}h</strong>{' '}
                   sobre o alvo (seu nick ficará visível!). Se o rival tiver um{' '}
