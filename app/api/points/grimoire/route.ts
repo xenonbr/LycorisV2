@@ -7,7 +7,7 @@ import {
   normalizeGrimoireConfig,
   resolveExpiredCursesForOwner,
   sanitizeRelicsSettings,
-  GRIMOIRE_RELIC_MAP,
+  formatGrimoireRelicCopy,
 } from '@/lib/grimoire';
 
 export const dynamic = 'force-dynamic';
@@ -190,14 +190,18 @@ export async function POST(request: Request) {
 
       if (upErr) return NextResponse.json({ error: upErr.message }, { status: 500 });
 
-      const meta = GRIMOIRE_RELIC_MAP[relicKey];
+      const config = await getOrCreateGrimoireConfig(ownerId);
+      const relicLabel = formatGrimoireRelicCopy(
+        relicKey,
+        config.relics_settings[relicKey]?.power
+      ).name;
       await supabaseAdmin.from('grimoire_events').insert({
         owner_id: ownerId,
         event_type: 'drop',
         relic_key: relicKey,
         actor_nick: supporter.display_nick,
         target_nick: null,
-        headline: `${supporter.display_nick} recebeu ${qty}x ${meta.name}!`,
+        headline: `${supporter.display_nick} recebeu ${qty}x ${relicLabel}!`,
         detail: 'Presente entregue pelo streamer diretamente na mochila do Grimório.',
         accent_color: '#DAAF37',
       });

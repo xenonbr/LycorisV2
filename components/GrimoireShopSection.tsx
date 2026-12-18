@@ -26,6 +26,7 @@ import {
   GrimoireEventRecord,
   GrimoireRelicKey,
   SupporterGrimoireStateRecord,
+  formatGrimoireRelicCopy,
   isValidRelicKey,
 } from '@/lib/grimoire';
 
@@ -869,12 +870,16 @@ export default function GrimoireShopSection({
                     </div>
                   </div>
                   <div>
-                    <h3 className="font-serif text-sm font-bold text-white">{item.name}</h3>
+                    <h3 className="font-serif text-sm font-bold text-white">
+                      {formatGrimoireRelicCopy(item.key, rule.power, currencyName).name}
+                    </h3>
                     <p className="text-[11px] text-rose-300 font-semibold mt-0.5">
                       Força: {rule.power} {item.powerUnit}
                     </p>
                   </div>
-                  <p className="text-[11px] text-zinc-400 leading-relaxed">{item.description}</p>
+                  <p className="text-[11px] text-zinc-400 leading-relaxed">
+                    {formatGrimoireRelicCopy(item.key, rule.power, currencyName).description}
+                  </p>
                 </div>
 
                 <div className="space-y-1.5 pt-1">
@@ -922,6 +927,7 @@ export default function GrimoireShopSection({
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
           {defenseAndBuffRelics.map((item) => {
             const rule = cfg.relics_settings[item.key];
+            const copy = formatGrimoireRelicCopy(item.key, rule.power, currencyName);
             const owned = Number(inv[item.key] || 0);
             const isDef = item.category === 'defense';
             return (
@@ -950,10 +956,10 @@ export default function GrimoireShopSection({
                     </div>
                   </div>
                   <div>
-                    <h3 className="font-serif text-sm font-bold text-white">{item.name}</h3>
-                    <p className="text-[11px] text-sky-300 font-semibold mt-0.5">{item.tagline}</p>
+                    <h3 className="font-serif text-sm font-bold text-white">{copy.name}</h3>
+                    <p className="text-[11px] text-sky-300 font-semibold mt-0.5">{copy.tagline}</p>
                   </div>
-                  <p className="text-[11px] text-zinc-400 leading-relaxed">{item.description}</p>
+                  <p className="text-[11px] text-zinc-400 leading-relaxed">{copy.description}</p>
                 </div>
 
                 <div className="space-y-1.5 pt-1">
@@ -1059,6 +1065,8 @@ export default function GrimoireShopSection({
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
               {GRIMOIRE_RELIC_CATALOG.filter((r) => Number(inv[r.key] || 0) > 0).map((item) => {
                 const qty = Number(inv[item.key] || 0);
+                const rule = cfg.relics_settings[item.key];
+                const copy = formatGrimoireRelicCopy(item.key, rule?.power, currencyName);
                 return (
                   <div
                     key={item.key}
@@ -1070,9 +1078,9 @@ export default function GrimoireShopSection({
                       </span>
                       <div className="min-w-0">
                         <p className="text-xs font-bold text-white truncate">
-                          {item.name} <span className="text-gothic-gold font-mono">x{qty}</span>
+                          {copy.name} <span className="text-gothic-gold font-mono">x{qty}</span>
                         </p>
-                        <p className="text-[11px] text-zinc-400 truncate">{item.tagline}</p>
+                        <p className="text-[11px] text-zinc-400 truncate">{copy.tagline}</p>
                       </div>
                     </div>
 

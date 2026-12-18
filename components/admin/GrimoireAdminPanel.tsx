@@ -18,6 +18,7 @@ import {
   GrimoireCurseRecord,
   GrimoireEventRecord,
   GrimoireRelicKey,
+  formatGrimoireRelicCopy,
   normalizeGrimoireConfig,
 } from '@/lib/grimoire';
 import { api } from './adminApi';
@@ -396,6 +397,7 @@ export default function GrimoireAdminPanel({
       <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-3">
         {GRIMOIRE_RELIC_CATALOG.map((item) => {
           const rule = config.relics_settings[item.key];
+          const copy = formatGrimoireRelicCopy(item.key, rule.power, currencyName);
           const isFixedPower = item.powerMin === item.powerMax;
           const catBadge =
             item.category === 'curse'
@@ -420,7 +422,7 @@ export default function GrimoireAdminPanel({
                     {item.emoji}
                   </span>
                   <div className="min-w-0">
-                    <p className="text-xs font-bold text-white truncate">{item.name}</p>
+                    <p className="text-xs font-bold text-white truncate">{copy.name}</p>
                     <span
                       className={`inline-flex items-center gap-1 px-2 py-0.5 mt-0.5 rounded-full border text-[10px] font-bold ${catBadge.cls}`}
                     >
@@ -441,7 +443,7 @@ export default function GrimoireAdminPanel({
                 </label>
               </div>
 
-              <p className="text-[11px] text-zinc-400 leading-relaxed">{item.description}</p>
+              <p className="text-[11px] text-zinc-400 leading-relaxed">{copy.description}</p>
 
               <div className="grid grid-cols-2 gap-2">
                 <div>
@@ -518,11 +520,18 @@ export default function GrimoireAdminPanel({
               onChange={(e) => setGiftRelicKey(e.target.value as GrimoireRelicKey)}
               className="px-3 py-2 rounded-xl bg-black border border-zinc-700 text-xs text-white"
             >
-              {GRIMOIRE_RELIC_CATALOG.map((r) => (
-                <option key={r.key} value={r.key}>
-                  {r.emoji} {r.name}
-                </option>
-              ))}
+              {GRIMOIRE_RELIC_CATALOG.map((r) => {
+                const rCopy = formatGrimoireRelicCopy(
+                  r.key,
+                  config.relics_settings[r.key]?.power,
+                  currencyName
+                );
+                return (
+                  <option key={r.key} value={r.key}>
+                    {r.emoji} {rCopy.name}
+                  </option>
+                );
+              })}
             </select>
             <div className="flex gap-2">
               <input

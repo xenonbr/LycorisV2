@@ -4,6 +4,7 @@ import { resolveAuthenticatedSupporter, resolveShopConfigByKey } from '@/lib/sup
 import {
   getOrCreateGrimoireConfig,
   GRIMOIRE_RELIC_MAP,
+  formatGrimoireRelicCopy,
   isValidRelicKey,
   resolveExpiredCursesForOwner,
 } from '@/lib/grimoire';
@@ -306,9 +307,10 @@ export async function POST(request: Request) {
       }
       const rule = config.relics_settings[relicKey];
       const meta = GRIMOIRE_RELIC_MAP[relicKey];
+      const relicLabel = formatGrimoireRelicCopy(relicKey, rule?.power).name;
       if (!rule?.enabled) {
         return NextResponse.json(
-          { error: `${meta.name} está desativada nesta loja.` },
+          { error: `${relicLabel} está desativada nesta loja.` },
           { status: 403 }
         );
       }
@@ -318,7 +320,7 @@ export async function POST(request: Request) {
         p_account_id: account.id,
         p_relic_key: relicKey,
         p_cost: rule.cost,
-        p_relic_label: meta.name,
+        p_relic_label: relicLabel,
       });
 
       if (rpcErr) {
@@ -331,7 +333,7 @@ export async function POST(request: Request) {
       return NextResponse.json(
         {
           ok: true,
-          message: `${meta.emoji} ${meta.name} adicionada à sua mochila!`,
+          message: `${meta.emoji} ${relicLabel} adicionada à sua mochila!`,
           new_balance: res.new_balance,
           quantity: res.quantity,
         },
@@ -347,6 +349,7 @@ export async function POST(request: Request) {
       }
       const meta = GRIMOIRE_RELIC_MAP[relicKey];
       const rule = config.relics_settings[relicKey];
+      const relicLabel = formatGrimoireRelicCopy(relicKey, rule?.power).name;
       if (!meta.selfActivatable) {
         return NextResponse.json(
           { error: 'Esta relíquia não é ativável manualmente.' },
@@ -355,7 +358,7 @@ export async function POST(request: Request) {
       }
       if (!rule?.enabled) {
         return NextResponse.json(
-          { error: `${meta.name} está desativada nesta loja.` },
+          { error: `${relicLabel} está desativada nesta loja.` },
           { status: 403 }
         );
       }
@@ -368,7 +371,7 @@ export async function POST(request: Request) {
           p_relic_key: relicKey,
           p_cost: rule.cost,
           p_power: rule.power,
-          p_relic_label: meta.name,
+          p_relic_label: relicLabel,
           p_use_inventory: body?.use_inventory !== false,
         }
       );
@@ -392,11 +395,11 @@ export async function POST(request: Request) {
         return NextResponse.json({ error: 'Selecione um alvo para lançar a maldição.' }, { status: 400 });
       }
 
-      const meta = GRIMOIRE_RELIC_MAP[relicKey];
       const rule = config.relics_settings[relicKey];
+      const relicLabel = formatGrimoireRelicCopy(relicKey, rule?.power).name;
       if (!rule?.enabled) {
         return NextResponse.json(
-          { error: `${meta.name} está desativada nesta loja.` },
+          { error: `${relicLabel} está desativada nesta loja.` },
           { status: 403 }
         );
       }
@@ -408,7 +411,7 @@ export async function POST(request: Request) {
         p_relic_key: relicKey,
         p_cost: rule.cost,
         p_power: rule.power,
-        p_relic_label: meta.name,
+        p_relic_label: relicLabel,
         p_defense_window_hours: config.defense_window_hours,
         p_daily_attack_limit: config.daily_attack_limit,
         p_target_cooldown_hours: config.target_cooldown_hours,

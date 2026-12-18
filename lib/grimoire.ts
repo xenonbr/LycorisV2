@@ -191,6 +191,75 @@ export const GRIMOIRE_RELIC_MAP: Record<GrimoireRelicKey, GrimoireRelicCatalogIt
     return acc;
   }, {} as Record<GrimoireRelicKey, GrimoireRelicCatalogItem>);
 
+/**
+ * Gera nome, subtítulo e descrição dinâmicos refletindo a força (power) e moeda configuradas no painel.
+ */
+export function formatGrimoireRelicCopy(
+  key: GrimoireRelicKey,
+  power?: number | null,
+  currencyName?: string | null
+): { name: string; tagline: string; description: string } {
+  const item = GRIMOIRE_RELIC_MAP[key];
+  const p = Math.max(
+    item.powerMin,
+    Math.trunc(Number(power ?? item.defaultPower) || item.defaultPower)
+  );
+  const unit = (currencyName || 'pontos').trim() || 'pontos';
+  const pFmt = p.toLocaleString('pt-BR');
+
+  switch (key) {
+    case 'eclipse_flower': {
+      const diaLabel = p === 1 ? 'Dia' : 'Dias';
+      const diaLower = p === 1 ? 'dia' : 'dias';
+      return {
+        name: `Flor do Eclipse (+${pFmt} ${diaLabel})`,
+        tagline: `Avança sua ofensiva ativa em +${pFmt} ${diaLower}`,
+        description: `Impulsiona imediatamente sua ofensiva ativa em +${pFmt} ${diaLower} (limite de 1 uso a cada 7 dias).`,
+      };
+    }
+    case 'petal_barrier': {
+      const horaLower = p === 1 ? 'hora' : 'horas';
+      return {
+        name: item.name,
+        tagline: `Purifica maldições + ${pFmt}h de imunidade`,
+        description: `Anula maldições pairando ou Selos de Sangue na hora e cria um escudo que bloqueia novos ataques por ${pFmt} ${horaLower}.`,
+      };
+    }
+    case 'reaper_streak': {
+      const diaLower = p === 1 ? 'dia' : 'dias';
+      return {
+        name: item.name,
+        tagline: `Corta -${pFmt} ${diaLower} da ofensiva do alvo`,
+        description: `Paira sobre o rival e, se não for purificada ou refletida a tempo, ceifa -${pFmt} ${diaLower} da ofensiva ativa dele!`,
+      };
+    }
+    case 'crimson_leech':
+      return {
+        name: item.name,
+        tagline: `Drena até ${pFmt} ${unit} da carteira rival`,
+        description: `Paira sobre o rival e, ao cair, drena até ${pFmt} ${unit} direto da carteira dele para a sua!`,
+      };
+    case 'fog_curse':
+      return {
+        name: item.name,
+        tagline: `Corta -${pFmt}% do próximo check-in`,
+        description: `Paira sobre o rival e, ao cair, faz o próximo check-in diário dele render -${pFmt}% dos pontos base.`,
+      };
+    case 'blood_seal':
+      return {
+        name: item.name,
+        tagline: `Tranca o check-in (pedágio de ${pFmt} ${unit})`,
+        description: `Paira sobre o rival e, ao cair, tranca o botão de check-in dele até pagar o pedágio de ${pFmt} ${unit} para você ou usar Purificação.`,
+      };
+    default:
+      return {
+        name: item.name,
+        tagline: item.tagline,
+        description: item.description,
+      };
+  }
+}
+
 export interface GrimoireRelicRule {
   enabled: boolean;
   cost: number;
