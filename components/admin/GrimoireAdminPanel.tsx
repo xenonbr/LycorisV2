@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   BookOpen,
   Clock,
@@ -33,7 +33,13 @@ export default function GrimoireAdminPanel({
   supporters,
   onNotify,
 }: GrimoireAdminPanelProps) {
+  const onNotifyRef = useRef(onNotify);
+  useEffect(() => {
+    onNotifyRef.current = onNotify;
+  }, [onNotify]);
+
   const [loading, setLoading] = useState(true);
+  const [refreshing, setRefreshing] = useState(false);
   const [saving, setSaving] = useState(false);
   const [config, setConfig] = useState<GrimoireConfig>(() =>
     normalizeGrimoireConfig('master', null)
@@ -47,8 +53,12 @@ export default function GrimoireAdminPanel({
   const [giftQty, setGiftQty] = useState('1');
   const [gifting, setGifting] = useState(false);
 
-  const loadGrimoire = useCallback(async () => {
-    setLoading(true);
+  const loadGrimoire = useCallback(async (isInitial = false) => {
+    if (isInitial) {
+      setLoading(true);
+    } else {
+      setRefreshing(true);
+    }
     try {
       const res = await api('/api/points/grimoire');
       const data = await res.json().catch(() => ({}));
@@ -61,14 +71,15 @@ export default function GrimoireAdminPanel({
       setPendingCurses(Array.isArray(data?.pendingCurses) ? data.pendingCurses : []);
       setRecentEvents(Array.isArray(data?.recentEvents) ? data.recentEvents : []);
     } catch (e) {
-      onNotify('error', e instanceof Error ? e.message : 'Erro ao carregar Grimório.');
+      onNotifyRef.current('error', e instanceof Error ? e.message : 'Erro ao carregar Grimório.');
     } finally {
       setLoading(false);
+      setRefreshing(false);
     }
-  }, [onNotify]);
+  }, []);
 
   useEffect(() => {
-    loadGrimoire();
+    loadGrimoire(true);
   }, [loadGrimoire]);
 
   const handleSave = async () => {
@@ -180,10 +191,11 @@ export default function GrimoireAdminPanel({
           <div className="flex flex-wrap items-center gap-2">
             <button
               type="button"
-              onClick={loadGrimoire}
-              className="px-3 py-2 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-zinc-700 text-zinc-300 text-xs font-semibold inline-flex items-center gap-1.5"
+              disabled={refreshing}
+              onClick={() => loadGrimoire(false)}
+              className="px-3 py-2 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-zinc-700 disabled:opacity-50 text-zinc-300 text-xs font-semibold inline-flex items-center gap-1.5"
             >
-              <RefreshCw className="w-3.5 h-3.5" />
+              <RefreshCw className={`w-3.5 h-3.5 ${refreshing ? 'animate-spin' : ''}`} />
               Atualizar
             </button>
             <button
