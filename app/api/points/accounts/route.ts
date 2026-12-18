@@ -589,7 +589,76 @@ export async function POST(request: Request) {
     });
   }
 
-  // 10) Deletar conta sem carteira vinculada
+  // Helper: encontra carteiras órfãs (0 PIX e não vinculadas a nenhuma outra conta) ligadas ao mesmo nick/pedido
+  const findOrphanZeroPixWallets = async (acc: {
+    id: string;
+    username?: string | null;
+    display_name?: string | null;
+    requested_nick?: string | null;
+    requested_supporter_id?: string | null;
+  }): Promise<{ id: string; display_nick: string; balance: number }[]> => {
+    const candidateNicks = Array.from(
+      new Set(
+        [acc.display_name, acc.username, acc.requested_nick]
+          .map((n) => normalizeSupporterNick(String(n || '')))
+          .filter((n) => n.length >= 2)
+      )
+    );
+
+    const foundMap = new Map<string, { id: string; display_nick: string; balance: number }>();
+
+    if (candidateNicks.length > 0) {
+      const { data: byNick } = await supabaseAdmin!
+        .from('supporter_points')
+        .select('id, display_nick, balance, pix_count')
+        .eq('owner_id', ownerId)
+        .eq('pix_count', 0)
+        .in('nick_normalized', candidateNicks);
+      for (const w of byNick || []) {
+        foundMap.set(w.id, {
+          id: w.id,
+          display_nick: w.display_nick,
+          balance: Number(w.balance || 0),
+        });
+      }
+    }
+
+    if (acc.requested_supporter_id) {
+      const { data: byReq } = await supabaseAdmin!
+        .from('supporter_points')
+        .select('id, display_nick, balance, pix_count')
+        .eq('owner_id', ownerId)
+        .eq('id', acc.requested_supporter_id)
+        .eq('pix_count', 0)
+        .maybeSingle();
+      if (byReq) {
+        foundMap.set(byReq.id, {
+          id: byReq.id,
+          display_nick: byReq.display_nick,
+          balance: Number(byReq.balance || 0),
+        });
+      }
+    }
+
+    const candidateIds = Array.from(foundMap.keys());
+    if (candidateIds.length === 0) return [];
+
+    // Garante que nenhuma outra conta ativa esteja vinculada a essas carteiras
+    const { data: linkedElsewhere } = await supabaseAdmin!
+      .from('supporter_accounts')
+      .select('supporter_id')
+      .eq('owner_id', ownerId)
+      .neq('id', acc.id)
+      .in('supporter_id', candidateIds);
+
+    const protectedIds = new Set(
+      (linkedElsewhere || []).map((r) => r.supporter_id).filter(Boolean)
+    );
+
+    return Array.from(foundMap.values()).filter((w) => !protectedIds.has(w.id));
+  };
+
+  // 10) Deletar conta sem carteira vinculada (remove também eventual carteira órfã 0 PIX do ranking)
   if (action === 'delete_account') {
     const accountId = String(body?.account_id || '').trim();
     if (!accountId) {
@@ -598,7 +667,7 @@ export async function POST(request: Request) {
 
     const { data: acc, error: fetchErr } = await supabaseAdmin
       .from('supporter_accounts')
-      .select('id, username, link_status, supporter_id')
+      .select('id, username, display_name, requested_nick, requested_supporter_id, link_status, supporter_id')
       .eq('id', accountId)
       .eq('owner_id', ownerId)
       .maybeSingle();
@@ -611,11 +680,13 @@ export async function POST(request: Request) {
       return NextResponse.json(
         {
           error:
-            'Não é possível deletar uma conta vinculada a uma carteira. Desvincule a carteira primeiro.',
+            'Não é possível deletar uma conta vinculada a uma carteira. Use "Banir & Expurgar" ou desvincule a carteira primeiro.',
         },
         { status: 400 }
       );
     }
+
+    const orphanWallets = await findOrphanZeroPixWallets(acc);
 
     const { error: delErr } = await supabaseAdmin
       .from('supporter_accounts')
@@ -628,13 +699,27 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: delErr.message }, { status: 500 });
     }
 
+    if (orphanWallets.length > 0) {
+      await supabaseAdmin
+        .from('supporter_points')
+        .delete()
+        .eq('owner_id', ownerId)
+        .in(
+          'id',
+          orphanWallets.map((w) => w.id)
+        );
+    }
+
     return NextResponse.json({
       ok: true,
-      message: `Conta @${acc.username} deletada com sucesso.`,
+      message:
+        orphanWallets.length > 0
+          ? `Conta @${acc.username} e carteira órfã "${orphanWallets[0].display_nick}" removidas do ranking!`
+          : `Conta @${acc.username} deletada com sucesso.`,
     });
   }
 
-  // 11) Banir & Expurgar (deleta conta + carteira + saldo + check-ins/Grimório e bloqueia IP + cookie + fingerprint)
+  // 11) Banir & Expurgar (deleta conta + carteira vinculada ou órfã 0 PIX + ranking + check-ins/Grimório e bloqueia IP + cookie + fingerprint)
   if (action === 'ban_and_purge') {
     const accountId = String(body?.account_id || '').trim();
     const rawReason = String(body?.reason || '').trim().slice(0, 240);
@@ -647,7 +732,7 @@ export async function POST(request: Request) {
     const { data: acc, error: fetchErr } = await supabaseAdmin
       .from('supporter_accounts')
       .select(
-        'id, owner_id, username, display_name, supporter_id, created_ip_hash, last_ip_hash, device_token_hash, device_fp_hash'
+        'id, owner_id, username, display_name, supporter_id, requested_supporter_id, requested_nick, created_ip_hash, last_ip_hash, device_token_hash, device_fp_hash'
       )
       .eq('id', accountId)
       .eq('owner_id', ownerId)
@@ -657,8 +742,7 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: 'Conta não encontrada.' }, { status: 404 });
     }
 
-    let walletNick: string | null = null;
-    let purgedBalance = 0;
+    const walletsToPurgeMap = new Map<string, { id: string; display_nick: string; balance: number }>();
 
     if (acc.supporter_id) {
       const { data: wallet } = await supabaseAdmin
@@ -669,10 +753,26 @@ export async function POST(request: Request) {
         .maybeSingle();
 
       if (wallet) {
-        walletNick = wallet.display_nick;
-        purgedBalance = Number(wallet.balance || 0);
+        walletsToPurgeMap.set(wallet.id, {
+          id: wallet.id,
+          display_nick: wallet.display_nick,
+          balance: Number(wallet.balance || 0),
+        });
       }
     }
+
+    // Também captura eventual carteira órfã 0-PIX (caso o adm tenha desvinculado antes de banir)
+    const orphanWallets = await findOrphanZeroPixWallets(acc);
+    for (const w of orphanWallets) {
+      if (!walletsToPurgeMap.has(w.id)) {
+        walletsToPurgeMap.set(w.id, w);
+      }
+    }
+
+    const walletsToPurge = Array.from(walletsToPurgeMap.values());
+    const primaryWallet = walletsToPurge[0] || null;
+    const walletNick = primaryWallet?.display_nick || null;
+    const purgedBalance = walletsToPurge.reduce((sum, w) => sum + Number(w.balance || 0), 0);
 
     const ipHashes = Array.from(
       new Set(
@@ -721,19 +821,34 @@ export async function POST(request: Request) {
       );
     }
 
-    // Expurga carteira vinculada + saldo + check-ins + ofensiva + Grimório (ON DELETE CASCADE)
-    if (acc.supporter_id) {
+    // Expurga carteira(s) do ranking + saldo + check-ins + ofensiva + Grimório (ON DELETE CASCADE)
+    if (walletsToPurge.length > 0) {
       const { error: delWalletErr } = await supabaseAdmin
         .from('supporter_points')
         .delete()
-        .eq('id', acc.supporter_id)
-        .eq('owner_id', ownerId);
+        .eq('owner_id', ownerId)
+        .in(
+          'id',
+          walletsToPurge.map((w) => w.id)
+        );
 
       if (delWalletErr) {
         return NextResponse.json(
           { error: `Conta banida, mas erro ao expurgar carteira: ${delWalletErr.message}` },
           { status: 500 }
         );
+      }
+
+      // Remove também eventos do Grimório feitos pelo nick banido (evita nomes ofensivos nas Crônicas)
+      const purgedNicks = Array.from(
+        new Set(walletsToPurge.map((w) => w.display_nick).filter(Boolean))
+      );
+      if (purgedNicks.length > 0) {
+        await supabaseAdmin
+          .from('grimoire_events')
+          .delete()
+          .eq('owner_id', ownerId)
+          .in('actor_nick', purgedNicks);
       }
     }
 
@@ -748,7 +863,7 @@ export async function POST(request: Request) {
       purged_wallet: walletNick,
       purged_balance: purgedBalance,
       message: walletNick
-        ? `Conta @${acc.username} e carteira "${walletNick}" (${purgedBalance.toLocaleString('pt-BR')} pts) expurgadas! Bloqueio ativo${layers.length > 0 ? ` (${layers.join(' + ')})` : ''}.`
+        ? `Conta @${acc.username} e carteira "${walletNick}" (${purgedBalance.toLocaleString('pt-BR')} pts) removidas do ranking e banidas! Bloqueio ativo${layers.length > 0 ? ` (${layers.join(' + ')})` : ''}.`
         : `Conta @${acc.username} expurgada e banida! Bloqueio ativo${layers.length > 0 ? ` (${layers.join(' + ')})` : ''}.`,
     });
   }
