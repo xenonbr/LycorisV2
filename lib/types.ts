@@ -775,6 +775,25 @@ export interface SupporterAccountAdminItem {
   is_blocked: boolean;
   last_login_at?: string | null;
   created_at: string;
+  ip_tag?: string | null;
+  same_ip_count?: number;
+  has_device_tracking?: boolean;
+}
+
+export interface ShopBanRecord {
+  id: string;
+  owner_id: string;
+  banned_username: string;
+  banned_display_name?: string | null;
+  banned_wallet_nick?: string | null;
+  purged_balance: number;
+  ip_tags: string[];
+  has_device_cookie: boolean;
+  has_fingerprint: boolean;
+  reason: string;
+  is_active: boolean;
+  unbanned_at?: string | null;
+  created_at: string;
 }
 
 export interface SupporterLinkCodeRecord {

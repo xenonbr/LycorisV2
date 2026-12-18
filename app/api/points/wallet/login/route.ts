@@ -8,6 +8,11 @@ import {
   signSupporterSession,
   verifySecret,
 } from '@/lib/supporterAuth';
+import {
+  checkActiveShopBan,
+  extractRequestBanIdentifiers,
+  setDeviceTokenCookie,
+} from '@/lib/shopBans';
 
 export const dynamic = 'force-dynamic';
 
@@ -27,6 +32,20 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: 'Loja não encontrada.' }, { status: 404 });
     }
 
+    const ids = extractRequestBanIdentifiers(request, body?.device_fp);
+    const ban = await checkActiveShopBan(shop.owner_id, ids);
+    if (ban.banned) {
+      const bannedRes = NextResponse.json(
+        {
+          error:
+            'Seu acesso a esta loja foi banido pelo administrador por segurança anti-flood.',
+        },
+        { status: 403 }
+      );
+      setDeviceTokenCookie(bannedRes, ids.deviceTokenSigned);
+      return bannedRes;
+    }
+
     const usernameNorm = normalizeSupporterUsername(String(body?.username || ''));
     const password = String(body?.password || '');
     if (!usernameNorm || !password) {
@@ -44,7 +63,7 @@ export async function POST(request: Request) {
     const { data: account } = await supabaseAdmin
       .from('supporter_accounts')
       .select(
-        'id, owner_id, username, display_name, password_hash, password_version, supporter_id, requested_supporter_id, requested_nick, link_status, is_blocked'
+        'id, owner_id, username, display_name, password_hash, password_version, supporter_id, requested_supporter_id, requested_nick, link_status, is_blocked, created_ip_hash'
       )
       .eq('owner_id', shop.owner_id)
       .eq('username_normalized', usernameNorm)
@@ -61,10 +80,21 @@ export async function POST(request: Request) {
       );
     }
 
-    await supabaseAdmin
-      .from('supporter_accounts')
-      .update({ last_login_at: new Date().toISOString() })
-      .eq('id', account.id);
+    const updatePatch: Record<string, unknown> = {
+      last_login_at: new Date().toISOString(),
+      device_token_hash: ids.deviceTokenHash,
+    };
+    if (ids.ipHash) {
+      updatePatch.last_ip_hash = ids.ipHash;
+      if (!account.created_ip_hash) {
+        updatePatch.created_ip_hash = ids.ipHash;
+      }
+    }
+    if (ids.deviceFpHash) {
+      updatePatch.device_fp_hash = ids.deviceFpHash;
+    }
+
+    await supabaseAdmin.from('supporter_accounts').update(updatePatch).eq('id', account.id);
 
     const token = signSupporterSession({
       aid: account.id,
@@ -86,6 +116,7 @@ export async function POST(request: Request) {
       },
     });
     setSupporterSessionCookie(res, token);
+    setDeviceTokenCookie(res, ids.deviceTokenSigned);
     return res;
   } catch {
     return NextResponse.json({ error: 'Erro ao fazer login.' }, { status: 500 });

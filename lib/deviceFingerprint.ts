@@ -166,3 +166,5 @@ export async function computeDeviceFingerprint(): Promise<string> {
   }
   return `fp_${fnv1aHash(signals)}_${fnv1aHash(signals.split('').reverse().join(''))}`;
 }
+
+export const collectDeviceFingerprint = computeDeviceFingerprint;

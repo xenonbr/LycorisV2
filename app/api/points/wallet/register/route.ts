@@ -10,6 +10,11 @@ import {
   validateSupporterUsername,
 } from '@/lib/supporterAuth';
 import { normalizeSupporterNick } from '@/lib/points';
+import {
+  checkActiveShopBan,
+  extractRequestBanIdentifiers,
+  setDeviceTokenCookie,
+} from '@/lib/shopBans';
 
 export const dynamic = 'force-dynamic';
 
@@ -33,6 +38,20 @@ export async function POST(request: Request) {
         { error: 'Esta loja está offline no momento.' },
         { status: 403 }
       );
+    }
+
+    const banIds = extractRequestBanIdentifiers(request, body?.device_fp);
+    const banCheck = await checkActiveShopBan(shop.owner_id, banIds);
+    if (banCheck.banned) {
+      const blockedRes = NextResponse.json(
+        {
+          error:
+            'Seu acesso e a criação de novas contas foram bloqueados nesta loja pelo administrador.',
+        },
+        { status: 403 }
+      );
+      setDeviceTokenCookie(blockedRes, banIds.deviceTokenSigned);
+      return blockedRes;
     }
 
     const userCheck = validateSupporterUsername(String(body?.username || ''));
@@ -279,6 +298,10 @@ export async function POST(request: Request) {
         requested_supporter_id: requestedSupporterId,
         requested_nick: requestedNick,
         link_status: linkStatus,
+        created_ip_hash: banIds.ipHash,
+        last_ip_hash: banIds.ipHash,
+        device_token_hash: banIds.deviceTokenHash,
+        device_fp_hash: banIds.deviceFpHash,
         last_login_at: nowIso,
         created_at: nowIso,
         updated_at: nowIso,
@@ -351,6 +374,7 @@ export async function POST(request: Request) {
       { status: 201 }
     );
     setSupporterSessionCookie(res, token);
+    setDeviceTokenCookie(res, banIds.deviceTokenSigned);
     return res;
   } catch {
     return NextResponse.json({ error: 'Erro ao processar cadastro.' }, { status: 500 });

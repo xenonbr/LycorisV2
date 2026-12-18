@@ -3,6 +3,11 @@ import { supabaseAdmin, isSupabaseConfigured } from '@/lib/supabase';
 import { checkRateLimit, tooManyRequests } from '@/lib/auth';
 import { resolveAuthenticatedSupporter, resolveShopConfigByKey } from '@/lib/supporterAuth';
 import { normalizeSupporterNick } from '@/lib/points';
+import {
+  checkActiveShopBan,
+  extractRequestBanIdentifiers,
+  setDeviceTokenCookie,
+} from '@/lib/shopBans';
 
 export const dynamic = 'force-dynamic';
 
@@ -27,6 +32,20 @@ export async function POST(request: Request) {
       );
     }
 
+    const banIds = extractRequestBanIdentifiers(request, body?.device_fp);
+    const banCheck = await checkActiveShopBan(shop.owner_id, banIds);
+    if (banCheck.banned) {
+      const blockedRes = NextResponse.json(
+        {
+          error:
+            'Seu acesso a esta loja foi bloqueado pelo administrador. Não é possível vincular ou criar carteiras.',
+        },
+        { status: 403 }
+      );
+      setDeviceTokenCookie(blockedRes, banIds.deviceTokenSigned);
+      return blockedRes;
+    }
+
     const account = await resolveAuthenticatedSupporter(request, shop.owner_id);
     if (!account) {
       return NextResponse.json({ error: 'Faça login primeiro.' }, { status: 401 });
@@ -47,6 +66,12 @@ export async function POST(request: Request) {
     const rawSupporterId = String(body?.supporter_id || '').trim();
     const rawNick = String(body?.nick || '').trim().slice(0, 80);
     const nowIso = new Date().toISOString();
+
+    const trackingUpdate: Record<string, unknown> = {
+      device_token_hash: banIds.deviceTokenHash,
+    };
+    if (banIds.ipHash) trackingUpdate.last_ip_hash = banIds.ipHash;
+    if (banIds.deviceFpHash) trackingUpdate.device_fp_hash = banIds.deviceFpHash;
 
     // Fluxo 0: Criar Nova Carteira (saldo 0) para conta já existente sem carteira vinculada
     if (action === 'create_new_wallet') {
@@ -103,6 +128,7 @@ export async function POST(request: Request) {
             requested_nick: cleanWalletNick,
             link_status: 'pending',
             updated_at: nowIso,
+            ...trackingUpdate,
           })
           .eq('id', account.id)
           .eq('owner_id', ownerId);
@@ -114,12 +140,14 @@ export async function POST(request: Request) {
           );
         }
 
-        return NextResponse.json({
+        const pendingRes = NextResponse.json({
           ok: true,
           link_status: 'pending',
           message:
             'Pedido de nova carteira enviado! Assim que o streamer aprovar, sua carteira será liberada.',
         });
+        setDeviceTokenCookie(pendingRes, banIds.deviceTokenSigned);
+        return pendingRes;
       }
 
       const { data: newWallet, error: walletErr } = await supabaseAdmin
@@ -159,6 +187,7 @@ export async function POST(request: Request) {
           requested_nick: null,
           link_status: 'linked',
           updated_at: nowIso,
+          ...trackingUpdate,
         })
         .eq('id', account.id)
         .eq('owner_id', ownerId);
@@ -176,11 +205,13 @@ export async function POST(request: Request) {
         );
       }
 
-      return NextResponse.json({
+      const createdRes = NextResponse.json({
         ok: true,
         link_status: 'linked',
         message: `Carteira "${newWallet.display_nick}" criada e liberada! Você já pode fazer Check-in Diário e ganhar pontos.`,
       });
+      setDeviceTokenCookie(createdRes, banIds.deviceTokenSigned);
+      return createdRes;
     }
 
     // Fluxo 1: Código de vínculo rápido gerado pelo streamer (vínculo imediato)
@@ -245,6 +276,7 @@ export async function POST(request: Request) {
           requested_nick: null,
           link_status: 'linked',
           updated_at: nowIso,
+          ...trackingUpdate,
         })
         .eq('id', account.id)
         .eq('owner_id', ownerId);
@@ -260,11 +292,13 @@ export async function POST(request: Request) {
         );
       }
 
-      return NextResponse.json({
+      const codeRes = NextResponse.json({
         ok: true,
         link_status: 'linked',
         message: 'Carteira vinculada com sucesso! Você já pode enviar pontos e resgatar prêmios.',
       });
+      setDeviceTokenCookie(codeRes, banIds.deviceTokenSigned);
+      return codeRes;
     }
 
     // Fluxo 2: Solicitar vínculo para aprovação em 1 clique no painel do streamer
@@ -316,6 +350,7 @@ export async function POST(request: Request) {
         requested_nick: targetWallet?.display_nick || rawNick,
         link_status: 'pending',
         updated_at: nowIso,
+        ...trackingUpdate,
       })
       .eq('id', account.id)
       .eq('owner_id', ownerId);
@@ -324,12 +359,14 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: 'Erro ao enviar solicitação de vínculo.' }, { status: 500 });
     }
 
-    return NextResponse.json({
+    const reqRes = NextResponse.json({
       ok: true,
       link_status: 'pending',
       message:
         'Pedido de vínculo enviado! Assim que o streamer aprovar no painel, sua carteira será liberada.',
     });
+    setDeviceTokenCookie(reqRes, banIds.deviceTokenSigned);
+    return reqRes;
   } catch {
     return NextResponse.json({ error: 'Erro ao processar vínculo.' }, { status: 500 });
   }

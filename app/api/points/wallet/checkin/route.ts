@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import { supabaseAdmin, isSupabaseConfigured } from '@/lib/supabase';
 import { resolveAuthenticatedSupporter, resolveShopConfigByKey } from '@/lib/supporterAuth';
+import { checkActiveShopBan, extractRequestBanIdentifiers } from '@/lib/shopBans';
 
 export const dynamic = 'force-dynamic';
 
@@ -22,6 +23,15 @@ export async function POST(request: Request) {
     if (!shop.is_active) {
       return NextResponse.json(
         { error: 'Esta loja está offline no momento.' },
+        { status: 403, headers: { 'Cache-Control': 'no-store' } }
+      );
+    }
+
+    const ids = extractRequestBanIdentifiers(request, body?.device_fp);
+    const ban = await checkActiveShopBan(shop.owner_id, ids);
+    if (ban.banned) {
+      return NextResponse.json(
+        { error: 'Seu acesso a esta loja foi banido pelo administrador.' },
         { status: 403, headers: { 'Cache-Control': 'no-store' } }
       );
     }

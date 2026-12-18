@@ -3,6 +3,7 @@ import { supabaseAdmin, isSupabaseConfigured } from '@/lib/supabase';
 import { resolveAdminSession, forbiddenMaster } from '@/lib/auth';
 import { generateFriendlyCode, hashSecret } from '@/lib/supporterAuth';
 import { normalizeSupporterNick } from '@/lib/points';
+import { formatIpTag } from '@/lib/shopBans';
 
 export const dynamic = 'force-dynamic';
 
@@ -17,11 +18,11 @@ export async function GET(request: Request) {
 
   const ownerId = session.accountId || 'master';
 
-  const [accountsRes, walletsRes, codesRes, transfersRes, shopRes] = await Promise.all([
+  const [accountsRes, walletsRes, codesRes, transfersRes, shopRes, bansRes] = await Promise.all([
     supabaseAdmin
       .from('supporter_accounts')
       .select(
-        'id, owner_id, username, display_name, supporter_id, requested_supporter_id, requested_nick, link_status, is_blocked, last_login_at, created_at'
+        'id, owner_id, username, display_name, supporter_id, requested_supporter_id, requested_nick, link_status, is_blocked, last_login_at, created_at, created_ip_hash, last_ip_hash, device_token_hash, device_fp_hash'
       )
       .eq('owner_id', ownerId)
       .order('created_at', { ascending: false })
@@ -52,6 +53,15 @@ export async function GET(request: Request) {
       )
       .eq('owner_id', ownerId)
       .maybeSingle(),
+    supabaseAdmin
+      .from('shop_bans')
+      .select(
+        'id, owner_id, banned_username, banned_display_name, banned_wallet_nick, purged_balance, ip_hashes, device_token_hash, device_fp_hash, reason, is_active, unbanned_at, created_at'
+      )
+      .eq('owner_id', ownerId)
+      .order('is_active', { ascending: false })
+      .order('created_at', { ascending: false })
+      .limit(150),
   ]);
 
   if (accountsRes.error) {
@@ -63,15 +73,37 @@ export async function GET(request: Request) {
     walletMap.set(w.id, { display_nick: w.display_nick, balance: Number(w.balance || 0) });
   }
 
+  // Conta quantas contas nesta loja compartilham o mesmo hash de IP (ajuda o adm a detectar flood)
+  const ipHashCounts = new Map<string, number>();
+  for (const a of accountsRes.data || []) {
+    const primaryIp = a.last_ip_hash || a.created_ip_hash;
+    if (primaryIp) {
+      ipHashCounts.set(primaryIp, (ipHashCounts.get(primaryIp) || 0) + 1);
+    }
+  }
+
   const accounts = (accountsRes.data || []).map((a) => {
     const linked = a.supporter_id ? walletMap.get(a.supporter_id) : null;
     const requested = a.requested_supporter_id ? walletMap.get(a.requested_supporter_id) : null;
+    const primaryIp = a.last_ip_hash || a.created_ip_hash || null;
     return {
-      ...a,
+      id: a.id,
+      owner_id: a.owner_id,
+      username: a.username,
+      display_name: a.display_name,
+      supporter_id: a.supporter_id,
+      requested_supporter_id: a.requested_supporter_id,
+      requested_nick: a.requested_nick || requested?.display_nick || null,
+      link_status: a.link_status,
+      is_blocked: a.is_blocked,
+      last_login_at: a.last_login_at,
+      created_at: a.created_at,
       linked_nick: linked?.display_nick || null,
       linked_balance: linked ? linked.balance : null,
       requested_balance: requested ? requested.balance : null,
-      requested_nick: a.requested_nick || requested?.display_nick || null,
+      ip_tag: formatIpTag(primaryIp),
+      same_ip_count: primaryIp ? ipHashCounts.get(primaryIp) || 1 : 0,
+      has_device_tracking: Boolean(a.device_token_hash || a.device_fp_hash),
     };
   });
 
@@ -82,10 +114,35 @@ export async function GET(request: Request) {
       supporter_nick: walletMap.get(c.supporter_id)?.display_nick || 'Carteira',
     }));
 
+  const bans = (bansRes.data || []).map((b) => ({
+    id: b.id,
+    owner_id: b.owner_id,
+    banned_username: b.banned_username,
+    banned_display_name: b.banned_display_name,
+    banned_wallet_nick: b.banned_wallet_nick,
+    purged_balance: Number(b.purged_balance || 0),
+    ip_tags: Array.isArray(b.ip_hashes)
+      ? Array.from(
+          new Set(
+            b.ip_hashes
+              .map((h: string) => formatIpTag(h))
+              .filter((t: string | null): t is string => Boolean(t))
+          )
+        )
+      : [],
+    has_device_cookie: Boolean(b.device_token_hash),
+    has_fingerprint: Boolean(b.device_fp_hash),
+    reason: b.reason || '',
+    is_active: Boolean(b.is_active),
+    unbanned_at: b.unbanned_at || null,
+    created_at: b.created_at,
+  }));
+
   return NextResponse.json({
     accounts,
     activeCodes,
     transfers: transfersRes.data || [],
+    bans,
     settings: {
       transfers_enabled: shopRes.data?.transfers_enabled !== false,
       self_redeem_enabled: shopRes.data?.self_redeem_enabled !== false,
@@ -574,6 +631,160 @@ export async function POST(request: Request) {
     return NextResponse.json({
       ok: true,
       message: `Conta @${acc.username} deletada com sucesso.`,
+    });
+  }
+
+  // 11) Banir & Expurgar (deleta conta + carteira + saldo + check-ins/Grimório e bloqueia IP + cookie + fingerprint)
+  if (action === 'ban_and_purge') {
+    const accountId = String(body?.account_id || '').trim();
+    const rawReason = String(body?.reason || '').trim().slice(0, 240);
+    const reason = rawReason || 'Banido pelo administrador (anti-flood / conta falsa)';
+
+    if (!accountId) {
+      return NextResponse.json({ error: 'ID da conta é obrigatório.' }, { status: 400 });
+    }
+
+    const { data: acc, error: fetchErr } = await supabaseAdmin
+      .from('supporter_accounts')
+      .select(
+        'id, owner_id, username, display_name, supporter_id, created_ip_hash, last_ip_hash, device_token_hash, device_fp_hash'
+      )
+      .eq('id', accountId)
+      .eq('owner_id', ownerId)
+      .maybeSingle();
+
+    if (fetchErr || !acc) {
+      return NextResponse.json({ error: 'Conta não encontrada.' }, { status: 404 });
+    }
+
+    let walletNick: string | null = null;
+    let purgedBalance = 0;
+
+    if (acc.supporter_id) {
+      const { data: wallet } = await supabaseAdmin
+        .from('supporter_points')
+        .select('id, display_nick, balance')
+        .eq('id', acc.supporter_id)
+        .eq('owner_id', ownerId)
+        .maybeSingle();
+
+      if (wallet) {
+        walletNick = wallet.display_nick;
+        purgedBalance = Number(wallet.balance || 0);
+      }
+    }
+
+    const ipHashes = Array.from(
+      new Set(
+        [acc.created_ip_hash, acc.last_ip_hash].filter(
+          (v): v is string => typeof v === 'string' && v.trim().length > 0
+        )
+      )
+    );
+
+    const { data: banRow, error: banErr } = await supabaseAdmin
+      .from('shop_bans')
+      .insert({
+        owner_id: ownerId,
+        banned_username: acc.username,
+        banned_display_name: acc.display_name || null,
+        banned_wallet_nick: walletNick,
+        purged_balance: purgedBalance,
+        ip_hashes: ipHashes,
+        device_token_hash: acc.device_token_hash || null,
+        device_fp_hash: acc.device_fp_hash || null,
+        reason,
+        is_active: true,
+        created_at: nowIso,
+      })
+      .select('id')
+      .single();
+
+    if (banErr || !banRow) {
+      return NextResponse.json(
+        { error: banErr?.message || 'Não foi possível registrar o banimento.' },
+        { status: 500 }
+      );
+    }
+
+    // Expurga a conta de apoiador
+    const { error: delAccErr } = await supabaseAdmin
+      .from('supporter_accounts')
+      .delete()
+      .eq('id', acc.id)
+      .eq('owner_id', ownerId);
+
+    if (delAccErr) {
+      return NextResponse.json(
+        { error: `Banimento registrado, mas erro ao deletar conta: ${delAccErr.message}` },
+        { status: 500 }
+      );
+    }
+
+    // Expurga carteira vinculada + saldo + check-ins + ofensiva + Grimório (ON DELETE CASCADE)
+    if (acc.supporter_id) {
+      const { error: delWalletErr } = await supabaseAdmin
+        .from('supporter_points')
+        .delete()
+        .eq('id', acc.supporter_id)
+        .eq('owner_id', ownerId);
+
+      if (delWalletErr) {
+        return NextResponse.json(
+          { error: `Conta banida, mas erro ao expurgar carteira: ${delWalletErr.message}` },
+          { status: 500 }
+        );
+      }
+    }
+
+    const layers: string[] = [];
+    if (ipHashes.length > 0) layers.push('IP');
+    if (acc.device_token_hash) layers.push('Cookie');
+    if (acc.device_fp_hash) layers.push('Dispositivo');
+
+    return NextResponse.json({
+      ok: true,
+      ban_id: banRow.id,
+      purged_wallet: walletNick,
+      purged_balance: purgedBalance,
+      message: walletNick
+        ? `Conta @${acc.username} e carteira "${walletNick}" (${purgedBalance.toLocaleString('pt-BR')} pts) expurgadas! Bloqueio ativo${layers.length > 0 ? ` (${layers.join(' + ')})` : ''}.`
+        : `Conta @${acc.username} expurgada e banida! Bloqueio ativo${layers.length > 0 ? ` (${layers.join(' + ')})` : ''}.`,
+    });
+  }
+
+  // 12) Desbanir usuário (remove bloqueio de IP + cookie + fingerprint nesta loja)
+  if (action === 'unban') {
+    const banId = String(body?.ban_id || '').trim();
+    if (!banId) {
+      return NextResponse.json({ error: 'ID do banimento é obrigatório.' }, { status: 400 });
+    }
+
+    const { data: updated, error } = await supabaseAdmin
+      .from('shop_bans')
+      .update({
+        is_active: false,
+        unbanned_at: nowIso,
+      })
+      .eq('id', banId)
+      .eq('owner_id', ownerId)
+      .eq('is_active', true)
+      .select('id, banned_username')
+      .maybeSingle();
+
+    if (error) {
+      return NextResponse.json({ error: error.message }, { status: 500 });
+    }
+    if (!updated) {
+      return NextResponse.json(
+        { error: 'Banimento não encontrado ou já foi removido.' },
+        { status: 404 }
+      );
+    }
+
+    return NextResponse.json({
+      ok: true,
+      message: `Banimento de @${updated.banned_username} removido! IP e dispositivo liberados nesta loja.`,
     });
   }
 

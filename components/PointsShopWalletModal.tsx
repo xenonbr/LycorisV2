@@ -32,6 +32,7 @@ import {
   Check,
 } from 'lucide-react';
 import { PointsShopItemVariant, SupporterLinkStatus, WalletCheckinState } from '@/lib/types';
+import { collectDeviceFingerprint } from '@/lib/deviceFingerprint';
 
 export interface WalletMeResponse {
   authenticated: boolean;
@@ -326,10 +327,11 @@ export function PointsShopWalletModal({
     setBusy(true);
     setFeedback(null);
     try {
+      const device_fp = await collectDeviceFingerprint();
       const res = await fetch('/api/points/wallet/login', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ shop_key: shopKey, username, password }),
+        body: JSON.stringify({ shop_key: shopKey, username, password, device_fp }),
       });
       const json = await res.json().catch(() => ({}));
       if (!res.ok) {
@@ -355,6 +357,7 @@ export function PointsShopWalletModal({
     setBusy(true);
     setFeedback(null);
     try {
+      const device_fp = await collectDeviceFingerprint();
       const res = await fetch('/api/points/wallet/register', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -363,6 +366,7 @@ export function PointsShopWalletModal({
           username,
           display_name: displayName || username,
           password,
+          device_fp,
           ...(regLinkMode === 'new' && allowSelfCreate
             ? {
                 create_new_wallet: true,
@@ -451,6 +455,7 @@ export function PointsShopWalletModal({
     setBusy(true);
     setFeedback(null);
     try {
+      const device_fp = await collectDeviceFingerprint();
       const res = await fetch('/api/points/wallet/link', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -458,6 +463,7 @@ export function PointsShopWalletModal({
           shop_key: shopKey,
           action: 'create_new_wallet',
           nick: targetNick,
+          device_fp,
         }),
       });
       const json = await res.json().catch(() => ({}));
@@ -484,10 +490,11 @@ export function PointsShopWalletModal({
     setBusy(true);
     setFeedback(null);
     try {
+      const device_fp = await collectDeviceFingerprint();
       const res = await fetch('/api/points/wallet/link', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ shop_key: shopKey, link_code: linkCodeInput.trim() }),
+        body: JSON.stringify({ shop_key: shopKey, link_code: linkCodeInput.trim(), device_fp }),
       });
       const json = await res.json().catch(() => ({}));
       if (!res.ok) {
@@ -513,6 +520,7 @@ export function PointsShopWalletModal({
     setBusy(true);
     setFeedback(null);
     try {
+      const device_fp = await collectDeviceFingerprint();
       const res = await fetch('/api/points/wallet/link', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -520,6 +528,7 @@ export function PointsShopWalletModal({
           shop_key: shopKey,
           supporter_id: selectedLinkId || undefined,
           nick: linkSearch.trim() || undefined,
+          device_fp,
         }),
       });
       const json = await res.json().catch(() => ({}));

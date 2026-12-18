@@ -23,10 +23,16 @@ import {
   X,
   ChevronDown,
   Trash2,
+  Skull,
+  AlertTriangle,
+  Globe,
+  Smartphone,
+  Fingerprint,
 } from 'lucide-react';
 import {
   PointsConfig,
   PointsTransferRecord,
+  ShopBanRecord,
   SupporterAccountAdminItem,
   SupporterLinkCodeRecord,
   SupporterPointsRecord,
@@ -232,9 +238,14 @@ export default function PointsAccountsSection({
   const [accounts, setAccounts] = useState<SupporterAccountAdminItem[]>([]);
   const [activeCodes, setActiveCodes] = useState<SupporterLinkCodeRecord[]>([]);
   const [transfers, setTransfers] = useState<PointsTransferRecord[]>([]);
-  const [activeTab, setActiveTab] = useState<'accounts' | 'transfers'>('accounts');
+  const [bans, setBans] = useState<ShopBanRecord[]>([]);
+  const [activeTab, setActiveTab] = useState<'accounts' | 'transfers' | 'bans'>('accounts');
   const [listSearch, setListSearch] = useState('');
   const [showSettings, setShowSettings] = useState(false);
+
+  // Modal de confirmação de Banir & Expurgar
+  const [banTarget, setBanTarget] = useState<SupporterAccountAdminItem | null>(null);
+  const [banReason, setBanReason] = useState('');
 
   // Settings form
   const [transfersEnabled, setTransfersEnabled] = useState(true);
@@ -266,6 +277,7 @@ export default function PointsAccountsSection({
         setAccounts(data.accounts || []);
         setActiveCodes(data.activeCodes || []);
         setTransfers(data.transfers || []);
+        setBans(data.bans || []);
         if (data.settings) {
           setTransfersEnabled(Boolean(data.settings.transfers_enabled));
           setSelfRedeemEnabled(Boolean(data.settings.self_redeem_enabled));
@@ -292,6 +304,11 @@ export default function PointsAccountsSection({
     [accounts]
   );
 
+  const activeBansCount = useMemo(
+    () => bans.filter((b) => b.is_active).length,
+    [bans]
+  );
+
   const linkedSupporterIds = useMemo(() => {
     const set = new Set<string>();
     for (const a of accounts) {
@@ -310,7 +327,7 @@ export default function PointsAccountsSection({
     if (!q) return accounts;
     return accounts.filter((a) => {
       const hay = normalizeSearchText(
-        `${a.username} ${a.display_name} ${a.linked_nick || ''} ${a.requested_nick || ''}`
+        `${a.username} ${a.display_name} ${a.linked_nick || ''} ${a.requested_nick || ''} ${a.ip_tag || ''}`
       );
       return hay.includes(q);
     });
@@ -324,6 +341,17 @@ export default function PointsAccountsSection({
       return hay.includes(q);
     });
   }, [transfers, listSearch]);
+
+  const filteredBans = useMemo(() => {
+    const q = normalizeSearchText(listSearch);
+    if (!q) return bans;
+    return bans.filter((b) => {
+      const hay = normalizeSearchText(
+        `${b.banned_username} ${b.banned_display_name || ''} ${b.banned_wallet_nick || ''} ${b.reason || ''} ${(b.ip_tags || []).join(' ')}`
+      );
+      return hay.includes(q);
+    });
+  }, [bans, listSearch]);
 
   const copyText = (text: string) => {
     navigator.clipboard.writeText(text).catch(() => {});
@@ -639,10 +667,29 @@ export default function PointsAccountsSection({
                   className="rounded-xl bg-black/60 border border-zinc-800 p-3 flex flex-wrap items-center justify-between gap-2.5 text-xs"
                 >
                   <div className="space-y-0.5 min-w-0">
-                    <p className="font-bold text-white">
-                      @{acc.username}{' '}
-                      <span className="text-zinc-400 font-normal">({acc.display_name})</span>
-                    </p>
+                    <div className="flex items-center gap-1.5 flex-wrap">
+                      <p className="font-bold text-white">
+                        @{acc.username}{' '}
+                        <span className="text-zinc-400 font-normal">({acc.display_name})</span>
+                      </p>
+                      {acc.ip_tag && (
+                        <span
+                          className={`px-1.5 py-0.5 rounded-full border text-[10px] font-mono inline-flex items-center gap-1 ${
+                            (acc.same_ip_count || 0) > 1
+                              ? 'bg-amber-950/75 border-amber-500/60 text-amber-200 font-bold'
+                              : 'bg-zinc-900 border-zinc-700 text-zinc-400'
+                          }`}
+                        >
+                          <Globe className="w-2.5 h-2.5" />
+                          IP {acc.ip_tag}
+                          {(acc.same_ip_count || 0) > 1 && (
+                            <span className="text-rose-300 font-sans">
+                              · ⚠️ {acc.same_ip_count}x
+                            </span>
+                          )}
+                        </span>
+                      )}
+                    </div>
                     <p className="text-[11px] text-zinc-400">
                       Pediu vínculo com:{' '}
                       <strong className="text-gothic-gold">
@@ -830,9 +877,9 @@ export default function PointsAccountsSection({
         </div>
       )}
 
-      {/* Abas: Contas | Transferências P2P + Busca Rápida */}
+      {/* Abas: Contas | Transferências P2P | Banidos + Busca Rápida */}
       <div className="flex flex-wrap items-center justify-between gap-2 border-b border-zinc-800/80 pb-2.5">
-        <div className="flex items-center gap-1.5">
+        <div className="flex flex-wrap items-center gap-1.5">
           <button
             type="button"
             onClick={() => setActiveTab('accounts')}
@@ -857,9 +904,23 @@ export default function PointsAccountsSection({
             <ArrowRightLeft className="w-3.5 h-3.5" />
             Transferências P2P ({transfers.length})
           </button>
+          <button
+            type="button"
+            onClick={() => setActiveTab('bans')}
+            className={`px-3 py-1.5 rounded-xl text-xs font-bold inline-flex items-center gap-1.5 ${
+              activeTab === 'bans'
+                ? 'bg-red-700 text-white'
+                : activeBansCount > 0
+                ? 'bg-red-950/50 border border-red-500/35 text-red-300 hover:text-white'
+                : 'bg-zinc-900 text-zinc-400 hover:text-white'
+            }`}
+          >
+            <Skull className="w-3.5 h-3.5" />
+            Banidos ({activeBansCount})
+          </button>
         </div>
 
-        <div className="relative w-full sm:w-60">
+        <div className="relative w-full sm:w-64">
           <Search className="w-3.5 h-3.5 text-zinc-500 absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
           <input
             type="text"
@@ -867,8 +928,10 @@ export default function PointsAccountsSection({
             onChange={(e) => setListSearch(e.target.value)}
             placeholder={
               activeTab === 'accounts'
-                ? 'Filtrar por @usuário ou nick...'
-                : 'Filtrar por remetente ou destino...'
+                ? 'Filtrar por @usuário, nick ou IP #...'
+                : activeTab === 'transfers'
+                ? 'Filtrar por remetente ou destino...'
+                : 'Filtrar banidos por @usuário, IP #...'
             }
             className="w-full pl-8 pr-7 py-1.5 rounded-xl bg-zinc-950 border border-zinc-800 text-xs text-white placeholder-zinc-500 focus:outline-none focus:border-lycoris-500"
           />
@@ -886,7 +949,7 @@ export default function PointsAccountsSection({
 
       {/* Lista de Contas */}
       {activeTab === 'accounts' && (
-        <div className="space-y-2 max-h-72 overflow-y-auto pr-1">
+        <div className="space-y-2 max-h-80 overflow-y-auto pr-1">
           {filteredAccounts.length === 0 ? (
             <p className="text-xs text-zinc-500 text-center py-6">
               {listSearch
@@ -896,13 +959,16 @@ export default function PointsAccountsSection({
           ) : (
             filteredAccounts.map((acc) => {
               const inlineResetCode = resetCodesByAccount[acc.id];
+              const isMultiIp = (acc.same_ip_count || 0) > 1;
               return (
                 <div
                   key={acc.id}
-                  className="rounded-xl bg-black/45 border border-zinc-800/80 px-3.5 py-2.5 space-y-2 text-xs"
+                  className={`rounded-xl bg-black/45 border px-3.5 py-2.5 space-y-2 text-xs ${
+                    isMultiIp ? 'border-amber-500/45' : 'border-zinc-800/80'
+                  }`}
                 >
                   <div className="flex flex-wrap items-center justify-between gap-2">
-                    <div className="min-w-0 space-y-0.5">
+                    <div className="min-w-0 space-y-1">
                       <div className="flex items-center gap-2 flex-wrap">
                         <span className="font-bold text-white">@{acc.username}</span>
                         {acc.link_status === 'linked' && acc.linked_nick ? (
@@ -920,9 +986,29 @@ export default function PointsAccountsSection({
                           </span>
                         )}
                         {acc.is_blocked && (
-                          <span className="px-2 py-0.5 rounded-full bg-red-950/80 border border-red-500/45 text-red-300 text-[10px] font-bold inline-flex items-center gap-1">
-                            <ShieldAlert className="w-3 h-3" /> Bloqueada
+                          <span className="px-2 py-0.5 rounded-full bg-amber-950/80 border border-amber-500/45 text-amber-300 text-[10px] font-bold inline-flex items-center gap-1">
+                            <ShieldAlert className="w-3 h-3" /> Congelada
                           </span>
+                        )}
+                        {acc.ip_tag && (
+                          <button
+                            type="button"
+                            onClick={() => setListSearch(acc.ip_tag || '')}
+                            title="Clique para filtrar todas as contas deste mesmo IP"
+                            className={`px-2 py-0.5 rounded-full border text-[10px] font-mono inline-flex items-center gap-1 transition-colors ${
+                              isMultiIp
+                                ? 'bg-amber-950/75 border-amber-500/60 text-amber-200 hover:bg-amber-900/70 font-bold'
+                                : 'bg-zinc-900/90 border-zinc-700/80 text-zinc-400 hover:text-zinc-200'
+                            }`}
+                          >
+                            <Globe className="w-2.5 h-2.5" />
+                            IP {acc.ip_tag}
+                            {isMultiIp && (
+                              <span className="ml-0.5 text-rose-300 font-sans">
+                                · ⚠️ {acc.same_ip_count}x contas
+                              </span>
+                            )}
+                          </button>
                         )}
                       </div>
                     </div>
@@ -984,10 +1070,15 @@ export default function PointsAccountsSection({
                             acc.id
                           )
                         }
+                        title={
+                          acc.is_blocked
+                            ? 'Descongelar conta (mantém carteira e saldo)'
+                            : 'Apenas congelar login da conta (mantém carteira e saldo)'
+                        }
                         className={`px-2.5 py-1 rounded-lg border text-[11px] inline-flex items-center gap-1 ${
                           acc.is_blocked
                             ? 'bg-emerald-950/60 border-emerald-500/40 text-emerald-300'
-                            : 'bg-zinc-900 hover:bg-red-950/60 border-zinc-700 hover:border-red-500/40 text-zinc-300 hover:text-red-300'
+                            : 'bg-zinc-900 hover:bg-amber-950/60 border-zinc-700 hover:border-amber-500/45 text-zinc-300 hover:text-amber-200'
                         }`}
                       >
                         {acc.is_blocked ? (
@@ -999,6 +1090,20 @@ export default function PointsAccountsSection({
                             <Ban className="w-3 h-3" /> Bloquear
                           </>
                         )}
+                      </button>
+
+                      <button
+                        type="button"
+                        disabled={busyId === acc.id}
+                        onClick={() => {
+                          setBanTarget(acc);
+                          setBanReason('');
+                        }}
+                        title="Expurgar conta, carteira e saldo permanentemente e bloquear IP/dispositivo contra recriação"
+                        className="px-2.5 py-1 rounded-lg bg-red-950/65 hover:bg-red-700 border border-red-500/60 hover:border-red-400 text-[11px] font-bold text-red-200 hover:text-white inline-flex items-center gap-1 disabled:opacity-50 transition-colors"
+                      >
+                        <Skull className="w-3 h-3" />
+                        Banir &amp; Expurgar
                       </button>
 
                       {acc.link_status !== 'linked' && !acc.supporter_id && (
@@ -1024,8 +1129,8 @@ export default function PointsAccountsSection({
                               );
                             }
                           }}
-                          title="Deletar conta sem carteira vinculada"
-                          className="px-2.5 py-1 rounded-lg bg-red-950/45 hover:bg-red-950/80 border border-red-500/40 hover:border-red-500/70 text-[11px] text-red-300 hover:text-red-200 inline-flex items-center gap-1 disabled:opacity-50 transition-colors"
+                          title="Deletar conta sem carteira vinculada (sem banir IP/dispositivo)"
+                          className="px-2.5 py-1 rounded-lg bg-zinc-900 hover:bg-red-950/70 border border-zinc-700 hover:border-red-500/40 text-[11px] text-zinc-400 hover:text-red-300 inline-flex items-center gap-1 disabled:opacity-50 transition-colors"
                         >
                           <Trash2 className="w-3 h-3" />
                           Deletar
@@ -1070,7 +1175,7 @@ export default function PointsAccountsSection({
 
       {/* Histórico de Transferências P2P */}
       {activeTab === 'transfers' && (
-        <div className="space-y-2 max-h-72 overflow-y-auto pr-1">
+        <div className="space-y-2 max-h-80 overflow-y-auto pr-1">
           {filteredTransfers.length === 0 ? (
             <p className="text-xs text-zinc-500 text-center py-6">
               {listSearch
@@ -1135,6 +1240,256 @@ export default function PointsAccountsSection({
               </div>
             ))
           )}
+        </div>
+      )}
+
+      {/* Lista de Banidos (Anti-Flood) */}
+      {activeTab === 'bans' && (
+        <div className="space-y-2 max-h-80 overflow-y-auto pr-1">
+          {filteredBans.length === 0 ? (
+            <p className="text-xs text-zinc-500 text-center py-6">
+              {listSearch
+                ? `Nenhum banimento encontrado para “${listSearch}”.`
+                : 'Nenhum usuário banido nesta loja ainda.'}
+            </p>
+          ) : (
+            filteredBans.map((b) => (
+              <div
+                key={b.id}
+                className={`rounded-xl border px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2.5 text-xs ${
+                  b.is_active
+                    ? 'bg-red-950/20 border-red-500/40'
+                    : 'bg-black/35 border-zinc-800/70 opacity-65'
+                }`}
+              >
+                <div className="min-w-0 space-y-1">
+                  <div className="flex items-center gap-1.5 flex-wrap">
+                    <span className="font-bold text-white">@{b.banned_username}</span>
+                    {b.banned_wallet_nick && (
+                      <span className="px-2 py-0.5 rounded-full bg-zinc-900 border border-zinc-700 text-zinc-300 text-[10px]">
+                        Carteira expurgada: <strong>{b.banned_wallet_nick}</strong> (
+                        {Number(b.purged_balance || 0).toLocaleString('pt-BR')}{' '}
+                        {pointsConfig.currency_name})
+                      </span>
+                    )}
+                    {b.is_active ? (
+                      <span className="px-2 py-0.5 rounded-full bg-red-600/80 text-white text-[10px] font-bold">
+                        Banimento Ativo
+                      </span>
+                    ) : (
+                      <span className="px-2 py-0.5 rounded-full bg-emerald-950/70 border border-emerald-500/40 text-emerald-300 text-[10px] font-bold">
+                        Desbanido
+                      </span>
+                    )}
+                  </div>
+
+                  <div className="flex items-center gap-1.5 flex-wrap text-[10px]">
+                    {(b.ip_tags || []).map((tag) => (
+                      <span
+                        key={tag}
+                        className="px-1.5 py-0.5 rounded bg-zinc-900 border border-zinc-700 text-zinc-300 font-mono inline-flex items-center gap-1"
+                      >
+                        <Globe className="w-2.5 h-2.5 text-rose-400" />
+                        IP {tag}
+                      </span>
+                    ))}
+                    {b.has_device_cookie && (
+                      <span className="px-1.5 py-0.5 rounded bg-zinc-900 border border-zinc-700 text-zinc-300 inline-flex items-center gap-1">
+                        <Smartphone className="w-2.5 h-2.5 text-amber-400" />
+                        Cookie Dispositivo
+                      </span>
+                    )}
+                    {b.has_fingerprint && (
+                      <span className="px-1.5 py-0.5 rounded bg-zinc-900 border border-zinc-700 text-zinc-300 inline-flex items-center gap-1">
+                        <Fingerprint className="w-2.5 h-2.5 text-sky-400" />
+                        Fingerprint
+                      </span>
+                    )}
+                  </div>
+
+                  {b.reason && (
+                    <p className="text-[11px] text-zinc-400">Motivo: {b.reason}</p>
+                  )}
+
+                  <p className="text-[10px] text-zinc-500">
+                    Banido em{' '}
+                    {new Date(b.created_at).toLocaleString('pt-BR', {
+                      day: '2-digit',
+                      month: '2-digit',
+                      year: '2-digit',
+                      hour: '2-digit',
+                      minute: '2-digit',
+                    })}
+                    {!b.is_active && b.unbanned_at && (
+                      <>
+                        {' · '}Desbanido em{' '}
+                        {new Date(b.unbanned_at).toLocaleString('pt-BR', {
+                          day: '2-digit',
+                          month: '2-digit',
+                          year: '2-digit',
+                          hour: '2-digit',
+                          minute: '2-digit',
+                        })}
+                      </>
+                    )}
+                  </p>
+                </div>
+
+                {b.is_active && (
+                  <button
+                    type="button"
+                    disabled={busyId === `unban-${b.id}`}
+                    onClick={() => {
+                      if (
+                        confirm(
+                          `Remover o banimento de @${b.banned_username}? O IP e dispositivo voltarão a poder criar contas nesta loja.`
+                        )
+                      ) {
+                        runAction({ action: 'unban', ban_id: b.id }, `unban-${b.id}`);
+                      }
+                    }}
+                    className="px-3 py-1.5 rounded-lg bg-emerald-950/70 hover:bg-emerald-600 border border-emerald-500/50 text-emerald-200 hover:text-white text-[11px] font-bold inline-flex items-center gap-1.5 transition-colors disabled:opacity-50"
+                  >
+                    <Unlock className="w-3.5 h-3.5" />
+                    Desbanir
+                  </button>
+                )}
+              </div>
+            ))
+          )}
+        </div>
+      )}
+
+      {/* Modal de Confirmação — Banir & Expurgar */}
+      {banTarget && (
+        <div
+          className="fixed inset-0 z-[120] bg-black/80 backdrop-blur-sm flex items-center justify-center p-4"
+          onClick={() => {
+            if (busyId !== `ban-${banTarget.id}`) setBanTarget(null);
+          }}
+        >
+          <div
+            className="w-full max-w-md rounded-2xl bg-[#0e0e15] border border-red-500/50 shadow-[0_24px_70px_rgba(225,29,72,0.3)] p-5 space-y-4"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-start justify-between gap-3">
+              <div className="flex items-center gap-2.5">
+                <div className="w-9 h-9 rounded-xl bg-red-950/80 border border-red-500/50 flex items-center justify-center text-red-400 shrink-0">
+                  <Skull className="w-5 h-5" />
+                </div>
+                <div>
+                  <h4 className="font-serif text-base font-bold text-white">
+                    Banir &amp; Expurgar Conta
+                  </h4>
+                  <p className="text-[11px] text-red-300/90">
+                    Ação irreversível para a carteira e saldo
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setBanTarget(null)}
+                disabled={busyId === `ban-${banTarget.id}`}
+                className="text-zinc-400 hover:text-white p-1"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="rounded-xl bg-black/60 border border-zinc-800 p-3.5 space-y-2 text-xs">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-zinc-400">Conta:</span>
+                <span className="font-bold text-white">
+                  @{banTarget.username}{' '}
+                  <span className="text-zinc-400 font-normal">({banTarget.display_name})</span>
+                </span>
+              </div>
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-zinc-400">Carteira a expurgar:</span>
+                <span className="font-bold text-red-300">
+                  {banTarget.linked_nick
+                    ? `${banTarget.linked_nick} (${Number(banTarget.linked_balance || 0).toLocaleString('pt-BR')} ${pointsConfig.currency_name})`
+                    : 'Nenhuma carteira vinculada'}
+                </span>
+              </div>
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-zinc-400">Rastreio bloqueado:</span>
+                <span className="font-mono text-[11px] text-amber-300">
+                  {banTarget.ip_tag ? `IP ${banTarget.ip_tag}` : 'IP não registrado ainda'}
+                  {banTarget.has_device_tracking ? ' + Dispositivo' : ''}
+                </span>
+              </div>
+            </div>
+
+            <div className="rounded-xl bg-red-950/35 border border-red-500/35 px-3.5 py-2.5 flex items-start gap-2 text-[11px] text-red-200/90">
+              <AlertTriangle className="w-4 h-4 text-red-400 shrink-0 mt-0.5" />
+              <p>
+                Esta ação <strong>deleta permanentemente</strong> a conta, a carteira vinculada, o
+                saldo, a ofensiva de check-in e os itens do Grimório, e impede que o usuário crie
+                novas contas ou faça login nesta loja (IP + cookie + fingerprint) até você clicar em{' '}
+                <strong>Desbanir</strong> na aba <em>Banidos</em>.
+              </p>
+            </div>
+
+            <div className="space-y-1.5">
+              <label className="text-[11px] font-semibold text-zinc-300">
+                Motivo do banimento (opcional, visível apenas para o adm)
+              </label>
+              <input
+                type="text"
+                maxLength={240}
+                value={banReason}
+                onChange={(e) => setBanReason(e.target.value)}
+                placeholder="Ex: Flood de contas falsas / abuso de check-in"
+                className="w-full px-3 py-2 rounded-xl bg-zinc-950 border border-zinc-800 text-xs text-white placeholder-zinc-500 focus:outline-none focus:border-red-500"
+              />
+            </div>
+
+            <div className="flex items-center justify-end gap-2 pt-1">
+              <button
+                type="button"
+                disabled={busyId === `ban-${banTarget.id}`}
+                onClick={() => setBanTarget(null)}
+                className="px-3.5 py-2 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-zinc-700 text-xs font-semibold text-zinc-300"
+              >
+                Cancelar
+              </button>
+              <button
+                type="button"
+                disabled={busyId === `ban-${banTarget.id}`}
+                onClick={() => {
+                  const target = banTarget;
+                  runAction(
+                    {
+                      action: 'ban_and_purge',
+                      account_id: target.id,
+                      reason: banReason.trim(),
+                    },
+                    `ban-${target.id}`,
+                    (data) => {
+                      notify(
+                        'success',
+                        String(data?.message || `Conta @${target.username} banida e expurgada!`)
+                      );
+                      setResetCodesByAccount((prev) => {
+                        const next = { ...prev };
+                        delete next[target.id];
+                        return next;
+                      });
+                      setBanTarget(null);
+                      setBanReason('');
+                    }
+                  );
+                }}
+                className="px-4 py-2 rounded-xl bg-red-600 hover:bg-red-500 disabled:opacity-50 text-white text-xs font-bold inline-flex items-center gap-1.5 shadow-[0_0_20px_rgba(225,29,72,0.35)]"
+              >
+                <Skull className="w-3.5 h-3.5" />
+                {busyId === `ban-${banTarget.id}`
+                  ? 'Expurgando...'
+                  : 'Confirmar Banir & Expurgar'}
+              </button>
+            </div>
+          </div>
         </div>
       )}
     </div>

@@ -16,6 +16,7 @@ import {
   Trophy,
 } from 'lucide-react';
 import { WalletCheckinState } from '@/lib/types';
+import { collectDeviceFingerprint } from '@/lib/deviceFingerprint';
 
 export interface PublicStreakRankItem {
   rank: number;
@@ -199,10 +200,11 @@ export default function DailyCheckinCard({
     setClaiming(true);
     setFeedback(null);
     try {
+      const device_fp = await collectDeviceFingerprint();
       const res = await fetch('/api/points/wallet/checkin', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ shop_key: shopKey }),
+        body: JSON.stringify({ shop_key: shopKey, device_fp }),
       });
       const json = await res.json().catch(() => ({}));
       if (!res.ok) {
