@@ -94,15 +94,12 @@ async function ensurePrivateBucket(): Promise<void> {
   try {
     const { data: buckets } = await supabaseAdmin.storage.listBuckets();
     const exists = buckets?.some((b) => b.name === PRIVATE_BUCKET_NAME);
-    const opts = {
-      public: false,
-      fileSizeLimit: 2 * 1024 * 1024,
-      allowedMimeTypes: ['application/json'],
-    };
     if (!exists) {
-      await supabaseAdmin.storage.createBucket(PRIVATE_BUCKET_NAME, opts);
-    } else {
-      await supabaseAdmin.storage.updateBucket(PRIVATE_BUCKET_NAME, opts);
+      await supabaseAdmin.storage.createBucket(PRIVATE_BUCKET_NAME, {
+        public: false,
+        fileSizeLimit: 2 * 1024 * 1024,
+        allowedMimeTypes: ['application/json'],
+      });
     }
     privateBucketReady = true;
   } catch {

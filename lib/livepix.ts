@@ -119,6 +119,18 @@ export async function recordPixMessage(params: {
   const ownerId = params.ownerId || 'master';
   const senderNick = (params.senderNick || 'Apoio LivePix').trim().slice(0, 80);
 
+  if (params.externalId) {
+    const { data: existing } = await supabaseAdmin
+      .from('pix_messages')
+      .select('id')
+      .eq('owner_id', ownerId)
+      .eq('external_id', params.externalId)
+      .maybeSingle();
+    if (existing?.id) {
+      return false;
+    }
+  }
+
   const { data, error } = await supabaseAdmin
     .from('pix_messages')
     .insert({
@@ -134,8 +146,8 @@ export async function recordPixMessage(params: {
     .select('id')
     .maybeSingle();
 
-  // Ignora silenciosamente duplicidade de external_id (23505)
-  if (error && error.code !== '23505') {
+  // Ignora silenciosamente duplicidade concorrente de external_id (23505)
+  if (error) {
     return false;
   }
 

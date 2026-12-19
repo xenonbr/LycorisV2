@@ -445,14 +445,36 @@ export async function getOrCreateGrimoireConfig(ownerId: string): Promise<Grimoi
   return defaults;
 }
 
+const lastCurseResolveByOwner = new Map<string, number>();
+const inFlightCurseResolveByOwner = new Map<string, Promise<number>>();
+const CURSE_RESOLVE_THROTTLE_MS = 3000;
+
 export async function resolveExpiredCursesForOwner(ownerId: string): Promise<number> {
   if (!isSupabaseConfigured || !supabaseAdmin) return 0;
-  try {
-    const { data } = await supabaseAdmin.rpc('resolve_expired_grimoire_curses', {
-      p_owner_id: ownerId,
-    });
-    return Number(data || 0);
-  } catch {
-    return 0;
+  const cleanOwner = (ownerId || 'master').trim();
+  const now = Date.now();
+  const last = lastCurseResolveByOwner.get(cleanOwner) || 0;
+  if (now - last < CURSE_RESOLVE_THROTTLE_MS) {
+    return inFlightCurseResolveByOwner.get(cleanOwner) ?? 0;
   }
+
+  const existing = inFlightCurseResolveByOwner.get(cleanOwner);
+  if (existing) return existing;
+
+  lastCurseResolveByOwner.set(cleanOwner, now);
+  const promise = (async () => {
+    try {
+      const { data } = await supabaseAdmin.rpc('resolve_expired_grimoire_curses', {
+        p_owner_id: cleanOwner,
+      });
+      return Number(data || 0);
+    } catch {
+      return 0;
+    } finally {
+      inFlightCurseResolveByOwner.delete(cleanOwner);
+    }
+  })();
+
+  inFlightCurseResolveByOwner.set(cleanOwner, promise);
+  return promise;
 }

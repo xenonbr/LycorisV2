@@ -288,7 +288,30 @@ async function runSyncInternal(
     (a, b) => Date.parse(a.createdAt) - Date.parse(b.createdAt)
   );
 
+  // Pré-filtra em 1 único SELECT em índice quais external_ids já existem no banco,
+  // evitando dezenas de INSERTs duplicados (erro 23505 / HTTP 409) que geram escrita de WAL e Disk I/O
+  const candidateExtIds = Array.from(
+    new Set(chronological.map((m) => m.id).filter(Boolean))
+  );
+  const existingExtIds = new Set<string>();
+  if (candidateExtIds.length > 0) {
+    const { data: existingRows } = await supabaseAdmin
+      .from('pix_messages')
+      .select('external_id')
+      .eq('owner_id', ownerId)
+      .in('external_id', candidateExtIds);
+    for (const row of existingRows || []) {
+      if (row?.external_id) {
+        existingExtIds.add(String(row.external_id));
+      }
+    }
+  }
+
   for (const m of chronological) {
+    if (m.id && existingExtIds.has(m.id)) {
+      continue;
+    }
+
     const inserted = await recordPixMessage({
       ownerId,
       externalId: m.id,
@@ -299,6 +322,10 @@ async function runSyncInternal(
       flagged: m.flagged,
       createdAt: m.createdAt,
     });
+
+    if (m.id) {
+      existingExtIds.add(m.id);
+    }
 
     if (inserted) {
       imported++;
@@ -328,8 +355,10 @@ async function runSyncInternal(
     }
   }
 
-  // Sempre garante que as Barras de Meta PIX reflitam a soma exata de pix_messages >= started_at
-  await recalculateActiveGoalsForOwner(ownerId);
+  // Só recalcula as Barras de Meta PIX quando realmente entrou PIX novo ou em sincronização manual forçada
+  if (imported > 0 || sourceTag === 'sync') {
+    await recalculateActiveGoalsForOwner(ownerId);
+  }
 
   return { synced: true, fetched: messages.length, imported, queuedWheels };
 }
