@@ -972,10 +972,61 @@ export default function PointsAccountsSection({
                       <div className="flex items-center gap-2 flex-wrap">
                         <span className="font-bold text-white">@{acc.username}</span>
                         {acc.link_status === 'linked' && acc.linked_nick ? (
-                          <span className="px-2 py-0.5 rounded-full bg-emerald-950/70 border border-emerald-500/40 text-emerald-300 text-[10px] font-bold">
-                            Carteira: {acc.linked_nick} ·{' '}
-                            {Number(acc.linked_balance || 0).toLocaleString('pt-BR')}
-                          </span>
+                          <>
+                            <span className="px-2 py-0.5 rounded-full bg-emerald-950/70 border border-emerald-500/40 text-emerald-300 text-[10px] font-bold">
+                              Carteira: {acc.linked_nick} ·{' '}
+                              {Number(acc.linked_balance || 0).toLocaleString('pt-BR')}
+                            </span>
+                            {acc.supporter_id && (
+                              <label
+                                title="Apoiador Nitro do Discord — dobra pontos e bônus do Check-in Diário"
+                                className={`px-2 py-0.5 rounded-full border text-[10px] font-bold inline-flex items-center gap-1 cursor-pointer select-none transition-colors ${
+                                  acc.linked_is_nitro_booster
+                                    ? 'bg-fuchsia-950/85 border-fuchsia-400/70 text-fuchsia-200'
+                                    : 'bg-zinc-900/90 border-zinc-700/80 text-zinc-400 hover:text-fuchsia-200 hover:border-fuchsia-500/45'
+                                }`}
+                              >
+                                <input
+                                  type="checkbox"
+                                  checked={Boolean(acc.linked_is_nitro_booster)}
+                                  disabled={busyId === `nitro-${acc.id}`}
+                                  onChange={async (e) => {
+                                    const nextVal = e.target.checked;
+                                    setBusyId(`nitro-${acc.id}`);
+                                    try {
+                                      const res = await api('/api/points', {
+                                        method: 'POST',
+                                        headers: { 'Content-Type': 'application/json' },
+                                        body: JSON.stringify({
+                                          action: 'toggle_nitro',
+                                          supporter_id: acc.supporter_id,
+                                          is_nitro_booster: nextVal,
+                                        }),
+                                      });
+                                      const json = await res.json().catch(() => ({}));
+                                      if (!res.ok) {
+                                        notify('error', json?.error || 'Erro ao alterar Nitro.');
+                                      } else {
+                                        notify(
+                                          'success',
+                                          json?.message ||
+                                            (nextVal
+                                              ? `💜 Nitro 2x ativado para ${acc.linked_nick}!`
+                                              : `Selo Nitro removido de ${acc.linked_nick}.`)
+                                        );
+                                        await loadAccountsData();
+                                        await onRefreshParent();
+                                      }
+                                    } finally {
+                                      setBusyId(null);
+                                    }
+                                  }}
+                                  className="w-3 h-3 accent-fuchsia-500"
+                                />
+                                💜 Nitro 2x
+                              </label>
+                            )}
+                          </>
                         ) : acc.link_status === 'pending' ? (
                           <span className="px-2 py-0.5 rounded-full bg-amber-950/70 border border-amber-500/40 text-amber-300 text-[10px] font-bold">
                             Pendente ({acc.requested_nick})

@@ -225,19 +225,41 @@ export default function GrimoireOverlayClient({ widgetId }: { widgetId: string }
     ? GRIMOIRE_RELIC_MAP[currentEvent.relic_key]
     : null;
 
+  const isShadowCast =
+    currentEvent.actor_nick === 'Sombra Anônima' &&
+    ['cast', 'applied'].includes(currentEvent.event_type);
+  const isVeilShatter =
+    currentEvent.event_type === 'reflected' &&
+    /rasgou o v[eé]u/i.test(`${currentEvent.headline} ${currentEvent.detail || ''}`);
+  const isAllySave =
+    currentEvent.event_type === 'purified' &&
+    /salvou/i.test(`${currentEvent.headline} ${currentEvent.detail || ''}`);
+
   const badgeLabel =
-    currentEvent.event_type === 'reflected'
+    isVeilShatter
+      ? 'VÉU RASGADO & REVIDE!'
+      : currentEvent.event_type === 'reflected'
       ? 'REVIDE COM ESPELHO'
+      : currentEvent.relic_key === 'sleight_of_hand' && currentEvent.event_type === 'applied'
+      ? 'MÃOS LEVES!'
+      : isShadowCast
+      ? 'ATAQUE DAS SOMBRAS'
       : currentEvent.event_type === 'cast'
       ? 'MALDIÇÃO PAIRANDO'
       : currentEvent.event_type === 'applied'
       ? 'MALDIÇÃO EXECUTADA'
+      : isAllySave
+      ? 'ALIADO SALVO!'
       : currentEvent.event_type === 'purified'
       ? 'PURIFICAÇÃO & BARREIRA'
       : currentEvent.event_type === 'blocked'
       ? 'ATAQUE BLOQUEADO'
       : currentEvent.event_type === 'freeze_saved'
       ? 'OFENSIVA SALVA'
+      : currentEvent.relic_key === 'merchant_seal'
+      ? 'SELO DO MERCADOR'
+      : currentEvent.relic_key === 'pix_blessing'
+      ? 'BÊNÇÃO CARMESIM ATIVA'
       : currentEvent.event_type === 'drop'
       ? 'RELÍQUIA CONQUISTADA'
       : currentEvent.event_type === 'seal_broken'
@@ -269,7 +291,7 @@ export default function GrimoireOverlayClient({ widgetId }: { widgetId: string }
         {/* Aura carmesim/temática */}
         <div
           style={{
-            background: `radial-gradient(circle at top right, rgba(${accentRgb}, 0.34), transparent 62%)`,
+            background: `radial-gradient(circle at top right, rgba(${accentRgb}, 0.36), transparent 62%)`,
           }}
           className="absolute inset-0 pointer-events-none"
         />
@@ -283,7 +305,7 @@ export default function GrimoireOverlayClient({ widgetId }: { widgetId: string }
             }}
             className="w-20 h-20 rounded-2xl border-2 flex items-center justify-center text-4xl shrink-0"
           >
-            {relicMeta?.emoji || '🌹'}
+            {isShadowCast ? '👻' : isAllySave ? '🌹' : relicMeta?.emoji || '🌹'}
           </div>
 
           <div className="min-w-0 flex-1 space-y-1.5">

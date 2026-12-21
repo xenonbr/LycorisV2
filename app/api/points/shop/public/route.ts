@@ -244,7 +244,9 @@ export async function GET(request: Request) {
       getOrCreatePointsConfig(ownerId),
       supabaseAdmin
         .from('supporter_points')
-        .select('id, display_nick, nick_normalized, balance, total_earned, total_spent, pix_count')
+        .select(
+          'id, display_nick, nick_normalized, balance, total_earned, total_spent, pix_count, is_nitro_booster'
+        )
         .eq('owner_id', ownerId)
         .order('balance', { ascending: false })
         .order('total_earned', { ascending: false })
@@ -259,6 +261,9 @@ export async function GET(request: Request) {
     ]);
 
     const allSupporters = supportersRes.data || [];
+    const nitroById = new Set(
+      allSupporters.filter((s) => Boolean(s.is_nitro_booster)).map((s) => s.id)
+    );
     const ranking = shopConfig.show_ranking
       ? allSupporters.slice(0, 20).map((s, idx) => ({
           rank: idx + 1,
@@ -266,6 +271,7 @@ export async function GET(request: Request) {
           balance: Number(s.balance || 0),
           total_earned: Number(s.total_earned || 0),
           pix_count: Number(s.pix_count || 0),
+          is_nitro_booster: Boolean(s.is_nitro_booster),
         }))
       : [];
 
@@ -276,6 +282,7 @@ export async function GET(request: Request) {
           current_streak: s.current_streak,
           best_streak: s.best_streak,
           claimed_today: s.claimed_today,
+          is_nitro_booster: nitroById.has(s.supporter_id),
         }))
       : [];
 
@@ -377,7 +384,9 @@ export async function GET(request: Request) {
       .order('created_at', { ascending: false }),
     supabaseAdmin
       .from('supporter_points')
-      .select('id, display_nick, nick_normalized, balance, total_earned, total_spent, pix_count')
+      .select(
+        'id, display_nick, nick_normalized, balance, total_earned, total_spent, pix_count, is_nitro_booster'
+      )
       .eq('owner_id', ownerId)
       .order('balance', { ascending: false })
       .order('total_earned', { ascending: false })
@@ -407,6 +416,9 @@ export async function GET(request: Request) {
   ]);
 
   const allSupporters = supportersRes.data || [];
+  const nitroById = new Set(
+    allSupporters.filter((s) => Boolean(s.is_nitro_booster)).map((s) => s.id)
+  );
 
   const streakRanking = pointsConfig.checkin_enabled
     ? streakData.activeRanking.map((s, idx) => ({
@@ -415,6 +427,7 @@ export async function GET(request: Request) {
         current_streak: s.current_streak,
         best_streak: s.best_streak,
         claimed_today: s.claimed_today,
+        is_nitro_booster: nitroById.has(s.supporter_id),
       }))
     : [];
 
@@ -426,6 +439,7 @@ export async function GET(request: Request) {
         balance: Number(s.balance || 0),
         total_earned: Number(s.total_earned || 0),
         pix_count: Number(s.pix_count || 0),
+        is_nitro_booster: Boolean(s.is_nitro_booster),
       }))
     : [];
 

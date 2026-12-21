@@ -310,6 +310,7 @@ export interface WalletCheckinState {
   streak_days: number;
   streak_bonus: number;
   repeat_bonus: boolean;
+  is_nitro_booster?: boolean;
   today: string;
   claimed_today: boolean;
   current_streak: number;
@@ -331,6 +332,7 @@ export interface SupporterPointsRecord {
   total_spent: number;
   total_brl: number;
   pix_count: number;
+  is_nitro_booster?: boolean;
   last_activity_at: string;
   created_at: string;
 }
@@ -768,6 +770,7 @@ export interface SupporterAccountAdminItem {
   supporter_id?: string | null;
   linked_nick?: string | null;
   linked_balance?: number | null;
+  linked_is_nitro_booster?: boolean;
   requested_supporter_id?: string | null;
   requested_nick?: string | null;
   requested_balance?: number | null;

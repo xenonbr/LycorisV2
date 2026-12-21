@@ -95,6 +95,7 @@ export async function GET(request: Request) {
     total_earned: number;
     total_spent: number;
     pix_count: number;
+    is_nitro_booster: boolean;
     rank: number | null;
   } | null = null;
   let ledger: {
@@ -136,7 +137,7 @@ export async function GET(request: Request) {
     ] = await Promise.all([
       supabaseAdmin
         .from('supporter_points')
-        .select('id, display_nick, balance, total_earned, total_spent, pix_count')
+        .select('id, display_nick, balance, total_earned, total_spent, pix_count, is_nitro_booster')
         .eq('id', account.supporter_id)
         .eq('owner_id', ownerId)
         .maybeSingle(),
@@ -198,6 +199,7 @@ export async function GET(request: Request) {
         total_earned: Number(walletRes.data.total_earned || 0),
         total_spent: Number(walletRes.data.total_spent || 0),
         pix_count: Number(walletRes.data.pix_count || 0),
+        is_nitro_booster: Boolean(walletRes.data.is_nitro_booster),
         rank: rankIdx >= 0 ? rankIdx + 1 : null,
       };
     }
@@ -356,6 +358,7 @@ export async function GET(request: Request) {
 
     checkin = {
       ...checkin,
+      is_nitro_booster: Boolean(wallet?.is_nitro_booster),
       claimed_today: claimedToday,
       current_streak: currentStreak,
       best_streak: bestStreak,

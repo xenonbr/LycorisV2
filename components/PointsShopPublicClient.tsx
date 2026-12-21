@@ -43,6 +43,7 @@ import GrimoireShopSection, {
   GrimoirePayload,
   PendingCurseAlertBanner,
 } from './GrimoireShopSection';
+import GrimoireSpellFxOverlay, { SpellFxTrigger } from './GrimoireSpellFxOverlay';
 import PwaInstallPrompt, { usePwaInstallStatus } from './PwaInstallPrompt';
 import {
   PointsShopWalletModal,
@@ -123,6 +124,7 @@ interface PublicShopData {
     balance: number;
     total_earned: number;
     pix_count: number;
+    is_nitro_booster?: boolean;
   }[];
   streakRanking?: PublicStreakRankItem[];
   streakActiveCount?: number;
@@ -190,6 +192,11 @@ export default function PointsShopPublicClient({ shopKey }: { shopKey: string })
   const [grimoire, setGrimoire] = useState<GrimoirePayload | null>(null);
   const [grimoireBusy, setGrimoireBusy] = useState<string | null>(null);
   const [vengeanceTargetId, setVengeanceTargetId] = useState<string | null>(null);
+  const [spellFx, setSpellFx] = useState<SpellFxTrigger | null>(null);
+
+  const triggerSpellFx = useCallback((fx: Omit<SpellFxTrigger, 'id'>) => {
+    setSpellFx({ ...fx, id: Date.now() + Math.floor(Math.random() * 1000) });
+  }, []);
 
   const fetchGrimoire = useCallback(async () => {
     try {
@@ -825,6 +832,14 @@ export default function PointsShopPublicClient({ shopKey }: { shopKey: string })
                     <div className="min-w-0 flex-1">
                       <p className="text-xs font-bold text-white flex flex-wrap items-center gap-x-2 gap-y-0.5">
                         <span className="truncate max-w-full">@{walletMe.account.username}</span>
+                        {walletMe.wallet?.is_nitro_booster && (
+                          <span
+                            title="Apoiador Nitro — Check-in 2x ativo!"
+                            className="px-1.5 py-0.5 rounded-full bg-purple-950/90 border border-purple-400/60 text-purple-200 text-[10px] font-extrabold shrink-0"
+                          >
+                            💜 Nitro 2x
+                          </span>
+                        )}
                         {walletMe.wallet ? (
                           <span className="font-mono text-gothic-gold whitespace-nowrap">
                             {walletMe.wallet.balance.toLocaleString('pt-BR')} {currency.currency_name}
@@ -970,6 +985,28 @@ export default function PointsShopPublicClient({ shopKey }: { shopKey: string })
                 return;
               }
               setRedeemToast(json.message || 'Defesa ativada com sucesso!');
+              if (responseAction === 'reflect') {
+                triggerSpellFx({
+                  relicKey: 'lycoris_mirror',
+                  variant: json.veil_shattered ? 'veil_shatter' : 'default',
+                  title: json.veil_shattered
+                    ? 'Véu Rasgado & Refletido!'
+                    : 'Maldição Refletida!',
+                  subtitle: json.message || 'O Espelho de Lycoris devolveu o golpe!',
+                });
+              } else if (responseAction === 'purify') {
+                triggerSpellFx({
+                  relicKey: 'petal_barrier',
+                  title: 'Maldição Purificada!',
+                  subtitle: json.message || 'A Barreira de Pétalas dissipou a maldição.',
+                });
+              } else {
+                triggerSpellFx({
+                  relicKey: 'blood_seal',
+                  title: 'Selo de Sangue Quebrado!',
+                  subtitle: json.message || 'Seu check-in está livre novamente!',
+                });
+              }
               await Promise.all([
                 fetchGrimoire(),
                 fetchWalletMe(),
@@ -994,6 +1031,7 @@ export default function PointsShopPublicClient({ shopKey }: { shopKey: string })
             isAuthenticated={Boolean(walletMe?.authenticated)}
             isLinked={Boolean(walletMe?.account?.link_status === 'linked' && walletMe?.wallet)}
             checkinState={walletMe?.checkin ?? null}
+            elixir2xActive={Boolean(grimoire?.state?.elixir_2x_active)}
             streakRanking={data.streakRanking || []}
             streakActiveCount={data.streakActiveCount || 0}
             currentWalletNick={walletMe?.wallet?.display_nick ?? null}
@@ -1009,6 +1047,7 @@ export default function PointsShopPublicClient({ shopKey }: { shopKey: string })
                 fetchShop(lookupQueryRef.current || undefined),
               ]);
             }}
+            onTriggerSpellFx={triggerSpellFx}
           />
         )}
 
@@ -1019,6 +1058,7 @@ export default function PointsShopPublicClient({ shopKey }: { shopKey: string })
           accentColor={accent}
           isAuthenticated={Boolean(walletMe?.authenticated)}
           isLinked={Boolean(walletMe?.account?.link_status === 'linked' && walletMe?.wallet)}
+          isNitroBooster={Boolean(walletMe?.wallet?.is_nitro_booster)}
           mySupporterId={walletMe?.wallet?.id ?? null}
           myWalletNick={walletMe?.wallet?.display_nick ?? null}
           myBalance={Number(walletMe?.wallet?.balance ?? 0)}
@@ -1036,6 +1076,7 @@ export default function PointsShopPublicClient({ shopKey }: { shopKey: string })
           }}
           preselectedTargetId={vengeanceTargetId}
           onClearPreselectedTarget={() => setVengeanceTargetId(null)}
+          onTriggerSpellFx={triggerSpellFx}
         />
 
         {/* Meus Prêmios & Acompanhamento de Envio (exibido automaticamente para contas vinculadas com prêmios) */}
@@ -1181,7 +1222,7 @@ export default function PointsShopPublicClient({ shopKey }: { shopKey: string })
                           key={row.display_nick}
                           className={`rounded-xl border px-3.5 py-2.5 flex items-center justify-between gap-3 transition-all duration-500 ${rowBgCls}`}
                         >
-                          <div className="flex items-center gap-3 min-w-0">
+                          <div className="flex items-center gap-2.5 min-w-0">
                             <span
                               className={`w-7 h-7 rounded-lg border text-xs font-mono font-extrabold flex items-center justify-center shrink-0 ${medalCls}`}
                             >
@@ -1194,6 +1235,14 @@ export default function PointsShopPublicClient({ shopKey }: { shopKey: string })
                             >
                               {row.display_nick}
                             </span>
+                            {row.is_nitro_booster && (
+                              <span
+                                title="Apoiador Nitro 2x"
+                                className="px-1.5 py-0.5 rounded bg-purple-950/85 border border-purple-500/45 text-[9px] font-bold text-purple-200 shrink-0"
+                              >
+                                💜 Nitro
+                              </span>
+                            )}
                           </div>
                           <div className="inline-flex items-center gap-1.5 font-mono text-sm font-bold text-gothic-gold shrink-0">
                             {delta !== 0 && (
@@ -2194,6 +2243,8 @@ export default function PointsShopPublicClient({ shopKey }: { shopKey: string })
         forceOpen={pwaPopupOpen}
         onForceOpenClose={() => setPwaPopupOpen(false)}
       />
+      {/* Animação contextual em tela cheia dos feitiços & relíquias do Grimório */}
+      <GrimoireSpellFxOverlay fx={spellFx} onDone={() => setSpellFx(null)} />
     </div>
   );
 }

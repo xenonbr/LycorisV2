@@ -53,6 +53,7 @@ export interface WalletMeResponse {
     total_earned: number;
     total_spent: number;
     pix_count: number;
+    is_nitro_booster?: boolean;
     rank: number | null;
   } | null;
   ledger: {

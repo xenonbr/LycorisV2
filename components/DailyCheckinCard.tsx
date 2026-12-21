@@ -17,6 +17,8 @@ import {
 } from 'lucide-react';
 import { WalletCheckinState } from '@/lib/types';
 import { collectDeviceFingerprint } from '@/lib/deviceFingerprint';
+import { SpellFxTrigger } from './GrimoireSpellFxOverlay';
+import { GRIMOIRE_RELIC_MAP, isValidRelicKey } from '@/lib/grimoire';
 
 export interface PublicStreakRankItem {
   rank: number;
@@ -24,6 +26,7 @@ export interface PublicStreakRankItem {
   current_streak: number;
   best_streak: number;
   claimed_today: boolean;
+  is_nitro_booster?: boolean;
 }
 
 interface DailyCheckinCardProps {
@@ -44,11 +47,13 @@ interface DailyCheckinCardProps {
   isAuthenticated: boolean;
   isLinked: boolean;
   checkinState: WalletCheckinState | null;
+  elixir2xActive?: boolean;
   streakRanking?: PublicStreakRankItem[];
   streakActiveCount?: number;
   currentWalletNick?: string | null;
   onOpenWalletAuth: () => void;
   onClaimed: (message: string) => Promise<void> | void;
+  onTriggerSpellFx?: (fx: Omit<SpellFxTrigger, 'id'>) => void;
 }
 
 function normalizeNick(raw?: string | null): string {
@@ -100,11 +105,13 @@ export default function DailyCheckinCard({
   isAuthenticated,
   isLinked,
   checkinState,
+  elixir2xActive = false,
   streakRanking = [],
   streakActiveCount = 0,
   currentWalletNick = null,
   onOpenWalletAuth,
   onClaimed,
+  onTriggerSpellFx,
 }: DailyCheckinCardProps) {
   // Prioriza SEMPRE a data oficial vinda do servidor (fuso America/Sao_Paulo), ignorando o relógio do dispositivo
   const todayIso = checkinState?.today || publicRules.server_today || getTodayBrazilFallback();
@@ -138,6 +145,11 @@ export default function DailyCheckinCard({
   const streakTarget = Math.max(2, checkinState?.streak_days ?? publicRules.streak_days);
   const streakBonus = checkinState?.streak_bonus ?? publicRules.streak_bonus;
   const repeatBonus = checkinState?.repeat_bonus ?? publicRules.repeat_bonus;
+
+  const isNitro = Boolean(isAuthenticated && isLinked && checkinState?.is_nitro_booster);
+  const effectiveDailyBase = isNitro ? dailyPoints * 2 : dailyPoints;
+  const effectiveDailyToday = elixir2xActive ? effectiveDailyBase * 2 : effectiveDailyBase;
+  const effectiveStreakBonus = isNitro ? streakBonus * 2 : streakBonus;
 
   const claimedToday = Boolean(checkinState?.claimed_today);
   const currentStreak = Number(checkinState?.current_streak || 0);
@@ -216,10 +228,23 @@ export default function DailyCheckinCard({
       }
       const extras: string[] = [];
       if (json.freeze_used) extras.push('❄️ Pétala Congelada salvou sua ofensiva!');
-      if (json.elixir_used) extras.push('🧪 Elixir 2x dobrou seus pontos base!');
+      if (json.nitro_used && json.elixir_used) {
+        extras.push('💜 Nitro 2x + 🧪 Elixir 2x acumulados = 4x nos pontos base!');
+      } else if (json.nitro_used) {
+        extras.push('💜 Bônus Apoiador Nitro 2x aplicado!');
+      } else if (json.elixir_used) {
+        extras.push('🧪 Elixir 2x dobrou seus pontos base!');
+      }
       if (json.fog_applied) extras.push('🕸️ Névoa reduziu seus pontos base (-50%).');
-      if (json.dropped_relic) {
-        extras.push('🎁 Você ganhou +1 Relíquia grátis na mochila do Grimório!');
+      if (json.dropped_relic === 'merchant_seal') {
+        const pct = Number(json.dropped_discount_percent || 25);
+        extras.push(`🎟️ Você ganhou um Selo do Mercador (-${pct}% OFF) na mochila!`);
+      } else if (json.dropped_relic) {
+        const droppedKey = String(json.dropped_relic);
+        const meta = isValidRelicKey(droppedKey) ? GRIMOIRE_RELIC_MAP[droppedKey] : null;
+        extras.push(
+          `🎁 Você ganhou +1 ${meta ? `${meta.emoji} ${meta.name}` : 'Relíquia'} grátis na mochila!`
+        );
       }
 
       const baseMsg = json.hit_bonus
@@ -227,6 +252,35 @@ export default function DailyCheckinCard({
         : `🔥 Check-in concluído (Ofensiva Dia ${json.streak_day})! +${Number(json.total_points).toLocaleString('pt-BR')} ${currency.currency_name} adicionados à sua carteira.`;
       const msg = extras.length > 0 ? `${baseMsg} ${extras.join(' ')}` : baseMsg;
       setFeedback({ type: 'success', text: msg });
+
+      if (onTriggerSpellFx) {
+        if (json.freeze_used) {
+          onTriggerSpellFx({
+            relicKey: 'frozen_petal',
+            title: 'Ofensiva Protegida!',
+            subtitle: 'Sua Pétala Congelada manteve sua sequência viva!',
+          });
+        } else if (json.dropped_relic === 'merchant_seal') {
+          onTriggerSpellFx({
+            relicKey: 'merchant_seal',
+            title: `Selo do Mercador (-${Number(json.dropped_discount_percent || 25)}% OFF)!`,
+            subtitle: 'Guardado na sua mochila do Grimório!',
+          });
+        } else if (json.elixir_used) {
+          onTriggerSpellFx({
+            relicKey: 'crimson_elixir',
+            title: json.nitro_used ? 'Elixir 2x + Nitro 2x = 4x!' : 'Elixir Carmesim 2x!',
+            subtitle: `+${Number(json.total_points).toLocaleString('pt-BR')} ${currency.currency_name} resgatados!`,
+          });
+        } else if (json.fog_applied) {
+          onTriggerSpellFx({
+            relicKey: 'fog_curse',
+            title: 'Névoa do Esquecimento',
+            subtitle: 'Seus pontos base de hoje foram reduzidos em -50%.',
+          });
+        }
+      }
+
       await onClaimed(msg);
     } catch {
       setFeedback({ type: 'error', text: 'Erro de conexão ao registrar check-in.' });
@@ -274,21 +328,36 @@ export default function DailyCheckinCard({
                 <Flame className="w-5 h-5 text-orange-400" />
               </div>
               <div>
-                <h2 className="font-serif text-lg sm:text-xl font-bold text-white flex items-center gap-2">
+                <h2 className="font-serif text-lg sm:text-xl font-bold text-white flex flex-wrap items-center gap-2">
                   Check-in Diário
+                  {isNitro && (
+                    <span className="px-2 py-0.5 rounded-full bg-purple-950/90 border border-purple-400/65 text-purple-200 text-[10px] font-sans font-extrabold tracking-wide">
+                      💜 Nitro 2x
+                    </span>
+                  )}
                 </h2>
                 <p className="text-xs text-zinc-400">
                   Resgate{' '}
-                  <strong className="text-gothic-gold">
-                    +{dailyPoints.toLocaleString('pt-BR')} {currency.currency_name}
+                  {isNitro && (
+                    <span className="line-through text-zinc-500 mr-1">
+                      +{dailyPoints.toLocaleString('pt-BR')}
+                    </span>
+                  )}
+                  <strong className={isNitro ? 'text-purple-200' : 'text-gothic-gold'}>
+                    +{effectiveDailyBase.toLocaleString('pt-BR')} {currency.currency_name}
                   </strong>{' '}
                   todo dia
                   {streakBonus > 0 && (
                     <>
                       {' '}
                       e{' '}
+                      {isNitro && (
+                        <span className="line-through text-zinc-500 mr-1">
+                          +{streakBonus.toLocaleString('pt-BR')}
+                        </span>
+                      )}
                       <strong className="text-emerald-300">
-                        +{streakBonus.toLocaleString('pt-BR')} de bônus
+                        +{effectiveStreakBonus.toLocaleString('pt-BR')} de bônus
                       </strong>{' '}
                       a cada <strong className="text-orange-300">{streakTarget} dias seguidos</strong>!
                     </>
@@ -313,6 +382,18 @@ export default function DailyCheckinCard({
             )}
           </div>
 
+          {/* Aviso explícito quando Nitro 2x + Elixir 2x acumulam para 4x */}
+          {isNitro && elixir2xActive && !claimedToday && (
+            <div className="rounded-2xl bg-gradient-to-r from-purple-950/75 via-emerald-950/60 to-amber-950/55 border border-purple-400/55 px-3.5 py-2.5 text-xs text-purple-100 font-semibold">
+              💜 <strong>Nitro 2x + 🧪 Elixir 2x acumulados!</strong> Seu check-in hoje renderá{' '}
+              <strong className="text-gothic-gold">
+                4x os pontos base (+{effectiveDailyToday.toLocaleString('pt-BR')}{' '}
+                {currency.currency_name})
+              </strong>
+              !
+            </div>
+          )}
+
           {/* Barra de Progresso da Ofensiva */}
           {streakBonus > 0 && (
             <div className="rounded-2xl bg-black/55 border border-zinc-800/90 p-3.5 space-y-2">
@@ -325,7 +406,7 @@ export default function DailyCheckinCard({
                   </strong>
                 </span>
                 <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-amber-950/75 border border-gothic-gold/45 text-gothic-gold text-[11px] font-bold font-mono">
-                  <Gift className="w-3 h-3" />+{streakBonus.toLocaleString('pt-BR')}{' '}
+                  <Gift className="w-3 h-3" />+{effectiveStreakBonus.toLocaleString('pt-BR')}{' '}
                   {renderCurrencyIcon('w-3.5 h-3.5')}
                 </span>
               </div>
@@ -340,7 +421,7 @@ export default function DailyCheckinCard({
               {isAuthenticated && isLinked && (
                 <p className="text-[11px] text-zinc-400">
                   {todayWillHitBonus
-                    ? `🎁 Hoje você completa ${nextStreakIfClaimedToday} dias seguidos e ganha o bônus extra de +${streakBonus.toLocaleString('pt-BR')} ${currency.currency_name}!`
+                    ? `🎁 Hoje você completa ${nextStreakIfClaimedToday} dias seguidos e ganha o bônus extra de +${effectiveStreakBonus.toLocaleString('pt-BR')} ${currency.currency_name}${isNitro ? ' (💜 2x Nitro!)' : ''}!`
                     : hasEarnedOneTimeBonus || (!repeatBonus && currentStreak >= streakTarget)
                     ? '🏆 Você já conquistou o bônus desta ofensiva! Continue fazendo check-in todo dia.'
                     : `Faltam ${checkinState?.days_until_bonus ?? streakTarget} ${
@@ -416,8 +497,8 @@ export default function DailyCheckinCard({
                   {claiming
                     ? 'Resgatando...'
                     : todayWillHitBonus
-                    ? `Resgatar +${(dailyPoints + streakBonus).toLocaleString('pt-BR')} ${currency.currency_name} (Bônus!)`
-                    : `Fazer Check-in (+${dailyPoints.toLocaleString('pt-BR')} ${currency.currency_name})`}
+                    ? `Resgatar +${(effectiveDailyToday + effectiveStreakBonus).toLocaleString('pt-BR')} ${currency.currency_name} (Bônus!)`
+                    : `Fazer Check-in (+${effectiveDailyToday.toLocaleString('pt-BR')} ${currency.currency_name})`}
                 </span>
               </button>
             )}
@@ -497,6 +578,14 @@ export default function DailyCheckinCard({
                           >
                             {item.display_nick}
                           </span>
+                          {item.is_nitro_booster && (
+                            <span
+                              title="Apoiador Nitro 2x"
+                              className="px-1 py-0.2 rounded bg-purple-950/85 border border-purple-500/45 text-[9px] font-bold text-purple-200 shrink-0"
+                            >
+                              💜 Nitro
+                            </span>
+                          )}
                           {isMe && (
                             <span className="px-1.5 py-0.2 rounded bg-orange-500/25 border border-orange-400/50 text-[9px] font-bold text-orange-200 shrink-0">
                               Você
@@ -530,6 +619,14 @@ export default function DailyCheckinCard({
                           <span className="truncate font-bold text-[11px] text-orange-100">
                             {myStreakEntry.display_nick}
                           </span>
+                          {myStreakEntry.is_nitro_booster && (
+                            <span
+                              title="Apoiador Nitro 2x"
+                              className="px-1 py-0.2 rounded bg-purple-950/85 border border-purple-500/45 text-[9px] font-bold text-purple-200 shrink-0"
+                            >
+                              💜 Nitro
+                            </span>
+                          )}
                           <span className="px-1.5 py-0.2 rounded bg-orange-500/25 border border-orange-400/50 text-[9px] font-bold text-orange-200 shrink-0">
                             Você
                           </span>

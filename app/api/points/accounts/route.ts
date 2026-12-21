@@ -29,7 +29,7 @@ export async function GET(request: Request) {
       .limit(200),
     supabaseAdmin
       .from('supporter_points')
-      .select('id, display_nick, balance')
+      .select('id, display_nick, balance, is_nitro_booster')
       .eq('owner_id', ownerId)
       .order('balance', { ascending: false })
       .limit(500),
@@ -68,9 +68,16 @@ export async function GET(request: Request) {
     return NextResponse.json({ error: accountsRes.error.message }, { status: 500 });
   }
 
-  const walletMap = new Map<string, { display_nick: string; balance: number }>();
+  const walletMap = new Map<
+    string,
+    { display_nick: string; balance: number; is_nitro_booster: boolean }
+  >();
   for (const w of walletsRes.data || []) {
-    walletMap.set(w.id, { display_nick: w.display_nick, balance: Number(w.balance || 0) });
+    walletMap.set(w.id, {
+      display_nick: w.display_nick,
+      balance: Number(w.balance || 0),
+      is_nitro_booster: Boolean(w.is_nitro_booster),
+    });
   }
 
   // Conta quantas contas nesta loja compartilham o mesmo hash de IP (ajuda o adm a detectar flood)
@@ -100,6 +107,7 @@ export async function GET(request: Request) {
       created_at: a.created_at,
       linked_nick: linked?.display_nick || null,
       linked_balance: linked ? linked.balance : null,
+      linked_is_nitro_booster: linked ? linked.is_nitro_booster : false,
       requested_balance: requested ? requested.balance : null,
       ip_tag: formatIpTag(primaryIp),
       same_ip_count: primaryIp ? ipHashCounts.get(primaryIp) || 1 : 0,

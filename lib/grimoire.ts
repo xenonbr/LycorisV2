@@ -5,11 +5,15 @@ export type GrimoireRelicKey =
   | 'crimson_leech'
   | 'fog_curse'
   | 'blood_seal'
+  | 'sleight_of_hand'
   | 'lycoris_mirror'
   | 'petal_barrier'
   | 'frozen_petal'
   | 'crimson_elixir'
-  | 'eclipse_flower';
+  | 'eclipse_flower'
+  | 'pix_blessing'
+  | 'merchant_seal'
+  | 'shadow_veil';
 
 export type GrimoireRelicCategory = 'curse' | 'defense' | 'buff';
 
@@ -26,11 +30,17 @@ export interface GrimoireRelicCatalogItem {
   powerUnit: string;
   powerMin: number;
   powerMax: number;
+  /** Permite decimais na força (ex: multiplicador 1.5x da Bênção Carmesim) */
+  allowDecimalPower?: boolean;
   accentHex: string;
   /** Se pode ser comprada na mochila e/ou ativada em si mesmo */
   selfActivatable?: boolean;
   /** Se atua passivamente na mochila (ex: Pétala Congelada) */
   passiveInventory?: boolean;
+  /** Se pode ser comprada com pontos na loja (false = exclusivo drop/presente ADM) */
+  purchaseable?: boolean;
+  /** Se é uma habilidade ofensiva instantânea (não paira por X horas) */
+  instantCurse?: boolean;
 }
 
 export const GRIMOIRE_RELIC_CATALOG: GrimoireRelicCatalogItem[] = [
@@ -99,19 +109,36 @@ export const GRIMOIRE_RELIC_CATALOG: GrimoireRelicCatalogItem[] = [
     accentHex: '#DC2626',
   },
   {
+    key: 'sleight_of_hand',
+    name: 'Mãos Leves',
+    shortName: 'Mãos Leves',
+    category: 'curse',
+    emoji: '🧤',
+    tagline: 'Rouba 1 item aleatório da mochila rival',
+    description:
+      'Uso instantâneo! Furtar 1 item aleatório da mochila do alvo (respeitando Barreira e Espelho ativos). Se a mochila dele estiver vazia, você perde o uso!',
+    defaultCost: 200,
+    defaultPower: 1,
+    powerUnit: 'item roubado',
+    powerMin: 1,
+    powerMax: 1,
+    accentHex: '#A855F7',
+    instantCurse: true,
+  },
+  {
     key: 'lycoris_mirror',
     name: 'Espelho de Lycoris',
     shortName: 'Espelho',
     category: 'defense',
     emoji: '🪞',
-    tagline: 'Reflete e REVIDA a maldição no atacante',
+    tagline: 'Reflete e REVIDA 1 ataque (24h)',
     description:
-      'Equipe preventivamente para rebater o próximo ataque na hora, OU use durante uma maldição pairando para devolver o golpe direto no atacante!',
+      'Equipe preventivamente para rebater o próximo ataque em até 24h (uso único — também rasga o Véu das Sombras!), OU use durante uma maldição pairando para devolver o golpe na hora!',
     defaultCost: 160,
-    defaultPower: 1,
-    powerUnit: 'uso',
+    defaultPower: 24,
+    powerUnit: 'hora(s) ativo',
     powerMin: 1,
-    powerMax: 1,
+    powerMax: 720,
     accentHex: '#38BDF8',
     selfActivatable: true,
   },
@@ -121,9 +148,9 @@ export const GRIMOIRE_RELIC_CATALOG: GrimoireRelicCatalogItem[] = [
     shortName: 'Barreira',
     category: 'defense',
     emoji: '🛡️',
-    tagline: 'Purifica maldições + imunidade temporária',
+    tagline: 'Purifica + imunidade (para si ou aliado)',
     description:
-      'Anula maldições pairando ou Selos de Sangue na hora e cria um escudo que bloqueia novos ataques por várias horas.',
+      'Anula maldições pairando ou Selos de Sangue e cria imunidade temporária em você — ou use no mural "Sob Ataque Agora" para salvar um aliado!',
     defaultCost: 100,
     defaultPower: 24,
     powerUnit: 'hora(s) imune',
@@ -157,7 +184,7 @@ export const GRIMOIRE_RELIC_CATALOG: GrimoireRelicCatalogItem[] = [
     emoji: '🧪',
     tagline: 'Dobra os pontos do próximo check-in',
     description:
-      'Ative antes de fazer seu próximo check-in diário para receber o DOBRO dos pontos base!',
+      'Ative antes de fazer seu próximo check-in diário para receber o DOBRO dos pontos base (acumula com Nitro 2x para 4x)!',
     defaultCost: 80,
     defaultPower: 2,
     powerUnit: 'x pontos',
@@ -183,6 +210,58 @@ export const GRIMOIRE_RELIC_CATALOG: GrimoireRelicCatalogItem[] = [
     accentHex: '#F59E0B',
     selfActivatable: true,
   },
+  {
+    key: 'pix_blessing',
+    name: 'Bênção Carmesim (PIX 2x)',
+    shortName: 'Bênção PIX',
+    category: 'buff',
+    emoji: '🌺',
+    tagline: 'Multiplica pontos dos seus PIX por 30 min',
+    description:
+      'Ativa um bônus individual temporário: todos os PIX enviados por você durante o tempo ativo rendem pontos multiplicados (prevalece o maior multiplicador ativo).',
+    defaultCost: 350,
+    defaultPower: 2,
+    powerUnit: 'x no PIX',
+    powerMin: 1.1,
+    powerMax: 50,
+    allowDecimalPower: true,
+    accentHex: '#F43F5E',
+    selfActivatable: true,
+  },
+  {
+    key: 'shadow_veil',
+    name: 'Véu das Sombras',
+    shortName: 'Véu',
+    category: 'buff',
+    emoji: '👻',
+    tagline: 'Seu próximo ataque sai como Sombra Anônima',
+    description:
+      'Oculta sua identidade na próxima maldição ou Mãos Leves (aparece como Sombra Anônima). Atenção: se a vítima revidar com Espelho de Lycoris, o Véu é rasgado!',
+    defaultCost: 130,
+    defaultPower: 1,
+    powerUnit: 'ataque oculto',
+    powerMin: 1,
+    powerMax: 1,
+    accentHex: '#6366F1',
+    selfActivatable: true,
+  },
+  {
+    key: 'merchant_seal',
+    name: 'Selo do Mercador',
+    shortName: 'Selo Mercador',
+    category: 'buff',
+    emoji: '🎟️',
+    tagline: 'Cupom de desconto no Grimório (Drop / ADM)',
+    description:
+      'Exclusivo de recompensas aleatórias do Check-in Diário ou presente do streamer! Ative na mochila para ganhar desconto na próxima compra ou lançamento pago no Grimório.',
+    defaultCost: 0,
+    defaultPower: 25,
+    powerUnit: '% desconto padrão',
+    powerMin: 1,
+    powerMax: 95,
+    accentHex: '#EAB308',
+    purchaseable: false,
+  },
 ];
 
 export const GRIMOIRE_RELIC_MAP: Record<GrimoireRelicKey, GrimoireRelicCatalogItem> =
@@ -191,21 +270,29 @@ export const GRIMOIRE_RELIC_MAP: Record<GrimoireRelicKey, GrimoireRelicCatalogIt
     return acc;
   }, {} as Record<GrimoireRelicKey, GrimoireRelicCatalogItem>);
 
+export function applyMerchantDiscount(cost: number, discountPercent?: number | null): number {
+  const c = Math.max(0, Math.round(Number(cost || 0)));
+  const pct = Math.min(95, Math.max(0, Math.round(Number(discountPercent || 0))));
+  if (c <= 0 || pct <= 0) return c;
+  return Math.max(0, Math.round((c * (100 - pct)) / 100));
+}
+
 /**
- * Gera nome, subtítulo e descrição dinâmicos refletindo a força (power) e moeda configuradas no painel.
+ * Gera nome, subtítulo e descrição dinâmicos refletindo a força (power), duração e moeda configuradas no painel.
  */
 export function formatGrimoireRelicCopy(
   key: GrimoireRelicKey,
   power?: number | null,
-  currencyName?: string | null
+  currencyName?: string | null,
+  extra?: { pixDurationMinutes?: number; pixCooldownHours?: number }
 ): { name: string; tagline: string; description: string } {
   const item = GRIMOIRE_RELIC_MAP[key];
-  const p = Math.max(
-    item.powerMin,
-    Math.trunc(Number(power ?? item.defaultPower) || item.defaultPower)
-  );
+  const rawP = Number(power ?? item.defaultPower);
+  const p = item.allowDecimalPower
+    ? Math.max(item.powerMin, Math.round((Number.isFinite(rawP) ? rawP : item.defaultPower) * 100) / 100)
+    : Math.max(item.powerMin, Math.trunc(Number.isFinite(rawP) ? rawP : item.defaultPower) || item.defaultPower);
   const unit = (currencyName || 'pontos').trim() || 'pontos';
-  const pFmt = p.toLocaleString('pt-BR');
+  const pFmt = p.toLocaleString('pt-BR', { maximumFractionDigits: 2 });
 
   switch (key) {
     case 'eclipse_flower': {
@@ -221,8 +308,16 @@ export function formatGrimoireRelicCopy(
       const horaLower = p === 1 ? 'hora' : 'horas';
       return {
         name: item.name,
-        tagline: `Purifica maldições + ${pFmt}h de imunidade`,
-        description: `Anula maldições pairando ou Selos de Sangue na hora e cria um escudo que bloqueia novos ataques por ${pFmt} ${horaLower}.`,
+        tagline: `Purifica + ${pFmt}h de imunidade (ou salva aliado)`,
+        description: `Anula maldições pairando ou Selos de Sangue na hora e cria imunidade por ${pFmt} ${horaLower} — ou use no mural "Sob Ataque Agora" para salvar um aliado!`,
+      };
+    }
+    case 'lycoris_mirror': {
+      const horaLower = p === 1 ? 'hora' : 'horas';
+      return {
+        name: item.name,
+        tagline: `Reflete e REVIDA 1 ataque (dura ${pFmt}h)`,
+        description: `Equipe preventivamente para rebater o próximo ataque em até ${pFmt} ${horaLower} (uso único — rasga o Véu das Sombras!), OU use durante uma maldição pairando para revidar na hora!`,
       };
     }
     case 'reaper_streak': {
@@ -251,6 +346,21 @@ export function formatGrimoireRelicCopy(
         tagline: `Tranca o check-in (pedágio de ${pFmt} ${unit})`,
         description: `Paira sobre o rival e, ao cair, tranca o botão de check-in dele até pagar o pedágio de ${pFmt} ${unit} para você ou usar Purificação.`,
       };
+    case 'pix_blessing': {
+      const mins = Math.max(1, Math.round(Number(extra?.pixDurationMinutes ?? 30) || 30));
+      const cd = Math.max(0, Math.round(Number(extra?.pixCooldownHours ?? 24) || 0));
+      return {
+        name: `Bênção Carmesim (${pFmt}x PIX)`,
+        tagline: `Multiplica seus PIX por ${pFmt}x durante ${mins} min`,
+        description: `Bônus individual por ${mins} minutos: todos os PIX enviados por você rendem ${pFmt}x ${unit} (prevalece o maior multiplicador ativo${cd > 0 ? ` · recarga ${cd}h` : ''}).`,
+      };
+    }
+    case 'merchant_seal':
+      return {
+        name: `Selo do Mercador (-${pFmt}% OFF)`,
+        tagline: `Cupom de -${pFmt}% no Grimório (exclusivo Drop / ADM)`,
+        description: `Item exclusivo de drop aleatório no Check-in Diário ou presente do streamer! Ative na mochila para ganhar desconto na próxima compra ou lançamento pago no Grimório.`,
+      };
     default:
       return {
         name: item.name,
@@ -276,6 +386,8 @@ export interface GrimoireConfig {
   checkin_drop_enabled: boolean;
   checkin_drop_mode: 'streak_bonus' | 'every_n_days';
   checkin_drop_every_days: number;
+  pix_blessing_duration_minutes: number;
+  pix_blessing_cooldown_hours: number;
   relics_settings: Record<GrimoireRelicKey, GrimoireRelicRule>;
   updated_at?: string;
 }
@@ -291,9 +403,29 @@ export interface GrimoireCurseRecord {
   power_value: number;
   status: 'pending' | 'applied' | 'purified' | 'reflected' | 'blocked';
   is_reflected: boolean;
+  is_anonymous?: boolean;
   expires_at: string;
   resolved_at?: string | null;
   outcome_summary?: string | null;
+  created_at: string;
+}
+
+export interface ActiveCurseBoardItem {
+  id: string;
+  relic_key: GrimoireRelicKey;
+  attacker_nick: string;
+  target_supporter_id: string;
+  target_nick: string;
+  power_value: number;
+  is_anonymous: boolean;
+  expires_at: string;
+  created_at: string;
+}
+
+export interface SupporterDiscountTicket {
+  id: string;
+  discount_percent: number;
+  source: 'checkin_drop' | 'admin_gift' | string;
   created_at: string;
 }
 
@@ -323,6 +455,7 @@ export interface GrimoireEventRecord {
 export interface SupporterGrimoireStateRecord {
   barrier_until: string | null;
   mirror_armed: boolean;
+  mirror_until?: string | null;
   elixir_2x_active: boolean;
   fog_active: boolean;
   blood_seal_active: boolean;
@@ -330,6 +463,11 @@ export interface SupporterGrimoireStateRecord {
   blood_seal_toll: number;
   blood_seal_attacker_nick: string | null;
   last_eclipse_at: string | null;
+  pix_boost_until?: string | null;
+  pix_boost_multiplier?: number;
+  last_pix_blessing_at?: string | null;
+  shadow_veil_armed?: boolean;
+  active_discount_percent?: number;
 }
 
 export function isValidRelicKey(raw: string): raw is GrimoireRelicKey {
@@ -360,15 +498,27 @@ export function sanitizeRelicsSettings(
       const e = entry as Record<string, unknown>;
       const rawCost = Number(e.cost);
       const rawPower = Number(e.power);
+      const sanitizedPower = Number.isFinite(rawPower)
+        ? item.allowDecimalPower
+          ? Math.min(item.powerMax, Math.max(item.powerMin, Math.round(rawPower * 100) / 100))
+          : Math.min(item.powerMax, Math.max(item.powerMin, Math.round(rawPower)))
+        : item.defaultPower;
+
+      // Retrocompatibilidade: contas antigas tinham lycoris_mirror power=1 (fixo antes da atualização 24h)
+      const finalPower =
+        item.key === 'lycoris_mirror' && sanitizedPower === 1 && !('mirror_hours_migrated' in e)
+          ? 24
+          : sanitizedPower;
+
       defaults[item.key] = {
         enabled: e.enabled !== false,
         cost:
-          Number.isFinite(rawCost) && rawCost >= 0
+          item.purchaseable === false
+            ? 0
+            : Number.isFinite(rawCost) && rawCost >= 0
             ? Math.min(10000000, Math.round(rawCost))
             : item.defaultCost,
-        power: Number.isFinite(rawPower)
-          ? Math.min(item.powerMax, Math.max(item.powerMin, Math.round(rawPower)))
-          : item.defaultPower,
+        power: finalPower,
         droppable: e.droppable !== false,
       };
     }
@@ -401,6 +551,14 @@ export function normalizeGrimoireConfig(
     checkin_drop_every_days: Math.min(
       365,
       Math.max(1, Math.round(Number(row?.checkin_drop_every_days ?? 3)))
+    ),
+    pix_blessing_duration_minutes: Math.min(
+      1440,
+      Math.max(1, Math.round(Number(row?.pix_blessing_duration_minutes ?? 30)))
+    ),
+    pix_blessing_cooldown_hours: Math.min(
+      720,
+      Math.max(0, Math.round(Number(row?.pix_blessing_cooldown_hours ?? 24)))
     ),
     relics_settings: sanitizeRelicsSettings(row?.relics_settings),
     updated_at: row?.updated_at,
@@ -435,6 +593,8 @@ export async function getOrCreateGrimoireConfig(ownerId: string): Promise<Grimoi
         checkin_drop_enabled: defaults.checkin_drop_enabled,
         checkin_drop_mode: defaults.checkin_drop_mode,
         checkin_drop_every_days: defaults.checkin_drop_every_days,
+        pix_blessing_duration_minutes: defaults.pix_blessing_duration_minutes,
+        pix_blessing_cooldown_hours: defaults.pix_blessing_cooldown_hours,
         relics_settings: defaults.relics_settings,
       },
       { onConflict: 'owner_id' }

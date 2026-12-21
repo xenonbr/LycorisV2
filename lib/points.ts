@@ -177,8 +177,8 @@ export async function awardPointsForPix(params: {
     return { awarded: 0, skipped: 'disabled' };
   }
 
-  const pts = calculatePointsForAmount(amount, config);
-  if (pts <= 0) return { awarded: 0, skipped: 'below_min' };
+  const basePts = calculatePointsForAmount(amount, config);
+  if (basePts <= 0) return { awarded: 0, skipped: 'below_min' };
 
   const extId = params.externalEventId?.trim() || null;
   if (extId) {
@@ -195,6 +195,27 @@ export async function awardPointsForPix(params: {
   const wallet = await getOrCreateSupporterWallet(cleanOwner, display);
   if (!wallet) return { awarded: 0, skipped: 'wallet_error' };
 
+  // Verifica Bênção Carmesim individual ativa (prevalece sempre o MAIOR multiplicador, sem sobreposição!)
+  let pts = basePts;
+  let usedPixBlessingMult = 0;
+  if (params.reason !== 'backfill') {
+    const { data: gState } = await supabaseAdmin
+      .from('supporter_grimoire_state')
+      .select('pix_boost_until, pix_boost_multiplier')
+      .eq('owner_id', cleanOwner)
+      .eq('supporter_id', wallet.id)
+      .maybeSingle();
+
+    if (gState?.pix_boost_until && Date.parse(gState.pix_boost_until) > Date.now()) {
+      const globalMult = Math.max(0.1, Number(config.bonus_multiplier) || 1);
+      const individualMult = Math.max(1, Number(gState.pix_boost_multiplier) || 1);
+      if (individualMult > globalMult) {
+        pts = calculatePointsForAmount(amount, { ...config, bonus_multiplier: individualMult });
+        usedPixBlessingMult = individualMult;
+      }
+    }
+  }
+
   const activityAt = params.createdAt || new Date().toISOString();
   const { error: ledgerErr } = await supabaseAdmin.from('points_ledger').insert({
     owner_id: cleanOwner,
@@ -205,7 +226,11 @@ export async function awardPointsForPix(params: {
     note:
       params.note ||
       `PIX de R$ ${amount.toFixed(2).replace('.', ',')}${
-        config.bonus_multiplier > 1 ? ` (${config.bonus_multiplier}x bônus)` : ''
+        usedPixBlessingMult > 1
+          ? ` (🌺 Bênção Carmesim ${usedPixBlessingMult}x)`
+          : config.bonus_multiplier > 1
+          ? ` (${config.bonus_multiplier}x bônus)`
+          : ''
       }`,
     amount_brl: Math.round(amount * 100) / 100,
     external_event_id: extId,

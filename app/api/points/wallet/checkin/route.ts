@@ -84,8 +84,10 @@ export async function POST(request: Request) {
       new_balance?: number;
       freeze_used?: boolean;
       elixir_used?: boolean;
+      nitro_used?: boolean;
       fog_applied?: boolean;
       dropped_relic?: string | null;
+      dropped_discount_percent?: number | null;
     } | null;
 
     if (!result?.ok) {
@@ -112,8 +114,12 @@ export async function POST(request: Request) {
         new_balance: Number(result.new_balance || 0),
         freeze_used: Boolean(result.freeze_used),
         elixir_used: Boolean(result.elixir_used),
+        nitro_used: Boolean(result.nitro_used),
         fog_applied: Boolean(result.fog_applied),
         dropped_relic: result.dropped_relic || null,
+        dropped_discount_percent: result.dropped_discount_percent
+          ? Number(result.dropped_discount_percent)
+          : null,
       },
       { headers: { 'Cache-Control': 'no-store' } }
     );

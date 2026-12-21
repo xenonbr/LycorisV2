@@ -559,6 +559,36 @@ export default function PointsTab({
     }
   };
 
+  const handleToggleNitro = async (wallet: SupporterPointsRecord) => {
+    const nextVal = !Boolean(wallet.is_nitro_booster);
+    try {
+      const res = await api('/api/points', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          action: 'toggle_nitro',
+          supporter_id: wallet.id,
+          is_nitro_booster: nextVal,
+        }),
+      });
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        onStatusRef.current?.('error', json?.error || 'Erro ao alterar selo Nitro.');
+        return;
+      }
+      onStatusRef.current?.(
+        'success',
+        json?.message ||
+          (nextVal
+            ? `💜 Check-in 2x Nitro ativado para ${wallet.display_nick}!`
+            : `Selo Nitro removido de ${wallet.display_nick}.`)
+      );
+      await loadPoints(true, true);
+    } catch {
+      onStatusRef.current?.('error', 'Erro de conexão ao alterar selo Nitro.');
+    }
+  };
+
   const toggleSelectWallet = (id: string) => {
     setSelectedIds((prev) => {
       const next = new Set(prev);
@@ -1859,9 +1889,27 @@ export default function PointsTab({
                       #{rank}
                     </div>
                     <div>
-                      <p className="font-serif text-sm font-bold text-white">
-                        {wallet.display_nick}
-                      </p>
+                      <div className="flex items-center gap-2 flex-wrap">
+                        <p className="font-serif text-sm font-bold text-white">
+                          {wallet.display_nick}
+                        </p>
+                        <label
+                          title="Apoiador Nitro do Discord — ganha 2x em tudo no Check-in Diário"
+                          className={`px-2 py-0.5 rounded-full border text-[10px] font-bold inline-flex items-center gap-1 cursor-pointer select-none transition-colors ${
+                            wallet.is_nitro_booster
+                              ? 'bg-fuchsia-950/85 border-fuchsia-400/70 text-fuchsia-200'
+                              : 'bg-zinc-900/90 border-zinc-800 text-zinc-500 hover:text-fuchsia-200 hover:border-fuchsia-500/40'
+                          }`}
+                        >
+                          <input
+                            type="checkbox"
+                            checked={Boolean(wallet.is_nitro_booster)}
+                            onChange={() => handleToggleNitro(wallet)}
+                            className="w-3 h-3 accent-fuchsia-500"
+                          />
+                          💜 Nitro 2x
+                        </label>
+                      </div>
                       <p className="text-[11px] text-zinc-500">
                         {wallet.pix_count} PIX • R${' '}
                         {Number(wallet.total_brl || 0).toFixed(2).replace('.', ',')} • Ganho total:{' '}

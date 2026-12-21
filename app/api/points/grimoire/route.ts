@@ -92,6 +92,14 @@ export async function PATCH(request: Request) {
         body.checkin_drop_every_days !== undefined
           ? Number(body.checkin_drop_every_days)
           : current.checkin_drop_every_days,
+      pix_blessing_duration_minutes:
+        body.pix_blessing_duration_minutes !== undefined
+          ? Number(body.pix_blessing_duration_minutes)
+          : current.pix_blessing_duration_minutes,
+      pix_blessing_cooldown_hours:
+        body.pix_blessing_cooldown_hours !== undefined
+          ? Number(body.pix_blessing_cooldown_hours)
+          : current.pix_blessing_cooldown_hours,
       relics_settings:
         body.relics_settings !== undefined
           ? sanitizeRelicsSettings(body.relics_settings)
@@ -110,6 +118,8 @@ export async function PATCH(request: Request) {
           checkin_drop_enabled: nextCfg.checkin_drop_enabled,
           checkin_drop_mode: nextCfg.checkin_drop_mode,
           checkin_drop_every_days: nextCfg.checkin_drop_every_days,
+          pix_blessing_duration_minutes: nextCfg.pix_blessing_duration_minutes,
+          pix_blessing_cooldown_hours: nextCfg.pix_blessing_cooldown_hours,
           relics_settings: nextCfg.relics_settings,
           updated_at: new Date().toISOString(),
         },
@@ -151,7 +161,7 @@ export async function POST(request: Request) {
     if (action === 'grant_relic') {
       const supporterId = String(body.supporter_id || '').trim();
       const relicKey = String(body.relic_key || '').trim();
-      const qty = Math.min(999, Math.max(1, Math.round(Number(body.quantity || 1))));
+      const qty = Math.min(50, Math.max(1, Math.round(Number(body.quantity || 1))));
 
       if (!supporterId || !isValidRelicKey(relicKey)) {
         return NextResponse.json({ error: 'Apoiador ou relíquia inválida.' }, { status: 400 });
@@ -166,6 +176,45 @@ export async function POST(request: Request) {
 
       if (!supporter) {
         return NextResponse.json({ error: 'Apoiador não encontrado nesta loja.' }, { status: 404 });
+      }
+
+      const config = await getOrCreateGrimoireConfig(ownerId);
+
+      // Selo do Mercador: cria ticket(s) individuais com a % de desconto escolhida pelo ADM
+      if (relicKey === 'merchant_seal') {
+        const defaultPct = Number(config.relics_settings.merchant_seal?.power || 25);
+        const rawPct =
+          body.discount_percent !== undefined ? Number(body.discount_percent) : defaultPct;
+        const discountPercent = Math.min(
+          95,
+          Math.max(1, Math.round(Number.isFinite(rawPct) ? rawPct : defaultPct))
+        );
+
+        const rows = Array.from({ length: qty }, () => ({
+          owner_id: ownerId,
+          supporter_id: supporterId,
+          discount_percent: discountPercent,
+          source: 'admin_gift',
+        }));
+
+        const { error: tktErr } = await supabaseAdmin
+          .from('supporter_discount_tickets')
+          .insert(rows);
+
+        if (tktErr) return NextResponse.json({ error: tktErr.message }, { status: 500 });
+
+        await supabaseAdmin.from('grimoire_events').insert({
+          owner_id: ownerId,
+          event_type: 'drop',
+          relic_key: 'merchant_seal',
+          actor_nick: supporter.display_nick,
+          target_nick: null,
+          headline: `${supporter.display_nick} recebeu ${qty}x Selo do Mercador (-${discountPercent}% OFF)!`,
+          detail: 'Cupom de desconto entregue pelo streamer diretamente na mochila do Grimório.',
+          accent_color: '#EAB308',
+        });
+
+        return NextResponse.json({ ok: true, quantity: qty, discount_percent: discountPercent });
       }
 
       const { data: existing } = await supabaseAdmin
@@ -190,10 +239,14 @@ export async function POST(request: Request) {
 
       if (upErr) return NextResponse.json({ error: upErr.message }, { status: 500 });
 
-      const config = await getOrCreateGrimoireConfig(ownerId);
       const relicLabel = formatGrimoireRelicCopy(
         relicKey,
-        config.relics_settings[relicKey]?.power
+        config.relics_settings[relicKey]?.power,
+        undefined,
+        {
+          pixDurationMinutes: config.pix_blessing_duration_minutes,
+          pixCooldownHours: config.pix_blessing_cooldown_hours,
+        }
       ).name;
       await supabaseAdmin.from('grimoire_events').insert({
         owner_id: ownerId,

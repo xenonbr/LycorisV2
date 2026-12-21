@@ -28,6 +28,7 @@ interface FreeNumberInputProps {
   min?: number;
   max?: number;
   fallback?: number;
+  allowDecimal?: boolean;
   onChangeValue: (next: number) => void;
   className?: string;
   placeholder?: string;
@@ -38,6 +39,7 @@ function FreeNumberInput({
   min = 0,
   max,
   fallback,
+  allowDecimal = false,
   onChangeValue,
   className,
   placeholder,
@@ -52,14 +54,18 @@ function FreeNumberInput({
   }, [value, focused]);
 
   const commit = (raw: string) => {
-    const cleaned = raw.replace(/\D+/g, '');
-    if (cleaned === '') {
+    const cleaned = allowDecimal
+      ? raw.replace(',', '.').replace(/[^0-9.]/g, '')
+      : raw.replace(/\D+/g, '');
+    if (cleaned === '' || cleaned === '.') {
       const fb = fallback !== undefined ? fallback : min;
       setDraft(String(fb));
       onChangeValue(fb);
       return;
     }
-    let parsed = Math.trunc(Number(cleaned));
+    let parsed = allowDecimal
+      ? Math.round(Number(cleaned) * 100) / 100
+      : Math.trunc(Number(cleaned));
     if (!Number.isFinite(parsed)) parsed = fallback !== undefined ? fallback : min;
     if (parsed < min) parsed = min;
     if (max !== undefined && parsed > max) parsed = max;
@@ -70,16 +76,17 @@ function FreeNumberInput({
   return (
     <input
       type="text"
-      inputMode="numeric"
-      pattern="[0-9]*"
+      inputMode={allowDecimal ? 'decimal' : 'numeric'}
       value={draft}
       placeholder={placeholder}
       onFocus={() => setFocused(true)}
       onChange={(e) => {
-        const digitsOnly = e.target.value.replace(/\D+/g, '');
-        setDraft(digitsOnly);
-        if (digitsOnly !== '') {
-          const parsed = Math.trunc(Number(digitsOnly));
+        const nextRaw = allowDecimal
+          ? e.target.value.replace(',', '.').replace(/[^0-9.]/g, '')
+          : e.target.value.replace(/\D+/g, '');
+        setDraft(nextRaw);
+        if (nextRaw !== '' && nextRaw !== '.') {
+          const parsed = allowDecimal ? Number(nextRaw) : Math.trunc(Number(nextRaw));
           if (Number.isFinite(parsed)) {
             onChangeValue(parsed);
           }
@@ -119,10 +126,11 @@ export default function GrimoireAdminPanel({
   const [pendingCurses, setPendingCurses] = useState<GrimoireCurseRecord[]>([]);
   const [recentEvents, setRecentEvents] = useState<GrimoireEventRecord[]>([]);
 
-  // Presentear relíquia
+  // Presentear relíquia / Selo do Mercador
   const [giftSupporterId, setGiftSupporterId] = useState('');
   const [giftRelicKey, setGiftRelicKey] = useState<GrimoireRelicKey>('frozen_petal');
   const [giftQty, setGiftQty] = useState('1');
+  const [giftDiscountPct, setGiftDiscountPct] = useState('25');
   const [gifting, setGifting] = useState(false);
 
   const loadGrimoire = useCallback(async (isInitial = false) => {
@@ -138,7 +146,9 @@ export default function GrimoireAdminPanel({
         throw new Error(data?.error || 'Erro ao carregar Grimório.');
       }
       if (data?.config) {
-        setConfig(normalizeGrimoireConfig(data.config.owner_id, data.config));
+        const normalized = normalizeGrimoireConfig(data.config.owner_id, data.config);
+        setConfig(normalized);
+        setGiftDiscountPct(String(normalized.relics_settings.merchant_seal?.power ?? 25));
       }
       setPendingCurses(Array.isArray(data?.pendingCurses) ? data.pendingCurses : []);
       setRecentEvents(Array.isArray(data?.recentEvents) ? data.recentEvents : []);
@@ -168,6 +178,8 @@ export default function GrimoireAdminPanel({
           checkin_drop_enabled: config.checkin_drop_enabled,
           checkin_drop_mode: config.checkin_drop_mode,
           checkin_drop_every_days: config.checkin_drop_every_days,
+          pix_blessing_duration_minutes: config.pix_blessing_duration_minutes,
+          pix_blessing_cooldown_hours: config.pix_blessing_cooldown_hours,
           relics_settings: config.relics_settings,
         }),
       });
@@ -200,14 +212,24 @@ export default function GrimoireAdminPanel({
           action: 'grant_relic',
           supporter_id: giftSupporterId,
           relic_key: giftRelicKey,
-          quantity: Math.max(1, Math.min(999, Number(giftQty) || 1)),
+          quantity: Math.max(1, Math.min(50, Number(giftQty) || 1)),
+          ...(giftRelicKey === 'merchant_seal'
+            ? {
+                discount_percent: Math.max(1, Math.min(95, Number(giftDiscountPct) || 25)),
+              }
+            : {}),
         }),
       });
       const data = await res.json().catch(() => ({}));
       if (!res.ok) {
         throw new Error(data?.error || 'Erro ao entregar relíquia.');
       }
-      onNotify('success', 'Relíquia entregue na mochila do apoiador!');
+      onNotify(
+        'success',
+        giftRelicKey === 'merchant_seal'
+          ? `🎟️ Selo do Mercador (-${data.discount_percent || giftDiscountPct}% OFF) entregue na mochila!`
+          : 'Relíquia entregue na mochila do apoiador!'
+      );
       loadGrimoire();
     } catch (e) {
       onNotify('error', e instanceof Error ? e.message : 'Erro ao entregar relíquia.');
@@ -397,8 +419,12 @@ export default function GrimoireAdminPanel({
       <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-3">
         {GRIMOIRE_RELIC_CATALOG.map((item) => {
           const rule = config.relics_settings[item.key];
-          const copy = formatGrimoireRelicCopy(item.key, rule.power, currencyName);
+          const copy = formatGrimoireRelicCopy(item.key, rule.power, currencyName, {
+            pixDurationMinutes: config.pix_blessing_duration_minutes,
+            pixCooldownHours: config.pix_blessing_cooldown_hours,
+          });
           const isFixedPower = item.powerMin === item.powerMax;
+          const isDropOnly = item.purchaseable === false;
           const catBadge =
             item.category === 'curse'
               ? { label: 'Maldição', cls: 'bg-rose-950/80 border-rose-500/45 text-rose-200', Icon: Swords }
@@ -423,12 +449,24 @@ export default function GrimoireAdminPanel({
                   </span>
                   <div className="min-w-0">
                     <p className="text-xs font-bold text-white truncate">{copy.name}</p>
-                    <span
-                      className={`inline-flex items-center gap-1 px-2 py-0.5 mt-0.5 rounded-full border text-[10px] font-bold ${catBadge.cls}`}
-                    >
-                      <CatIcon className="w-2.5 h-2.5" />
-                      {catBadge.label}
-                    </span>
+                    <div className="flex flex-wrap items-center gap-1 mt-0.5">
+                      <span
+                        className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full border text-[10px] font-bold ${catBadge.cls}`}
+                      >
+                        <CatIcon className="w-2.5 h-2.5" />
+                        {catBadge.label}
+                      </span>
+                      {isDropOnly && (
+                        <span className="inline-flex items-center px-2 py-0.5 rounded-full bg-amber-950/80 border border-amber-500/45 text-amber-200 text-[9px] font-bold">
+                          Drop / Presente ADM
+                        </span>
+                      )}
+                      {item.instantCurse && (
+                        <span className="inline-flex items-center px-2 py-0.5 rounded-full bg-purple-950/80 border border-purple-500/45 text-purple-200 text-[9px] font-bold">
+                          Instantâneo
+                        </span>
+                      )}
+                    </div>
                   </div>
                 </div>
 
@@ -450,14 +488,20 @@ export default function GrimoireAdminPanel({
                   <label className="block text-[10px] uppercase tracking-wider text-zinc-500 font-bold mb-1">
                     Preço ({currencyName})
                   </label>
-                  <FreeNumberInput
-                    min={0}
-                    max={10000000}
-                    fallback={0}
-                    value={rule.cost}
-                    onChangeValue={(v) => updateRelic(item.key, { cost: v })}
-                    className="w-full px-2.5 py-1.5 rounded-lg bg-black border border-zinc-700 text-xs font-mono text-gothic-gold focus:border-gothic-gold focus:outline-none"
-                  />
+                  {isDropOnly ? (
+                    <div className="w-full px-2.5 py-1.5 rounded-lg bg-amber-950/35 border border-amber-500/30 text-[11px] font-semibold text-amber-200/90">
+                      Exclusivo Drop / ADM
+                    </div>
+                  ) : (
+                    <FreeNumberInput
+                      min={0}
+                      max={10000000}
+                      fallback={0}
+                      value={rule.cost}
+                      onChangeValue={(v) => updateRelic(item.key, { cost: v })}
+                      className="w-full px-2.5 py-1.5 rounded-lg bg-black border border-zinc-700 text-xs font-mono text-gothic-gold focus:border-gothic-gold focus:outline-none"
+                    />
+                  )}
                 </div>
 
                 <div>
@@ -473,6 +517,7 @@ export default function GrimoireAdminPanel({
                       min={item.powerMin}
                       max={item.powerMax}
                       fallback={item.defaultPower}
+                      allowDecimal={Boolean(item.allowDecimalPower)}
                       value={rule.power}
                       onChangeValue={(v) => updateRelic(item.key, { power: v })}
                       className="w-full px-2.5 py-1.5 rounded-lg bg-black border border-zinc-700 text-xs font-mono text-white focus:border-lycoris-500 focus:outline-none"
@@ -480,6 +525,42 @@ export default function GrimoireAdminPanel({
                   )}
                 </div>
               </div>
+
+              {/* Controles extras da Bênção Carmesim (duração em minutos + recarga em horas) */}
+              {item.key === 'pix_blessing' && (
+                <div className="grid grid-cols-2 gap-2 pt-1 border-t border-zinc-800/70">
+                  <div>
+                    <label className="block text-[10px] uppercase tracking-wider text-rose-300/80 font-bold mb-1">
+                      Duração (minutos)
+                    </label>
+                    <FreeNumberInput
+                      min={1}
+                      max={1440}
+                      fallback={30}
+                      value={config.pix_blessing_duration_minutes}
+                      onChangeValue={(v) =>
+                        setConfig((prev) => ({ ...prev, pix_blessing_duration_minutes: v }))
+                      }
+                      className="w-full px-2.5 py-1.5 rounded-lg bg-black border border-rose-500/40 text-xs font-mono text-white focus:border-rose-400 focus:outline-none"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[10px] uppercase tracking-wider text-zinc-400 font-bold mb-1">
+                      Recarga (h · 0=livre)
+                    </label>
+                    <FreeNumberInput
+                      min={0}
+                      max={720}
+                      fallback={24}
+                      value={config.pix_blessing_cooldown_hours}
+                      onChangeValue={(v) =>
+                        setConfig((prev) => ({ ...prev, pix_blessing_cooldown_hours: v }))
+                      }
+                      className="w-full px-2.5 py-1.5 rounded-lg bg-black border border-zinc-700 text-xs font-mono text-white focus:border-lycoris-500 focus:outline-none"
+                    />
+                  </div>
+                </div>
+              )}
 
               <label className="inline-flex items-center gap-1.5 text-[11px] text-zinc-300 cursor-pointer">
                 <input
@@ -500,7 +581,7 @@ export default function GrimoireAdminPanel({
         <div className="rounded-2xl bg-zinc-950/85 border border-zinc-800 p-4 space-y-3">
           <h4 className="font-serif text-sm font-bold text-white flex items-center gap-2">
             <Gift className="w-4 h-4 text-gothic-gold" />
-            Presentear Relíquia para um Apoiador
+            Presentear Relíquia ou Selo do Mercador
           </h4>
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
             <select
@@ -524,7 +605,11 @@ export default function GrimoireAdminPanel({
                 const rCopy = formatGrimoireRelicCopy(
                   r.key,
                   config.relics_settings[r.key]?.power,
-                  currencyName
+                  currencyName,
+                  {
+                    pixDurationMinutes: config.pix_blessing_duration_minutes,
+                    pixCooldownHours: config.pix_blessing_cooldown_hours,
+                  }
                 );
                 return (
                   <option key={r.key} value={r.key}>
@@ -541,9 +626,10 @@ export default function GrimoireAdminPanel({
                 value={giftQty}
                 onChange={(e) => setGiftQty(e.target.value.replace(/\D+/g, ''))}
                 onBlur={() => {
-                  const n = Math.min(999, Math.max(1, Number(giftQty) || 1));
+                  const n = Math.min(50, Math.max(1, Number(giftQty) || 1));
                   setGiftQty(String(n));
                 }}
+                title="Quantidade"
                 className="w-16 px-2 py-2 rounded-xl bg-black border border-zinc-700 text-xs font-mono text-white text-center focus:border-gothic-gold focus:outline-none"
               />
               <button
@@ -557,6 +643,29 @@ export default function GrimoireAdminPanel({
             </div>
           </div>
 
+          {giftRelicKey === 'merchant_seal' && (
+            <div className="rounded-xl bg-amber-950/35 border border-gothic-gold/40 px-3 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs">
+              <span className="text-amber-200 font-semibold">
+                🎟️ Desconto personalizado deste ticket (% OFF):
+              </span>
+              <div className="flex items-center gap-1.5">
+                <input
+                  type="text"
+                  inputMode="numeric"
+                  pattern="[0-9]*"
+                  value={giftDiscountPct}
+                  onChange={(e) => setGiftDiscountPct(e.target.value.replace(/\D+/g, ''))}
+                  onBlur={() => {
+                    const n = Math.min(95, Math.max(1, Number(giftDiscountPct) || 25));
+                    setGiftDiscountPct(String(n));
+                  }}
+                  className="w-16 px-2 py-1 rounded-lg bg-black border border-gothic-gold/60 text-xs font-mono font-bold text-gothic-gold text-center focus:outline-none"
+                />
+                <span className="text-gothic-gold font-bold">%</span>
+              </div>
+            </div>
+          )}
+
           {pendingCurses.length > 0 && (
             <div className="pt-2 border-t border-zinc-800/80 space-y-2">
               <p className="text-[11px] font-bold text-rose-300 flex items-center gap-1.5">
@@ -569,9 +678,15 @@ export default function GrimoireAdminPanel({
                     key={c.id}
                     className="rounded-xl bg-rose-950/35 border border-rose-500/30 px-3 py-2 text-[11px] flex items-center justify-between gap-2"
                   >
-                    <span className="text-zinc-200 truncate">
-                      <strong>{c.attacker_nick}</strong> → <strong>{c.target_nick}</strong> (
-                      {c.relic_key})
+                    <span className="text-zinc-200 truncate inline-flex items-center gap-1.5 flex-wrap">
+                      <strong>{c.attacker_nick}</strong>
+                      {c.is_anonymous && (
+                        <span className="px-1.5 py-0.5 rounded bg-indigo-950/90 border border-indigo-400/50 text-indigo-200 text-[9px] font-bold">
+                          👻 Anônimo p/ público
+                        </span>
+                      )}
+                      <span>→</span>
+                      <strong>{c.target_nick}</strong> ({c.relic_key})
                     </span>
                     <span className="text-rose-300 font-mono shrink-0">
                       cai {new Date(c.expires_at).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })}

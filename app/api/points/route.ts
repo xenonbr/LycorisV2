@@ -379,6 +379,32 @@ export async function POST(request: Request) {
     return NextResponse.json({ ok: true, deletedCount: ids.length });
   }
 
+  if (action === 'toggle_nitro') {
+    const supporterId = String(body?.supporter_id || '').trim();
+    const isNitro = Boolean(body?.is_nitro_booster);
+    if (!supporterId) {
+      return NextResponse.json({ error: 'ID da carteira é obrigatório.' }, { status: 400 });
+    }
+    const { data: updated, error } = await supabaseAdmin
+      .from('supporter_points')
+      .update({ is_nitro_booster: isNitro })
+      .eq('id', supporterId)
+      .eq('owner_id', ownerId)
+      .select('id, display_nick, is_nitro_booster')
+      .maybeSingle();
+
+    if (error || !updated) {
+      return NextResponse.json({ error: error?.message || 'Carteira não encontrada.' }, { status: 404 });
+    }
+    return NextResponse.json({
+      ok: true,
+      supporter: updated,
+      message: isNitro
+        ? `💜 Check-in 2x Nitro ativado para ${updated.display_nick}!`
+        : `Selo Nitro removido de ${updated.display_nick}.`,
+    });
+  }
+
   return NextResponse.json({ error: 'Ação inválida.' }, { status: 400 });
 }
 
