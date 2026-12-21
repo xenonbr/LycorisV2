@@ -71,6 +71,9 @@ export async function GET(request: Request) {
   const yesterdayStr = shiftIsoDate(todayStr, -1);
   const streakTarget = Math.max(2, Number(pointsCfg.checkin_streak_days ?? 7));
   const repeatBonus = pointsCfg.checkin_repeat_bonus !== false;
+  const progEnabled = pointsCfg.checkin_streak_progression_enabled !== false;
+  const progStep = Math.max(0, Math.min(100, Number(pointsCfg.checkin_streak_step_percent ?? 10)));
+  const progMax = Math.max(0, Math.min(500, Number(pointsCfg.checkin_streak_max_bonus_percent ?? 100)));
 
   let checkin: WalletCheckinState = {
     enabled: Boolean(pointsCfg.checkin_enabled),
@@ -78,6 +81,12 @@ export async function GET(request: Request) {
     streak_days: streakTarget,
     streak_bonus: Number(pointsCfg.checkin_streak_bonus ?? 50),
     repeat_bonus: repeatBonus,
+    progression_enabled: progEnabled,
+    progression_step_percent: progStep,
+    progression_max_bonus_percent: progMax,
+    streak_buff_days: 0,
+    progression_bonus_percent: 0,
+    progression_week: 1,
     today: todayStr,
     claimed_today: false,
     current_streak: 0,
@@ -137,7 +146,9 @@ export async function GET(request: Request) {
     ] = await Promise.all([
       supabaseAdmin
         .from('supporter_points')
-        .select('id, display_nick, balance, total_earned, total_spent, pix_count, is_nitro_booster')
+        .select(
+          'id, display_nick, balance, total_earned, total_spent, pix_count, is_nitro_booster, streak_buff_days'
+        )
         .eq('id', account.supporter_id)
         .eq('owner_id', ownerId)
         .maybeSingle(),
@@ -356,9 +367,28 @@ export async function GET(request: Request) {
       }
     }
 
+    const rawBuffDays = Number(walletRes.data?.streak_buff_days ?? 0);
+    // Se já fez check-in hoje, usa rawBuffDays; se ainda vai fazer hoje, projeta o próximo dia da ofensiva
+    const effectiveBuffDays = claimedToday
+      ? rawBuffDays
+      : currentStreak > 0
+      ? rawBuffDays + 1
+      : 1;
+    const completedCycles =
+      progEnabled && progStep > 0 && progMax > 0
+        ? Math.floor(Math.max(0, effectiveBuffDays - 1) / streakTarget)
+        : 0;
+    const progressionBonusPct =
+      progEnabled && progStep > 0 && progMax > 0
+        ? Math.min(progMax, completedCycles * progStep)
+        : 0;
+
     checkin = {
       ...checkin,
       is_nitro_booster: Boolean(wallet?.is_nitro_booster),
+      streak_buff_days: rawBuffDays,
+      progression_bonus_percent: progressionBonusPct,
+      progression_week: completedCycles + 1,
       claimed_today: claimedToday,
       current_streak: currentStreak,
       best_streak: bestStreak,

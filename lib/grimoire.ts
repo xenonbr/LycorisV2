@@ -324,8 +324,8 @@ export function formatGrimoireRelicCopy(
       const diaLower = p === 1 ? 'dia' : 'dias';
       return {
         name: item.name,
-        tagline: `Corta -${pFmt} ${diaLower} da ofensiva do alvo`,
-        description: `Paira sobre o rival e, se não for purificada ou refletida a tempo, ceifa -${pFmt} ${diaLower} da ofensiva ativa dele!`,
+        tagline: `Corta -${pFmt} ${diaLower} e zera o buff semanal`,
+        description: `Paira sobre o rival e, se não for purificada ou refletida a tempo, ceifa -${pFmt} ${diaLower} da ofensiva ativa E zera o bônus semanal acumulado dele!`,
       };
     }
     case 'crimson_leech':

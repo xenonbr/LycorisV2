@@ -504,6 +504,9 @@ export default function PointsShopManager({
           show_wheel_showcase: shopConfig.show_wheel_showcase !== false,
           show_feedbacks: shopConfig.show_feedbacks !== false,
           featured_wheel_id: shopConfig.featured_wheel_id || null,
+          livepix_url: shopConfig.livepix_url || '',
+          livepix_instructions: shopConfig.livepix_instructions || '',
+          discord_invite_url: shopConfig.discord_invite_url || '',
         }),
       });
       const data = await res.json().catch(() => ({}));
@@ -1828,6 +1831,63 @@ export default function PointsShopManager({
               </div>
             </div>
           </div>
+
+          {/* Links externos: LivePix (Depositar Moeda) & Convite do Discord */}
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-3 pt-1">
+            <div>
+              <label className="block text-[11px] text-emerald-300 font-semibold mb-1">
+                💰 Link do LivePix (botão &ldquo;Depositar {pointsConfig.currency_name}&rdquo;)
+              </label>
+              <input
+                type="url"
+                maxLength={400}
+                placeholder="https://livepix.gg/seunick"
+                value={shopConfig.livepix_url || ''}
+                onChange={(e) => setShopConfig({ ...shopConfig, livepix_url: e.target.value })}
+                className="w-full px-3 py-2 rounded-xl bg-zinc-950 border border-zinc-800 text-xs text-white focus:outline-none focus:border-emerald-500"
+              />
+              <p className="text-[10px] text-zinc-500 mt-1">
+                Exibido apenas para quem tem carteira conectada. Deixe vazio para ocultar o botão.
+              </p>
+            </div>
+
+            <div>
+              <label className="block text-[11px] text-indigo-300 font-semibold mb-1">
+                💬 Link de Convite do Discord (botão público)
+              </label>
+              <input
+                type="url"
+                maxLength={400}
+                placeholder="https://discord.gg/seuservidor"
+                value={shopConfig.discord_invite_url || ''}
+                onChange={(e) =>
+                  setShopConfig({ ...shopConfig, discord_invite_url: e.target.value })
+                }
+                className="w-full px-3 py-2 rounded-xl bg-zinc-950 border border-zinc-800 text-xs text-white focus:outline-none focus:border-indigo-500"
+              />
+              <p className="text-[10px] text-zinc-500 mt-1">
+                Visível para todos os visitantes (com ou sem login). Deixe vazio para ocultar.
+              </p>
+            </div>
+          </div>
+
+          {Boolean(shopConfig.livepix_url?.trim()) && (
+            <div>
+              <label className="block text-[11px] text-zinc-400 mb-1">
+                Observação extra no modal &ldquo;Depositar {pointsConfig.currency_name}&rdquo; (opcional)
+              </label>
+              <textarea
+                rows={2}
+                maxLength={500}
+                placeholder="Ex.: Os pontos caem automaticamente em até 1 minuto após o PIX!"
+                value={shopConfig.livepix_instructions || ''}
+                onChange={(e) =>
+                  setShopConfig({ ...shopConfig, livepix_instructions: e.target.value })
+                }
+                className="w-full px-3 py-2 rounded-xl bg-zinc-950 border border-zinc-800 text-xs text-white focus:outline-none focus:border-emerald-500 resize-none"
+              />
+            </div>
+          )}
 
           <div>
             <label className="block text-[11px] text-zinc-400 mb-1">Banner da Loja (opcional)</label>

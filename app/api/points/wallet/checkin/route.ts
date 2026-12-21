@@ -86,6 +86,8 @@ export async function POST(request: Request) {
       elixir_used?: boolean;
       nitro_used?: boolean;
       fog_applied?: boolean;
+      progression_bonus_percent?: number;
+      streak_buff_days?: number;
       dropped_relic?: string | null;
       dropped_discount_percent?: number | null;
     } | null;
@@ -107,6 +109,8 @@ export async function POST(request: Request) {
         ok: true,
         checkin_date: result.checkin_date,
         streak_day: Number(result.streak_day || 1),
+        streak_buff_days: Number(result.streak_buff_days || 1),
+        progression_bonus_percent: Number(result.progression_bonus_percent || 0),
         base_points: Number(result.base_points || 0),
         bonus_points: Number(result.bonus_points || 0),
         total_points: Number(result.total_points || 0),

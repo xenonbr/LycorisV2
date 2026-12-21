@@ -301,6 +301,9 @@ export interface PointsConfig {
   checkin_streak_days?: number;
   checkin_streak_bonus?: number;
   checkin_repeat_bonus?: boolean;
+  checkin_streak_progression_enabled?: boolean;
+  checkin_streak_step_percent?: number;
+  checkin_streak_max_bonus_percent?: number;
   updated_at?: string;
 }
 
@@ -311,6 +314,12 @@ export interface WalletCheckinState {
   streak_bonus: number;
   repeat_bonus: boolean;
   is_nitro_booster?: boolean;
+  progression_enabled?: boolean;
+  progression_step_percent?: number;
+  progression_max_bonus_percent?: number;
+  streak_buff_days?: number;
+  progression_bonus_percent?: number;
+  progression_week?: number;
   today: string;
   claimed_today: boolean;
   current_streak: number;
@@ -688,6 +697,9 @@ export interface PointsShopConfig {
   transfer_min_amount?: number;
   transfer_daily_limit?: number;
   transfer_fee_percent?: number;
+  livepix_url?: string | null;
+  livepix_instructions?: string | null;
+  discord_invite_url?: string | null;
   created_at?: string;
   updated_at?: string;
 }

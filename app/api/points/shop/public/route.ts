@@ -651,6 +651,9 @@ export async function GET(request: Request) {
         transfer_min_amount: Number(shopConfig.transfer_min_amount ?? 10),
         transfer_daily_limit: Number(shopConfig.transfer_daily_limit ?? 5000),
         transfer_fee_percent: Number(shopConfig.transfer_fee_percent ?? 0),
+        livepix_url: shopConfig.livepix_url || null,
+        livepix_instructions: shopConfig.livepix_instructions || null,
+        discord_invite_url: shopConfig.discord_invite_url || null,
         realtime_owner_id: ownerId,
       },
       currency: {
@@ -658,6 +661,7 @@ export async function GET(request: Request) {
         currency_symbol: pointsConfig.currency_symbol,
         currency_icon_url: pointsConfig.currency_icon_url || null,
         points_per_brl: pointsConfig.points_per_brl,
+        bonus_multiplier: Number(pointsConfig.bonus_multiplier ?? 1),
       },
       checkin: {
         enabled: Boolean(pointsConfig.checkin_enabled),
@@ -665,6 +669,9 @@ export async function GET(request: Request) {
         streak_days: Number(pointsConfig.checkin_streak_days ?? 7),
         streak_bonus: Number(pointsConfig.checkin_streak_bonus ?? 50),
         repeat_bonus: pointsConfig.checkin_repeat_bonus !== false,
+        progression_enabled: pointsConfig.checkin_streak_progression_enabled !== false,
+        progression_step_percent: Number(pointsConfig.checkin_streak_step_percent ?? 10),
+        progression_max_bonus_percent: Number(pointsConfig.checkin_streak_max_bonus_percent ?? 100),
         server_today: serverTodayBrt,
       },
       items: enrichedItems,

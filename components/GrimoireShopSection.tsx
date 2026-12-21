@@ -431,6 +431,7 @@ interface GrimoireShopSectionProps {
   preselectedTargetId?: string | null;
   onClearPreselectedTarget?: () => void;
   onTriggerSpellFx?: (fx: Omit<SpellFxTrigger, 'id'>) => void;
+  onNotify?: (type: 'success' | 'error' | 'info', text: string) => void;
 }
 
 export default function GrimoireShopSection({
@@ -449,6 +450,7 @@ export default function GrimoireShopSection({
   preselectedTargetId,
   onClearPreselectedTarget,
   onTriggerSpellFx,
+  onNotify,
 }: GrimoireShopSectionProps) {
   const [activeTab, setActiveTab] = useState<'curses' | 'defenses' | 'bag' | 'chronicles'>('curses');
   const [chroniclesScope, setChroniclesScope] = useState<'personal' | 'garden'>('garden');
@@ -497,10 +499,13 @@ export default function GrimoireShopSection({
 
   const needsLiveTicker = Boolean(
     (grimoire?.activeCursesBoard && grimoire.activeCursesBoard.length > 0) ||
+      (grimoire?.state?.barrier_until && Date.parse(grimoire.state.barrier_until) > nowMs) ||
       (grimoire?.state?.pix_boost_until && Date.parse(grimoire.state.pix_boost_until) > nowMs) ||
       (grimoire?.state?.mirror_armed &&
         grimoire.state.mirror_until &&
-        Date.parse(grimoire.state.mirror_until) > nowMs)
+        Date.parse(grimoire.state.mirror_until) > nowMs) ||
+      Boolean(grimoire?.state?.last_pix_blessing_at) ||
+      Boolean(grimoire?.state?.last_eclipse_at)
   );
 
   useEffect(() => {
@@ -738,26 +743,26 @@ export default function GrimoireShopSection({
         });
         const data = await res.json().catch(() => ({}));
         if (!res.ok || !data?.ok) {
-          setFeedback({
-            type: 'error',
-            text: data?.error || 'Não foi possível completar a ação no Grimório.',
-          });
+          const errMsg = data?.error || 'Não foi possível completar a ação no Grimório.';
+          if (onNotify) onNotify('error', errMsg);
+          else setFeedback({ type: 'error', text: errMsg });
           return null;
         }
-        setFeedback({
-          type: 'success',
-          text: data?.message || 'Feitiço concluído com sucesso!',
-        });
+        const okMsg = data?.message || 'Feitiço concluído com sucesso!';
+        if (onNotify) onNotify('success', okMsg);
+        else setFeedback({ type: 'success', text: okMsg });
         await onRefreshAll();
         return data as Record<string, unknown>;
       } catch {
-        setFeedback({ type: 'error', text: 'Erro de conexão ao acessar o Grimório.' });
+        const netMsg = 'Erro de conexão ao acessar o Grimório.';
+        if (onNotify) onNotify('error', netMsg);
+        else setFeedback({ type: 'error', text: netMsg });
         return null;
       } finally {
         setBusyKey(null);
       }
     },
-    [shopKey, onRefreshAll]
+    [shopKey, onRefreshAll, onNotify]
   );
 
   const availableTargets = useMemo(() => {
@@ -794,6 +799,60 @@ export default function GrimoireShopSection({
   const barrierRule = cfg.relics_settings.petal_barrier;
   const barrierOwned = Number(inv.petal_barrier || 0);
   const barrierDiscountedCost = applyMerchantDiscount(barrierRule?.cost ?? 0, activeDiscountPct);
+
+  const getRelicLiveStatus = (
+    key: GrimoireRelicKey
+  ): { status: 'active' | 'cooldown'; label: string } | null => {
+    if (!isLinked || !state) return null;
+    if (key === 'pix_blessing') {
+      if (pixBoostActive && state.pix_boost_until) {
+        return {
+          status: 'active',
+          label: `Ativa — ${formatCountdown(state.pix_boost_until, nowMs)}`,
+        };
+      }
+      if (state.last_pix_blessing_at && cfg.pix_blessing_cooldown_hours > 0) {
+        const endMs =
+          Date.parse(state.last_pix_blessing_at) + cfg.pix_blessing_cooldown_hours * 3600_000;
+        if (endMs > nowMs) {
+          return {
+            status: 'cooldown',
+            label: `Em recarga — ${formatCountdown(new Date(endMs).toISOString(), nowMs)}`,
+          };
+        }
+      }
+    }
+    if (key === 'petal_barrier' && barrierActive && state.barrier_until) {
+      return {
+        status: 'active',
+        label: `Ativa — ${formatCountdown(state.barrier_until, nowMs)}`,
+      };
+    }
+    if (key === 'lycoris_mirror' && mirrorActive) {
+      return {
+        status: 'active',
+        label: state.mirror_until
+          ? `Ativa — ${formatCountdown(state.mirror_until, nowMs)}`
+          : 'Ativa — Armado',
+      };
+    }
+    if (key === 'crimson_elixir' && state.elixir_2x_active) {
+      return { status: 'active', label: 'Ativa — Próximo check-in' };
+    }
+    if (key === 'shadow_veil' && state.shadow_veil_armed) {
+      return { status: 'active', label: 'Ativa — Próximo ataque' };
+    }
+    if (key === 'eclipse_flower' && state.last_eclipse_at) {
+      const endMs = Date.parse(state.last_eclipse_at) + 7 * 24 * 3600_000;
+      if (endMs > nowMs) {
+        return {
+          status: 'cooldown',
+          label: `Em recarga — ${formatCountdown(new Date(endMs).toISOString(), nowMs)}`,
+        };
+      }
+    }
+    return null;
+  };
 
   const curseRelics = GRIMOIRE_RELIC_CATALOG.filter(
     (r) => r.category === 'curse' && cfg.relics_settings[r.key]?.enabled
@@ -1248,11 +1307,14 @@ export default function GrimoireShopSection({
             const isExclusiveDrop = item.purchaseable === false;
             const finalCost = applyMerchantDiscount(rule.cost, activeDiscountPct);
             const hasDiscount = !isExclusiveDrop && activeDiscountPct > 0 && finalCost < rule.cost;
+            const liveStatus = getRelicLiveStatus(item.key);
             return (
               <div
                 key={item.key}
                 className={`rounded-2xl bg-black/55 border p-4 flex flex-col justify-between gap-3 transition-all ${
-                  isExclusiveDrop
+                  liveStatus?.status === 'active'
+                    ? 'border-emerald-400/70 shadow-[0_0_24px_-12px_rgba(16,185,129,0.55)]'
+                    : isExclusiveDrop
                     ? 'border-gothic-gold/55 hover:border-gothic-gold/80'
                     : isDef
                     ? 'border-sky-500/30 hover:border-sky-400/60'
@@ -1311,7 +1373,9 @@ export default function GrimoireShopSection({
                 <div className="space-y-1.5 pt-1">
                   {isExclusiveDrop ? (
                     <div className="w-full py-2 px-3 rounded-xl bg-amber-950/45 border border-gothic-gold/40 text-gothic-gold text-[11px] font-bold text-center">
-                      🎟️ Drop aleatório no Check-in ou presente do Streamer
+                      {activeDiscountPct > 0
+                        ? `✅ Ativo — -${activeDiscountPct}% OFF na próxima ação`
+                        : '🎟️ Drop aleatório no Check-in ou presente do Streamer'}
                     </div>
                   ) : item.passiveInventory ? (
                     <button
@@ -1333,29 +1397,44 @@ export default function GrimoireShopSection({
                     </button>
                   ) : (
                     <>
-                      <button
-                        type="button"
-                        disabled={Boolean(busyKey)}
-                        onClick={() => {
-                          if (!isAuthenticated || !isLinked) {
-                            onOpenWalletModal();
-                            return;
-                          }
-                          handleActivateSelf(item.key);
-                        }}
-                        className={`w-full py-2 px-3 rounded-xl disabled:opacity-50 text-xs font-extrabold inline-flex items-center justify-center gap-1.5 ${
-                          isDef
-                            ? 'bg-emerald-600 hover:bg-emerald-500 text-white'
-                            : 'bg-gothic-gold hover:brightness-110 text-black'
-                        }`}
-                      >
-                        <Sparkles className="w-3.5 h-3.5" />
-                        {busyKey === `use:${item.key}`
-                          ? 'Ativando...'
-                          : owned > 0
-                          ? 'Ativar Agora (Usar da Mochila)'
-                          : `Ativar Agora (${finalCost} ${currencyName})`}
-                      </button>
+                      {liveStatus ? (
+                        <button
+                          type="button"
+                          disabled
+                          className={`w-full py-2 px-3 rounded-xl text-xs font-extrabold inline-flex items-center justify-center gap-1.5 border cursor-not-allowed ${
+                            liveStatus.status === 'active'
+                              ? 'bg-emerald-950/85 border-emerald-400/65 text-emerald-200'
+                              : 'bg-zinc-900/90 border-amber-500/45 text-amber-200'
+                          }`}
+                        >
+                          <span>{liveStatus.status === 'active' ? '✅' : '⏳'}</span>
+                          <span className="font-mono">{liveStatus.label}</span>
+                        </button>
+                      ) : (
+                        <button
+                          type="button"
+                          disabled={Boolean(busyKey)}
+                          onClick={() => {
+                            if (!isAuthenticated || !isLinked) {
+                              onOpenWalletModal();
+                              return;
+                            }
+                            handleActivateSelf(item.key);
+                          }}
+                          className={`w-full py-2 px-3 rounded-xl disabled:opacity-50 text-xs font-extrabold inline-flex items-center justify-center gap-1.5 ${
+                            isDef
+                              ? 'bg-emerald-600 hover:bg-emerald-500 text-white'
+                              : 'bg-gothic-gold hover:brightness-110 text-black'
+                          }`}
+                        >
+                          <Sparkles className="w-3.5 h-3.5" />
+                          {busyKey === `use:${item.key}`
+                            ? 'Ativando...'
+                            : owned > 0
+                            ? 'Ativar Agora (Usar da Mochila)'
+                            : `Ativar Agora (${finalCost} ${currencyName})`}
+                        </button>
+                      )}
                       {isLinked && (
                         <button
                           type="button"
@@ -1463,10 +1542,15 @@ export default function GrimoireShopSection({
                     currencyName,
                     copyOpts
                   );
+                  const liveStatus = getRelicLiveStatus(item.key);
                   return (
                     <div
                       key={item.key}
-                      className="rounded-2xl bg-black/55 border border-gothic-gold/35 p-4 flex items-center justify-between gap-3"
+                      className={`rounded-2xl bg-black/55 border p-4 flex items-center justify-between gap-3 ${
+                        liveStatus?.status === 'active'
+                          ? 'border-emerald-400/65'
+                          : 'border-gothic-gold/35'
+                      }`}
                     >
                       <div className="flex items-center gap-3 min-w-0">
                         <span className="w-10 h-10 rounded-xl bg-zinc-900 border border-zinc-700 flex items-center justify-center text-2xl shrink-0">
@@ -1476,7 +1560,9 @@ export default function GrimoireShopSection({
                           <p className="text-xs font-bold text-white truncate">
                             {copy.name} <span className="text-gothic-gold font-mono">x{qty}</span>
                           </p>
-                          <p className="text-[11px] text-zinc-400 truncate">{copy.tagline}</p>
+                          <p className="text-[11px] text-zinc-400 truncate">
+                            {liveStatus ? liveStatus.label : copy.tagline}
+                          </p>
                         </div>
                       </div>
 
@@ -1496,6 +1582,16 @@ export default function GrimoireShopSection({
                         >
                           {item.instantCurse ? 'Furtar' : 'Lançar'}
                         </button>
+                      ) : liveStatus ? (
+                        <span
+                          className={`px-2.5 py-1 rounded-xl border text-[10px] font-extrabold shrink-0 ${
+                            liveStatus.status === 'active'
+                              ? 'bg-emerald-950/85 border-emerald-400/60 text-emerald-200'
+                              : 'bg-zinc-900 border-amber-500/45 text-amber-200'
+                          }`}
+                        >
+                          {liveStatus.status === 'active' ? '✅ Ativa' : '⏳ Recarga'}
+                        </span>
                       ) : (
                         <button
                           type="button"

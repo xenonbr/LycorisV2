@@ -415,6 +415,15 @@ export default function PointsTab({
           checkin_streak_days: Math.max(2, Math.trunc(Number(config.checkin_streak_days ?? 7))),
           checkin_streak_bonus: Math.max(0, Math.trunc(Number(config.checkin_streak_bonus ?? 50))),
           checkin_repeat_bonus: config.checkin_repeat_bonus !== false,
+          checkin_streak_progression_enabled: config.checkin_streak_progression_enabled !== false,
+          checkin_streak_step_percent: Math.max(
+            0,
+            Math.min(100, Math.trunc(Number(config.checkin_streak_step_percent ?? 10)))
+          ),
+          checkin_streak_max_bonus_percent: Math.max(
+            0,
+            Math.min(500, Math.trunc(Number(config.checkin_streak_max_bonus_percent ?? 100)))
+          ),
         }),
       });
       const data = await res.json();
@@ -1064,6 +1073,72 @@ export default function PointsTab({
                     ...)
                   </span>
                 </label>
+
+                <div className="rounded-xl bg-black/45 border border-gothic-gold/30 p-3 space-y-2.5 mt-2">
+                  <label className="inline-flex items-center gap-2 text-xs font-semibold text-gothic-gold cursor-pointer select-none">
+                    <input
+                      type="checkbox"
+                      checked={config.checkin_streak_progression_enabled !== false}
+                      onChange={(e) =>
+                        setConfig({
+                          ...config,
+                          checkin_streak_progression_enabled: e.target.checked,
+                        })
+                      }
+                      className="w-4 h-4 accent-amber-500 rounded"
+                    />
+                    <span>
+                      🔥 Progressão Semanal da Ofensiva (+% por ciclo completo — Ceifador zera este
+                      buff)
+                    </span>
+                  </label>
+                  {config.checkin_streak_progression_enabled !== false && (
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                      <div>
+                        <label className="block text-[10px] uppercase tracking-wider font-bold text-zinc-400 mb-1">
+                          Aumento por ciclo (%)
+                        </label>
+                        <input
+                          type="number"
+                          min={0}
+                          max={100}
+                          value={config.checkin_streak_step_percent ?? 10}
+                          onChange={(e) =>
+                            setConfig({
+                              ...config,
+                              checkin_streak_step_percent: Math.max(
+                                0,
+                                Math.min(100, Number(e.target.value || 0))
+                              ),
+                            })
+                          }
+                          className="w-full px-3 py-1.5 rounded-lg bg-zinc-900 border border-zinc-700 text-xs font-mono text-gothic-gold focus:outline-none focus:border-gothic-gold"
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-[10px] uppercase tracking-wider font-bold text-zinc-400 mb-1">
+                          Teto máximo do bônus (%)
+                        </label>
+                        <input
+                          type="number"
+                          min={0}
+                          max={500}
+                          value={config.checkin_streak_max_bonus_percent ?? 100}
+                          onChange={(e) =>
+                            setConfig({
+                              ...config,
+                              checkin_streak_max_bonus_percent: Math.max(
+                                0,
+                                Math.min(500, Number(e.target.value || 0))
+                              ),
+                            })
+                          }
+                          className="w-full px-3 py-1.5 rounded-lg bg-zinc-900 border border-zinc-700 text-xs font-mono text-emerald-300 focus:outline-none focus:border-gothic-gold"
+                        />
+                      </div>
+                    </div>
+                  )}
+                </div>
                 <p className="text-[11px] text-zinc-400">
                   Resumo:{' '}
                   <strong className="text-gothic-gold">

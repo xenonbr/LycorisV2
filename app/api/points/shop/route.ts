@@ -249,6 +249,17 @@ export async function POST(request: Request) {
     const show_wheel_showcase = body?.show_wheel_showcase !== false;
     const show_feedbacks = body?.show_feedbacks !== false;
     const featured_wheel_id = await resolveOwnedWheelId(body?.featured_wheel_id);
+    const rawLivepixUrl = typeof body?.livepix_url === 'string' ? body.livepix_url.trim().slice(0, 400) : '';
+    const livepix_url =
+      rawLivepixUrl && /^https?:\/\//i.test(rawLivepixUrl) ? rawLivepixUrl : null;
+    const livepix_instructions =
+      typeof body?.livepix_instructions === 'string'
+        ? body.livepix_instructions.trim().slice(0, 500) || null
+        : null;
+    const rawDiscordUrl =
+      typeof body?.discord_invite_url === 'string' ? body.discord_invite_url.trim().slice(0, 400) : '';
+    const discord_invite_url =
+      rawDiscordUrl && /^https?:\/\//i.test(rawDiscordUrl) ? rawDiscordUrl : null;
 
     const updatePayload: Record<string, unknown> = {
       shop_title,
@@ -262,6 +273,9 @@ export async function POST(request: Request) {
       show_wheel_showcase,
       show_feedbacks,
       featured_wheel_id,
+      livepix_url,
+      livepix_instructions,
+      discord_invite_url,
       updated_at: new Date().toISOString(),
     };
 

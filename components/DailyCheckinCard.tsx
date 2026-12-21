@@ -54,6 +54,7 @@ interface DailyCheckinCardProps {
   onOpenWalletAuth: () => void;
   onClaimed: (message: string) => Promise<void> | void;
   onTriggerSpellFx?: (fx: Omit<SpellFxTrigger, 'id'>) => void;
+  onNotify?: (type: 'success' | 'error' | 'info', text: string) => void;
 }
 
 function normalizeNick(raw?: string | null): string {
@@ -112,6 +113,7 @@ export default function DailyCheckinCard({
   onOpenWalletAuth,
   onClaimed,
   onTriggerSpellFx,
+  onNotify,
 }: DailyCheckinCardProps) {
   // Prioriza SEMPRE a data oficial vinda do servidor (fuso America/Sao_Paulo), ignorando o relógio do dispositivo
   const todayIso = checkinState?.today || publicRules.server_today || getTodayBrazilFallback();
@@ -147,9 +149,16 @@ export default function DailyCheckinCard({
   const repeatBonus = checkinState?.repeat_bonus ?? publicRules.repeat_bonus;
 
   const isNitro = Boolean(isAuthenticated && isLinked && checkinState?.is_nitro_booster);
-  const effectiveDailyBase = isNitro ? dailyPoints * 2 : dailyPoints;
+  const progPct =
+    isAuthenticated && isLinked ? Math.max(0, Number(checkinState?.progression_bonus_percent || 0)) : 0;
+  const progWeek =
+    isAuthenticated && isLinked ? Math.max(1, Number(checkinState?.progression_week || 1)) : 1;
+  const scaledDaily = Math.floor((dailyPoints * (100 + progPct)) / 100);
+  const scaledBonus = Math.floor((streakBonus * (100 + progPct)) / 100);
+
+  const effectiveDailyBase = isNitro ? scaledDaily * 2 : scaledDaily;
   const effectiveDailyToday = elixir2xActive ? effectiveDailyBase * 2 : effectiveDailyBase;
-  const effectiveStreakBonus = isNitro ? streakBonus * 2 : streakBonus;
+  const effectiveStreakBonus = isNitro ? scaledBonus * 2 : scaledBonus;
 
   const claimedToday = Boolean(checkinState?.claimed_today);
   const currentStreak = Number(checkinState?.current_streak || 0);
@@ -220,14 +229,16 @@ export default function DailyCheckinCard({
       });
       const json = await res.json().catch(() => ({}));
       if (!res.ok) {
-        setFeedback({
-          type: 'error',
-          text: json?.error || 'Não foi possível concluir o check-in diário.',
-        });
+        const errText = json?.error || 'Não foi possível concluir o check-in diário.';
+        if (onNotify) onNotify('error', errText);
+        else setFeedback({ type: 'error', text: errText });
         return;
       }
       const extras: string[] = [];
       if (json.freeze_used) extras.push('❄️ Pétala Congelada salvou sua ofensiva!');
+      if (Number(json.progression_bonus_percent || 0) > 0) {
+        extras.push(`🔥 Buff Semanal +${Number(json.progression_bonus_percent)}% aplicado!`);
+      }
       if (json.nitro_used && json.elixir_used) {
         extras.push('💜 Nitro 2x + 🧪 Elixir 2x acumulados = 4x nos pontos base!');
       } else if (json.nitro_used) {
@@ -251,7 +262,9 @@ export default function DailyCheckinCard({
         ? `🎉 Ofensiva Dia ${json.streak_day}! Você ganhou +${Number(json.base_points).toLocaleString('pt-BR')} + ${Number(json.bonus_points).toLocaleString('pt-BR')} de BÔNUS (+${Number(json.total_points).toLocaleString('pt-BR')} ${currency.currency_name})!`
         : `🔥 Check-in concluído (Ofensiva Dia ${json.streak_day})! +${Number(json.total_points).toLocaleString('pt-BR')} ${currency.currency_name} adicionados à sua carteira.`;
       const msg = extras.length > 0 ? `${baseMsg} ${extras.join(' ')}` : baseMsg;
-      setFeedback({ type: 'success', text: msg });
+      if (!onNotify) {
+        setFeedback({ type: 'success', text: msg });
+      }
 
       if (onTriggerSpellFx) {
         if (json.freeze_used) {
@@ -283,7 +296,9 @@ export default function DailyCheckinCard({
 
       await onClaimed(msg);
     } catch {
-      setFeedback({ type: 'error', text: 'Erro de conexão ao registrar check-in.' });
+      const netErr = 'Erro de conexão ao registrar check-in.';
+      if (onNotify) onNotify('error', netErr);
+      else setFeedback({ type: 'error', text: netErr });
     } finally {
       setClaiming(false);
     }
@@ -330,6 +345,11 @@ export default function DailyCheckinCard({
               <div>
                 <h2 className="font-serif text-lg sm:text-xl font-bold text-white flex flex-wrap items-center gap-2">
                   Check-in Diário
+                  {progPct > 0 && (
+                    <span className="px-2 py-0.5 rounded-full bg-amber-950/90 border border-gothic-gold/65 text-gothic-gold text-[10px] font-sans font-extrabold tracking-wide">
+                      🔥 Semana {progWeek} • +{progPct}%
+                    </span>
+                  )}
                   {isNitro && (
                     <span className="px-2 py-0.5 rounded-full bg-purple-950/90 border border-purple-400/65 text-purple-200 text-[10px] font-sans font-extrabold tracking-wide">
                       💜 Nitro 2x
@@ -338,7 +358,7 @@ export default function DailyCheckinCard({
                 </h2>
                 <p className="text-xs text-zinc-400">
                   Resgate{' '}
-                  {isNitro && (
+                  {(isNitro || progPct > 0) && (
                     <span className="line-through text-zinc-500 mr-1">
                       +{dailyPoints.toLocaleString('pt-BR')}
                     </span>
@@ -351,7 +371,7 @@ export default function DailyCheckinCard({
                     <>
                       {' '}
                       e{' '}
-                      {isNitro && (
+                      {(isNitro || progPct > 0) && (
                         <span className="line-through text-zinc-500 mr-1">
                           +{streakBonus.toLocaleString('pt-BR')}
                         </span>

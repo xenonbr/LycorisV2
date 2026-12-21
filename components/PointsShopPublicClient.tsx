@@ -27,6 +27,9 @@ import {
   MessageSquareHeart,
   ZoomIn,
   Download,
+  Coins,
+  Copy,
+  ExternalLink,
 } from 'lucide-react';
 import { supabase } from '@/lib/supabase';
 import {
@@ -44,6 +47,7 @@ import GrimoireShopSection, {
   PendingCurseAlertBanner,
 } from './GrimoireShopSection';
 import GrimoireSpellFxOverlay, { SpellFxTrigger } from './GrimoireSpellFxOverlay';
+import ShopActionToast, { ShopToastMessage } from './ShopActionToast';
 import PwaInstallPrompt, { usePwaInstallStatus } from './PwaInstallPrompt';
 import {
   PointsShopWalletModal,
@@ -83,6 +87,9 @@ interface PublicShopData {
     transfer_min_amount?: number;
     transfer_daily_limit?: number;
     transfer_fee_percent?: number;
+    livepix_url?: string | null;
+    livepix_instructions?: string | null;
+    discord_invite_url?: string | null;
     realtime_owner_id?: string;
   };
   currency: {
@@ -90,6 +97,7 @@ interface PublicShopData {
     currency_symbol: string;
     currency_icon_url?: string | null;
     points_per_brl: number;
+    bonus_multiplier?: number;
   };
   checkin?: {
     enabled: boolean;
@@ -97,6 +105,9 @@ interface PublicShopData {
     streak_days: number;
     streak_bonus: number;
     repeat_bonus: boolean;
+    progression_enabled?: boolean;
+    progression_step_percent?: number;
+    progression_max_bonus_percent?: number;
     server_today?: string;
   };
   items: {
@@ -193,9 +204,46 @@ export default function PointsShopPublicClient({ shopKey }: { shopKey: string })
   const [grimoireBusy, setGrimoireBusy] = useState<string | null>(null);
   const [vengeanceTargetId, setVengeanceTargetId] = useState<string | null>(null);
   const [spellFx, setSpellFx] = useState<SpellFxTrigger | null>(null);
+  const spellFxActiveRef = useRef(false);
+  const [actionToast, setActionToast] = useState<ShopToastMessage | null>(null);
+  const pendingToastRef = useRef<ShopToastMessage | null>(null);
+  const [depositModalOpen, setDepositModalOpen] = useState(false);
+  const [copiedNick, setCopiedNick] = useState(false);
+
+  const showToast = useCallback((type: 'success' | 'error' | 'info', text: string) => {
+    const next: ShopToastMessage = {
+      id: Date.now() + Math.floor(Math.random() * 1000),
+      type,
+      text,
+    };
+    if (spellFxActiveRef.current) {
+      pendingToastRef.current = next;
+    } else {
+      setActionToast(next);
+    }
+  }, []);
 
   const triggerSpellFx = useCallback((fx: Omit<SpellFxTrigger, 'id'>) => {
+    spellFxActiveRef.current = true;
+    // Se um toast acabou de abrir no mesmo tick (ex.: resposta da API antes de fireFx), segura para exibir após a animação
+    setActionToast((curr) => {
+      if (curr && Date.now() - curr.id < 500) {
+        pendingToastRef.current = curr;
+        return null;
+      }
+      return curr;
+    });
     setSpellFx({ ...fx, id: Date.now() + Math.floor(Math.random() * 1000) });
+  }, []);
+
+  const handleSpellFxDone = useCallback(() => {
+    spellFxActiveRef.current = false;
+    setSpellFx(null);
+    if (pendingToastRef.current) {
+      const queued = pendingToastRef.current;
+      pendingToastRef.current = null;
+      setActionToast(queued);
+    }
   }, []);
 
   const fetchGrimoire = useCallback(async () => {
@@ -862,6 +910,19 @@ export default function PointsShopPublicClient({ shopKey }: { shopKey: string })
                     </div>
                   </div>
                   <div className="w-full sm:w-auto flex flex-wrap items-center gap-2">
+                    {walletMe.wallet && shop.livepix_url && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setCopiedNick(false);
+                          setDepositModalOpen(true);
+                        }}
+                        className="flex-1 sm:flex-none min-w-[130px] justify-center px-3 sm:px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-extrabold inline-flex items-center gap-1.5 shadow-md transition-colors whitespace-nowrap"
+                      >
+                        <Coins className="w-3.5 h-3.5 shrink-0" />
+                        Depositar {currency.currency_name}
+                      </button>
+                    )}
                     {walletMe.wallet && shop.transfers_enabled !== false && (
                       <button
                         type="button"
@@ -907,6 +968,17 @@ export default function PointsShopPublicClient({ shopKey }: { shopKey: string })
                       <Wallet className="w-3.5 h-3.5 text-gothic-gold shrink-0" />
                       Minha Carteira
                     </button>
+                    {shop.discord_invite_url && (
+                      <a
+                        href={shop.discord_invite_url}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="flex-1 sm:flex-none min-w-[115px] justify-center px-3 sm:px-3.5 py-2 rounded-xl bg-[#5865F2] hover:bg-[#4752C4] text-white text-xs font-bold inline-flex items-center gap-1.5 shadow-md transition-colors whitespace-nowrap"
+                      >
+                        <ExternalLink className="w-3.5 h-3.5 shrink-0" />
+                        Discord
+                      </a>
+                    )}
                   </div>
                 </>
               ) : (
@@ -925,37 +997,34 @@ export default function PointsShopPublicClient({ shopKey }: { shopKey: string })
                       </p>
                     </div>
                   </div>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setWalletModalTab('transfer');
-                      setWalletModalOpen(true);
-                    }}
-                    style={{ backgroundColor: accent }}
-                    className="w-full sm:w-auto justify-center px-4 py-2 rounded-xl hover:brightness-110 text-white text-xs font-bold inline-flex items-center gap-1.5 shadow-lg transition-all shrink-0"
-                  >
-                    <Wallet className="w-3.5 h-3.5 shrink-0" />
-                    Entrar / Criar Conta
-                  </button>
+                  <div className="w-full sm:w-auto flex flex-wrap items-center gap-2 shrink-0">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setWalletModalTab('transfer');
+                        setWalletModalOpen(true);
+                      }}
+                      style={{ backgroundColor: accent }}
+                      className="flex-1 sm:flex-none justify-center px-4 py-2 rounded-xl hover:brightness-110 text-white text-xs font-bold inline-flex items-center gap-1.5 shadow-lg transition-all whitespace-nowrap"
+                    >
+                      <Wallet className="w-3.5 h-3.5 shrink-0" />
+                      Entrar / Criar Conta
+                    </button>
+                    {shop.discord_invite_url && (
+                      <a
+                        href={shop.discord_invite_url}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="flex-1 sm:flex-none justify-center px-3.5 py-2 rounded-xl bg-[#5865F2] hover:bg-[#4752C4] text-white text-xs font-bold inline-flex items-center gap-1.5 shadow-md transition-colors whitespace-nowrap"
+                      >
+                        <ExternalLink className="w-3.5 h-3.5 shrink-0" />
+                        Discord
+                      </a>
+                    )}
+                  </div>
                 </>
               )}
             </div>
-
-            {redeemToast && (
-              <div className="rounded-2xl bg-emerald-950/60 border border-emerald-500/45 px-4 py-3 text-xs text-emerald-200 flex items-center justify-between gap-2">
-                <div className="flex items-center gap-2">
-                  <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />
-                  <span>{redeemToast}</span>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => setRedeemToast(null)}
-                  className="text-emerald-300/70 hover:text-white"
-                >
-                  <X className="w-4 h-4" />
-                </button>
-              </div>
-            )}
           </div>
         </section>
 
@@ -981,10 +1050,9 @@ export default function PointsShopPublicClient({ shopKey }: { shopKey: string })
               });
               const json = await res.json().catch(() => ({}));
               if (!res.ok || !json?.ok) {
-                setRedeemToast(json?.error || 'Não foi possível responder à maldição.');
+                showToast('error', json?.error || 'Não foi possível responder à maldição.');
                 return;
               }
-              setRedeemToast(json.message || 'Defesa ativada com sucesso!');
               if (responseAction === 'reflect') {
                 triggerSpellFx({
                   relicKey: 'lycoris_mirror',
@@ -1007,6 +1075,7 @@ export default function PointsShopPublicClient({ shopKey }: { shopKey: string })
                   subtitle: json.message || 'Seu check-in está livre novamente!',
                 });
               }
+              showToast('success', json.message || 'Defesa ativada com sucesso!');
               await Promise.all([
                 fetchGrimoire(),
                 fetchWalletMe(),
@@ -1040,7 +1109,7 @@ export default function PointsShopPublicClient({ shopKey }: { shopKey: string })
               setWalletModalOpen(true);
             }}
             onClaimed={async (msg) => {
-              setRedeemToast(msg);
+              showToast('success', msg);
               await Promise.all([
                 fetchWalletMe(),
                 fetchGrimoire(),
@@ -1048,6 +1117,7 @@ export default function PointsShopPublicClient({ shopKey }: { shopKey: string })
               ]);
             }}
             onTriggerSpellFx={triggerSpellFx}
+            onNotify={showToast}
           />
         )}
 
@@ -1077,6 +1147,7 @@ export default function PointsShopPublicClient({ shopKey }: { shopKey: string })
           preselectedTargetId={vengeanceTargetId}
           onClearPreselectedTarget={() => setVengeanceTargetId(null)}
           onTriggerSpellFx={triggerSpellFx}
+          onNotify={showToast}
         />
 
         {/* Meus Prêmios & Acompanhamento de Envio (exibido automaticamente para contas vinculadas com prêmios) */}
@@ -1270,14 +1341,16 @@ export default function PointsShopPublicClient({ shopKey }: { shopKey: string })
 
             {/* Bloco Central: Roleta Escolhida & Giros ao Vivo */}
             {showWheelBlock && (
-              <PointsShopWheelBlock
-                shopKey={shopKey}
-                initialWheels={wheels}
-                initialFeaturedWheelId={shop.featured_wheel_id || null}
-                initialRecentSpins={recentSpins}
-                currency={currency}
-                onSpinFinished={fetchLiveRank}
-              />
+              <div id="shop-wheel-showcase" className="scroll-mt-6">
+                <PointsShopWheelBlock
+                  shopKey={shopKey}
+                  initialWheels={wheels}
+                  initialFeaturedWheelId={shop.featured_wheel_id || null}
+                  initialRecentSpins={recentSpins}
+                  currency={currency}
+                  onSpinFinished={fetchLiveRank}
+                />
+              </div>
             )}
 
             {/* Últimos Ganhadores de Superprêmios */}
@@ -2037,10 +2110,17 @@ export default function PointsShopPublicClient({ shopKey }: { shopKey: string })
         currency={currency}
         balance={linkedWallet?.balance ?? 0}
         onRedeemed={async (msg, isWheelSpin) => {
-          setRedeemToast(msg);
+          showToast('success', msg);
           await Promise.all([fetchWalletMe(), fetchShop(lookupQueryRef.current || undefined)]);
-          if (isWheelSpin && typeof window !== 'undefined') {
-            window.scrollTo({ top: 0, behavior: 'smooth' });
+          if (isWheelSpin && typeof document !== 'undefined') {
+            window.setTimeout(() => {
+              const target = document.getElementById('shop-wheel-showcase');
+              if (target) {
+                target.scrollIntoView({ behavior: 'smooth', block: 'center' });
+              } else {
+                window.scrollTo({ top: 0, behavior: 'smooth' });
+              }
+            }, 150);
           }
         }}
       />
@@ -2243,8 +2323,179 @@ export default function PointsShopPublicClient({ shopKey }: { shopKey: string })
         forceOpen={pwaPopupOpen}
         onForceOpenClose={() => setPwaPopupOpen(false)}
       />
+      {/* Modal: Depositar Moeda via LivePix */}
+      {depositModalOpen &&
+        walletMe?.wallet &&
+        shop.livepix_url &&
+        typeof document !== 'undefined' &&
+        (() => {
+          const baseRate = Number(currency.points_per_brl || 0);
+          const globalMult = Number(currency.bonus_multiplier || 1);
+          const pixBoostActive = Boolean(
+            grimoire?.state?.pix_boost_until &&
+              Date.parse(grimoire.state.pix_boost_until) > Date.now()
+          );
+          const indivMult = pixBoostActive
+            ? Number(grimoire?.state?.pix_boost_multiplier || 1)
+            : 1;
+          const activeMult = Math.max(globalMult, indivMult, 1);
+          const effectiveRate = Math.round(baseRate * activeMult * 100) / 100;
+          const activeLivepixWheels = (wheels || []).filter(
+            (w) => w.livepix_enabled && Number(w.livepix_min_amount || 0) > 0
+          );
+
+          return createPortal(
+            <div
+              role="dialog"
+              aria-modal="true"
+              aria-label={`Depositar ${currency.currency_name}`}
+              onClick={() => setDepositModalOpen(false)}
+              className="fixed inset-0 z-[130] bg-black/80 backdrop-blur-md flex items-center justify-center p-4"
+            >
+              <div
+                onClick={(e) => e.stopPropagation()}
+                className="w-full max-w-md rounded-3xl bg-[#0d0a10] border border-emerald-500/55 shadow-[0_0_60px_-15px_rgba(16,185,129,0.5)] overflow-hidden"
+              >
+                <div className="px-5 py-4 border-b border-zinc-800 flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-2.5 min-w-0">
+                    <span className="w-9 h-9 rounded-xl bg-emerald-950 border border-emerald-500/50 flex items-center justify-center text-emerald-300 shrink-0">
+                      <Coins className="w-4 h-4" />
+                    </span>
+                    <div className="min-w-0">
+                      <h3 className="font-serif text-base font-bold text-white truncate">
+                        Depositar {currency.currency_name}
+                      </h3>
+                      <p className="text-[11px] text-zinc-400">
+                        Envie via LivePix para creditar automaticamente
+                      </p>
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setDepositModalOpen(false)}
+                    className="p-1.5 rounded-xl bg-zinc-900 hover:bg-zinc-800 text-zinc-400 hover:text-white"
+                  >
+                    <X className="w-4 h-4" />
+                  </button>
+                </div>
+
+                <div className="p-5 space-y-3.5 max-h-[80vh] overflow-y-auto">
+                  {/* Cotação R$ -> Moeda */}
+                  <div className="rounded-2xl bg-emerald-950/35 border border-emerald-500/40 p-3.5 space-y-1">
+                    <p className="text-[10px] uppercase tracking-wider font-bold text-emerald-300">
+                      Cotação Atual
+                    </p>
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <span className="text-sm font-extrabold text-white">
+                        R$ 1,00 ={' '}
+                        <span className="text-gothic-gold font-mono">
+                          {effectiveRate.toLocaleString('pt-BR')} {currency.currency_name}
+                        </span>
+                      </span>
+                      {activeMult > 1 && (
+                        <span className="px-2 py-0.5 rounded-full bg-rose-950/90 border border-rose-400/60 text-rose-200 text-[10px] font-extrabold">
+                          {pixBoostActive && indivMult >= globalMult
+                            ? `🌺 Bênção ${indivMult}x Ativa!`
+                            : `✨ Bônus ${globalMult}x Ativo!`}
+                        </span>
+                      )}
+                    </div>
+                  </div>
+
+                  {/* Valores das Roletas Ativas */}
+                  {activeLivepixWheels.length > 0 && (
+                    <div className="rounded-2xl bg-zinc-900/75 border border-zinc-800 p-3.5 space-y-2">
+                      <p className="text-[10px] uppercase tracking-wider font-bold text-gothic-gold flex items-center gap-1.5">
+                        <Disc3 className="w-3.5 h-3.5" />
+                        Valores para Girar a Roleta
+                      </p>
+                      <div className="space-y-1.5">
+                        {activeLivepixWheels.map((w) => (
+                          <div
+                            key={w.id}
+                            className="flex items-center justify-between gap-2 text-xs bg-black/50 rounded-xl px-3 py-2 border border-zinc-800/80"
+                          >
+                            <span className="font-semibold text-zinc-200 truncate">{w.title}</span>
+                            <span className="font-mono font-extrabold text-emerald-300 shrink-0">
+                              R$ {Number(w.livepix_min_amount).toFixed(2).replace('.', ',')} / giro
+                            </span>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+
+                  {/* Nick exato da carteira + botão copiar */}
+                  <div className="rounded-2xl bg-amber-950/35 border border-gothic-gold/45 p-3.5 space-y-2">
+                    <p className="text-xs text-amber-100 leading-snug">
+                      ⚠️ <strong>Importante:</strong> no LivePix, coloque exatamente o nick da sua
+                      carteira para os {currency.currency_name} caírem na sua conta:
+                    </p>
+                    <div className="flex items-center justify-between gap-2 bg-black/70 border border-gothic-gold/40 rounded-xl px-3 py-2">
+                      <span className="font-mono text-sm font-black text-gothic-gold truncate">
+                        {walletMe.wallet.display_nick}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          if (typeof navigator !== 'undefined' && navigator.clipboard) {
+                            navigator.clipboard
+                              .writeText(walletMe.wallet!.display_nick)
+                              .then(() => {
+                                setCopiedNick(true);
+                                window.setTimeout(() => setCopiedNick(false), 2200);
+                              })
+                              .catch(() => {});
+                          }
+                        }}
+                        className="px-2.5 py-1 rounded-lg bg-zinc-900 hover:bg-zinc-800 border border-zinc-700 text-zinc-200 text-[11px] font-bold inline-flex items-center gap-1 shrink-0"
+                      >
+                        <Copy className="w-3 h-3" />
+                        {copiedNick ? 'Copiado!' : 'Copiar Nick'}
+                      </button>
+                    </div>
+                  </div>
+
+                  {shop.livepix_instructions && (
+                    <p className="text-xs text-zinc-300 bg-zinc-900/60 border border-zinc-800 rounded-xl p-3 leading-relaxed">
+                      {shop.livepix_instructions}
+                    </p>
+                  )}
+
+                  <div className="flex items-center gap-2 pt-1">
+                    <button
+                      type="button"
+                      onClick={() => setDepositModalOpen(false)}
+                      className="px-4 py-2.5 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-zinc-700 text-zinc-300 text-xs font-semibold"
+                    >
+                      Fechar
+                    </button>
+                    <a
+                      href={shop.livepix_url}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="flex-1 py-2.5 px-4 rounded-xl bg-gradient-to-r from-emerald-600 to-teal-600 hover:brightness-110 text-white text-xs font-extrabold inline-flex items-center justify-center gap-1.5 shadow-lg"
+                    >
+                      <ExternalLink className="w-4 h-4" />
+                      Ir para o LivePix
+                    </a>
+                  </div>
+                </div>
+              </div>
+            </div>,
+            document.body
+          );
+        })()}
+
+      {/* Pop-up flutuante global para feedbacks de ações (aparece após animações do Grimório) */}
+      <ShopActionToast
+        toast={actionToast}
+        currencyName={currency.currency_name}
+        onClose={() => setActionToast(null)}
+      />
+
       {/* Animação contextual em tela cheia dos feitiços & relíquias do Grimório */}
-      <GrimoireSpellFxOverlay fx={spellFx} onDone={() => setSpellFx(null)} />
+      <GrimoireSpellFxOverlay fx={spellFx} onDone={handleSpellFxDone} />
     </div>
   );
 }

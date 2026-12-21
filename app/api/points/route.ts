@@ -150,6 +150,17 @@ export async function POST(request: Request) {
     if (body?.checkin_repeat_bonus !== undefined) {
       patch.checkin_repeat_bonus = Boolean(body.checkin_repeat_bonus);
     }
+    if (body?.checkin_streak_progression_enabled !== undefined) {
+      patch.checkin_streak_progression_enabled = Boolean(body.checkin_streak_progression_enabled);
+    }
+    if (body?.checkin_streak_step_percent !== undefined) {
+      const v = Math.trunc(Number(body.checkin_streak_step_percent));
+      patch.checkin_streak_step_percent = Number.isFinite(v) ? Math.max(0, Math.min(100, v)) : 10;
+    }
+    if (body?.checkin_streak_max_bonus_percent !== undefined) {
+      const v = Math.trunc(Number(body.checkin_streak_max_bonus_percent));
+      patch.checkin_streak_max_bonus_percent = Number.isFinite(v) ? Math.max(0, Math.min(500, v)) : 100;
+    }
 
     const { data, error } = await supabaseAdmin
       .from('points_config')
@@ -187,6 +198,15 @@ export async function POST(request: Request) {
       ? Math.max(0, Math.min(1000000, rawBonus))
       : 50;
     const checkin_repeat_bonus = body?.checkin_repeat_bonus !== false;
+    const checkin_streak_progression_enabled = body?.checkin_streak_progression_enabled !== false;
+    const rawStep = Math.trunc(Number(body?.checkin_streak_step_percent ?? 10));
+    const checkin_streak_step_percent = Number.isFinite(rawStep)
+      ? Math.max(0, Math.min(100, rawStep))
+      : 10;
+    const rawMax = Math.trunc(Number(body?.checkin_streak_max_bonus_percent ?? 100));
+    const checkin_streak_max_bonus_percent = Number.isFinite(rawMax)
+      ? Math.max(0, Math.min(500, rawMax))
+      : 100;
 
     const { data, error } = await supabaseAdmin
       .from('points_config')
@@ -196,6 +216,9 @@ export async function POST(request: Request) {
         checkin_streak_days,
         checkin_streak_bonus,
         checkin_repeat_bonus,
+        checkin_streak_progression_enabled,
+        checkin_streak_step_percent,
+        checkin_streak_max_bonus_percent,
         updated_at: new Date().toISOString(),
       })
       .eq('owner_id', ownerId)
