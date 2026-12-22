@@ -33,7 +33,7 @@ import {
   GrimoireEntityPortrait,
   GrimoireRelicIcon,
 } from '@/components/GrimoireIcons';
-import { GRIMOIRE_ENCOUNTER_CATALOG } from '@/lib/grimoireEvents';
+import { GRIMOIRE_ENCOUNTER_CATALOG, scaleEncounterPoints } from '@/lib/grimoireEvents';
 import { api } from './adminApi';
 
 interface AdminBackpackEntry {
@@ -160,6 +160,10 @@ export default function GrimoireAdminPanel({
   const [refreshing, setRefreshing] = useState(false);
   const [saving, setSaving] = useState(false);
   const [showEventsCatalog, setShowEventsCatalog] = useState(false);
+  const [editingEventKey, setEditingEventKey] = useState<string | null>(null);
+  const [forceSupporterId, setForceSupporterId] = useState('');
+  const [forceEventKey, setForceEventKey] = useState('random');
+  const [forcingEncounter, setForcingEncounter] = useState(false);
   const [config, setConfig] = useState<GrimoireConfig>(() =>
     normalizeGrimoireConfig('master', null)
   );
@@ -309,6 +313,7 @@ export default function GrimoireAdminPanel({
           random_events_cooldown_hours: config.random_events_cooldown_hours,
           random_events_points_multiplier: config.random_events_points_multiplier,
           random_events_disabled_keys: config.random_events_disabled_keys,
+          random_events_overrides: config.random_events_overrides,
           relics_settings: config.relics_settings,
         }),
       });
@@ -324,6 +329,35 @@ export default function GrimoireAdminPanel({
       onNotify('error', e instanceof Error ? e.message : 'Erro ao salvar Grimório.');
     } finally {
       setSaving(false);
+    }
+  };
+
+  const handleForceEncounter = async (eventKeyOverride?: string) => {
+    if (!forceSupporterId) {
+      onNotify('error', 'Selecione um apoiador para enviar o chamado de teste.');
+      return;
+    }
+    setForcingEncounter(true);
+    try {
+      const res = await api('/api/points/grimoire', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          action: 'force_encounter',
+          supporter_id: forceSupporterId,
+          event_key: eventKeyOverride || forceEventKey || 'random',
+        }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data?.error || 'Erro ao forçar chamado.');
+      onNotify(
+        'success',
+        data?.message || 'Chamado enviado! Aparecerá assim que o usuário abrir/recarregar a loja.'
+      );
+    } catch (e) {
+      onNotify('error', e instanceof Error ? e.message : 'Erro ao forçar chamado.');
+    } finally {
+      setForcingEncounter(false);
     }
   };
 
@@ -645,6 +679,53 @@ export default function GrimoireAdminPanel({
           </div>
         </div>
 
+        {/* Testar / Forçar Chamado em um Usuário */}
+        <div className="rounded-xl bg-black/55 border border-lycoris-500/35 p-3.5 space-y-2.5">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <p className="text-xs font-extrabold text-gothic-gold flex items-center gap-1.5">
+              <Sparkles className="w-3.5 h-3.5" />
+              Testar / Forçar Aparição de Evento em um Usuário
+            </p>
+            <span className="text-[10px] text-zinc-400">
+              Ignora chance e cooldown — aparece imediatamente ao abrir/recarregar a loja
+            </span>
+          </div>
+          <div className="grid grid-cols-1 sm:grid-cols-12 gap-2">
+            <select
+              value={forceSupporterId}
+              onChange={(e) => setForceSupporterId(e.target.value)}
+              className="sm:col-span-5 px-3 py-2 rounded-lg bg-zinc-950 border border-zinc-700 text-xs text-white focus:border-gothic-gold focus:outline-none"
+            >
+              <option value="">Selecione o apoiador...</option>
+              {supporters.map((s) => (
+                <option key={s.id} value={s.id}>
+                  {s.display_nick} ({Number(s.balance || 0).toLocaleString('pt-BR')} {currencyName})
+                </option>
+              ))}
+            </select>
+            <select
+              value={forceEventKey}
+              onChange={(e) => setForceEventKey(e.target.value)}
+              className="sm:col-span-4 px-3 py-2 rounded-lg bg-zinc-950 border border-zinc-700 text-xs text-white focus:border-gothic-gold focus:outline-none"
+            >
+              <option value="random">🎲 Evento Aleatório</option>
+              {GRIMOIRE_ENCOUNTER_CATALOG.map((ev) => (
+                <option key={ev.key} value={ev.key}>
+                  {ev.title} ({ev.entityName})
+                </option>
+              ))}
+            </select>
+            <button
+              type="button"
+              disabled={forcingEncounter || !forceSupporterId}
+              onClick={() => handleForceEncounter()}
+              className="sm:col-span-3 px-3 py-2 rounded-lg bg-gradient-to-r from-amber-500 to-lycoris-600 hover:brightness-110 disabled:opacity-45 text-white text-xs font-extrabold shadow"
+            >
+              {forcingEncounter ? 'Enviando...' : '✨ Forçar Chamado'}
+            </button>
+          </div>
+        </div>
+
         <div className="space-y-2.5">
           <div className="flex items-center justify-between gap-2">
             <span className="text-[11px] text-zinc-400">
@@ -662,56 +743,187 @@ export default function GrimoireAdminPanel({
             >
               {showEventsCatalog
                 ? 'Ocultar lista de eventos'
-                : 'Personalizar eventos individuais (20)'}
+                : 'Ver / editar pontos dos eventos (20)'}
             </button>
           </div>
 
           {showEventsCatalog && (
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-2 max-h-[320px] overflow-y-auto pr-1">
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5 max-h-[460px] overflow-y-auto pr-1">
               {GRIMOIRE_ENCOUNTER_CATALOG.map((ev) => {
                 const disabled = (config.random_events_disabled_keys || []).includes(ev.key);
+                const mult = Number(config.random_events_points_multiplier || 1);
+                const evOverrides = config.random_events_overrides?.[ev.key] || {};
+                const allOutcomes = ev.options.flatMap((opt) =>
+                  opt.outcomes
+                    .filter((o) => o.pointsDelta !== 0)
+                    .map((o) => {
+                      const eff =
+                        typeof evOverrides[o.key] === 'number'
+                          ? evOverrides[o.key]
+                          : scaleEncounterPoints(o.pointsDelta, mult);
+                      return { optLabel: opt.label, outcome: o, effectivePoints: eff };
+                    })
+                );
+                const gains = allOutcomes.filter((x) => x.effectivePoints > 0).map((x) => x.effectivePoints);
+                const losses = allOutcomes.filter((x) => x.effectivePoints < 0).map((x) => x.effectivePoints);
+                const hasCustom = Object.keys(evOverrides).length > 0;
+                const isEditing = editingEventKey === ev.key;
+
                 return (
-                  <label
+                  <div
                     key={ev.key}
-                    className={`rounded-xl border p-2.5 flex items-center justify-between gap-2.5 cursor-pointer transition-all ${
+                    className={`rounded-xl border p-3 space-y-2 transition-all ${
                       disabled
                         ? 'bg-zinc-950/40 border-zinc-900 opacity-55'
+                        : isEditing
+                        ? 'bg-black/75 border-gothic-gold/60'
                         : 'bg-black/55 border-zinc-800 hover:border-gothic-gold/40'
                     }`}
                   >
-                    <div className="flex items-center gap-2.5 min-w-0">
-                      <span className="w-9 h-9 rounded-lg overflow-hidden border border-zinc-800 shrink-0 bg-black">
-                        <GrimoireEntityPortrait
-                          entityKey={ev.entityKey}
-                          alt={ev.entityName}
-                          className="w-full h-full object-cover"
-                        />
-                      </span>
-                      <div className="min-w-0">
-                        <p className="text-xs font-bold text-white truncate">{ev.title}</p>
-                        <p className="text-[10px] text-zinc-400 truncate">
-                          {ev.entityName} ·{' '}
-                          <span className="uppercase font-semibold text-gothic-gold">
-                            {ev.rarity}
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="flex items-center gap-2.5 min-w-0">
+                        <span className="w-10 h-10 rounded-lg overflow-hidden border border-zinc-800 shrink-0 bg-black">
+                          <GrimoireEntityPortrait
+                            entityKey={ev.entityKey}
+                            alt={ev.entityName}
+                            className="w-full h-full object-cover"
+                          />
+                        </span>
+                        <div className="min-w-0">
+                          <p className="text-xs font-bold text-white truncate">{ev.title}</p>
+                          <p className="text-[10px] text-zinc-400 truncate">
+                            {ev.entityName} ·{' '}
+                            <span className="uppercase font-semibold text-gothic-gold">
+                              {ev.rarity}
+                            </span>
+                            {hasCustom && (
+                              <span className="ml-1.5 text-amber-300 font-bold">• Editado</span>
+                            )}
+                          </p>
+                        </div>
+                      </div>
+                      <input
+                        type="checkbox"
+                        checked={!disabled}
+                        onChange={(e) => {
+                          const enabled = e.target.checked;
+                          setConfig((p) => {
+                            const curr = new Set(p.random_events_disabled_keys || []);
+                            if (enabled) curr.delete(ev.key);
+                            else curr.add(ev.key);
+                            return { ...p, random_events_disabled_keys: Array.from(curr) };
+                          });
+                        }}
+                        className="w-4 h-4 accent-gothic-gold rounded shrink-0 mt-0.5 cursor-pointer"
+                      />
+                    </div>
+
+                    {/* Resumo de pontos + Ações */}
+                    <div className="flex flex-wrap items-center justify-between gap-1.5 pt-0.5">
+                      <div className="flex flex-wrap items-center gap-1.5 text-[10px] font-mono font-bold">
+                        {gains.length > 0 && (
+                          <span className="px-2 py-0.5 rounded-md bg-emerald-950/75 border border-emerald-500/40 text-emerald-300">
+                            +{Math.min(...gains)}
+                            {Math.min(...gains) !== Math.max(...gains) ? ` a +${Math.max(...gains)}` : ''}{' '}
+                            {currencyName}
                           </span>
-                        </p>
+                        )}
+                        {losses.length > 0 && (
+                          <span className="px-2 py-0.5 rounded-md bg-rose-950/75 border border-rose-500/40 text-rose-300">
+                            {Math.min(...losses)}
+                            {Math.min(...losses) !== Math.max(...losses) ? ` a ${Math.max(...losses)}` : ''}
+                          </span>
+                        )}
+                      </div>
+
+                      <div className="flex items-center gap-1">
+                        <button
+                          type="button"
+                          onClick={() => setEditingEventKey(isEditing ? null : ev.key)}
+                          className="px-2 py-0.5 rounded-md bg-zinc-900 hover:bg-zinc-800 border border-zinc-700 text-[10px] font-bold text-zinc-200"
+                        >
+                          {isEditing ? 'Fechar' : 'Editar pts'}
+                        </button>
+                        {forceSupporterId && (
+                          <button
+                            type="button"
+                            disabled={forcingEncounter}
+                            onClick={() => handleForceEncounter(ev.key)}
+                            title="Forçar este evento para o apoiador selecionado acima"
+                            className="px-2 py-0.5 rounded-md bg-amber-950/80 hover:bg-amber-900 border border-gothic-gold/50 text-[10px] font-bold text-gothic-gold"
+                          >
+                            ⚡ Testar
+                          </button>
+                        )}
                       </div>
                     </div>
-                    <input
-                      type="checkbox"
-                      checked={!disabled}
-                      onChange={(e) => {
-                        const enabled = e.target.checked;
-                        setConfig((p) => {
-                          const curr = new Set(p.random_events_disabled_keys || []);
-                          if (enabled) curr.delete(ev.key);
-                          else curr.add(ev.key);
-                          return { ...p, random_events_disabled_keys: Array.from(curr) };
-                        });
-                      }}
-                      className="w-4 h-4 accent-gothic-gold rounded shrink-0"
-                    />
-                  </label>
+
+                    {/* Editor inline dos desfechos deste evento */}
+                    {isEditing && (
+                      <div className="pt-2 border-t border-zinc-800/80 space-y-2">
+                        <div className="flex items-center justify-between">
+                          <span className="text-[10px] text-zinc-400">
+                            Ajuste exato por desfecho (salve o Grimório ao final):
+                          </span>
+                          {hasCustom && (
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setConfig((p) => {
+                                  const next = { ...(p.random_events_overrides || {}) };
+                                  delete next[ev.key];
+                                  return { ...p, random_events_overrides: next };
+                                })
+                              }
+                              className="text-[10px] font-bold text-rose-300 hover:text-rose-200"
+                            >
+                              Restaurar padrão
+                            </button>
+                          )}
+                        </div>
+                        <div className="space-y-1.5">
+                          {allOutcomes.map(({ optLabel, outcome, effectivePoints }) => (
+                            <div
+                              key={outcome.key}
+                              className="flex items-center justify-between gap-2 text-[11px] bg-zinc-950/80 rounded-lg px-2.5 py-1.5 border border-zinc-800/80"
+                            >
+                              <div className="min-w-0">
+                                <p className="text-[10px] text-zinc-400 truncate">{optLabel}</p>
+                                <p
+                                  className={`text-[11px] font-semibold truncate ${
+                                    outcome.isPositive ? 'text-emerald-300' : 'text-rose-300'
+                                  }`}
+                                >
+                                  {outcome.isPositive ? 'Ganho' : 'Perda'} ({outcome.weight}%)
+                                </p>
+                              </div>
+                              <input
+                                type="number"
+                                value={effectivePoints}
+                                onChange={(e) => {
+                                  const raw = e.target.value;
+                                  if (raw === '' || raw === '-') return;
+                                  const parsed = Math.round(Number(raw));
+                                  if (!Number.isFinite(parsed)) return;
+                                  setConfig((p) => ({
+                                    ...p,
+                                    random_events_overrides: {
+                                      ...(p.random_events_overrides || {}),
+                                      [ev.key]: {
+                                        ...(p.random_events_overrides?.[ev.key] || {}),
+                                        [outcome.key]: parsed,
+                                      },
+                                    },
+                                  }));
+                                }}
+                                className="w-24 px-2 py-1 rounded-md bg-black border border-zinc-700 text-xs font-mono text-right text-white focus:border-gothic-gold focus:outline-none shrink-0"
+                              />
+                            </div>
+                          ))}
+                        </div>
+                      </div>
+                    )}
+                  </div>
                 );
               })}
             </div>

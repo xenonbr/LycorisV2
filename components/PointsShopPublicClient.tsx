@@ -233,8 +233,22 @@ export default function PointsShopPublicClient({ shopKey }: { shopKey: string })
         const json = await res.json();
         const enc = (json?.encounter || null) as ActiveEncounterPayload | null;
         setPendingEncounter(enc);
-        if (enc && autoOpen && json?.newlyTriggered) {
-          setEncounterModalOpen(true);
+        if (enc && autoOpen) {
+          const seenKey = `lycoris_enc_seen:${enc.id}`;
+          let alreadySeen = false;
+          try {
+            alreadySeen = Boolean(window.sessionStorage.getItem(seenKey));
+          } catch {
+            alreadySeen = false;
+          }
+          if (json?.newlyTriggered || !alreadySeen) {
+            setEncounterModalOpen(true);
+            try {
+              window.sessionStorage.setItem(seenKey, '1');
+            } catch {
+              // ignora modo privado
+            }
+          }
         }
       } catch {
         // silencioso

@@ -278,7 +278,7 @@ export async function GET(request: Request) {
         .limit(1)
         .maybeSingle(),
       supabaseAdmin
-        .from('supporter_grimoire_inventory')
+        .from('supporter_relic_inventory')
         .select('quantity')
         .eq('owner_id', ownerId)
         .eq('supporter_id', supporterId)
@@ -476,7 +476,11 @@ export async function POST(request: Request) {
 
     // Rolagem justa do desfecho
     const outcome = pickWeightedOutcome(option.outcomes);
-    const rawDelta = scaleEncounterPoints(outcome.pointsDelta, mult);
+    const customOverride = config.random_events_overrides?.[def.key]?.[outcome.key];
+    const rawDelta =
+      typeof customOverride === 'number' && Number.isFinite(customOverride)
+        ? Math.round(customOverride)
+        : scaleEncounterPoints(outcome.pointsDelta, mult);
 
     // Proteção absoluta: saldo NUNCA fica negativo (trava em 0)
     const appliedDelta = rawDelta < 0 ? -Math.min(currentBalance, Math.abs(rawDelta)) : rawDelta;
@@ -549,7 +553,7 @@ export async function POST(request: Request) {
     // 2) Concede relíquia na mochila (se houver)
     if (outcome.grantRelicKey) {
       const { data: existingInv } = await supabaseAdmin
-        .from('supporter_grimoire_inventory')
+        .from('supporter_relic_inventory')
         .select('id, quantity')
         .eq('owner_id', ownerId)
         .eq('supporter_id', supporterId)
@@ -558,12 +562,15 @@ export async function POST(request: Request) {
 
       if (existingInv) {
         await supabaseAdmin
-          .from('supporter_grimoire_inventory')
-          .update({ quantity: Number(existingInv.quantity || 0) + 1 })
+          .from('supporter_relic_inventory')
+          .update({
+            quantity: Number(existingInv.quantity || 0) + 1,
+            updated_at: new Date().toISOString(),
+          })
           .eq('id', existingInv.id)
           .eq('owner_id', ownerId);
       } else {
-        await supabaseAdmin.from('supporter_grimoire_inventory').insert({
+        await supabaseAdmin.from('supporter_relic_inventory').insert({
           owner_id: ownerId,
           supporter_id: supporterId,
           relic_key: outcome.grantRelicKey,
@@ -574,7 +581,7 @@ export async function POST(request: Request) {
 
     // 3) Concede Selo do Mercador (% OFF) (se houver)
     if (outcome.grantDiscountPercent && outcome.grantDiscountPercent > 0) {
-      await supabaseAdmin.from('supporter_grimoire_discount_tickets').insert({
+      await supabaseAdmin.from('supporter_discount_tickets').insert({
         owner_id: ownerId,
         supporter_id: supporterId,
         discount_percent: Math.min(90, Math.max(5, Math.round(outcome.grantDiscountPercent))),
@@ -600,7 +607,7 @@ export async function POST(request: Request) {
         statePatch.shadow_veil_armed = true;
       }
       await supabaseAdmin
-        .from('supporter_grimoire_states')
+        .from('supporter_grimoire_state')
         .upsert(statePatch, { onConflict: 'owner_id,supporter_id' });
     }
 

@@ -394,6 +394,7 @@ export interface GrimoireConfig {
   random_events_cooldown_hours: number;
   random_events_points_multiplier: number;
   random_events_disabled_keys: string[];
+  random_events_overrides: Record<string, Record<string, number>>;
   relics_settings: Record<GrimoireRelicKey, GrimoireRelicRule>;
   updated_at?: string;
 }
@@ -590,6 +591,25 @@ export function normalizeGrimoireConfig(
           .filter(Boolean)
           .slice(0, 100)
       : [],
+    random_events_overrides: (() => {
+      const raw = row?.random_events_overrides;
+      if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return {};
+      const out: Record<string, Record<string, number>> = {};
+      for (const [evKey, outcomes] of Object.entries(raw as Record<string, unknown>)) {
+        if (!evKey || !outcomes || typeof outcomes !== 'object' || Array.isArray(outcomes)) continue;
+        const cleanOutcomes: Record<string, number> = {};
+        for (const [oKey, val] of Object.entries(outcomes as Record<string, unknown>)) {
+          const n = Math.round(Number(val));
+          if (oKey && Number.isFinite(n)) {
+            cleanOutcomes[oKey] = Math.max(-1000000, Math.min(1000000, n));
+          }
+        }
+        if (Object.keys(cleanOutcomes).length > 0) {
+          out[evKey] = cleanOutcomes;
+        }
+      }
+      return out;
+    })(),
     relics_settings: sanitizeRelicsSettings(row?.relics_settings),
     updated_at: row?.updated_at,
   };
@@ -631,6 +651,7 @@ export async function getOrCreateGrimoireConfig(ownerId: string): Promise<Grimoi
         random_events_cooldown_hours: defaults.random_events_cooldown_hours,
         random_events_points_multiplier: defaults.random_events_points_multiplier,
         random_events_disabled_keys: defaults.random_events_disabled_keys,
+        random_events_overrides: defaults.random_events_overrides,
         relics_settings: defaults.relics_settings,
       },
       { onConflict: 'owner_id' }

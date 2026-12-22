@@ -9,6 +9,7 @@ import {
   sanitizeRelicsSettings,
   formatGrimoireRelicCopy,
 } from '@/lib/grimoire';
+import { GRIMOIRE_ENCOUNTER_CATALOG, GRIMOIRE_ENCOUNTER_MAP } from '@/lib/grimoireEvents';
 
 export const dynamic = 'force-dynamic';
 
@@ -231,6 +232,12 @@ export async function PATCH(request: Request) {
       random_events_disabled_keys: Array.isArray(body.random_events_disabled_keys)
         ? body.random_events_disabled_keys
         : current.random_events_disabled_keys,
+      random_events_overrides:
+        body.random_events_overrides !== undefined &&
+        typeof body.random_events_overrides === 'object' &&
+        !Array.isArray(body.random_events_overrides)
+          ? body.random_events_overrides
+          : current.random_events_overrides,
       relics_settings:
         body.relics_settings !== undefined
           ? sanitizeRelicsSettings(body.relics_settings)
@@ -257,6 +264,7 @@ export async function PATCH(request: Request) {
           random_events_cooldown_hours: nextCfg.random_events_cooldown_hours,
           random_events_points_multiplier: nextCfg.random_events_points_multiplier,
           random_events_disabled_keys: nextCfg.random_events_disabled_keys,
+          random_events_overrides: nextCfg.random_events_overrides,
           relics_settings: nextCfg.relics_settings,
           updated_at: new Date().toISOString(),
         },
@@ -460,6 +468,99 @@ export async function POST(request: Request) {
 
       if (delErr) return NextResponse.json({ error: delErr.message }, { status: 500 });
       return NextResponse.json({ ok: true });
+    }
+
+    if (action === 'force_encounter') {
+      const supporterId = String(body.supporter_id || '').trim();
+      const requestedEventKey = String(body.event_key || 'random').trim();
+
+      if (!supporterId) {
+        return NextResponse.json({ error: 'Selecione um apoiador.' }, { status: 400 });
+      }
+
+      const { data: wallet } = await supabaseAdmin
+        .from('supporter_points')
+        .select('id, display_nick')
+        .eq('id', supporterId)
+        .eq('owner_id', ownerId)
+        .maybeSingle();
+
+      if (!wallet) {
+        return NextResponse.json({ error: 'Apoiador não encontrado nesta loja.' }, { status: 404 });
+      }
+
+      const chosenDef =
+        requestedEventKey && requestedEventKey !== 'random' && GRIMOIRE_ENCOUNTER_MAP[requestedEventKey]
+          ? GRIMOIRE_ENCOUNTER_MAP[requestedEventKey]
+          : GRIMOIRE_ENCOUNTER_CATALOG[
+              Math.floor(Math.random() * GRIMOIRE_ENCOUNTER_CATALOG.length)
+            ];
+
+      // Expira qualquer chamado pendente anterior deste apoiador para o novo entrar imediatamente
+      await supabaseAdmin
+        .from('grimoire_encounters')
+        .update({ status: 'expired' })
+        .eq('owner_id', ownerId)
+        .eq('supporter_id', supporterId)
+        .eq('status', 'pending');
+
+      const [{ data: streakRow }, { data: recentCurse }, { data: invRows }] = await Promise.all([
+        supabaseAdmin
+          .from('supporter_checkin_streaks')
+          .select('current_streak')
+          .eq('owner_id', ownerId)
+          .eq('supporter_id', supporterId)
+          .maybeSingle(),
+        supabaseAdmin
+          .from('grimoire_curses')
+          .select('attacker_nick, is_anonymous, created_at')
+          .eq('owner_id', ownerId)
+          .eq('target_supporter_id', supporterId)
+          .order('created_at', { ascending: false })
+          .limit(1)
+          .maybeSingle(),
+        supabaseAdmin
+          .from('supporter_relic_inventory')
+          .select('quantity')
+          .eq('owner_id', ownerId)
+          .eq('supporter_id', supporterId)
+          .gt('quantity', 0)
+          .limit(1),
+      ]);
+
+      const contextData = {
+        streak: Number(streakRow?.current_streak || 0),
+        lastAttacker: recentCurse
+          ? recentCurse.is_anonymous
+            ? 'Sombra Anônima'
+            : recentCurse.attacker_nick
+          : 'um rival das sombras',
+        hasBagItems: (invRows || []).length > 0,
+        forcedByAdmin: true,
+      };
+
+      const { error: insErr } = await supabaseAdmin.from('grimoire_encounters').insert({
+        owner_id: ownerId,
+        supporter_id: supporterId,
+        supporter_nick: wallet.display_nick,
+        event_key: chosenDef.key,
+        entity_key: chosenDef.entityKey,
+        context_data: contextData,
+        status: 'pending',
+        expires_at: new Date(Date.now() + 6 * 3600_000).toISOString(),
+      });
+
+      if (insErr) {
+        return NextResponse.json({ error: insErr.message }, { status: 500 });
+      }
+
+      return NextResponse.json({
+        ok: true,
+        event_title: chosenDef.title,
+        entity_name: chosenDef.entityName,
+        supporter_nick: wallet.display_nick,
+        message: `Chamado "${chosenDef.title}" enviado para ${wallet.display_nick}! Aparecerá assim que abrir ou recarregar a loja.`,
+      });
     }
 
     return NextResponse.json({ error: 'Ação inválida.' }, { status: 400 });
