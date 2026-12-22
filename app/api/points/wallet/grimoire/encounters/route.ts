@@ -264,10 +264,12 @@ export async function GET(request: Request) {
 
     const [{ data: streakRow }, { data: recentCurse }, { data: invRows }] = await Promise.all([
       supabaseAdmin
-        .from('supporter_checkin_streaks')
-        .select('current_streak')
+        .from('supporter_daily_checkins')
+        .select('streak_day')
         .eq('owner_id', ownerId)
         .eq('supporter_id', supporterId)
+        .order('checkin_date', { ascending: false })
+        .limit(1)
         .maybeSingle(),
       supabaseAdmin
         .from('grimoire_curses')
@@ -286,7 +288,7 @@ export async function GET(request: Request) {
         .limit(1),
     ]);
 
-    const currentStreak = Number(streakRow?.current_streak || 0);
+    const currentStreak = Number(streakRow?.streak_day || 0);
     const hasRecentAttack = Boolean(
       recentCurse && Date.now() - Date.parse(recentCurse.created_at) <= 72 * 3600_000
     );
@@ -535,17 +537,18 @@ export async function POST(request: Request) {
             balance: nextBalance,
             total_earned: nextEarned,
             total_spent: nextSpent,
-            updated_at: new Date().toISOString(),
+            last_activity_at: new Date().toISOString(),
           })
           .eq('id', supporterId)
           .eq('owner_id', ownerId),
         supabaseAdmin.from('points_ledger').insert({
           owner_id: ownerId,
           supporter_id: supporterId,
+          display_nick: wallet.display_nick,
           delta: appliedDelta,
-          balance_after: nextBalance,
-          reason: `Grimório (${def.entityName}): ${def.title}`,
-          source: 'grimoire_encounter',
+          reason: 'grimoire_encounter',
+          note: `Grimório (${def.entityName}): ${def.title}`.slice(0, 200),
+          created_at: new Date().toISOString(),
         }),
       ]);
     }

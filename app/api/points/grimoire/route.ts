@@ -506,10 +506,12 @@ export async function POST(request: Request) {
 
       const [{ data: streakRow }, { data: recentCurse }, { data: invRows }] = await Promise.all([
         supabaseAdmin
-          .from('supporter_checkin_streaks')
-          .select('current_streak')
+          .from('supporter_daily_checkins')
+          .select('streak_day')
           .eq('owner_id', ownerId)
           .eq('supporter_id', supporterId)
+          .order('checkin_date', { ascending: false })
+          .limit(1)
           .maybeSingle(),
         supabaseAdmin
           .from('grimoire_curses')
@@ -529,7 +531,7 @@ export async function POST(request: Request) {
       ]);
 
       const contextData = {
-        streak: Number(streakRow?.current_streak || 0),
+        streak: Number(streakRow?.streak_day || 0),
         lastAttacker: recentCurse
           ? recentCurse.is_anonymous
             ? 'Sombra Anônima'
