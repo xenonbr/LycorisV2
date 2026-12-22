@@ -1150,7 +1150,9 @@ export default function PointsShopWheelBlock({
           {revealedSpin ? (
             <div
               className={`w-full rounded-2xl border p-3.5 text-center space-y-2 transition-all ${
-                isDiamondReveal
+                isLegendaryReveal
+                  ? 'lycoris-legendary-card'
+                  : isDiamondReveal
                   ? 'bg-gradient-to-br from-cyan-950/90 via-slate-950/95 to-indigo-950/85 border-cyan-400/75 shadow-[0_0_28px_-6px_rgba(34,211,238,0.6)]'
                   : isGoldReveal
                   ? 'bg-gradient-to-br from-amber-950/90 via-zinc-950/95 to-yellow-950/80 border-gothic-gold/80 shadow-[0_0_28px_-6px_rgba(218,175,55,0.55)]'
@@ -1160,13 +1162,17 @@ export default function PointsShopWheelBlock({
               }`}
             >
               <div className="flex items-center justify-center gap-1.5">
-                {isDiamondReveal ? (
+                {isLegendaryReveal ? (
+                  <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full lycoris-legendary-badge border border-white/60 text-[10px] font-extrabold uppercase tracking-wider">
+                    <LycorisCrownIcon className="w-3.5 h-3.5" /> Legendary
+                  </span>
+                ) : isDiamondReveal ? (
                   <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-cyan-950 border border-cyan-400/70 text-[10px] font-extrabold uppercase tracking-wider text-cyan-200">
                     <Gem className="w-3 h-3" /> Ganho Diamond
                   </span>
                 ) : isGoldReveal ? (
                   <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-amber-950 border border-gothic-gold/80 text-[10px] font-extrabold uppercase tracking-wider text-gothic-gold">
-                    <Trophy className="w-3 h-3" /> Ganho Ouro
+                    <LycorisTrophyIcon className="w-3.5 h-3.5" /> Ganho Ouro
                   </span>
                 ) : isBronzeReveal ? (
                   <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-orange-950 border border-amber-600/80 text-[10px] font-extrabold uppercase tracking-wider text-amber-300">
@@ -1286,12 +1292,19 @@ export default function PointsShopWheelBlock({
             </p>
           ) : (() => {
             const frontSlice = featuredSlices[safeFrontIndex];
-            const frontDiamond = Boolean(frontSlice?.is_diamond_prize);
-            const frontGold = !frontDiamond && Boolean(frontSlice?.is_grand_prize);
+            const frontLegendary = Boolean(frontSlice?.is_legendary_prize);
+            const frontDiamond = !frontLegendary && Boolean(frontSlice?.is_diamond_prize);
+            const frontGold =
+              !frontLegendary && !frontDiamond && Boolean(frontSlice?.is_grand_prize);
             const frontBronze =
-              !frontDiamond && !frontGold && Boolean(frontSlice?.is_bronze_prize);
+              !frontLegendary &&
+              !frontDiamond &&
+              !frontGold &&
+              Boolean(frontSlice?.is_bronze_prize);
             const frontPoints = Number(frontSlice?.points_delta || 0);
-            const frontGlowColor = frontDiamond
+            const frontGlowColor = frontLegendary
+              ? 'rgba(236, 72, 153, 0.42)'
+              : frontDiamond
               ? 'rgba(34, 211, 238, 0.35)'
               : frontGold
               ? 'rgba(218, 175, 55, 0.35)'
@@ -1325,14 +1338,21 @@ export default function PointsShopWheelBlock({
                   {/* Cards 3D orbitando em looping */}
                   <div className="relative w-full h-full">
                     {featuredSlices.map((slice, idx) => {
-                      const isDiamond = Boolean(slice.is_diamond_prize);
-                      const isGold = !isDiamond && Boolean(slice.is_grand_prize);
+                      const isLegendary = Boolean(slice.is_legendary_prize);
+                      const isDiamond = !isLegendary && Boolean(slice.is_diamond_prize);
+                      const isGold =
+                        !isLegendary && !isDiamond && Boolean(slice.is_grand_prize);
                       const isBronze =
-                        !isDiamond && !isGold && Boolean(slice.is_bronze_prize);
+                        !isLegendary &&
+                        !isDiamond &&
+                        !isGold &&
+                        Boolean(slice.is_bronze_prize);
                       const sliceColor = slice.bg_color || activeAccent;
                       const isFront = idx === safeFrontIndex;
 
-                      const cardBorderCls = isDiamond
+                      const cardBorderCls = isLegendary
+                        ? 'lycoris-legendary-card'
+                        : isDiamond
                         ? isFront
                           ? 'border-cyan-400/90 shadow-[0_14px_36px_-8px_rgba(34,211,238,0.55)]'
                           : 'border-cyan-500/45'
@@ -1392,10 +1412,12 @@ export default function PointsShopWheelBlock({
                                 }}
                                 className="w-16 h-16 rounded-2xl bg-black/55 border flex items-center justify-center backdrop-blur-sm"
                               >
-                                {isDiamond ? (
+                                {isLegendary ? (
+                                  <LycorisCrownIcon className="w-10 h-10" />
+                                ) : isDiamond ? (
                                   <Gem className="w-8 h-8 text-cyan-300" />
                                 ) : isGold ? (
-                                  <Trophy className="w-8 h-8 text-gothic-gold" />
+                                  <LycorisTrophyIcon className="w-9 h-9" />
                                 ) : isBronze ? (
                                   <Award className="w-8 h-8 text-amber-400" />
                                 ) : (
@@ -1409,15 +1431,19 @@ export default function PointsShopWheelBlock({
                           <div className="pointer-events-none absolute inset-x-0 top-0 h-14 bg-gradient-to-b from-white/10 to-transparent z-20" />
 
                           {/* Selo de raridade (somente para Superprêmios) */}
-                          {(isDiamond || isGold || isBronze) && (
+                          {(isLegendary || isDiamond || isGold || isBronze) && (
                             <div className="absolute top-2.5 left-2.5 z-30">
-                              {isDiamond ? (
+                              {isLegendary ? (
+                                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full lycoris-legendary-badge border border-white/60 text-[9px] font-extrabold uppercase tracking-wider shadow-lg">
+                                  <LycorisCrownIcon className="w-3 h-3" /> Legendary
+                                </span>
+                              ) : isDiamond ? (
                                 <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-cyan-950/90 border border-cyan-400/70 text-[9px] font-extrabold uppercase tracking-wider text-cyan-200 backdrop-blur-md">
                                   <Gem className="w-2.5 h-2.5" /> Diamond
                                 </span>
                               ) : isGold ? (
                                 <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-amber-950/90 border border-gothic-gold/75 text-[9px] font-extrabold uppercase tracking-wider text-gothic-gold backdrop-blur-md">
-                                  <Trophy className="w-2.5 h-2.5" /> Ouro
+                                  <LycorisTrophyIcon className="w-3 h-3" /> Ouro
                                 </span>
                               ) : (
                                 <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-orange-950/90 border border-amber-600/75 text-[9px] font-extrabold uppercase tracking-wider text-amber-300 backdrop-blur-md">
