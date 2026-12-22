@@ -253,8 +253,10 @@ export default function PointsTab({
 
   const onStatusRef = useRef(onStatus);
   const onDataChangeRef = useRef(onDataChange);
+  const editingConfigRef = useRef(false);
   onStatusRef.current = onStatus;
   onDataChangeRef.current = onDataChange;
+  editingConfigRef.current = Boolean(showConfig || showCheckinConfig);
 
   const loadPoints = useCallback(async (silent = false, skipSync = false) => {
     if (!silent) setLoading(true);
@@ -265,7 +267,10 @@ export default function PointsTab({
         if (!silent) onStatusRef.current?.('error', data.error || 'Erro ao carregar sistema de pontos.');
         return;
       }
-      if (data.config) setConfig(data.config);
+      // Não sobrescreve rascunho de edição enquanto o admin estiver com o painel de configuração aberto
+      if (data.config && (!silent || !editingConfigRef.current)) {
+        setConfig(data.config);
+      }
       const supList: SupporterPointsRecord[] = Array.isArray(data.supporters)
         ? data.supporters
         : [];
