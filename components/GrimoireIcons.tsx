@@ -31,6 +31,22 @@ export function GrimoireRelicIcon({
   return <span aria-hidden="true">{fallbackEmoji}</span>;
 }
 
+export function GrimoireBookIcon({
+  className = 'w-full h-full object-cover',
+}: {
+  className?: string;
+}) {
+  return (
+    <img
+      src="/icons/grimoire/grimoire_book.webp"
+      alt="Grimório da Lycoris"
+      loading="lazy"
+      decoding="async"
+      className={className}
+    />
+  );
+}
+
 export function NitroBadgeIcon({ className = 'w-3.5 h-3.5' }: { className?: string }) {
   return (
     <img

@@ -28,7 +28,7 @@ import {
   isValidRelicKey,
   normalizeGrimoireConfig,
 } from '@/lib/grimoire';
-import { GrimoireRelicIcon } from '@/components/GrimoireIcons';
+import { GrimoireBookIcon, GrimoireRelicIcon } from '@/components/GrimoireIcons';
 import { api } from './adminApi';
 
 interface AdminBackpackEntry {
@@ -385,8 +385,8 @@ export default function GrimoireAdminPanel({
       <div className="rounded-2xl bg-gradient-to-br from-lycoris-950/55 via-zinc-950/90 to-zinc-950/90 border border-lycoris-500/40 p-5 space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-3">
-            <div className="w-10 h-10 rounded-xl bg-lycoris-950 border border-lycoris-500/50 flex items-center justify-center shrink-0">
-              <BookOpen className="w-5 h-5 text-gothic-gold" />
+            <div className="w-12 h-12 rounded-xl bg-lycoris-950 border border-lycoris-500/50 overflow-hidden shadow-md shrink-0">
+              <GrimoireBookIcon className="w-full h-full object-cover" />
             </div>
             <div>
               <h3 className="font-serif text-base font-bold text-white flex items-center gap-2">
@@ -891,17 +891,37 @@ export default function GrimoireAdminPanel({
                 .map(([k, q]) => ({ key: k as GrimoireRelicKey, qty: Number(q) }));
 
               const st = bp.state;
-              const activePills: string[] = [];
-              if (st?.pix_boost_until) activePills.push(`🌺 PIX ${st.pix_boost_multiplier}x`);
-              if (st?.barrier_until) activePills.push('🛡️ Barreira');
-              if (st?.mirror_armed) activePills.push('🪞 Espelho');
-              if (st?.elixir_2x_active) activePills.push('🧪 Elixir 2x');
-              if (st?.shadow_veil_armed) activePills.push('👻 Véu');
-              if (st && st.active_discount_percent > 0) {
-                activePills.push(`🎟️ -${st.active_discount_percent}% OFF`);
+              const activePills: Array<{ relicKey: GrimoireRelicKey; label: string }> = [];
+              if (st?.pix_boost_until) {
+                activePills.push({
+                  relicKey: 'pix_blessing',
+                  label: `PIX ${st.pix_boost_multiplier}x`,
+                });
               }
-              if (st?.fog_active) activePills.push('🕸️ Névoa');
-              if (st?.blood_seal_active) activePills.push('⛓️ Selo de Sangue');
+              if (st?.barrier_until) {
+                activePills.push({ relicKey: 'petal_barrier', label: 'Barreira' });
+              }
+              if (st?.mirror_armed) {
+                activePills.push({ relicKey: 'lycoris_mirror', label: 'Espelho' });
+              }
+              if (st?.elixir_2x_active) {
+                activePills.push({ relicKey: 'crimson_elixir', label: 'Elixir 2x' });
+              }
+              if (st?.shadow_veil_armed) {
+                activePills.push({ relicKey: 'shadow_veil', label: 'Véu' });
+              }
+              if (st && st.active_discount_percent > 0) {
+                activePills.push({
+                  relicKey: 'merchant_seal',
+                  label: `-${st.active_discount_percent}% OFF`,
+                });
+              }
+              if (st?.fog_active) {
+                activePills.push({ relicKey: 'fog_curse', label: 'Névoa' });
+              }
+              if (st?.blood_seal_active) {
+                activePills.push({ relicKey: 'blood_seal', label: 'Selo de Sangue' });
+              }
 
               return (
                 <div
@@ -929,13 +949,17 @@ export default function GrimoireAdminPanel({
                   </div>
 
                   {activePills.length > 0 && (
-                    <div className="flex flex-wrap gap-1">
+                    <div className="flex flex-wrap gap-1.5">
                       {activePills.map((p) => (
                         <span
-                          key={p}
-                          className="px-2 py-0.5 rounded-full bg-emerald-950/70 border border-emerald-500/40 text-emerald-200 text-[10px] font-bold"
+                          key={`${p.relicKey}:${p.label}`}
+                          className="pl-1 pr-2 py-0.5 rounded-full bg-emerald-950/70 border border-emerald-500/40 text-emerald-200 text-[10px] font-bold inline-flex items-center gap-1"
                         >
-                          {p}
+                          <GrimoireRelicIcon
+                            relicKey={p.relicKey}
+                            className="w-4 h-4 rounded-full object-cover shrink-0"
+                          />
+                          <span>{p.label}</span>
                         </span>
                       ))}
                     </div>

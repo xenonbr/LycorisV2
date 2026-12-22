@@ -19,7 +19,7 @@ import { WalletCheckinState } from '@/lib/types';
 import { collectDeviceFingerprint } from '@/lib/deviceFingerprint';
 import { SpellFxTrigger } from './GrimoireSpellFxOverlay';
 import { GRIMOIRE_RELIC_MAP, isValidRelicKey } from '@/lib/grimoire';
-import { NitroBadgeIcon } from './GrimoireIcons';
+import { GrimoireRelicIcon, NitroBadgeIcon } from './GrimoireIcons';
 
 export interface PublicStreakRankItem {
   rank: number;
@@ -408,8 +408,12 @@ export default function DailyCheckinCard({
           {isNitro && elixir2xActive && !claimedToday && (
             <div className="rounded-2xl bg-gradient-to-r from-purple-950/75 via-emerald-950/60 to-amber-950/55 border border-purple-400/55 px-3.5 py-2.5 text-xs text-purple-100 font-semibold flex items-center gap-2">
               <NitroBadgeIcon className="w-4 h-4 shrink-0" />
+              <GrimoireRelicIcon
+                relicKey="crimson_elixir"
+                className="w-5 h-5 rounded-md object-cover shrink-0 ring-1 ring-emerald-400/50"
+              />
               <span>
-                <strong>Nitro 2x + 🧪 Elixir 2x acumulados!</strong> Seu check-in hoje renderá{' '}
+                <strong>Nitro 2x + Elixir 2x acumulados!</strong> Seu check-in hoje renderá{' '}
                 <strong className="text-gothic-gold">
                   4x os pontos base (+{effectiveDailyToday.toLocaleString('pt-BR')}{' '}
                   {currency.currency_name})

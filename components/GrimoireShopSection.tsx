@@ -37,7 +37,7 @@ import {
   isValidRelicKey,
 } from '@/lib/grimoire';
 import GrimoireSpellFxOverlay, { SpellFxTrigger } from './GrimoireSpellFxOverlay';
-import { GrimoireRelicIcon, NitroBadgeIcon } from './GrimoireIcons';
+import { GrimoireBookIcon, GrimoireRelicIcon, NitroBadgeIcon } from './GrimoireIcons';
 
 export interface GrimoireTargetItem {
   id: string;
@@ -285,7 +285,10 @@ export function PendingCurseAlertBanner({
                   onClick={() => onRespondCurse(curse.id, 'reflect')}
                   className="flex-1 sm:flex-none min-w-[180px] justify-center px-4 py-2.5 rounded-xl bg-gradient-to-r from-sky-600 to-cyan-600 hover:brightness-110 disabled:opacity-50 text-white text-xs font-extrabold inline-flex items-center gap-1.5 shadow-lg transition-all"
                 >
-                  <span>🪞</span>
+                  <GrimoireRelicIcon
+                    relicKey="lycoris_mirror"
+                    className="w-4 h-4 rounded object-cover shrink-0"
+                  />
                   {reflectBusy
                     ? 'Revidando...'
                     : mirrorQty > 0
@@ -302,7 +305,10 @@ export function PendingCurseAlertBanner({
                   onClick={() => onRespondCurse(curse.id, 'purify')}
                   className="flex-1 sm:flex-none min-w-[165px] justify-center px-4 py-2.5 rounded-xl bg-emerald-700/90 hover:bg-emerald-600 disabled:opacity-50 text-white text-xs font-extrabold inline-flex items-center gap-1.5 shadow-lg transition-all"
                 >
-                  <Shield className="w-3.5 h-3.5 shrink-0" />
+                  <GrimoireRelicIcon
+                    relicKey="petal_barrier"
+                    className="w-4 h-4 rounded object-cover shrink-0"
+                  />
                   {purifyBusy
                     ? 'Purificando...'
                     : barrierQty > 0
@@ -321,8 +327,8 @@ export function PendingCurseAlertBanner({
       {hasSeal && grimoire.state && (
         <div className="rounded-3xl bg-gradient-to-r from-red-950/90 via-zinc-950/95 to-zinc-950/95 border border-red-500/70 p-4 sm:p-5 space-y-3">
           <div className="flex items-start gap-3">
-            <span className="w-10 h-10 rounded-xl bg-red-950 border border-red-500/55 flex items-center justify-center text-xl shrink-0">
-              ⛓️
+            <span className="w-11 h-11 rounded-xl bg-red-950 border border-red-500/55 overflow-hidden flex items-center justify-center shrink-0">
+              <GrimoireRelicIcon relicKey="blood_seal" className="w-full h-full object-cover" />
             </span>
             <div className="min-w-0 space-y-0.5">
               <p className="text-sm font-serif font-bold text-white">
@@ -346,9 +352,12 @@ export function PendingCurseAlertBanner({
               type="button"
               disabled={Boolean(busyAction)}
               onClick={() => onRespondCurse(null, 'pay_seal')}
-              className="px-4 py-2 rounded-xl bg-amber-600 hover:bg-amber-500 disabled:opacity-50 text-black text-xs font-extrabold"
+              className="px-4 py-2 rounded-xl bg-amber-600 hover:bg-amber-500 disabled:opacity-50 text-black text-xs font-extrabold inline-flex items-center gap-1.5"
             >
-              ⛓️ Pagar Pedágio ({grimoire.state.blood_seal_toll} {currencyName})
+              <GrimoireRelicIcon relicKey="blood_seal" className="w-4 h-4 rounded object-cover shrink-0" />
+              <span>
+                Pagar Pedágio ({grimoire.state.blood_seal_toll} {currencyName})
+              </span>
             </button>
             {barrierRule?.enabled && (
               <button
@@ -357,7 +366,10 @@ export function PendingCurseAlertBanner({
                 onClick={() => onRespondCurse(null, 'purify')}
                 className="px-4 py-2 rounded-xl bg-emerald-700 hover:bg-emerald-600 disabled:opacity-50 text-white text-xs font-extrabold inline-flex items-center gap-1.5"
               >
-                <Shield className="w-3.5 h-3.5" />
+                <GrimoireRelicIcon
+                  relicKey="petal_barrier"
+                  className="w-4 h-4 rounded object-cover shrink-0"
+                />
                 {barrierQty > 0
                   ? `Purificar (Mochila: ${barrierQty})`
                   : activeDiscountPct > 0
@@ -372,9 +384,15 @@ export function PendingCurseAlertBanner({
       {/* Névoa do Esquecimento Ativa */}
       {hasFog && !hasSeal && (
         <div className="rounded-2xl bg-purple-950/60 border border-purple-500/50 px-4 py-3 flex flex-wrap items-center justify-between gap-2 text-xs">
-          <span className="text-purple-100">
-            🕸️ <strong>Névoa do Esquecimento ativa:</strong> seu próximo check-in diário renderá
-            metade dos pontos (-50%).
+          <span className="text-purple-100 inline-flex items-center gap-2">
+            <GrimoireRelicIcon
+              relicKey="fog_curse"
+              className="w-6 h-6 rounded-lg object-cover shrink-0 ring-1 ring-purple-400/50"
+            />
+            <span>
+              <strong>Névoa do Esquecimento ativa:</strong> seu próximo check-in diário renderá
+              metade dos pontos (-50%).
+            </span>
           </span>
           {barrierRule?.enabled && (
             <button
@@ -1020,10 +1038,10 @@ export default function GrimoireShopSection({
         <div className="flex items-start justify-between gap-3">
           <div className="flex items-center gap-3 min-w-0">
             <div
-              style={{ borderColor: `${accentColor}66` }}
-              className="w-11 h-11 rounded-2xl bg-gradient-to-br from-lycoris-900/60 to-purple-950/60 border flex items-center justify-center shrink-0"
+              style={{ borderColor: `${accentColor}77` }}
+              className="w-14 h-14 rounded-2xl bg-gradient-to-br from-lycoris-900/70 to-purple-950/70 border overflow-hidden shadow-[0_0_24px_-6px_rgba(225,29,72,0.7)] shrink-0"
             >
-              <BookOpen className="w-5 h-5 text-gothic-gold" />
+              <GrimoireBookIcon className="w-full h-full object-cover" />
             </div>
             <div className="min-w-0">
               <h2 className="font-serif text-lg sm:text-xl font-black text-white flex flex-wrap items-center gap-2">
@@ -1068,56 +1086,95 @@ export default function GrimoireShopSection({
         {isLinked && (
           <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
             {pixBoostActive && state?.pix_boost_until && (
-              <span className="px-2.5 py-1 rounded-full bg-rose-950/90 border border-rose-400/60 text-rose-100 font-bold font-mono animate-pulse">
-                🌺 PIX {state.pix_boost_multiplier || 2}x •{' '}
-                {formatCountdown(state.pix_boost_until, nowMs)}
+              <span className="pl-1.5 pr-2.5 py-1 rounded-full bg-rose-950/90 border border-rose-400/60 text-rose-100 font-bold font-mono animate-pulse inline-flex items-center gap-1.5">
+                <GrimoireRelicIcon
+                  relicKey="pix_blessing"
+                  className="w-5 h-5 rounded-full object-cover shrink-0 ring-1 ring-rose-400/60"
+                />
+                <span>
+                  PIX {state.pix_boost_multiplier || 2}x •{' '}
+                  {formatCountdown(state.pix_boost_until, nowMs)}
+                </span>
               </span>
             )}
             {barrierActive && state?.barrier_until && (
-              <span className="px-2.5 py-1 rounded-full bg-emerald-950/80 border border-emerald-500/50 text-emerald-200 font-bold">
-                🛡️ Imune até{' '}
-                {new Date(state.barrier_until).toLocaleTimeString('pt-BR', {
-                  hour: '2-digit',
-                  minute: '2-digit',
-                })}
+              <span className="pl-1.5 pr-2.5 py-1 rounded-full bg-emerald-950/80 border border-emerald-500/50 text-emerald-200 font-bold inline-flex items-center gap-1.5">
+                <GrimoireRelicIcon
+                  relicKey="petal_barrier"
+                  className="w-5 h-5 rounded-full object-cover shrink-0 ring-1 ring-emerald-400/55"
+                />
+                <span>
+                  Imune até{' '}
+                  {new Date(state.barrier_until).toLocaleTimeString('pt-BR', {
+                    hour: '2-digit',
+                    minute: '2-digit',
+                  })}
+                </span>
               </span>
             )}
             {mirrorActive && (
-              <span className="px-2.5 py-1 rounded-full bg-sky-950/85 border border-sky-400/55 text-sky-200 font-bold font-mono">
-                🪞 Espelho
-                {state?.mirror_until ? ` • ${formatCountdown(state.mirror_until, nowMs)}` : ' Armado'}
+              <span className="pl-1.5 pr-2.5 py-1 rounded-full bg-sky-950/85 border border-sky-400/55 text-sky-200 font-bold font-mono inline-flex items-center gap-1.5">
+                <GrimoireRelicIcon
+                  relicKey="lycoris_mirror"
+                  className="w-5 h-5 rounded-full object-cover shrink-0 ring-1 ring-sky-400/60"
+                />
+                <span>
+                  Espelho
+                  {state?.mirror_until
+                    ? ` • ${formatCountdown(state.mirror_until, nowMs)}`
+                    : ' Armado'}
+                </span>
               </span>
             )}
             {state?.shadow_veil_armed && (
-              <span className="px-2.5 py-1 rounded-full bg-purple-950/90 border border-purple-400/60 text-purple-200 font-bold">
-                👻 Véu Armado
+              <span className="pl-1.5 pr-2.5 py-1 rounded-full bg-purple-950/90 border border-purple-400/60 text-purple-200 font-bold inline-flex items-center gap-1.5">
+                <GrimoireRelicIcon
+                  relicKey="shadow_veil"
+                  className="w-5 h-5 rounded-full object-cover shrink-0 ring-1 ring-purple-400/60"
+                />
+                <span>Véu Armado</span>
               </span>
             )}
             {activeDiscountPct > 0 && (
-              <span className="px-2.5 py-1 rounded-full bg-amber-950/90 border border-gothic-gold/70 text-gothic-gold font-extrabold">
-                🎟️ -{activeDiscountPct}% OFF Ativo
+              <span className="pl-1.5 pr-2.5 py-1 rounded-full bg-amber-950/90 border border-gothic-gold/70 text-gothic-gold font-extrabold inline-flex items-center gap-1.5">
+                <GrimoireRelicIcon
+                  relicKey="merchant_seal"
+                  className="w-5 h-5 rounded-full object-cover shrink-0 ring-1 ring-gothic-gold/65"
+                />
+                <span>-{activeDiscountPct}% OFF Ativo</span>
               </span>
             )}
             {state?.elixir_2x_active && (
-              <span className="px-2.5 py-1 rounded-full bg-emerald-950/85 border border-emerald-400/55 text-emerald-200 font-bold inline-flex items-center gap-1">
+              <span className="pl-1.5 pr-2.5 py-1 rounded-full bg-emerald-950/85 border border-emerald-400/55 text-emerald-200 font-bold inline-flex items-center gap-1.5">
+                <GrimoireRelicIcon
+                  relicKey="crimson_elixir"
+                  className="w-5 h-5 rounded-full object-cover shrink-0 ring-1 ring-emerald-400/60"
+                />
                 {isNitroBooster ? (
                   <>
-                    <span>🧪 Elixir +</span>
+                    <span>Elixir +</span>
                     <NitroBadgeIcon className="w-3.5 h-3.5" />
                     <span>Nitro = 4x!</span>
                   </>
                 ) : (
-                  '🧪 Elixir 2x Ativo'
+                  <span>Elixir 2x Ativo</span>
                 )}
               </span>
             )}
             {Number(inv.frozen_petal || 0) > 0 && (
-              <span className="px-2.5 py-1 rounded-full bg-blue-950/80 border border-blue-400/50 text-blue-200 font-bold">
-                ❄️ {inv.frozen_petal} Pétala(s) Congelada(s)
+              <span className="pl-1.5 pr-2.5 py-1 rounded-full bg-blue-950/80 border border-blue-400/50 text-blue-200 font-bold inline-flex items-center gap-1.5">
+                <GrimoireRelicIcon
+                  relicKey="frozen_petal"
+                  className="w-5 h-5 rounded-full object-cover shrink-0 ring-1 ring-blue-400/60"
+                />
+                <span>{inv.frozen_petal} Pétala(s) Congelada(s)</span>
               </span>
             )}
-            <span className="px-2.5 py-1 rounded-full bg-zinc-900 border border-zinc-700 text-zinc-300 font-mono">
-              ⚔️ {grimoire.attacksUsedToday || 0}/{cfg.daily_attack_limit} hoje
+            <span className="px-2.5 py-1.5 rounded-full bg-zinc-900 border border-zinc-700 text-zinc-300 font-mono inline-flex items-center gap-1.5">
+              <Swords className="w-3.5 h-3.5 text-rose-400 shrink-0" />
+              <span>
+                {grimoire.attacksUsedToday || 0}/{cfg.daily_attack_limit} hoje
+              </span>
             </span>
           </div>
         )}
