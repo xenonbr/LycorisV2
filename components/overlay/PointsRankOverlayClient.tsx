@@ -16,6 +16,7 @@ interface RankItem {
   id: string;
   display_nick: string;
   balance: number;
+  balance_hidden?: boolean;
   total_earned: number;
   pix_count: number;
 }
@@ -315,10 +316,16 @@ export default function PointsRankOverlayClient({ widgetId }: { widgetId: string
                   </div>
                   <span
                     className="font-mono text-xs font-extrabold shrink-0 inline-flex items-center gap-1.5"
-                    style={{ color: theme.secondary_color }}
+                    style={{ color: item.balance_hidden ? '#C4B5FD' : theme.secondary_color }}
                   >
-                    {renderCurrencyIcon('w-4 h-4')}
-                    <span>{pts.toLocaleString('pt-BR')}</span>
+                    {item.balance_hidden ? (
+                      <span>🧥 ??? Oculto</span>
+                    ) : (
+                      <>
+                        {renderCurrencyIcon('w-4 h-4')}
+                        <span>{pts.toLocaleString('pt-BR')}</span>
+                      </>
+                    )}
                   </span>
                 </div>
               );

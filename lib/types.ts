@@ -305,6 +305,12 @@ export interface PointsConfig {
   checkin_streak_progression_enabled?: boolean;
   checkin_streak_step_percent?: number;
   checkin_streak_max_bonus_percent?: number;
+  checkin_secret_enabled?: boolean;
+  checkin_secret_riddle?: string;
+  checkin_secret_answer?: string;
+  checkin_secret_bonus?: number;
+  checkin_secret_round_id?: string;
+  checkin_secret_activated_at?: string | null;
   updated_at?: string;
 }
 
@@ -321,6 +327,11 @@ export interface WalletCheckinState {
   streak_buff_days?: number;
   progression_bonus_percent?: number;
   progression_week?: number;
+  secret_enabled?: boolean;
+  secret_riddle?: string;
+  secret_bonus?: number;
+  secret_unlocked?: boolean;
+  secret_round_id?: string;
   today: string;
   claimed_today: boolean;
   current_streak: number;

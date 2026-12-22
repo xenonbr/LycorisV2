@@ -30,23 +30,36 @@ export async function GET(request: Request) {
 
   const config = await getOrCreatePointsConfig(ownerId);
 
-  const [{ data: supporters, error: supErr }, { data: ledger, error: ledErr }, streakRank] =
-    await Promise.all([
-      supabaseAdmin
-        .from('supporter_points')
-        .select('*')
-        .eq('owner_id', ownerId)
-        .order('balance', { ascending: false })
-        .order('total_earned', { ascending: false })
-        .limit(500),
-      supabaseAdmin
-        .from('points_ledger')
-        .select('*')
-        .eq('owner_id', ownerId)
-        .order('created_at', { ascending: false })
-        .limit(150),
-      getStreakRankForOwner(ownerId, { historyLimit: 100 }),
-    ]);
+  const [
+    { data: supporters, error: supErr },
+    { data: ledger, error: ledErr },
+    streakRank,
+    secretUnlocksRes,
+  ] = await Promise.all([
+    supabaseAdmin
+      .from('supporter_points')
+      .select('*')
+      .eq('owner_id', ownerId)
+      .order('balance', { ascending: false })
+      .order('total_earned', { ascending: false })
+      .limit(500),
+    supabaseAdmin
+      .from('points_ledger')
+      .select('*')
+      .eq('owner_id', ownerId)
+      .order('created_at', { ascending: false })
+      .limit(150),
+    getStreakRankForOwner(ownerId, { historyLimit: 100 }),
+    config.checkin_secret_round_id
+      ? supabaseAdmin
+          .from('checkin_secret_unlocks')
+          .select('id, supporter_id, display_nick, bonus_awarded, unlocked_at')
+          .eq('owner_id', ownerId)
+          .eq('round_id', config.checkin_secret_round_id)
+          .order('unlocked_at', { ascending: false })
+          .limit(200)
+      : Promise.resolve({ data: [] as Array<Record<string, unknown>> }),
+  ]);
 
   if (supErr || ledErr) {
     return NextResponse.json(
@@ -65,6 +78,7 @@ export async function GET(request: Request) {
     supporters: list,
     ledger: ledger || [],
     streakRank,
+    secretUnlocks: secretUnlocksRes.data || [],
     summary: {
       totalBalance,
       totalEarned,
@@ -183,7 +197,7 @@ export async function POST(request: Request) {
   }
 
   if (action === 'update_checkin_config') {
-    await getOrCreatePointsConfig(ownerId);
+    const existingCfg = await getOrCreatePointsConfig(ownerId);
     const checkin_enabled = Boolean(body?.checkin_enabled);
     const rawDaily = Math.trunc(Number(body?.checkin_daily_points));
     const checkin_daily_points = Number.isFinite(rawDaily)
@@ -208,6 +222,50 @@ export async function POST(request: Request) {
       ? Math.max(0, Math.min(500, rawMax))
       : 100;
 
+    // Enigma do Jardim (Trava de Check-in por Palavra Secreta)
+    const checkin_secret_enabled =
+      body?.checkin_secret_enabled !== undefined
+        ? Boolean(body.checkin_secret_enabled)
+        : Boolean(existingCfg.checkin_secret_enabled);
+    const checkin_secret_riddle =
+      body?.checkin_secret_riddle !== undefined
+        ? String(body.checkin_secret_riddle || '').trim().slice(0, 600)
+        : String(existingCfg.checkin_secret_riddle || '');
+    const checkin_secret_answer =
+      body?.checkin_secret_answer !== undefined
+        ? String(body.checkin_secret_answer || '').trim().slice(0, 120)
+        : String(existingCfg.checkin_secret_answer || '');
+    const rawSecretBonus = Math.trunc(
+      Number(body?.checkin_secret_bonus ?? existingCfg.checkin_secret_bonus ?? 100)
+    );
+    const checkin_secret_bonus = Number.isFinite(rawSecretBonus)
+      ? Math.max(0, Math.min(1000000, rawSecretBonus))
+      : 100;
+
+    if (checkin_secret_enabled && !checkin_secret_answer) {
+      return NextResponse.json(
+        { error: 'Defina uma Palavra Secreta antes de ativar o Enigma do Jardim.' },
+        { status: 400 }
+      );
+    }
+
+    const answerChanged =
+      checkin_secret_answer.toLowerCase() !==
+      String(existingCfg.checkin_secret_answer || '').trim().toLowerCase();
+    const newlyEnabled = checkin_secret_enabled && !existingCfg.checkin_secret_enabled;
+    const forceNewRound = Boolean(body?.force_new_secret_round);
+
+    let checkin_secret_round_id = String(existingCfg.checkin_secret_round_id || '').trim();
+    let checkin_secret_activated_at = existingCfg.checkin_secret_activated_at || null;
+
+    if (
+      checkin_secret_enabled &&
+      (!checkin_secret_round_id || answerChanged || newlyEnabled || forceNewRound)
+    ) {
+      checkin_secret_round_id = `r_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 7)}`;
+      checkin_secret_activated_at = new Date().toISOString();
+    }
+
     const { data, error } = await supabaseAdmin
       .from('points_config')
       .update({
@@ -219,6 +277,12 @@ export async function POST(request: Request) {
         checkin_streak_progression_enabled,
         checkin_streak_step_percent,
         checkin_streak_max_bonus_percent,
+        checkin_secret_enabled,
+        checkin_secret_riddle,
+        checkin_secret_answer,
+        checkin_secret_bonus,
+        checkin_secret_round_id,
+        checkin_secret_activated_at,
         updated_at: new Date().toISOString(),
       })
       .eq('owner_id', ownerId)
@@ -232,7 +296,17 @@ export async function POST(request: Request) {
       );
     }
 
-    return NextResponse.json({ ok: true, config: data });
+    const { data: unlocks } = checkin_secret_round_id
+      ? await supabaseAdmin
+          .from('checkin_secret_unlocks')
+          .select('id, supporter_id, display_nick, bonus_awarded, unlocked_at')
+          .eq('owner_id', ownerId)
+          .eq('round_id', checkin_secret_round_id)
+          .order('unlocked_at', { ascending: false })
+          .limit(200)
+      : { data: [] };
+
+    return NextResponse.json({ ok: true, config: data, secretUnlocks: unlocks || [] });
   }
 
   if (action === 'adjust') {

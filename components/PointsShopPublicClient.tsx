@@ -140,6 +140,7 @@ interface PublicShopData {
     rank: number;
     display_nick: string;
     balance: number;
+    balance_hidden?: boolean;
     total_earned: number;
     pix_count: number;
     is_nitro_booster?: boolean;
@@ -1413,20 +1414,31 @@ export default function PointsShopPublicClient({ shopKey }: { shopKey: string })
                             )}
                           </div>
                           <div className="inline-flex items-center gap-1.5 font-mono text-sm font-bold text-gothic-gold shrink-0">
-                            {delta !== 0 && (
+                            {row.balance_hidden ? (
                               <span
-                                className={`px-1.5 py-0.5 rounded-md text-[10px] font-mono font-extrabold animate-pulse ${
-                                  delta > 0
-                                    ? 'bg-emerald-950/90 border border-emerald-400/50 text-emerald-300'
-                                    : 'bg-rose-950/90 border border-rose-400/50 text-rose-300'
-                                }`}
+                                title="Saldo oculto pelo Manto da Invisibilidade Carmesim"
+                                className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-violet-950/85 border border-violet-400/55 text-violet-200 text-xs font-extrabold"
                               >
-                                {delta > 0 ? '+' : ''}
-                                {delta.toLocaleString('pt-BR')}
+                                🧥 ??? Oculto
                               </span>
+                            ) : (
+                              <>
+                                {delta !== 0 && (
+                                  <span
+                                    className={`px-1.5 py-0.5 rounded-md text-[10px] font-mono font-extrabold animate-pulse ${
+                                      delta > 0
+                                        ? 'bg-emerald-950/90 border border-emerald-400/50 text-emerald-300'
+                                        : 'bg-rose-950/90 border border-rose-400/50 text-rose-300'
+                                    }`}
+                                  >
+                                    {delta > 0 ? '+' : ''}
+                                    {delta.toLocaleString('pt-BR')}
+                                  </span>
+                                )}
+                                {renderCurrencyIcon('w-4 h-4')}
+                                <span>{row.balance.toLocaleString('pt-BR')}</span>
+                              </>
                             )}
-                            {renderCurrencyIcon('w-4 h-4')}
-                            <span>{row.balance.toLocaleString('pt-BR')}</span>
                           </div>
                         </div>
                       );

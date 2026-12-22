@@ -264,15 +264,26 @@ export async function GET(request: Request) {
     const nitroById = new Set(
       allSupporters.filter((s) => Boolean(s.is_nitro_booster)).map((s) => s.id)
     );
+    const { data: liteCloakedRows } = await supabaseAdmin
+      .from('supporter_grimoire_state')
+      .select('supporter_id')
+      .eq('owner_id', ownerId)
+      .gt('cloak_until', new Date().toISOString());
+    const liteCloakedSet = new Set((liteCloakedRows || []).map((r) => String(r.supporter_id)));
+
     const ranking = shopConfig.show_ranking
-      ? allSupporters.slice(0, 20).map((s, idx) => ({
-          rank: idx + 1,
-          display_nick: s.display_nick,
-          balance: Number(s.balance || 0),
-          total_earned: Number(s.total_earned || 0),
-          pix_count: Number(s.pix_count || 0),
-          is_nitro_booster: Boolean(s.is_nitro_booster),
-        }))
+      ? allSupporters.slice(0, 20).map((s, idx) => {
+          const hidden = liteCloakedSet.has(String(s.id));
+          return {
+            rank: idx + 1,
+            display_nick: s.display_nick,
+            balance: hidden ? 0 : Number(s.balance || 0),
+            balance_hidden: hidden,
+            total_earned: hidden ? 0 : Number(s.total_earned || 0),
+            pix_count: Number(s.pix_count || 0),
+            is_nitro_booster: Boolean(s.is_nitro_booster),
+          };
+        })
       : [];
 
     const streakRanking = pointsConfig.checkin_enabled
@@ -431,16 +442,27 @@ export async function GET(request: Request) {
       }))
     : [];
 
+  const { data: fullCloakedRows } = await supabaseAdmin
+    .from('supporter_grimoire_state')
+    .select('supporter_id')
+    .eq('owner_id', ownerId)
+    .gt('cloak_until', new Date().toISOString());
+  const fullCloakedSet = new Set((fullCloakedRows || []).map((r) => String(r.supporter_id)));
+
   // Ranking Top 20 público (sem expor IDs sensíveis)
   const ranking = shopConfig.show_ranking
-    ? allSupporters.slice(0, 20).map((s, idx) => ({
-        rank: idx + 1,
-        display_nick: s.display_nick,
-        balance: Number(s.balance || 0),
-        total_earned: Number(s.total_earned || 0),
-        pix_count: Number(s.pix_count || 0),
-        is_nitro_booster: Boolean(s.is_nitro_booster),
-      }))
+    ? allSupporters.slice(0, 20).map((s, idx) => {
+        const hidden = fullCloakedSet.has(String(s.id));
+        return {
+          rank: idx + 1,
+          display_nick: s.display_nick,
+          balance: hidden ? 0 : Number(s.balance || 0),
+          balance_hidden: hidden,
+          total_earned: hidden ? 0 : Number(s.total_earned || 0),
+          pix_count: Number(s.pix_count || 0),
+          is_nitro_booster: Boolean(s.is_nitro_booster),
+        };
+      })
     : [];
 
   // Consulta de pontos por nick (opcional)

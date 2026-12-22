@@ -14,7 +14,23 @@ export const DEFAULT_POINTS_CONFIG: Omit<PointsConfig, 'owner_id'> = {
   checkin_streak_days: 7,
   checkin_streak_bonus: 50,
   checkin_repeat_bonus: true,
+  checkin_secret_enabled: false,
+  checkin_secret_riddle: '',
+  checkin_secret_answer: '',
+  checkin_secret_bonus: 100,
+  checkin_secret_round_id: '',
+  checkin_secret_activated_at: null,
 };
+
+/** Normaliza resposta do Enigma do Jardim (ignora acentos, maiúsculas e espaços extras) */
+export function normalizeSecretAnswer(raw: string): string {
+  return String(raw || '')
+    .trim()
+    .replace(/\s+/g, ' ')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase();
+}
 
 // Normaliza o nick para agrupar "Tales", "TALES" e "tales " na mesma carteira
 export function normalizeSupporterNick(raw: string): string {
@@ -61,6 +77,15 @@ export async function getOrCreatePointsConfig(ownerId: string): Promise<PointsCo
       checkin_streak_days: Math.max(2, Math.trunc(Number(data.checkin_streak_days ?? 7))),
       checkin_streak_bonus: Math.max(0, Math.trunc(Number(data.checkin_streak_bonus ?? 50))),
       checkin_repeat_bonus: Boolean(data.checkin_repeat_bonus ?? true),
+      checkin_streak_progression_enabled: Boolean(data.checkin_streak_progression_enabled ?? true),
+      checkin_streak_step_percent: Math.max(0, Math.min(100, Math.trunc(Number(data.checkin_streak_step_percent ?? 10)))),
+      checkin_streak_max_bonus_percent: Math.max(0, Math.min(500, Math.trunc(Number(data.checkin_streak_max_bonus_percent ?? 100)))),
+      checkin_secret_enabled: Boolean(data.checkin_secret_enabled ?? false),
+      checkin_secret_riddle: String(data.checkin_secret_riddle || ''),
+      checkin_secret_answer: String(data.checkin_secret_answer || ''),
+      checkin_secret_bonus: Math.max(0, Math.trunc(Number(data.checkin_secret_bonus ?? 100))),
+      checkin_secret_round_id: String(data.checkin_secret_round_id || ''),
+      checkin_secret_activated_at: data.checkin_secret_activated_at ? String(data.checkin_secret_activated_at) : null,
       updated_at: data.updated_at,
     };
   }
@@ -92,6 +117,12 @@ export async function getOrCreatePointsConfig(ownerId: string): Promise<PointsCo
       checkin_streak_days: Math.max(2, Math.trunc(Number(created.checkin_streak_days ?? 7))),
       checkin_streak_bonus: Math.max(0, Math.trunc(Number(created.checkin_streak_bonus ?? 50))),
       checkin_repeat_bonus: Boolean(created.checkin_repeat_bonus ?? true),
+      checkin_secret_enabled: Boolean(created.checkin_secret_enabled ?? false),
+      checkin_secret_riddle: String(created.checkin_secret_riddle || ''),
+      checkin_secret_answer: String(created.checkin_secret_answer || ''),
+      checkin_secret_bonus: Math.max(0, Math.trunc(Number(created.checkin_secret_bonus ?? 100))),
+      checkin_secret_round_id: String(created.checkin_secret_round_id || ''),
+      checkin_secret_activated_at: created.checkin_secret_activated_at ? String(created.checkin_secret_activated_at) : null,
       updated_at: created.updated_at,
     };
   }

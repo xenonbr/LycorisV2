@@ -461,6 +461,75 @@ export default function GrimoireSpellFxOverlay({ fx, onDone }: GrimoireSpellFxOv
         />
       )}
 
+      {/* 14) ANULADOR SANGUINÁRIO: onda de estilhaço carmesim rompendo escudos e espelhos */}
+      {key === 'blood_nullifier' && (
+        <div
+          className="absolute inset-0 lyc-fx-anim flex items-center justify-center"
+          style={{
+            background:
+              'radial-gradient(circle at center, rgba(159,18,57,0.5) 0%, rgba(45,4,16,0.72) 55%, rgba(6,4,8,0.9) 100%)',
+            animation: 'lyc-fx-fade 2.1s ease-out forwards',
+          }}
+        >
+          <div
+            className="w-56 h-56 rounded-full border-4 border-rose-400/90 shadow-[0_0_80px_rgba(225,29,72,0.9)]"
+            style={{ animation: 'lyc-ripple 1.45s cubic-bezier(0.18,0.85,0.32,1) forwards' }}
+          />
+          <div
+            className="absolute left-1/2 top-1/2 w-[140vmax] h-2 -ml-[70vmax] -mt-1 rounded-full"
+            style={{
+              background:
+                'linear-gradient(90deg, transparent 0%, #f43f5e 35%, #fff 50%, #9f1239 65%, transparent 100%)',
+              boxShadow: '0 0 36px 8px rgba(244,63,94,0.95)',
+              animation: 'lyc-slash 1.3s cubic-bezier(0.22,1,0.36,1) forwards',
+            }}
+          />
+        </div>
+      )}
+
+      {/* 15) MANTO DA INVISIBILIDADE CARMESIM: véu carmesim-violeta translúcido envolvendo a tela */}
+      {key === 'crimson_cloak' && (
+        <div
+          className="absolute inset-0 lyc-fx-anim flex items-center justify-center"
+          style={{
+            background:
+              'radial-gradient(circle at center, rgba(139,92,246,0.22) 0%, rgba(76,29,149,0.55) 48%, rgba(8,5,18,0.92) 100%)',
+            backdropFilter: 'blur(3px)',
+            animation: 'lyc-fog-in 2.1s ease-in-out forwards',
+          }}
+        >
+          <div
+            className="w-72 h-72 rounded-full border-2 border-violet-400/60 shadow-[0_0_70px_rgba(139,92,246,0.55)]"
+            style={{ animation: 'lyc-orbit-spin 2.05s ease-out forwards' }}
+          />
+        </div>
+      )}
+
+      {/* 16) BOBO DA CORTE CARMESIM: metamorfose coringa dourada e carmesim */}
+      {key === 'crimson_jester' && (
+        <div
+          className="absolute inset-0 lyc-fx-anim flex items-center justify-center"
+          style={{
+            background:
+              'radial-gradient(circle at center, rgba(245,158,11,0.36) 0%, rgba(159,18,57,0.45) 55%, rgba(9,9,13,0.85) 100%)',
+            animation: 'lyc-fx-fade 2.1s ease-out forwards',
+          }}
+        >
+          {ORBIT_ANGLES.map((deg, idx) => (
+            <span
+              key={deg}
+              className="absolute left-1/2 top-1/2 text-lg"
+              style={{
+                transform: `rotate(${deg}deg) translateX(135px)`,
+                animation: `lyc-orbit-spin 2.0s ease-out ${(idx % 4) * 0.06}s forwards`,
+              }}
+            >
+              {idx % 2 === 0 ? '🃏' : '✨'}
+            </span>
+          ))}
+        </div>
+      )}
+
       {/* Emblema Central da Magia */}
       <div
         className="relative z-10 max-w-sm mx-4 px-6 py-4 rounded-3xl bg-black/80 backdrop-blur-md border text-center shadow-[0_20px_70px_rgba(0,0,0,0.85)]"

@@ -75,6 +75,13 @@ export async function GET(request: Request) {
   const progStep = Math.max(0, Math.min(100, Number(pointsCfg.checkin_streak_step_percent ?? 10)));
   const progMax = Math.max(0, Math.min(500, Number(pointsCfg.checkin_streak_max_bonus_percent ?? 100)));
 
+  const secretEnabled = Boolean(
+    pointsCfg.checkin_secret_enabled &&
+      String(pointsCfg.checkin_secret_round_id || '').trim() &&
+      String(pointsCfg.checkin_secret_answer || '').trim()
+  );
+  const secretRoundId = secretEnabled ? String(pointsCfg.checkin_secret_round_id || '').trim() : '';
+
   let checkin: WalletCheckinState = {
     enabled: Boolean(pointsCfg.checkin_enabled),
     daily_points: Number(pointsCfg.checkin_daily_points ?? 10),
@@ -87,6 +94,11 @@ export async function GET(request: Request) {
     streak_buff_days: 0,
     progression_bonus_percent: 0,
     progression_week: 1,
+    secret_enabled: secretEnabled,
+    secret_riddle: secretEnabled ? String(pointsCfg.checkin_secret_riddle || '') : '',
+    secret_bonus: secretEnabled ? Math.max(0, Number(pointsCfg.checkin_secret_bonus ?? 100)) : 0,
+    secret_unlocked: false,
+    secret_round_id: secretRoundId,
     today: todayStr,
     claimed_today: false,
     current_streak: 0,
@@ -143,6 +155,7 @@ export async function GET(request: Request) {
       checkinsRes,
       bonusEarnedRes,
       wheelsRes,
+      secretUnlockRes,
     ] = await Promise.all([
       supabaseAdmin
         .from('supporter_points')
@@ -199,7 +212,18 @@ export async function GET(request: Request) {
         .from('wheel_configs')
         .select('id, title, slices')
         .eq('created_by_id', ownerId),
+      secretEnabled && secretRoundId
+        ? supabaseAdmin
+            .from('checkin_secret_unlocks')
+            .select('id')
+            .eq('owner_id', ownerId)
+            .eq('round_id', secretRoundId)
+            .eq('supporter_id', account.supporter_id)
+            .maybeSingle()
+        : Promise.resolve({ data: null }),
     ]);
+
+    checkin.secret_unlocked = Boolean(secretUnlockRes.data);
 
     if (walletRes.data) {
       const rankIdx = (allRankRes.data || []).findIndex((r) => r.id === walletRes.data!.id);

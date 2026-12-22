@@ -107,6 +107,18 @@ export function LycorisTrophyIcon({ className = 'w-4 h-4' }: { className?: strin
   );
 }
 
+export function SalvadorCarmesimIcon({ className = 'w-5 h-5' }: { className?: string }) {
+  return (
+    <img
+      src="/icons/grimoire/salvador-carmesim.webp"
+      alt="Salvador Carmesim"
+      loading="lazy"
+      decoding="async"
+      className={`${className} object-contain inline-block shrink-0`}
+    />
+  );
+}
+
 export type GrimoireEntityKey =
   | 'queen_pratus'
   | 'petal_merchant'

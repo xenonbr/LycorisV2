@@ -128,9 +128,20 @@ export default function DailyCheckinCard({
   const [viewYear, setViewYear] = useState<number>(todayYear || 2026);
   const [viewMonth, setViewMonth] = useState<number>((todayMonth || 1) - 1); // 0-indexed
   const [claiming, setClaiming] = useState(false);
+  const [secretGuess, setSecretGuess] = useState('');
+  const [unlockingSecret, setUnlockingSecret] = useState(false);
+  const [secretCooldownSec, setSecretCooldownSec] = useState(0);
   const [feedback, setFeedback] = useState<{ type: 'success' | 'error'; text: string } | null>(
     null
   );
+
+  useEffect(() => {
+    if (secretCooldownSec <= 0) return;
+    const t = window.setInterval(() => {
+      setSecretCooldownSec((s) => (s <= 1 ? 0 : s - 1));
+    }, 1000);
+    return () => window.clearInterval(t);
+  }, [secretCooldownSec]);
 
   // Sincroniza o mês exibido com a data oficial do servidor assim que ela chega
   useEffect(() => {
@@ -253,7 +264,9 @@ export default function DailyCheckinCard({
         extras.push('🧪 Elixir 2x dobrou seus pontos base!');
       }
       if (json.fog_applied) extras.push('🕸️ Névoa reduziu seus pontos base (-50%).');
-      if (json.dropped_relic === 'merchant_seal') {
+      if (json.dropped_jester) {
+        extras.push('🃏 DROP RARO! Você recebeu o Bobo da Corte Carmesim na mochila!');
+      } else if (json.dropped_relic === 'merchant_seal') {
         const pct = Number(json.dropped_discount_percent || 25);
         extras.push(`🎟️ Você ganhou um Selo do Mercador (-${pct}% OFF) na mochila!`);
       } else if (json.dropped_relic) {
@@ -273,7 +286,13 @@ export default function DailyCheckinCard({
       }
 
       if (onTriggerSpellFx) {
-        if (json.freeze_used) {
+        if (json.dropped_jester) {
+          onTriggerSpellFx({
+            relicKey: 'crimson_jester',
+            title: '🃏 Bobo da Corte Carmesim!',
+            subtitle: 'Drop raro de Check-in! Transforme em qualquer habilidade na mochila!',
+          });
+        } else if (json.freeze_used) {
           onTriggerSpellFx({
             relicKey: 'frozen_petal',
             title: 'Ofensiva Protegida!',
@@ -307,6 +326,45 @@ export default function DailyCheckinCard({
       else setFeedback({ type: 'error', text: netErr });
     } finally {
       setClaiming(false);
+    }
+  };
+
+  const handleUnlockSecret = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (unlockingSecret || secretCooldownSec > 0 || !secretGuess.trim()) return;
+    setUnlockingSecret(true);
+    setFeedback(null);
+    try {
+      const device_fp = await collectDeviceFingerprint();
+      const res = await fetch('/api/points/wallet/checkin/unlock', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          shop_key: shopKey,
+          guess: secretGuess.trim(),
+          device_fp,
+        }),
+      });
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        if (Number(json?.retry_after_seconds || 0) > 0) {
+          setSecretCooldownSec(Number(json.retry_after_seconds));
+        }
+        const errText = json?.error || 'Palavra incorreta. Tente novamente!';
+        if (onNotify) onNotify('error', errText);
+        else setFeedback({ type: 'error', text: errText });
+        return;
+      }
+      setSecretGuess('');
+      const msg = String(json?.message || '🔓 Enigma do Jardim decifrado! Check-in liberado!');
+      if (!onNotify) setFeedback({ type: 'success', text: msg });
+      await onClaimed(msg);
+    } catch {
+      const netErr = 'Erro de conexão ao validar a palavra secreta.';
+      if (onNotify) onNotify('error', netErr);
+      else setFeedback({ type: 'error', text: netErr });
+    } finally {
+      setUnlockingSecret(false);
     }
   };
 
@@ -467,6 +525,67 @@ export default function DailyCheckinCard({
             </div>
           )}
 
+          {/* Enigma do Jardim — Check-in Selado por Palavra Secreta */}
+          {isAuthenticated &&
+            isLinked &&
+            checkinState?.secret_enabled &&
+            !checkinState?.secret_unlocked && (
+              <form
+                onSubmit={handleUnlockSecret}
+                className="rounded-2xl bg-gradient-to-br from-purple-950/65 via-[#140a1d]/90 to-lycoris-950/45 border border-purple-400/55 p-4 space-y-3 shadow-[0_0_28px_-10px_rgba(168,85,247,0.6)]"
+              >
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="text-xs font-black uppercase tracking-wider text-purple-200 flex items-center gap-1.5">
+                    🔐 Enigma do Jardim — Check-in Selado
+                  </span>
+                  {Number(checkinState.secret_bonus || 0) > 0 && (
+                    <span className="px-2 py-0.5 rounded-full bg-amber-950/90 border border-gothic-gold/60 text-gothic-gold text-[10px] font-mono font-extrabold">
+                      +{Number(checkinState.secret_bonus).toLocaleString('pt-BR')}{' '}
+                      {currency.currency_name} ao acertar!
+                    </span>
+                  )}
+                </div>
+
+                {checkinState.secret_riddle ? (
+                  <p className="rounded-xl bg-black/55 border border-purple-500/30 px-3.5 py-2.5 text-xs text-purple-100 leading-relaxed italic">
+                    “{checkinState.secret_riddle}”
+                  </p>
+                ) : (
+                  <p className="text-xs text-zinc-300 leading-relaxed">
+                    Descubra a palavra secreta na live ou no Discord para destravar seu check-in e
+                    garantir o bônus!
+                  </p>
+                )}
+
+                <div className="flex flex-col sm:flex-row gap-2">
+                  <input
+                    type="text"
+                    value={secretGuess}
+                    onChange={(e) => setSecretGuess(e.target.value)}
+                    placeholder="Digite a palavra secreta..."
+                    maxLength={120}
+                    className="flex-1 px-3.5 py-2 rounded-xl bg-black/80 border border-purple-500/50 text-xs text-white placeholder:text-zinc-500 focus:outline-none focus:border-purple-300"
+                  />
+                  <button
+                    type="submit"
+                    disabled={unlockingSecret || secretCooldownSec > 0 || !secretGuess.trim()}
+                    className="px-4 py-2 rounded-xl bg-gradient-to-r from-purple-600 to-lycoris-600 hover:brightness-110 disabled:opacity-45 text-white text-xs font-extrabold shrink-0 shadow"
+                  >
+                    {unlockingSecret
+                      ? 'Validando...'
+                      : secretCooldownSec > 0
+                      ? `Aguarde ${secretCooldownSec}s`
+                      : '🔓 Destravar'}
+                  </button>
+                </div>
+
+                <p className="text-[10px] text-rose-200/90">
+                  ⚠️ Se não decifrar até virar o dia (Brasília), sua ofensiva é zerada (Pétala
+                  Congelada não protege contra o Enigma).
+                </p>
+              </form>
+            )}
+
           {/* Feedback de Check-in */}
           {feedback && (
             <div
@@ -510,6 +629,14 @@ export default function DailyCheckinCard({
                 <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />
                 Check-in de hoje concluído! Volte amanhã para continuar sua ofensiva.
               </div>
+            ) : checkinState?.secret_enabled && !checkinState?.secret_unlocked ? (
+              <button
+                type="button"
+                disabled
+                className="w-full sm:w-auto px-5 py-3 rounded-2xl bg-purple-950/60 border border-purple-500/45 text-purple-200 text-xs sm:text-sm font-extrabold inline-flex items-center justify-center gap-2 cursor-not-allowed opacity-85"
+              >
+                🔐 Check-in Selado — Responda ao Enigma acima para liberar
+              </button>
             ) : (
               <button
                 type="button"

@@ -217,6 +217,15 @@ export default function PointsTab({
     totalActiveCount: 0,
     claimedTodayCount: 0,
   });
+  const [secretUnlocks, setSecretUnlocks] = useState<
+    Array<{
+      id: string;
+      supporter_id: string;
+      display_nick: string;
+      bonus_awarded: number;
+      unlocked_at: string;
+    }>
+  >([]);
   const [uploadingIcon, setUploadingIcon] = useState(false);
   const [syncing, setSyncing] = useState(false);
   const [backfilling, setBackfilling] = useState(false);
@@ -262,6 +271,9 @@ export default function PointsTab({
         : [];
       setSupporters(supList);
       setLedger(Array.isArray(data.ledger) ? data.ledger : []);
+      if (Array.isArray(data.secretUnlocks)) {
+        setSecretUnlocks(data.secretUnlocks);
+      }
       if (data.streakRank) {
         setStreakRankData({
           today: String(data.streakRank.today || ''),
@@ -429,6 +441,13 @@ export default function PointsTab({
             0,
             Math.min(500, Math.trunc(Number(config.checkin_streak_max_bonus_percent ?? 100)))
           ),
+          checkin_secret_enabled: Boolean(config.checkin_secret_enabled),
+          checkin_secret_riddle: String(config.checkin_secret_riddle || ''),
+          checkin_secret_answer: String(config.checkin_secret_answer || ''),
+          checkin_secret_bonus: Math.max(
+            0,
+            Math.trunc(Number(config.checkin_secret_bonus ?? 100))
+          ),
         }),
       });
       const data = await res.json();
@@ -439,6 +458,9 @@ export default function PointsTab({
       if (data.config) {
         setConfig(data.config);
         onDataChangeRef.current?.({ supporters, config: data.config });
+      }
+      if (Array.isArray(data.secretUnlocks)) {
+        setSecretUnlocks(data.secretUnlocks);
       }
       onStatusRef.current?.(
         'success',
@@ -1144,6 +1166,115 @@ export default function PointsTab({
                     </div>
                   )}
                 </div>
+
+                {/* Enigma do Jardim — Check-in Selado por Palavra Secreta */}
+                <div className="rounded-xl bg-gradient-to-br from-purple-950/35 via-black/55 to-lycoris-950/25 border border-purple-500/40 p-3.5 space-y-3 mt-2">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <label className="inline-flex items-center gap-2 text-xs font-bold text-purple-200 cursor-pointer select-none">
+                      <input
+                        type="checkbox"
+                        checked={Boolean(config.checkin_secret_enabled)}
+                        onChange={(e) =>
+                          setConfig({ ...config, checkin_secret_enabled: e.target.checked })
+                        }
+                        className="w-4 h-4 accent-purple-500 rounded"
+                      />
+                      <span>🔐 Enigma do Jardim (Check-in Selado por Palavra Secreta)</span>
+                    </label>
+                    {config.checkin_secret_enabled && (
+                      <span className="px-2 py-0.5 rounded-full bg-purple-950/80 border border-purple-400/50 text-[10px] font-bold text-purple-200">
+                        Decifraram: {secretUnlocks.length}
+                      </span>
+                    )}
+                  </div>
+
+                  <p className="text-[11px] text-zinc-400 leading-relaxed">
+                    Quando ativo, o Check-in fica selado até o usuário descobrir a palavra secreta
+                    (em live, Discord ou resolvendo a charada). Quem acertar ganha o bônus na hora;
+                    quem não acertar até virar o dia perde a ofensiva (mesmo com Pétala Congelada).
+                    Trocar a palavra inicia uma nova rodada automaticamente.
+                  </p>
+
+                  {config.checkin_secret_enabled && (
+                    <div className="space-y-2.5 pt-1">
+                      <div>
+                        <label className="block text-[10px] uppercase tracking-wider font-bold text-zinc-400 mb-1">
+                          Charada / Pista (exibida na loja)
+                        </label>
+                        <textarea
+                          rows={2}
+                          maxLength={600}
+                          value={config.checkin_secret_riddle || ''}
+                          onChange={(e) =>
+                            setConfig({ ...config, checkin_secret_riddle: e.target.value })
+                          }
+                          placeholder="Ex.: Sou vermelha como o crepúsculo e floresço no outono. Quem sou eu? (Ou pegue a palavra no Discord/Live!)"
+                          className="w-full px-3 py-2 rounded-lg bg-zinc-900 border border-zinc-700 text-xs text-white focus:outline-none focus:border-purple-400"
+                        />
+                      </div>
+
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                        <div>
+                          <label className="block text-[10px] uppercase tracking-wider font-bold text-zinc-400 mb-1">
+                            Palavra Secreta (ignora acentos/maiúsculas)
+                          </label>
+                          <input
+                            type="text"
+                            maxLength={120}
+                            value={config.checkin_secret_answer || ''}
+                            onChange={(e) =>
+                              setConfig({ ...config, checkin_secret_answer: e.target.value })
+                            }
+                            placeholder="Ex.: Lycoris"
+                            className="w-full px-3 py-1.5 rounded-lg bg-zinc-900 border border-purple-500/45 text-xs font-mono text-purple-100 focus:outline-none focus:border-purple-400"
+                          />
+                        </div>
+                        <div>
+                          <label className="block text-[10px] uppercase tracking-wider font-bold text-zinc-400 mb-1">
+                            Bônus de acerto ({config.currency_name})
+                          </label>
+                          <input
+                            type="number"
+                            min={0}
+                            max={1000000}
+                            value={config.checkin_secret_bonus ?? 100}
+                            onChange={(e) =>
+                              setConfig({
+                                ...config,
+                                checkin_secret_bonus: Math.max(0, Number(e.target.value || 0)),
+                              })
+                            }
+                            className="w-full px-3 py-1.5 rounded-lg bg-zinc-900 border border-zinc-700 text-xs font-mono text-gothic-gold focus:outline-none focus:border-gothic-gold"
+                          />
+                        </div>
+                      </div>
+
+                      {secretUnlocks.length > 0 && (
+                        <div className="rounded-lg bg-black/50 border border-zinc-800 p-2.5 space-y-1.5">
+                          <p className="text-[10px] font-bold uppercase tracking-wider text-emerald-300">
+                            Participantes que já decifraram esta rodada ({secretUnlocks.length}):
+                          </p>
+                          <div className="max-h-28 overflow-y-auto flex flex-wrap gap-1.5">
+                            {secretUnlocks.map((u) => (
+                              <span
+                                key={u.id}
+                                className="px-2 py-0.5 rounded-md bg-emerald-950/60 border border-emerald-500/35 text-[11px] text-emerald-100 font-semibold"
+                              >
+                                {u.display_nick}
+                                {u.bonus_awarded > 0 && (
+                                  <span className="text-gothic-gold font-mono ml-1">
+                                    +{u.bonus_awarded}
+                                  </span>
+                                )}
+                              </span>
+                            ))}
+                          </div>
+                        </div>
+                      )}
+                    </div>
+                  )}
+                </div>
+
                 <p className="text-[11px] text-zinc-400">
                   Resumo:{' '}
                   <strong className="text-gothic-gold">

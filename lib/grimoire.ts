@@ -6,14 +6,17 @@ export type GrimoireRelicKey =
   | 'fog_curse'
   | 'blood_seal'
   | 'sleight_of_hand'
+  | 'blood_nullifier'
   | 'lycoris_mirror'
   | 'petal_barrier'
   | 'frozen_petal'
+  | 'shadow_veil'
+  | 'crimson_cloak'
   | 'crimson_elixir'
   | 'eclipse_flower'
   | 'pix_blessing'
   | 'merchant_seal'
-  | 'shadow_veil';
+  | 'crimson_jester';
 
 export type GrimoireRelicCategory = 'curse' | 'defense' | 'buff';
 
@@ -126,6 +129,23 @@ export const GRIMOIRE_RELIC_CATALOG: GrimoireRelicCatalogItem[] = [
     instantCurse: true,
   },
   {
+    key: 'blood_nullifier',
+    name: 'Anulador Sanguinário',
+    shortName: 'Anulador',
+    category: 'curse',
+    emoji: '💔',
+    tagline: 'Desfaz Barreira e Espelho ativos do rival',
+    description:
+      'Uso instantâneo! Estilhaça todas as defesas ativas do oponente (Barreira de Pétalas e Espelho de Lycoris), ignorando inclusive o reflexo do Espelho, sem ativar cooldown de alvo.',
+    defaultCost: 1500,
+    defaultPower: 1,
+    powerUnit: 'dissipação total',
+    powerMin: 1,
+    powerMax: 1,
+    accentHex: '#9F1239',
+    instantCurse: true,
+  },
+  {
     key: 'lycoris_mirror',
     name: 'Espelho de Lycoris',
     shortName: 'Espelho',
@@ -175,6 +195,40 @@ export const GRIMOIRE_RELIC_CATALOG: GrimoireRelicCatalogItem[] = [
     powerMax: 1,
     accentHex: '#60A5FA',
     passiveInventory: true,
+  },
+  {
+    key: 'shadow_veil',
+    name: 'Véu das Sombras',
+    shortName: 'Véu',
+    category: 'defense',
+    emoji: '👻',
+    tagline: 'Seu próximo ataque sai como Sombra Anônima',
+    description:
+      'Oculta sua identidade na próxima maldição ou Mãos Leves (aparece como Sombra Anônima). Atenção: se a vítima revidar com Espelho de Lycoris, o Véu é rasgado!',
+    defaultCost: 130,
+    defaultPower: 1,
+    powerUnit: 'ataque oculto',
+    powerMin: 1,
+    powerMax: 1,
+    accentHex: '#6366F1',
+    selfActivatable: true,
+  },
+  {
+    key: 'crimson_cloak',
+    name: 'Manto da Invisibilidade Carmesim',
+    shortName: 'Manto Invisível',
+    category: 'defense',
+    emoji: '🧥',
+    tagline: 'Oculta seu saldo e te deixa invisível a ataques (24h)',
+    description:
+      'Envolve você em névoa carmesim: oculta seu saldo nos rankings (??? Oculto) e impede que rivais te ataquem. Atenção: atacar alguém dissipa o Manto imediatamente!',
+    defaultCost: 600,
+    defaultPower: 24,
+    powerUnit: 'hora(s) invisível',
+    powerMin: 1,
+    powerMax: 720,
+    accentHex: '#8B5CF6',
+    selfActivatable: true,
   },
   {
     key: 'crimson_elixir',
@@ -229,23 +283,6 @@ export const GRIMOIRE_RELIC_CATALOG: GrimoireRelicCatalogItem[] = [
     selfActivatable: true,
   },
   {
-    key: 'shadow_veil',
-    name: 'Véu das Sombras',
-    shortName: 'Véu',
-    category: 'buff',
-    emoji: '👻',
-    tagline: 'Seu próximo ataque sai como Sombra Anônima',
-    description:
-      'Oculta sua identidade na próxima maldição ou Mãos Leves (aparece como Sombra Anônima). Atenção: se a vítima revidar com Espelho de Lycoris, o Véu é rasgado!',
-    defaultCost: 130,
-    defaultPower: 1,
-    powerUnit: 'ataque oculto',
-    powerMin: 1,
-    powerMax: 1,
-    accentHex: '#6366F1',
-    selfActivatable: true,
-  },
-  {
     key: 'merchant_seal',
     name: 'Selo do Mercador',
     shortName: 'Selo Mercador',
@@ -261,6 +298,24 @@ export const GRIMOIRE_RELIC_CATALOG: GrimoireRelicCatalogItem[] = [
     powerMax: 95,
     accentHex: '#EAB308',
     purchaseable: false,
+  },
+  {
+    key: 'crimson_jester',
+    name: 'Bobo da Corte Carmesim',
+    shortName: 'Bobo da Corte',
+    category: 'buff',
+    emoji: '🃏',
+    tagline: 'Item Coringa: assume o lugar de qualquer habilidade!',
+    description:
+      'Drop raro exclusivo do Check-in Diário (ou presente do streamer)! Uso único: escolha qualquer habilidade ativa do Grimório para transformar o Bobo nela na sua mochila.',
+    defaultCost: 0,
+    defaultPower: 1,
+    powerUnit: 'transformação',
+    powerMin: 1,
+    powerMax: 1,
+    accentHex: '#F59E0B',
+    purchaseable: false,
+    selfActivatable: true,
   },
 ];
 
@@ -284,7 +339,14 @@ export function formatGrimoireRelicCopy(
   key: GrimoireRelicKey,
   power?: number | null,
   currencyName?: string | null,
-  extra?: { pixDurationMinutes?: number; pixCooldownHours?: number }
+  extra?: {
+    pixDurationMinutes?: number;
+    pixCooldownHours?: number;
+    bloodNullifierCooldownHours?: number;
+    crimsonCloakCooldownHours?: number;
+    crimsonJesterCooldownHours?: number;
+    crimsonJesterDropChancePercent?: number;
+  }
 ): { name: string; tagline: string; description: string } {
   const item = GRIMOIRE_RELIC_MAP[key];
   const rawP = Number(power ?? item.defaultPower);
@@ -346,6 +408,23 @@ export function formatGrimoireRelicCopy(
         tagline: `Tranca o check-in (pedágio de ${pFmt} ${unit})`,
         description: `Paira sobre o rival e, ao cair, tranca o botão de check-in dele até pagar o pedágio de ${pFmt} ${unit} para você ou usar Purificação.`,
       };
+    case 'blood_nullifier': {
+      const cd = Math.max(0, Math.round(Number(extra?.bloodNullifierCooldownHours ?? 48) || 0));
+      return {
+        name: item.name,
+        tagline: 'Desfaz Barreira e Espelho ativos do rival',
+        description: `Uso instantâneo! Estilhaça todas as defesas ativas do oponente (Barreira de Pétalas e Espelho de Lycoris), ignorando inclusive o reflexo do Espelho, sem ativar cooldown de alvo${cd > 0 ? ` · recarga ${cd}h` : ''}.`,
+      };
+    }
+    case 'crimson_cloak': {
+      const horaLower = p === 1 ? 'hora' : 'horas';
+      const cd = Math.max(0, Math.round(Number(extra?.crimsonCloakCooldownHours ?? 48) || 0));
+      return {
+        name: item.name,
+        tagline: `Oculta seu saldo e te deixa invisível (${pFmt}h)`,
+        description: `Envolve você por ${pFmt} ${horaLower}: oculta seu saldo nos rankings (??? Oculto) e impede que rivais te ataquem. Atacar alguém dissipa o Manto na hora${cd > 0 ? ` · recarga ${cd}h` : ''}.`,
+      };
+    }
     case 'pix_blessing': {
       const mins = Math.max(1, Math.round(Number(extra?.pixDurationMinutes ?? 30) || 30));
       const cd = Math.max(0, Math.round(Number(extra?.pixCooldownHours ?? 24) || 0));
@@ -361,6 +440,15 @@ export function formatGrimoireRelicCopy(
         tagline: `Cupom de -${pFmt}% no Grimório (exclusivo Drop / ADM)`,
         description: `Item exclusivo de drop aleatório no Check-in Diário ou presente do streamer! Ative na mochila para ganhar desconto na próxima compra ou lançamento pago no Grimório.`,
       };
+    case 'crimson_jester': {
+      const cd = Math.max(0, Math.round(Number(extra?.crimsonJesterCooldownHours ?? 96) || 0));
+      const chance = Math.max(0, Math.min(100, Math.round(Number(extra?.crimsonJesterDropChancePercent ?? 5) || 0)));
+      return {
+        name: item.name,
+        tagline: `Coringa: vira qualquer habilidade (Drop raro ${chance}% no Check-in)`,
+        description: `Drop raro exclusivo do Check-in Diário ou presente do streamer! Uso único: transforme o Bobo em +1 unidade de qualquer habilidade ativa do Grimório na sua mochila${cd > 0 ? ` · recarga ${cd}h` : ''}.`,
+      };
+    }
     default:
       return {
         name: item.name,
@@ -388,6 +476,10 @@ export interface GrimoireConfig {
   checkin_drop_every_days: number;
   pix_blessing_duration_minutes: number;
   pix_blessing_cooldown_hours: number;
+  blood_nullifier_cooldown_hours: number;
+  crimson_cloak_cooldown_hours: number;
+  crimson_jester_cooldown_hours: number;
+  crimson_jester_drop_chance_percent: number;
   random_events_enabled: boolean;
   random_events_chance_percent: number;
   random_events_daily_limit: number;
@@ -464,6 +556,10 @@ export interface SupporterGrimoireStateRecord {
   barrier_until: string | null;
   mirror_armed: boolean;
   mirror_until?: string | null;
+  cloak_until?: string | null;
+  last_cloak_at?: string | null;
+  last_nullifier_at?: string | null;
+  last_jester_at?: string | null;
   elixir_2x_active: boolean;
   fog_active: boolean;
   blood_seal_active: boolean;
@@ -568,6 +664,22 @@ export function normalizeGrimoireConfig(
       720,
       Math.max(0, Math.round(Number(row?.pix_blessing_cooldown_hours ?? 24)))
     ),
+    blood_nullifier_cooldown_hours: Math.min(
+      720,
+      Math.max(0, Math.round(Number(row?.blood_nullifier_cooldown_hours ?? 48)))
+    ),
+    crimson_cloak_cooldown_hours: Math.min(
+      720,
+      Math.max(0, Math.round(Number(row?.crimson_cloak_cooldown_hours ?? 48)))
+    ),
+    crimson_jester_cooldown_hours: Math.min(
+      720,
+      Math.max(0, Math.round(Number(row?.crimson_jester_cooldown_hours ?? 96)))
+    ),
+    crimson_jester_drop_chance_percent: Math.min(
+      100,
+      Math.max(0, Math.round(Number(row?.crimson_jester_drop_chance_percent ?? 5)))
+    ),
     random_events_enabled: row?.random_events_enabled !== false,
     random_events_chance_percent: Math.min(
       100,
@@ -645,6 +757,10 @@ export async function getOrCreateGrimoireConfig(ownerId: string): Promise<Grimoi
         checkin_drop_every_days: defaults.checkin_drop_every_days,
         pix_blessing_duration_minutes: defaults.pix_blessing_duration_minutes,
         pix_blessing_cooldown_hours: defaults.pix_blessing_cooldown_hours,
+        blood_nullifier_cooldown_hours: defaults.blood_nullifier_cooldown_hours,
+        crimson_cloak_cooldown_hours: defaults.crimson_cloak_cooldown_hours,
+        crimson_jester_cooldown_hours: defaults.crimson_jester_cooldown_hours,
+        crimson_jester_drop_chance_percent: defaults.crimson_jester_drop_chance_percent,
         random_events_enabled: defaults.random_events_enabled,
         random_events_chance_percent: defaults.random_events_chance_percent,
         random_events_daily_limit: defaults.random_events_daily_limit,

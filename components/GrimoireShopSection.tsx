@@ -43,6 +43,7 @@ import {
   GrimoireRelicIcon,
   LycorisFlameIcon,
   NitroBadgeIcon,
+  SalvadorCarmesimIcon,
 } from './GrimoireIcons';
 import { ActiveEncounterPayload } from './GrimoireEncounterModal';
 
@@ -495,7 +496,7 @@ export default function GrimoireShopSection({
   onCheckEncounter,
 }: GrimoireShopSectionProps) {
   const [activeTab, setActiveTab] = useState<
-    'curses' | 'defenses' | 'bag' | 'under_attack' | 'chronicles'
+    'curses' | 'defenses' | 'buffs' | 'bag' | 'under_attack' | 'chronicles'
   >('curses');
   const [expanded, setExpanded] = useState<boolean>(false);
   const expandStorageKey = `lycoris_grimoire_expanded:${shopKey}`;
@@ -552,6 +553,8 @@ export default function GrimoireShopSection({
   const [castingRelic, setCastingRelic] = useState<GrimoireRelicKey | null>(null);
   const [targetSearch, setTargetSearch] = useState('');
   const [selectedTargetId, setSelectedTargetId] = useState('');
+  // Modal de metamorfose do Bobo da Corte Carmesim
+  const [jesterPickerOpen, setJesterPickerOpen] = useState(false);
 
   // Feed em tempo real (global + pessoal)
   const [liveEvents, setLiveEvents] = useState<GrimoireEventRecord[]>([]);
@@ -575,12 +578,16 @@ export default function GrimoireShopSection({
   const needsLiveTicker = Boolean(
     (grimoire?.activeCursesBoard && grimoire.activeCursesBoard.length > 0) ||
       (grimoire?.state?.barrier_until && Date.parse(grimoire.state.barrier_until) > nowMs) ||
+      (grimoire?.state?.cloak_until && Date.parse(grimoire.state.cloak_until) > nowMs) ||
       (grimoire?.state?.pix_boost_until && Date.parse(grimoire.state.pix_boost_until) > nowMs) ||
       (grimoire?.state?.mirror_armed &&
         grimoire.state.mirror_until &&
         Date.parse(grimoire.state.mirror_until) > nowMs) ||
       Boolean(grimoire?.state?.last_pix_blessing_at) ||
-      Boolean(grimoire?.state?.last_eclipse_at)
+      Boolean(grimoire?.state?.last_eclipse_at) ||
+      Boolean(grimoire?.state?.last_cloak_at) ||
+      Boolean(grimoire?.state?.last_nullifier_at) ||
+      Boolean(grimoire?.state?.last_jester_at)
   );
 
   useEffect(() => {
@@ -859,6 +866,10 @@ export default function GrimoireShopSection({
   const copyOpts = {
     pixDurationMinutes: cfg.pix_blessing_duration_minutes,
     pixCooldownHours: cfg.pix_blessing_cooldown_hours,
+    bloodNullifierCooldownHours: cfg.blood_nullifier_cooldown_hours,
+    crimsonCloakCooldownHours: cfg.crimson_cloak_cooldown_hours,
+    crimsonJesterCooldownHours: cfg.crimson_jester_cooldown_hours,
+    crimsonJesterDropChancePercent: cfg.crimson_jester_drop_chance_percent,
   };
 
   const activeDiscountPct = Number(state?.active_discount_percent || 0);
@@ -869,6 +880,9 @@ export default function GrimoireShopSection({
   );
   const mirrorActive = Boolean(
     state?.mirror_armed && (!state.mirror_until || Date.parse(state.mirror_until) > nowMs)
+  );
+  const cloakActive = Boolean(
+    state?.cloak_until && Date.parse(state.cloak_until) > nowMs
   );
   const pixBoostActive = Boolean(
     state?.pix_boost_until && Date.parse(state.pix_boost_until) > nowMs
@@ -897,6 +911,44 @@ export default function GrimoireShopSection({
             label: `Em recarga — ${formatCountdown(new Date(endMs).toISOString(), nowMs)}`,
           };
         }
+      }
+    }
+    if (key === 'crimson_cloak') {
+      if (cloakActive && state.cloak_until) {
+        return {
+          status: 'active',
+          label: `Ativa — ${formatCountdown(state.cloak_until, nowMs)}`,
+        };
+      }
+      if (state.last_cloak_at && cfg.crimson_cloak_cooldown_hours > 0) {
+        const endMs =
+          Date.parse(state.last_cloak_at) + cfg.crimson_cloak_cooldown_hours * 3600_000;
+        if (endMs > nowMs) {
+          return {
+            status: 'cooldown',
+            label: `Em recarga — ${formatCountdown(new Date(endMs).toISOString(), nowMs)}`,
+          };
+        }
+      }
+    }
+    if (key === 'blood_nullifier' && state.last_nullifier_at && cfg.blood_nullifier_cooldown_hours > 0) {
+      const endMs =
+        Date.parse(state.last_nullifier_at) + cfg.blood_nullifier_cooldown_hours * 3600_000;
+      if (endMs > nowMs) {
+        return {
+          status: 'cooldown',
+          label: `Em recarga — ${formatCountdown(new Date(endMs).toISOString(), nowMs)}`,
+        };
+      }
+    }
+    if (key === 'crimson_jester' && state.last_jester_at && cfg.crimson_jester_cooldown_hours > 0) {
+      const endMs =
+        Date.parse(state.last_jester_at) + cfg.crimson_jester_cooldown_hours * 3600_000;
+      if (endMs > nowMs) {
+        return {
+          status: 'cooldown',
+          label: `Em recarga — ${formatCountdown(new Date(endMs).toISOString(), nowMs)}`,
+        };
       }
     }
     if (key === 'petal_barrier' && barrierActive && state.barrier_until) {
@@ -934,8 +986,18 @@ export default function GrimoireShopSection({
   const curseRelics = GRIMOIRE_RELIC_CATALOG.filter(
     (r) => r.category === 'curse' && cfg.relics_settings[r.key]?.enabled
   );
-  const defenseAndBuffRelics = GRIMOIRE_RELIC_CATALOG.filter(
-    (r) => r.category !== 'curse' && cfg.relics_settings[r.key]?.enabled
+  const defenseRelics = GRIMOIRE_RELIC_CATALOG.filter(
+    (r) => r.category === 'defense' && cfg.relics_settings[r.key]?.enabled
+  );
+  const buffRelics = GRIMOIRE_RELIC_CATALOG.filter(
+    (r) => r.category === 'buff' && cfg.relics_settings[r.key]?.enabled
+  );
+  // Lista dinâmica (future-proof) para o Bobo da Corte Carmesim
+  const jesterTargetRelics = GRIMOIRE_RELIC_CATALOG.filter(
+    (r) =>
+      r.key !== 'crimson_jester' &&
+      r.key !== 'merchant_seal' &&
+      cfg.relics_settings[r.key]?.enabled
   );
 
   const handleBuyRelic = async (key: GrimoireRelicKey) => {
@@ -953,6 +1015,10 @@ export default function GrimoireShopSection({
   };
 
   const handleActivateSelf = async (key: GrimoireRelicKey) => {
+    if (key === 'crimson_jester') {
+      setJesterPickerOpen(true);
+      return;
+    }
     const res = await callGrimoireAction(`use:${key}`, {
       action: 'activate_self',
       relic_key: key,
@@ -962,6 +1028,23 @@ export default function GrimoireShopSection({
       fireFx({
         relicKey: key,
         title: `${GRIMOIRE_RELIC_MAP[key].name} Ativado!`,
+        subtitle: String(res.message || ''),
+      });
+    }
+  };
+
+  const handleConfirmJester = async (targetRelicKey: GrimoireRelicKey) => {
+    const res = await callGrimoireAction(`use:crimson_jester:${targetRelicKey}`, {
+      action: 'activate_self',
+      relic_key: 'crimson_jester',
+      target_relic_key: targetRelicKey,
+      use_inventory: true,
+    });
+    if (res) {
+      setJesterPickerOpen(false);
+      fireFx({
+        relicKey: 'crimson_jester',
+        title: 'Metamorfose do Bobo da Corte!',
         subtitle: String(res.message || ''),
       });
     }
@@ -1152,6 +1235,21 @@ export default function GrimoireShopSection({
                 </span>
               </span>
             )}
+            {cloakActive && state?.cloak_until && (
+              <span className="pl-1.5 pr-2.5 py-1 rounded-full bg-violet-950/90 border border-violet-400/65 text-violet-100 font-bold inline-flex items-center gap-1.5">
+                <GrimoireRelicIcon
+                  relicKey="crimson_cloak"
+                  className="w-5 h-5 rounded-full object-cover shrink-0 ring-1 ring-violet-400/60"
+                />
+                <span>
+                  Invisível até{' '}
+                  {new Date(state.cloak_until).toLocaleTimeString('pt-BR', {
+                    hour: '2-digit',
+                    minute: '2-digit',
+                  })}
+                </span>
+              </span>
+            )}
             {state?.shadow_veil_armed && (
               <span className="pl-1.5 pr-2.5 py-1 rounded-full bg-purple-950/90 border border-purple-400/60 text-purple-200 font-bold inline-flex items-center gap-1.5">
                 <GrimoireRelicIcon
@@ -1258,7 +1356,7 @@ export default function GrimoireShopSection({
             </div>
           )}
 
-          {/* Abas internas */}
+          {/* Abas internas (3 categorias de itens + Mochila + Sob Ataque + Crônicas) */}
           <div className="grid grid-cols-2 sm:flex sm:flex-wrap gap-1.5 bg-black/50 p-1.5 rounded-2xl border border-zinc-800/90">
             <button
               type="button"
@@ -1269,7 +1367,7 @@ export default function GrimoireShopSection({
                   : 'text-zinc-400 hover:text-white'
               }`}
             >
-              <Swords className="w-3.5 h-3.5" />
+              <Swords className="w-3.5 h-3.5 shrink-0" />
               Maldições ({curseRelics.length})
             </button>
             <button
@@ -1281,8 +1379,20 @@ export default function GrimoireShopSection({
                   : 'text-zinc-400 hover:text-white'
               }`}
             >
-              <Shield className="w-3.5 h-3.5" />
-              Defesas & Buffs ({defenseAndBuffRelics.length})
+              <Shield className="w-3.5 h-3.5 shrink-0" />
+              Defesas ({defenseRelics.length})
+            </button>
+            <button
+              type="button"
+              onClick={() => setActiveTab('buffs')}
+              className={`px-3 py-2 rounded-xl text-xs font-bold inline-flex items-center justify-center gap-1.5 transition-all ${
+                activeTab === 'buffs'
+                  ? 'bg-amber-500 text-black shadow'
+                  : 'text-zinc-400 hover:text-white'
+              }`}
+            >
+              <Sparkles className="w-3.5 h-3.5 shrink-0" />
+              Buffs ({buffRelics.length})
             </button>
             <button
               type="button"
@@ -1293,7 +1403,7 @@ export default function GrimoireShopSection({
                   : 'text-zinc-400 hover:text-white'
               }`}
             >
-              <Backpack className="w-3.5 h-3.5" />
+              <Backpack className="w-3.5 h-3.5 shrink-0" />
               Mochila ({totalBagCount})
             </button>
             <button
@@ -1316,7 +1426,7 @@ export default function GrimoireShopSection({
             <button
               type="button"
               onClick={handleOpenChroniclesTab}
-              className={`col-span-2 sm:col-span-1 px-3 py-2 rounded-xl text-xs font-bold inline-flex items-center justify-center gap-1.5 transition-all relative ${
+              className={`px-3 py-2 rounded-xl text-xs font-bold inline-flex items-center justify-center gap-1.5 transition-all relative ${
                 activeTab === 'chronicles'
                   ? 'bg-zinc-800 text-white shadow'
                   : unreadTargetedCount > 0
@@ -1324,7 +1434,7 @@ export default function GrimoireShopSection({
                   : 'text-zinc-400 hover:text-white'
               }`}
             >
-              <ScrollText className="w-3.5 h-3.5 text-gothic-gold" />
+              <ScrollText className="w-3.5 h-3.5 text-gothic-gold shrink-0" />
               Crônicas ({liveEvents.length})
               {unreadTargetedCount > 0 && (
                 <span className="px-1.5 py-0.5 rounded-full bg-rose-600 text-white text-[10px] font-black leading-none animate-pulse">
@@ -1343,6 +1453,7 @@ export default function GrimoireShopSection({
                 const owned = Number(inv[item.key] || 0);
                 const finalCost = applyMerchantDiscount(rule.cost, activeDiscountPct);
                 const hasDiscount = activeDiscountPct > 0 && finalCost < rule.cost;
+                const liveStatus = getRelicLiveStatus(item.key);
                 return (
                   <div
                     key={item.key}
@@ -1356,203 +1467,54 @@ export default function GrimoireShopSection({
                             className="w-full h-full object-cover"
                           />
                         </span>
-                    <div className="text-right">
-                      {hasDiscount ? (
-                        <div className="inline-flex flex-col items-end">
-                          <span className="text-[10px] font-mono text-zinc-500 line-through">
-                            {rule.cost} {currencyName}
-                          </span>
-                          <span className="inline-block px-2 py-0.5 rounded-full bg-emerald-950/90 border border-emerald-400/60 text-emerald-200 font-mono text-[11px] font-extrabold">
-                            {finalCost} {currencyName} (-{activeDiscountPct}%)
-                          </span>
+                        <div className="text-right">
+                          {hasDiscount ? (
+                            <div className="inline-flex flex-col items-end">
+                              <span className="text-[10px] font-mono text-zinc-500 line-through">
+                                {rule.cost} {currencyName}
+                              </span>
+                              <span className="inline-block px-2 py-0.5 rounded-full bg-emerald-950/90 border border-emerald-400/60 text-emerald-200 font-mono text-[11px] font-extrabold">
+                                {finalCost} {currencyName} (-{activeDiscountPct}%)
+                              </span>
+                            </div>
+                          ) : (
+                            <span className="inline-block px-2 py-0.5 rounded-full bg-zinc-900 border border-gothic-gold/45 text-gothic-gold font-mono text-[11px] font-bold">
+                              {rule.cost} {currencyName}
+                            </span>
+                          )}
+                          {owned > 0 && (
+                            <span className="block text-[10px] font-bold text-emerald-300 mt-0.5">
+                              Na mochila: {owned}x
+                            </span>
+                          )}
                         </div>
-                      ) : (
-                        <span className="inline-block px-2 py-0.5 rounded-full bg-zinc-900 border border-gothic-gold/45 text-gothic-gold font-mono text-[11px] font-bold">
-                          {rule.cost} {currencyName}
-                        </span>
-                      )}
-                      {owned > 0 && (
-                        <span className="block text-[10px] font-bold text-emerald-300 mt-0.5">
-                          Na mochila: {owned}x
-                        </span>
-                      )}
-                    </div>
-                  </div>
-                  <div>
-                    <div className="flex flex-wrap items-center gap-1.5">
-                      <h3 className="font-serif text-sm font-bold text-white">{copy.name}</h3>
-                      {item.instantCurse && (
-                        <span className="px-1.5 py-0.5 rounded bg-amber-950/85 border border-amber-500/50 text-amber-200 text-[9px] font-extrabold uppercase">
-                          ⚡ Instantâneo
-                        </span>
-                      )}
-                    </div>
-                    <p className="text-[11px] text-rose-300 font-semibold mt-0.5">
-                      {item.instantCurse
-                        ? copy.tagline
-                        : `Força: ${rule.power} ${item.powerUnit}`}
-                    </p>
-                  </div>
-                  <p className="text-[11px] text-zinc-400 leading-relaxed">{copy.description}</p>
-                </div>
-
-                <div className="space-y-1.5 pt-1">
-                  <button
-                    type="button"
-                    disabled={Boolean(busyKey)}
-                    onClick={() => {
-                      if (!isAuthenticated || !isLinked) {
-                        onOpenWalletModal();
-                        return;
-                      }
-                      setSelectedTargetId('');
-                      setTargetSearch('');
-                      setCastingRelic(item.key);
-                    }}
-                    className="w-full py-2 px-3 rounded-xl bg-gradient-to-r from-lycoris-600 to-rose-700 hover:brightness-110 disabled:opacity-50 text-white text-xs font-extrabold inline-flex items-center justify-center gap-1.5 shadow"
-                  >
-                    <Swords className="w-3.5 h-3.5" />
-                    {owned > 0
-                      ? 'Escolher Alvo (Usar da Mochila)'
-                      : item.instantCurse
-                      ? 'Escolher Alvo & Furtar'
-                      : 'Escolher Alvo & Lançar'}
-                  </button>
-                  {isLinked && (
-                    <button
-                      type="button"
-                      disabled={Boolean(busyKey) || myBalance < finalCost}
-                      onClick={() => handleBuyRelic(item.key)}
-                      className="w-full py-1.5 px-3 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-zinc-800 disabled:opacity-40 text-zinc-300 text-[11px] font-semibold"
-                    >
-                      {busyKey === `buy:${item.key}` ? 'Comprando...' : 'Guardar na Mochila'}
-                    </button>
-                  )}
-                </div>
-              </div>
-            );
-          })}
-        </div>
-      )}
-
-      {/* ABA 2: DEFESAS & BUFFS */}
-      {activeTab === 'defenses' && (
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
-          {defenseAndBuffRelics.map((item) => {
-            const rule = cfg.relics_settings[item.key];
-            const copy = formatGrimoireRelicCopy(item.key, rule.power, currencyName, copyOpts);
-            const owned = Number(inv[item.key] || 0);
-            const isDef = item.category === 'defense';
-            const isExclusiveDrop = item.purchaseable === false;
-            const finalCost = applyMerchantDiscount(rule.cost, activeDiscountPct);
-            const hasDiscount = !isExclusiveDrop && activeDiscountPct > 0 && finalCost < rule.cost;
-            const liveStatus = getRelicLiveStatus(item.key);
-            return (
-              <div
-                key={item.key}
-                className={`rounded-2xl bg-black/55 border p-4 flex flex-col justify-between gap-3 transition-all ${
-                  liveStatus?.status === 'active'
-                    ? 'border-emerald-400/70 shadow-[0_0_24px_-12px_rgba(16,185,129,0.55)]'
-                    : isExclusiveDrop
-                    ? 'border-gothic-gold/55 hover:border-gothic-gold/80'
-                    : isDef
-                    ? 'border-sky-500/30 hover:border-sky-400/60'
-                    : 'border-gothic-gold/30 hover:border-gothic-gold/60'
-                }`}
-              >
-                <div className="space-y-2">
-                  <div className="flex items-start justify-between gap-2">
-                    <span className="w-12 h-12 rounded-xl bg-zinc-900 border border-zinc-700 flex items-center justify-center overflow-hidden shrink-0">
-                      <GrimoireRelicIcon
-                        relicKey={item.key}
-                        className="w-full h-full object-cover"
-                      />
-                    </span>
-                    <div className="text-right">
-                      {isExclusiveDrop ? (
-                        <span className="inline-block px-2 py-0.5 rounded-full bg-amber-950/90 border border-gothic-gold/60 text-gothic-gold text-[10px] font-extrabold uppercase">
-                          Exclusivo Drop / ADM
-                        </span>
-                      ) : hasDiscount ? (
-                        <div className="inline-flex flex-col items-end">
-                          <span className="text-[10px] font-mono text-zinc-500 line-through">
-                            {rule.cost} {currencyName}
-                          </span>
-                          <span className="inline-block px-2 py-0.5 rounded-full bg-emerald-950/90 border border-emerald-400/60 text-emerald-200 font-mono text-[11px] font-extrabold">
-                            {finalCost} {currencyName} (-{activeDiscountPct}%)
-                          </span>
+                      </div>
+                      <div>
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <h3 className="font-serif text-sm font-bold text-white">{copy.name}</h3>
+                          {item.instantCurse && (
+                            <span className="px-1.5 py-0.5 rounded bg-amber-950/85 border border-amber-500/50 text-amber-200 text-[9px] font-extrabold uppercase">
+                              ⚡ Instantâneo
+                            </span>
+                          )}
                         </div>
-                      ) : (
-                        <span className="inline-block px-2 py-0.5 rounded-full bg-zinc-900 border border-gothic-gold/45 text-gothic-gold font-mono text-[11px] font-bold">
-                          {rule.cost} {currencyName}
-                        </span>
-                      )}
-                      {owned > 0 && !isExclusiveDrop && (
-                        <span className="block text-[10px] font-bold text-emerald-300 mt-0.5">
-                          Na mochila: {owned}x
-                        </span>
-                      )}
-                      {isExclusiveDrop && discountTickets.length > 0 && (
-                        <span className="block text-[10px] font-bold text-emerald-300 mt-0.5">
-                          Na mochila: {discountTickets.length} cupom(ns)
-                        </span>
-                      )}
+                        <p className="text-[11px] text-rose-300 font-semibold mt-0.5">
+                          {item.instantCurse
+                            ? copy.tagline
+                            : `Força: ${rule.power} ${item.powerUnit}`}
+                        </p>
+                      </div>
+                      <p className="text-[11px] text-zinc-400 leading-relaxed">{copy.description}</p>
                     </div>
-                  </div>
-                  <div>
-                    <h3 className="font-serif text-sm font-bold text-white">{copy.name}</h3>
-                    <p className="text-[11px] text-sky-300 font-semibold mt-0.5">{copy.tagline}</p>
-                  </div>
-                  <p className="text-[11px] text-zinc-400 leading-relaxed">{copy.description}</p>
-                  {item.key === 'crimson_elixir' && isNitroBooster && (
-                    <p className="text-[10px] font-bold text-purple-200 bg-purple-950/60 border border-purple-500/45 rounded-lg px-2.5 py-1.5 flex items-center gap-1.5">
-                      <NitroBadgeIcon className="w-3.5 h-3.5 shrink-0" />
-                      <span>
-                        Seu bônus Nitro 2x acumula com o Elixir → <strong>4x nos pontos base</strong>{' '}
-                        do próximo check-in!
-                      </span>
-                    </p>
-                  )}
-                </div>
 
-                <div className="space-y-1.5 pt-1">
-                  {isExclusiveDrop ? (
-                    <div className="w-full py-2 px-3 rounded-xl bg-amber-950/45 border border-gothic-gold/40 text-gothic-gold text-[11px] font-bold text-center">
-                      {activeDiscountPct > 0
-                        ? `✅ Ativo — -${activeDiscountPct}% OFF na próxima ação`
-                        : '🎟️ Drop aleatório no Check-in ou presente do Streamer'}
-                    </div>
-                  ) : item.passiveInventory ? (
-                    <button
-                      type="button"
-                      disabled={Boolean(busyKey)}
-                      onClick={() => {
-                        if (!isAuthenticated || !isLinked) {
-                          onOpenWalletModal();
-                          return;
-                        }
-                        handleBuyRelic(item.key);
-                      }}
-                      className="w-full py-2 px-3 rounded-xl bg-sky-600 hover:bg-sky-500 disabled:opacity-50 text-white text-xs font-extrabold inline-flex items-center justify-center gap-1.5"
-                    >
-                      <Shield className="w-3.5 h-3.5" />
-                      {busyKey === `buy:${item.key}`
-                        ? 'Comprando...'
-                        : `Comprar Escudo (${finalCost} ${currencyName})`}
-                    </button>
-                  ) : (
-                    <>
+                    <div className="space-y-1.5 pt-1">
                       {liveStatus ? (
                         <button
                           type="button"
                           disabled
-                          className={`w-full py-2 px-3 rounded-xl text-xs font-extrabold inline-flex items-center justify-center gap-1.5 border cursor-not-allowed ${
-                            liveStatus.status === 'active'
-                              ? 'bg-emerald-950/85 border-emerald-400/65 text-emerald-200'
-                              : 'bg-zinc-900/90 border-amber-500/45 text-amber-200'
-                          }`}
+                          className="w-full py-2 px-3 rounded-xl text-xs font-extrabold inline-flex items-center justify-center gap-1.5 border cursor-not-allowed bg-zinc-900/90 border-amber-500/45 text-amber-200"
                         >
-                          <span>{liveStatus.status === 'active' ? '✅' : '⏳'}</span>
+                          <span>⏳</span>
                           <span className="font-mono">{liveStatus.label}</span>
                         </button>
                       ) : (
@@ -1564,20 +1526,20 @@ export default function GrimoireShopSection({
                               onOpenWalletModal();
                               return;
                             }
-                            handleActivateSelf(item.key);
+                            setSelectedTargetId('');
+                            setTargetSearch('');
+                            setCastingRelic(item.key);
                           }}
-                          className={`w-full py-2 px-3 rounded-xl disabled:opacity-50 text-xs font-extrabold inline-flex items-center justify-center gap-1.5 ${
-                            isDef
-                              ? 'bg-emerald-600 hover:bg-emerald-500 text-white'
-                              : 'bg-gothic-gold hover:brightness-110 text-black'
-                          }`}
+                          className="w-full py-2 px-3 rounded-xl bg-gradient-to-r from-lycoris-600 to-rose-700 hover:brightness-110 disabled:opacity-50 text-white text-xs font-extrabold inline-flex items-center justify-center gap-1.5 shadow"
                         >
-                          <Sparkles className="w-3.5 h-3.5" />
-                          {busyKey === `use:${item.key}`
-                            ? 'Ativando...'
-                            : owned > 0
-                            ? 'Ativar Agora (Usar da Mochila)'
-                            : `Ativar Agora (${finalCost} ${currencyName})`}
+                          <Swords className="w-3.5 h-3.5" />
+                          {owned > 0
+                            ? 'Escolher Alvo (Usar da Mochila)'
+                            : item.key === 'blood_nullifier'
+                            ? 'Escolher Alvo & Anular'
+                            : item.instantCurse
+                            ? 'Escolher Alvo & Furtar'
+                            : 'Escolher Alvo & Lançar'}
                         </button>
                       )}
                       {isLinked && (
@@ -1590,14 +1552,208 @@ export default function GrimoireShopSection({
                           {busyKey === `buy:${item.key}` ? 'Comprando...' : 'Guardar na Mochila'}
                         </button>
                       )}
-                    </>
-                  )}
-                </div>
-              </div>
-            );
-          })}
-        </div>
-      )}
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+
+          {/* ABA 2 & 3: DEFESAS ou BUFFS (mesmo grid padronizado de 4 colunas no desktop) */}
+          {(activeTab === 'defenses' || activeTab === 'buffs') && (
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+              {(activeTab === 'defenses' ? defenseRelics : buffRelics).map((item) => {
+                const rule = cfg.relics_settings[item.key];
+                const copy = formatGrimoireRelicCopy(item.key, rule.power, currencyName, copyOpts);
+                const owned = Number(inv[item.key] || 0);
+                const isDef = item.category === 'defense';
+                const isExclusiveDrop = item.purchaseable === false;
+                const isJester = item.key === 'crimson_jester';
+                const finalCost = applyMerchantDiscount(rule.cost, activeDiscountPct);
+                const hasDiscount = !isExclusiveDrop && activeDiscountPct > 0 && finalCost < rule.cost;
+                const liveStatus = getRelicLiveStatus(item.key);
+                return (
+                  <div
+                    key={item.key}
+                    className={`rounded-2xl bg-black/55 border p-4 flex flex-col justify-between gap-3 transition-all ${
+                      liveStatus?.status === 'active'
+                        ? 'border-emerald-400/70 shadow-[0_0_24px_-12px_rgba(16,185,129,0.55)]'
+                        : isExclusiveDrop
+                        ? 'border-gothic-gold/55 hover:border-gothic-gold/80'
+                        : isDef
+                        ? 'border-sky-500/30 hover:border-sky-400/60'
+                        : 'border-gothic-gold/30 hover:border-gothic-gold/60'
+                    }`}
+                  >
+                    <div className="space-y-2">
+                      <div className="flex items-start justify-between gap-2">
+                        <span className="w-12 h-12 rounded-xl bg-zinc-900 border border-zinc-700 flex items-center justify-center overflow-hidden shrink-0">
+                          <GrimoireRelicIcon
+                            relicKey={item.key}
+                            className="w-full h-full object-cover"
+                          />
+                        </span>
+                        <div className="text-right">
+                          {isExclusiveDrop ? (
+                            <span className="inline-block px-2 py-0.5 rounded-full bg-amber-950/90 border border-gothic-gold/60 text-gothic-gold text-[10px] font-extrabold uppercase">
+                              {isJester ? 'Drop raro Check-in' : 'Exclusivo Drop / ADM'}
+                            </span>
+                          ) : hasDiscount ? (
+                            <div className="inline-flex flex-col items-end">
+                              <span className="text-[10px] font-mono text-zinc-500 line-through">
+                                {rule.cost} {currencyName}
+                              </span>
+                              <span className="inline-block px-2 py-0.5 rounded-full bg-emerald-950/90 border border-emerald-400/60 text-emerald-200 font-mono text-[11px] font-extrabold">
+                                {finalCost} {currencyName} (-{activeDiscountPct}%)
+                              </span>
+                            </div>
+                          ) : (
+                            <span className="inline-block px-2 py-0.5 rounded-full bg-zinc-900 border border-gothic-gold/45 text-gothic-gold font-mono text-[11px] font-bold">
+                              {rule.cost} {currencyName}
+                            </span>
+                          )}
+                          {owned > 0 && item.key !== 'merchant_seal' && (
+                            <span className="block text-[10px] font-bold text-emerald-300 mt-0.5">
+                              Na mochila: {owned}x
+                            </span>
+                          )}
+                          {item.key === 'merchant_seal' && discountTickets.length > 0 && (
+                            <span className="block text-[10px] font-bold text-emerald-300 mt-0.5">
+                              Na mochila: {discountTickets.length} cupom(ns)
+                            </span>
+                          )}
+                        </div>
+                      </div>
+                      <div>
+                        <h3 className="font-serif text-sm font-bold text-white">{copy.name}</h3>
+                        <p
+                          className={`text-[11px] font-semibold mt-0.5 ${
+                            isDef ? 'text-sky-300' : 'text-amber-300'
+                          }`}
+                        >
+                          {copy.tagline}
+                        </p>
+                      </div>
+                      <p className="text-[11px] text-zinc-400 leading-relaxed">{copy.description}</p>
+                      {item.key === 'crimson_elixir' && isNitroBooster && (
+                        <p className="text-[10px] font-bold text-purple-200 bg-purple-950/60 border border-purple-500/45 rounded-lg px-2.5 py-1.5 flex items-center gap-1.5">
+                          <NitroBadgeIcon className="w-3.5 h-3.5 shrink-0" />
+                          <span>
+                            Seu bônus Nitro 2x acumula com o Elixir → <strong>4x nos pontos base</strong>{' '}
+                            do próximo check-in!
+                          </span>
+                        </p>
+                      )}
+                    </div>
+
+                    <div className="space-y-1.5 pt-1">
+                      {isJester ? (
+                        liveStatus ? (
+                          <button
+                            type="button"
+                            disabled
+                            className="w-full py-2 px-3 rounded-xl text-xs font-extrabold inline-flex items-center justify-center gap-1.5 border cursor-not-allowed bg-zinc-900/90 border-amber-500/45 text-amber-200"
+                          >
+                            <span>⏳</span>
+                            <span className="font-mono">{liveStatus.label}</span>
+                          </button>
+                        ) : owned > 0 ? (
+                          <button
+                            type="button"
+                            disabled={Boolean(busyKey)}
+                            onClick={() => handleActivateSelf('crimson_jester')}
+                            className="w-full py-2 px-3 rounded-xl bg-gothic-gold hover:brightness-110 disabled:opacity-50 text-black text-xs font-extrabold inline-flex items-center justify-center gap-1.5 shadow"
+                          >
+                            <Sparkles className="w-3.5 h-3.5" />
+                            Escolher Habilidade ({owned}x na mochila)
+                          </button>
+                        ) : (
+                          <div className="w-full py-2 px-3 rounded-xl bg-amber-950/45 border border-gothic-gold/40 text-gothic-gold text-[11px] font-bold text-center">
+                            🃏 Drop raro no Check-in ({cfg.crimson_jester_drop_chance_percent}%) ou presente do Streamer
+                          </div>
+                        )
+                      ) : isExclusiveDrop ? (
+                        <div className="w-full py-2 px-3 rounded-xl bg-amber-950/45 border border-gothic-gold/40 text-gothic-gold text-[11px] font-bold text-center">
+                          {activeDiscountPct > 0
+                            ? `✅ Ativo — -${activeDiscountPct}% OFF na próxima ação`
+                            : '🎟️ Drop aleatório no Check-in ou presente do Streamer'}
+                        </div>
+                      ) : item.passiveInventory ? (
+                        <button
+                          type="button"
+                          disabled={Boolean(busyKey)}
+                          onClick={() => {
+                            if (!isAuthenticated || !isLinked) {
+                              onOpenWalletModal();
+                              return;
+                            }
+                            handleBuyRelic(item.key);
+                          }}
+                          className="w-full py-2 px-3 rounded-xl bg-sky-600 hover:bg-sky-500 disabled:opacity-50 text-white text-xs font-extrabold inline-flex items-center justify-center gap-1.5"
+                        >
+                          <Shield className="w-3.5 h-3.5" />
+                          {busyKey === `buy:${item.key}`
+                            ? 'Comprando...'
+                            : `Comprar Escudo (${finalCost} ${currencyName})`}
+                        </button>
+                      ) : (
+                        <>
+                          {liveStatus ? (
+                            <button
+                              type="button"
+                              disabled
+                              className={`w-full py-2 px-3 rounded-xl text-xs font-extrabold inline-flex items-center justify-center gap-1.5 border cursor-not-allowed ${
+                                liveStatus.status === 'active'
+                                  ? 'bg-emerald-950/85 border-emerald-400/65 text-emerald-200'
+                                  : 'bg-zinc-900/90 border-amber-500/45 text-amber-200'
+                              }`}
+                            >
+                              <span>{liveStatus.status === 'active' ? '✅' : '⏳'}</span>
+                              <span className="font-mono">{liveStatus.label}</span>
+                            </button>
+                          ) : (
+                            <button
+                              type="button"
+                              disabled={Boolean(busyKey)}
+                              onClick={() => {
+                                if (!isAuthenticated || !isLinked) {
+                                  onOpenWalletModal();
+                                  return;
+                                }
+                                handleActivateSelf(item.key);
+                              }}
+                              className={`w-full py-2 px-3 rounded-xl disabled:opacity-50 text-xs font-extrabold inline-flex items-center justify-center gap-1.5 ${
+                                isDef
+                                  ? 'bg-emerald-600 hover:bg-emerald-500 text-white'
+                                  : 'bg-gothic-gold hover:brightness-110 text-black'
+                              }`}
+                            >
+                              <Sparkles className="w-3.5 h-3.5" />
+                              {busyKey === `use:${item.key}`
+                                ? 'Ativando...'
+                                : owned > 0
+                                ? 'Ativar Agora (Usar da Mochila)'
+                                : `Ativar Agora (${finalCost} ${currencyName})`}
+                            </button>
+                          )}
+                          {isLinked && (
+                            <button
+                              type="button"
+                              disabled={Boolean(busyKey) || myBalance < finalCost}
+                              onClick={() => handleBuyRelic(item.key)}
+                              className="w-full py-1.5 px-3 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-zinc-800 disabled:opacity-40 text-zinc-300 text-[11px] font-semibold"
+                            >
+                              {busyKey === `buy:${item.key}` ? 'Comprando...' : 'Guardar na Mochila'}
+                            </button>
+                          )}
+                        </>
+                      )}
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          )}
 
       {/* ABA 3: MINHA MOCHILA (Dividida em Cupons, Ofensivos e Defensivos & Buffs) */}
       {activeTab === 'bag' && (
@@ -1629,7 +1785,10 @@ export default function GrimoireShopSection({
                 (r) => r.category === 'curse' && Number(inv[r.key] || 0) > 0
               );
               const ownedDefensive = GRIMOIRE_RELIC_CATALOG.filter(
-                (r) => r.category !== 'curse' && Number(inv[r.key] || 0) > 0
+                (r) => r.category === 'defense' && Number(inv[r.key] || 0) > 0
+              );
+              const ownedBuffs = GRIMOIRE_RELIC_CATALOG.filter(
+                (r) => r.category === 'buff' && Number(inv[r.key] || 0) > 0
               );
               const renderBagCard = (item: (typeof GRIMOIRE_RELIC_CATALOG)[number]) => {
                 const qty = Number(inv[item.key] || 0);
@@ -1642,19 +1801,22 @@ export default function GrimoireShopSection({
                 );
                 const liveStatus = getRelicLiveStatus(item.key);
                 const isCurse = item.category === 'curse';
+                const isBuff = item.category === 'buff';
                 return (
                   <div
                     key={item.key}
-                    className={`rounded-2xl bg-black/55 border p-4 flex items-center justify-between gap-3 ${
+                    className={`rounded-2xl bg-black/55 border p-3.5 flex items-center justify-between gap-2.5 ${
                       liveStatus?.status === 'active'
                         ? 'border-emerald-400/65'
                         : isCurse
                         ? 'border-rose-500/35'
+                        : isBuff
+                        ? 'border-gothic-gold/40'
                         : 'border-sky-500/35'
                     }`}
                   >
-                    <div className="flex items-center gap-3 min-w-0">
-                      <span className="w-11 h-11 rounded-xl bg-zinc-900 border border-zinc-700 flex items-center justify-center overflow-hidden shrink-0">
+                    <div className="flex items-center gap-2.5 min-w-0">
+                      <span className="w-10 h-10 rounded-xl bg-zinc-900 border border-zinc-700 flex items-center justify-center overflow-hidden shrink-0">
                         <GrimoireRelicIcon
                           relicKey={item.key}
                           className="w-full h-full object-cover"
@@ -1674,18 +1836,6 @@ export default function GrimoireShopSection({
                       <span className="px-2.5 py-1 rounded-lg bg-blue-950/80 border border-blue-500/40 text-blue-200 text-[10px] font-bold shrink-0">
                         Automático
                       </span>
-                    ) : isCurse ? (
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setSelectedTargetId('');
-                          setTargetSearch('');
-                          setCastingRelic(item.key);
-                        }}
-                        className="px-3 py-1.5 rounded-xl bg-lycoris-600 hover:bg-lycoris-500 text-white text-xs font-bold shrink-0"
-                      >
-                        {item.instantCurse ? 'Furtar' : 'Lançar'}
-                      </button>
                     ) : liveStatus ? (
                       <span
                         className={`px-2.5 py-1 rounded-xl border text-[10px] font-extrabold shrink-0 ${
@@ -1696,14 +1846,34 @@ export default function GrimoireShopSection({
                       >
                         {liveStatus.status === 'active' ? '✅ Ativa' : '⏳ Recarga'}
                       </span>
+                    ) : isCurse ? (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setSelectedTargetId('');
+                          setTargetSearch('');
+                          setCastingRelic(item.key);
+                        }}
+                        className="px-3 py-1.5 rounded-xl bg-lycoris-600 hover:bg-lycoris-500 text-white text-xs font-bold shrink-0"
+                      >
+                        {item.key === 'blood_nullifier'
+                          ? 'Anular'
+                          : item.instantCurse
+                          ? 'Furtar'
+                          : 'Lançar'}
+                      </button>
                     ) : (
                       <button
                         type="button"
                         disabled={Boolean(busyKey)}
                         onClick={() => handleActivateSelf(item.key)}
-                        className="px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold shrink-0"
+                        className={`px-3 py-1.5 rounded-xl text-xs font-bold shrink-0 ${
+                          isBuff
+                            ? 'bg-gothic-gold hover:brightness-110 text-black'
+                            : 'bg-emerald-600 hover:bg-emerald-500 text-white'
+                        }`}
                       >
-                        Ativar
+                        {item.key === 'crimson_jester' ? 'Transformar' : 'Ativar'}
                       </button>
                     )}
                   </div>
@@ -1722,7 +1892,7 @@ export default function GrimoireShopSection({
                           — Ative para aplicar desconto na próxima compra ou feitiço pago!
                         </span>
                       </p>
-                      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
+                      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5">
                         {discountTickets.map((ticket) => (
                           <div
                             key={ticket.id}
@@ -1771,28 +1941,41 @@ export default function GrimoireShopSection({
                     </div>
                   )}
 
-                  {/* Grupo 1: Itens Ofensivos (Maldições) */}
+                  {/* Grupo 1: Maldições */}
                   {ownedOffensive.length > 0 && (
                     <div className="space-y-2">
                       <p className="text-xs font-extrabold text-rose-300 flex items-center gap-1.5 uppercase tracking-wider">
                         <Swords className="w-3.5 h-3.5 text-lycoris-500" />
-                        Itens Ofensivos ({ownedOffensive.reduce((s, r) => s + Number(inv[r.key] || 0), 0)})
+                        Maldições ({ownedOffensive.reduce((s, r) => s + Number(inv[r.key] || 0), 0)})
                       </p>
-                      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+                      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
                         {ownedOffensive.map(renderBagCard)}
                       </div>
                     </div>
                   )}
 
-                  {/* Grupo 2: Itens Defensivos & Buffs */}
+                  {/* Grupo 2: Defesas */}
                   {ownedDefensive.length > 0 && (
                     <div className="space-y-2">
                       <p className="text-xs font-extrabold text-sky-300 flex items-center gap-1.5 uppercase tracking-wider">
                         <Shield className="w-3.5 h-3.5 text-sky-400" />
-                        Itens Defensivos & Buffs ({ownedDefensive.reduce((s, r) => s + Number(inv[r.key] || 0), 0)})
+                        Defesas ({ownedDefensive.reduce((s, r) => s + Number(inv[r.key] || 0), 0)})
                       </p>
-                      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+                      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
                         {ownedDefensive.map(renderBagCard)}
+                      </div>
+                    </div>
+                  )}
+
+                  {/* Grupo 3: Buffs */}
+                  {ownedBuffs.length > 0 && (
+                    <div className="space-y-2">
+                      <p className="text-xs font-extrabold text-amber-300 flex items-center gap-1.5 uppercase tracking-wider">
+                        <Sparkles className="w-3.5 h-3.5 text-gothic-gold" />
+                        Buffs ({ownedBuffs.reduce((s, r) => s + Number(inv[r.key] || 0), 0)})
+                      </p>
+                      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+                        {ownedBuffs.map(renderBagCard)}
                       </div>
                     </div>
                   )}
@@ -1882,10 +2065,10 @@ export default function GrimoireShopSection({
                 return (
                   <div
                     key={c.id}
-                    className="rounded-2xl bg-black/55 border border-rose-500/40 px-3.5 py-3 flex flex-wrap items-center justify-between gap-2.5 text-xs"
+                    className="rounded-2xl bg-black/55 border border-rose-500/40 px-3.5 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs"
                   >
-                    <div className="flex items-center gap-2.5 min-w-0 flex-1">
-                      <span className="w-10 h-10 rounded-xl bg-rose-950/70 border border-rose-500/45 overflow-hidden shrink-0">
+                    <div className="flex items-center gap-3 min-w-0 flex-1">
+                      <span className="w-11 h-11 rounded-xl bg-rose-950/70 border border-rose-500/45 overflow-hidden shrink-0">
                         <GrimoireRelicIcon
                           relicKey={c.is_anonymous ? 'shadow_veil' : c.relic_key}
                           className="w-full h-full object-cover"
@@ -1893,23 +2076,25 @@ export default function GrimoireShopSection({
                       </span>
                       <div className="min-w-0 flex-1 space-y-0.5">
                         <div className="flex items-center gap-1.5 flex-wrap">
-                          <span className="font-bold text-white truncate">{c.target_nick}</span>
-                          <span className="text-[10px] text-zinc-400">
+                          <span className="font-bold text-white break-words">{c.target_nick}</span>
+                          <span className="text-[11px] text-zinc-400">
                             por{' '}
                             <strong className={c.is_anonymous ? 'text-purple-300' : 'text-rose-300'}>
                               {c.is_anonymous ? '👻 Sombra Anônima' : c.attacker_nick}
                             </strong>
                           </span>
                         </div>
-                        <p className="text-[10px] font-mono text-amber-300 flex items-center gap-1">
+                        <p className="text-[11px] font-mono text-amber-300 flex items-center gap-1.5 flex-wrap">
                           <Clock className="w-3 h-3 shrink-0" />
-                          {meta?.name || c.relic_key} • cai em {formatCountdown(c.expires_at, nowMs)}
+                          <span>{meta?.name || c.relic_key}</span>
+                          <span className="opacity-60">•</span>
+                          <span>cai em {formatCountdown(c.expires_at, nowMs)}</span>
                         </p>
                       </div>
                     </div>
 
                     {isMeTarget ? (
-                      <span className="px-2.5 py-1 rounded-lg bg-rose-950/90 border border-rose-400/50 text-rose-200 text-[10px] font-bold shrink-0">
+                      <span className="w-full sm:w-auto text-center px-3 py-1.5 rounded-xl bg-rose-950/90 border border-rose-400/50 text-rose-200 text-[11px] font-bold shrink-0">
                         Responda no topo!
                       </span>
                     ) : barrierRule?.enabled ? (
@@ -1917,16 +2102,18 @@ export default function GrimoireShopSection({
                         type="button"
                         disabled={Boolean(busyKey)}
                         onClick={() => handleSaveAlly(c)}
-                        className="px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 text-white text-[11px] font-extrabold inline-flex items-center gap-1 shadow shrink-0 transition-colors"
+                        className="w-full sm:w-auto px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 text-white text-xs font-extrabold inline-flex items-center justify-center gap-2 shadow shrink-0 transition-colors"
                       >
-                        <span>🌹</span>
-                        {saveBusy
-                          ? 'Salvando...'
-                          : barrierOwned > 0
-                          ? `Salvar (Mochila: ${barrierOwned})`
-                          : activeDiscountPct > 0
-                          ? `Salvar (${barrierDiscountedCost} ${currencyName} • -${activeDiscountPct}%)`
-                          : `Salvar (${barrierRule.cost} ${currencyName})`}
+                        <SalvadorCarmesimIcon className="w-5 h-5" />
+                        <span>
+                          {saveBusy
+                            ? 'Salvando...'
+                            : barrierOwned > 0
+                            ? `Salvar (Mochila: ${barrierOwned})`
+                            : activeDiscountPct > 0
+                            ? `Salvar (${barrierDiscountedCost} ${currencyName} • -${activeDiscountPct}%)`
+                            : `Salvar (${barrierRule.cost} ${currencyName})`}
+                        </span>
                       </button>
                     ) : null}
                   </div>
@@ -2299,6 +2486,14 @@ export default function GrimoireShopSection({
                   </div>
                 )}
 
+                {cloakActive && (
+                  <div className="text-xs text-violet-100 bg-violet-950/70 border border-violet-400/60 rounded-xl p-2.5 font-semibold">
+                    🧥 <strong>Atenção — Manto da Invisibilidade ativo!</strong> Se você lançar este
+                    ataque, seu Manto será <strong>dissipado imediatamente</strong> e seu saldo/alvo
+                    voltarão a ficar visíveis.
+                  </div>
+                )}
+
                 {state?.shadow_veil_armed && (
                   <div className="text-xs text-purple-200 bg-purple-950/60 border border-purple-400/50 rounded-xl p-2.5 font-semibold">
                     👻 <strong>Véu das Sombras ativo!</strong> Este ataque sairá como{' '}
@@ -2307,7 +2502,14 @@ export default function GrimoireShopSection({
                   </div>
                 )}
 
-                {GRIMOIRE_RELIC_MAP[castingRelic].instantCurse ? (
+                {castingRelic === 'blood_nullifier' ? (
+                  <p className="text-xs text-rose-100 bg-rose-950/55 border border-rose-500/50 rounded-xl p-3">
+                    💔 <strong>Uso Instantâneo — Anulador Sanguinário!</strong> Estilhaça na hora{' '}
+                    <strong>Barreira de Pétalas</strong> e <strong>Espelho de Lycoris</strong> ativos
+                    do alvo (ignorando inclusive o reflexo do Espelho!) sem ativar cooldown de alvo.
+                    Se o alvo não tiver defesas ativas, o lançamento é cancelado sem gastar pontos!
+                  </p>
+                ) : GRIMOIRE_RELIC_MAP[castingRelic].instantCurse ? (
                   <p className="text-xs text-amber-100 bg-amber-950/45 border border-amber-500/40 rounded-xl p-3">
                     ⚡ <strong>Uso Instantâneo!</strong> Rouba 1 item aleatório (relíquia ou Selo do
                     Mercador) da mochila do alvo na hora. Se o alvo estiver com{' '}
@@ -2382,11 +2584,99 @@ export default function GrimoireShopSection({
                     <Swords className="w-4 h-4" />
                     {busyKey
                       ? 'Executando...'
+                      : castingRelic === 'blood_nullifier'
+                      ? 'Confirmar Anulação!'
                       : GRIMOIRE_RELIC_MAP[castingRelic].instantCurse
                       ? 'Confirmar Furto!'
                       : 'Confirmar Maldição!'}
                   </button>
                 </div>
+              </div>
+            </div>
+          </div>,
+          document.body
+        )}
+
+      {/* MODAL DINÂMICO DO BOBO DA CORTE CARMESIM (CORINGA) */}
+      {jesterPickerOpen &&
+        typeof document !== 'undefined' &&
+        createPortal(
+          <div className="fixed inset-0 z-[120] bg-black/80 backdrop-blur-md flex items-center justify-center p-4">
+            <div className="w-full max-w-lg max-h-[88vh] flex flex-col rounded-3xl bg-[#0d0a10] border border-gothic-gold/60 shadow-2xl overflow-hidden">
+              <div className="px-5 py-4 border-b border-zinc-800 flex items-center justify-between gap-2 shrink-0">
+                <div className="flex items-center gap-2.5 min-w-0">
+                  <span className="w-10 h-10 rounded-xl overflow-hidden border border-gothic-gold/55 shrink-0">
+                    <GrimoireRelicIcon
+                      relicKey="crimson_jester"
+                      className="w-full h-full object-cover"
+                    />
+                  </span>
+                  <div className="min-w-0">
+                    <h3 className="font-serif text-base font-bold text-white truncate">
+                      🃏 Bobo da Corte Carmesim
+                    </h3>
+                    <p className="text-[11px] text-amber-200">
+                      Escolha qualquer habilidade ativa para transformar (+1 na sua mochila)
+                    </p>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setJesterPickerOpen(false)}
+                  className="p-1.5 rounded-xl bg-zinc-900 hover:bg-zinc-800 text-zinc-400 hover:text-white"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+
+              <div className="p-4 sm:p-5 overflow-y-auto space-y-4">
+                {(
+                  [
+                    { key: 'curse', label: 'Maldições', cls: 'text-rose-300', border: 'border-rose-500/35 hover:border-rose-400' },
+                    { key: 'defense', label: 'Defesas', cls: 'text-sky-300', border: 'border-sky-500/35 hover:border-sky-400' },
+                    { key: 'buff', label: 'Buffs', cls: 'text-amber-300', border: 'border-gothic-gold/35 hover:border-gothic-gold' },
+                  ] as const
+                ).map((group) => {
+                  const items = jesterTargetRelics.filter((r) => r.category === group.key);
+                  if (items.length === 0) return null;
+                  return (
+                    <div key={group.key} className="space-y-2">
+                      <p className={`text-[11px] font-extrabold uppercase tracking-wider ${group.cls}`}>
+                        {group.label}
+                      </p>
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                        {items.map((r) => {
+                          const rCopy = formatGrimoireRelicCopy(
+                            r.key,
+                            cfg.relics_settings[r.key]?.power,
+                            currencyName,
+                            copyOpts
+                          );
+                          return (
+                            <button
+                              key={r.key}
+                              type="button"
+                              disabled={Boolean(busyKey)}
+                              onClick={() => handleConfirmJester(r.key)}
+                              className={`p-2.5 rounded-2xl bg-black/60 border text-left flex items-center gap-2.5 transition-all disabled:opacity-40 ${group.border}`}
+                            >
+                              <span className="w-9 h-9 rounded-lg overflow-hidden border border-zinc-700 shrink-0">
+                                <GrimoireRelicIcon
+                                  relicKey={r.key}
+                                  className="w-full h-full object-cover"
+                                />
+                              </span>
+                              <div className="min-w-0">
+                                <p className="text-xs font-bold text-white truncate">{rCopy.name}</p>
+                                <p className="text-[10px] text-zinc-400 truncate">{rCopy.tagline}</p>
+                              </div>
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  );
+                })}
               </div>
             </div>
           </div>,

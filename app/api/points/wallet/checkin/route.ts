@@ -74,6 +74,7 @@ export async function POST(request: Request) {
       already_claimed?: boolean;
       blood_seal_locked?: boolean;
       blood_seal_toll?: number;
+      secret_locked?: boolean;
       error?: string;
       checkin_date?: string;
       streak_day?: number;
@@ -90,6 +91,7 @@ export async function POST(request: Request) {
       streak_buff_days?: number;
       dropped_relic?: string | null;
       dropped_discount_percent?: number | null;
+      dropped_jester?: boolean;
     } | null;
 
     if (!result?.ok) {
@@ -99,6 +101,7 @@ export async function POST(request: Request) {
           already_claimed: Boolean(result?.already_claimed),
           blood_seal_locked: Boolean(result?.blood_seal_locked),
           blood_seal_toll: Number(result?.blood_seal_toll || 0),
+          secret_locked: Boolean(result?.secret_locked),
         },
         { status: 400, headers: { 'Cache-Control': 'no-store' } }
       );
@@ -124,6 +127,7 @@ export async function POST(request: Request) {
         dropped_discount_percent: result.dropped_discount_percent
           ? Number(result.dropped_discount_percent)
           : null,
+        dropped_jester: Boolean(result.dropped_jester),
       },
       { headers: { 'Cache-Control': 'no-store' } }
     );

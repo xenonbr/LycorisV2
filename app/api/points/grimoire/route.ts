@@ -209,6 +209,22 @@ export async function PATCH(request: Request) {
         body.pix_blessing_cooldown_hours !== undefined
           ? Number(body.pix_blessing_cooldown_hours)
           : current.pix_blessing_cooldown_hours,
+      blood_nullifier_cooldown_hours:
+        body.blood_nullifier_cooldown_hours !== undefined
+          ? Number(body.blood_nullifier_cooldown_hours)
+          : current.blood_nullifier_cooldown_hours,
+      crimson_cloak_cooldown_hours:
+        body.crimson_cloak_cooldown_hours !== undefined
+          ? Number(body.crimson_cloak_cooldown_hours)
+          : current.crimson_cloak_cooldown_hours,
+      crimson_jester_cooldown_hours:
+        body.crimson_jester_cooldown_hours !== undefined
+          ? Number(body.crimson_jester_cooldown_hours)
+          : current.crimson_jester_cooldown_hours,
+      crimson_jester_drop_chance_percent:
+        body.crimson_jester_drop_chance_percent !== undefined
+          ? Number(body.crimson_jester_drop_chance_percent)
+          : current.crimson_jester_drop_chance_percent,
       random_events_enabled:
         typeof body.random_events_enabled === 'boolean'
           ? body.random_events_enabled
@@ -258,6 +274,10 @@ export async function PATCH(request: Request) {
           checkin_drop_every_days: nextCfg.checkin_drop_every_days,
           pix_blessing_duration_minutes: nextCfg.pix_blessing_duration_minutes,
           pix_blessing_cooldown_hours: nextCfg.pix_blessing_cooldown_hours,
+          blood_nullifier_cooldown_hours: nextCfg.blood_nullifier_cooldown_hours,
+          crimson_cloak_cooldown_hours: nextCfg.crimson_cloak_cooldown_hours,
+          crimson_jester_cooldown_hours: nextCfg.crimson_jester_cooldown_hours,
+          crimson_jester_drop_chance_percent: nextCfg.crimson_jester_drop_chance_percent,
           random_events_enabled: nextCfg.random_events_enabled,
           random_events_chance_percent: nextCfg.random_events_chance_percent,
           random_events_daily_limit: nextCfg.random_events_daily_limit,

@@ -307,6 +307,10 @@ export default function GrimoireAdminPanel({
           checkin_drop_every_days: config.checkin_drop_every_days,
           pix_blessing_duration_minutes: config.pix_blessing_duration_minutes,
           pix_blessing_cooldown_hours: config.pix_blessing_cooldown_hours,
+          blood_nullifier_cooldown_hours: config.blood_nullifier_cooldown_hours,
+          crimson_cloak_cooldown_hours: config.crimson_cloak_cooldown_hours,
+          crimson_jester_cooldown_hours: config.crimson_jester_cooldown_hours,
+          crimson_jester_drop_chance_percent: config.crimson_jester_drop_chance_percent,
           random_events_enabled: config.random_events_enabled,
           random_events_chance_percent: config.random_events_chance_percent,
           random_events_daily_limit: config.random_events_daily_limit,
@@ -1071,6 +1075,77 @@ export default function GrimoireAdminPanel({
                       value={config.pix_blessing_cooldown_hours}
                       onChangeValue={(v) =>
                         setConfig((prev) => ({ ...prev, pix_blessing_cooldown_hours: v }))
+                      }
+                      className="w-full px-2.5 py-1.5 rounded-lg bg-black border border-zinc-700 text-xs font-mono text-white focus:border-lycoris-500 focus:outline-none"
+                    />
+                  </div>
+                </div>
+              )}
+
+              {item.key === 'blood_nullifier' && (
+                <div className="pt-1 border-t border-zinc-800/80">
+                  <label className="block text-[10px] uppercase tracking-wider text-zinc-400 font-bold mb-1">
+                    Recarga individual (horas · padrão 48h = 2 dias)
+                  </label>
+                  <FreeNumberInput
+                    min={0}
+                    max={720}
+                    fallback={48}
+                    value={config.blood_nullifier_cooldown_hours}
+                    onChangeValue={(v) =>
+                      setConfig((prev) => ({ ...prev, blood_nullifier_cooldown_hours: v }))
+                    }
+                    className="w-full px-2.5 py-1.5 rounded-lg bg-black border border-zinc-700 text-xs font-mono text-white focus:border-lycoris-500 focus:outline-none"
+                  />
+                </div>
+              )}
+
+              {item.key === 'crimson_cloak' && (
+                <div className="pt-1 border-t border-zinc-800/80">
+                  <label className="block text-[10px] uppercase tracking-wider text-zinc-400 font-bold mb-1">
+                    Recarga individual (horas · padrão 48h = 2 dias)
+                  </label>
+                  <FreeNumberInput
+                    min={0}
+                    max={720}
+                    fallback={48}
+                    value={config.crimson_cloak_cooldown_hours}
+                    onChangeValue={(v) =>
+                      setConfig((prev) => ({ ...prev, crimson_cloak_cooldown_hours: v }))
+                    }
+                    className="w-full px-2.5 py-1.5 rounded-lg bg-black border border-zinc-700 text-xs font-mono text-white focus:border-lycoris-500 focus:outline-none"
+                  />
+                </div>
+              )}
+
+              {item.key === 'crimson_jester' && (
+                <div className="grid grid-cols-2 gap-2 pt-1 border-t border-zinc-800/80">
+                  <div>
+                    <label className="block text-[10px] uppercase tracking-wider text-zinc-400 font-bold mb-1">
+                      Chance Drop Check-in (%)
+                    </label>
+                    <FreeNumberInput
+                      min={0}
+                      max={100}
+                      fallback={5}
+                      value={config.crimson_jester_drop_chance_percent}
+                      onChangeValue={(v) =>
+                        setConfig((prev) => ({ ...prev, crimson_jester_drop_chance_percent: v }))
+                      }
+                      className="w-full px-2.5 py-1.5 rounded-lg bg-black border border-zinc-700 text-xs font-mono text-white focus:border-lycoris-500 focus:outline-none"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[10px] uppercase tracking-wider text-zinc-400 font-bold mb-1">
+                      Recarga (h · 96h = 4d)
+                    </label>
+                    <FreeNumberInput
+                      min={0}
+                      max={720}
+                      fallback={96}
+                      value={config.crimson_jester_cooldown_hours}
+                      onChangeValue={(v) =>
+                        setConfig((prev) => ({ ...prev, crimson_jester_cooldown_hours: v }))
                       }
                       className="w-full px-2.5 py-1.5 rounded-lg bg-black border border-zinc-700 text-xs font-mono text-white focus:border-lycoris-500 focus:outline-none"
                     />

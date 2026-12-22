@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import { supabaseAdmin, isSupabaseConfigured } from '@/lib/supabase';
 import { resolveAuthenticatedSupporter, resolveShopConfigByKey } from '@/lib/supporterAuth';
 import {
+  applyMerchantDiscount,
   getOrCreateGrimoireConfig,
   GRIMOIRE_RELIC_MAP,
   formatGrimoireRelicCopy,
@@ -30,6 +31,7 @@ export async function GET(request: Request) {
     const ownerId = shop.owner_id;
     await resolveExpiredCursesForOwner(ownerId);
 
+    const nowIso = new Date().toISOString();
     const [config, { data: events }, { data: allPendingCurses }, account] = await Promise.all([
       getOrCreateGrimoireConfig(ownerId),
       supabaseAdmin
@@ -46,7 +48,7 @@ export async function GET(request: Request) {
         )
         .eq('owner_id', ownerId)
         .eq('status', 'pending')
-        .gt('expires_at', new Date().toISOString())
+        .gt('expires_at', nowIso)
         .order('expires_at', { ascending: true })
         .limit(40),
       resolveAuthenticatedSupporter(request, ownerId),
@@ -87,19 +89,29 @@ export async function GET(request: Request) {
       created_at: c.created_at,
     }));
 
-    // Lista de potenciais alvos (apoiadores desta loja)
-    const { data: rawTargets } = await supabaseAdmin
-      .from('supporter_points')
-      .select('id, display_nick, balance')
-      .eq('owner_id', ownerId)
-      .order('balance', { ascending: false })
-      .limit(150);
+    // Lista de potenciais alvos (exclui quem está sob o Manto da Invisibilidade Carmesim)
+    const [{ data: rawTargets }, { data: cloakedRows }] = await Promise.all([
+      supabaseAdmin
+        .from('supporter_points')
+        .select('id, display_nick, balance')
+        .eq('owner_id', ownerId)
+        .order('balance', { ascending: false })
+        .limit(150),
+      supabaseAdmin
+        .from('supporter_grimoire_state')
+        .select('supporter_id')
+        .eq('owner_id', ownerId)
+        .gt('cloak_until', nowIso),
+    ]);
 
-    const targets = (rawTargets || []).map((t) => ({
-      id: t.id,
-      display_nick: t.display_nick,
-      balance: Number(t.balance || 0),
-    }));
+    const cloakedSet = new Set((cloakedRows || []).map((r) => String(r.supporter_id)));
+    const targets = (rawTargets || [])
+      .filter((t) => !cloakedSet.has(String(t.id)))
+      .map((t) => ({
+        id: t.id,
+        display_nick: t.display_nick,
+        balance: Number(t.balance || 0),
+      }));
 
     let inventory: Record<string, number> = {};
     let discountTickets: { id: string; discount_percent: number; source: string; created_at: string }[] =
@@ -229,12 +241,19 @@ export async function GET(request: Request) {
       const pixBoostStillValid = Boolean(
         stateRow?.pix_boost_until && Date.parse(stateRow.pix_boost_until) > nowMs
       );
+      const cloakStillValid = Boolean(
+        stateRow?.cloak_until && Date.parse(stateRow.cloak_until) > nowMs
+      );
 
       state = stateRow
         ? {
             barrier_until: stateRow.barrier_until || null,
             mirror_armed: mirrorStillValid,
             mirror_until: mirrorStillValid ? stateRow.mirror_until || null : null,
+            cloak_until: cloakStillValid ? stateRow.cloak_until : null,
+            last_cloak_at: stateRow.last_cloak_at || null,
+            last_nullifier_at: stateRow.last_nullifier_at || null,
+            last_jester_at: stateRow.last_jester_at || null,
             elixir_2x_active: Boolean(stateRow.elixir_2x_active),
             fog_active: Boolean(stateRow.fog_active),
             blood_seal_active: Boolean(stateRow.blood_seal_active),
@@ -252,6 +271,10 @@ export async function GET(request: Request) {
             barrier_until: null,
             mirror_armed: false,
             mirror_until: null,
+            cloak_until: null,
+            last_cloak_at: null,
+            last_nullifier_at: null,
+            last_jester_at: null,
             elixir_2x_active: false,
             fog_active: false,
             blood_seal_active: false,
@@ -291,7 +314,11 @@ export async function GET(request: Request) {
         .eq('is_reflected', false)
         .gte('created_at', startBrtUtc);
 
-      attacksUsedToday = Number(count || 0);
+      const nullifierToday =
+        stateRow?.last_nullifier_at && Date.parse(stateRow.last_nullifier_at) >= Date.parse(startBrtUtc)
+          ? 1
+          : 0;
+      attacksUsedToday = Number(count || 0) + nullifierToday;
     }
 
     return NextResponse.json(
@@ -448,6 +475,10 @@ export async function POST(request: Request) {
       const relicLabel = formatGrimoireRelicCopy(relicKey, rule?.power, undefined, {
         pixDurationMinutes: config.pix_blessing_duration_minutes,
         pixCooldownHours: config.pix_blessing_cooldown_hours,
+        bloodNullifierCooldownHours: config.blood_nullifier_cooldown_hours,
+        crimsonCloakCooldownHours: config.crimson_cloak_cooldown_hours,
+        crimsonJesterCooldownHours: config.crimson_jester_cooldown_hours,
+        crimsonJesterDropChancePercent: config.crimson_jester_drop_chance_percent,
       }).name;
       if (!meta.selfActivatable) {
         return NextResponse.json(
@@ -459,6 +490,292 @@ export async function POST(request: Request) {
         return NextResponse.json(
           { error: `${relicLabel} está desativada nesta loja.` },
           { status: 403 }
+        );
+      }
+
+      // 2a) Manto da Invisibilidade Carmesim
+      if (relicKey === 'crimson_cloak') {
+        const sid = account.supporter_id;
+        const nowMs = Date.now();
+        const nowIso = new Date(nowMs).toISOString();
+        const useInventory = body?.use_inventory !== false;
+
+        const [{ data: wallet }, { data: stateRow }, { data: invRow }] = await Promise.all([
+          supabaseAdmin
+            .from('supporter_points')
+            .select('id, display_nick, balance, total_spent')
+            .eq('owner_id', ownerId)
+            .eq('id', sid)
+            .maybeSingle(),
+          supabaseAdmin
+            .from('supporter_grimoire_state')
+            .select('cloak_until, last_cloak_at, active_discount_percent')
+            .eq('owner_id', ownerId)
+            .eq('supporter_id', sid)
+            .maybeSingle(),
+          supabaseAdmin
+            .from('supporter_relic_inventory')
+            .select('id, quantity')
+            .eq('owner_id', ownerId)
+            .eq('supporter_id', sid)
+            .eq('relic_key', 'crimson_cloak')
+            .maybeSingle(),
+        ]);
+
+        if (!wallet) {
+          return NextResponse.json({ error: 'Carteira não encontrada.' }, { status: 404 });
+        }
+
+        if (stateRow?.cloak_until && Date.parse(stateRow.cloak_until) > nowMs) {
+          return NextResponse.json(
+            { error: 'Seu Manto da Invisibilidade Carmesim já está ativo!' },
+            { status: 400 }
+          );
+        }
+
+        const cdHours = Math.max(0, Number(config.crimson_cloak_cooldown_hours ?? 48));
+        if (cdHours > 0 && stateRow?.last_cloak_at) {
+          const nextReady = Date.parse(stateRow.last_cloak_at) + cdHours * 3600_000;
+          if (nextReady > nowMs) {
+            const remH = Math.ceil((nextReady - nowMs) / 3600_000);
+            return NextResponse.json(
+              { error: `Manto em recarga! Aguarde mais ~${remH}h para ativar novamente.` },
+              { status: 400 }
+            );
+          }
+        }
+
+        let newBalance = Number(wallet.balance || 0);
+        let usedFromBag = false;
+        let discountUsed = 0;
+
+        if (useInventory && invRow && Number(invRow.quantity || 0) > 0) {
+          const { data: decRow } = await supabaseAdmin
+            .from('supporter_relic_inventory')
+            .update({ quantity: Number(invRow.quantity) - 1, updated_at: nowIso })
+            .eq('id', invRow.id)
+            .gt('quantity', 0)
+            .select('id')
+            .maybeSingle();
+          if (!decRow) {
+            return NextResponse.json({ error: 'Item indisponível na mochila.' }, { status: 409 });
+          }
+          usedFromBag = true;
+        } else {
+          const activeDisc = Number(stateRow?.active_discount_percent || 0);
+          const finalCost = applyMerchantDiscount(rule.cost, activeDisc);
+          if (activeDisc > 0 && finalCost < rule.cost) discountUsed = activeDisc;
+          if (newBalance < finalCost) {
+            return NextResponse.json(
+              { error: `Saldo insuficiente! Você precisa de ${finalCost} pontos.` },
+              { status: 400 }
+            );
+          }
+          newBalance = Math.max(0, newBalance - finalCost);
+          await Promise.all([
+            supabaseAdmin
+              .from('supporter_points')
+              .update({
+                balance: newBalance,
+                total_spent: Number(wallet.total_spent || 0) + finalCost,
+                last_activity_at: nowIso,
+              })
+              .eq('id', sid)
+              .eq('owner_id', ownerId),
+            finalCost > 0
+              ? supabaseAdmin.from('points_ledger').insert({
+                  owner_id: ownerId,
+                  supporter_id: sid,
+                  display_nick: wallet.display_nick,
+                  delta: -finalCost,
+                  reason: 'grimoire_activate',
+                  note: `Grimório: ${relicLabel}${discountUsed > 0 ? ` (-${discountUsed}% OFF)` : ''}`.slice(0, 200),
+                  created_at: nowIso,
+                })
+              : Promise.resolve(),
+          ]);
+        }
+
+        const durationHours = Math.max(1, Math.round(Number(rule.power || 24)));
+        const cloakUntilIso = new Date(nowMs + durationHours * 3600_000).toISOString();
+
+        const statePatch: Record<string, unknown> = {
+          owner_id: ownerId,
+          supporter_id: sid,
+          cloak_until: cloakUntilIso,
+          last_cloak_at: nowIso,
+          updated_at: nowIso,
+        };
+        if (discountUsed > 0) statePatch.active_discount_percent = 0;
+
+        await Promise.all([
+          supabaseAdmin
+            .from('supporter_grimoire_state')
+            .upsert(statePatch, { onConflict: 'owner_id,supporter_id' }),
+          supabaseAdmin.from('grimoire_events').insert({
+            owner_id: ownerId,
+            event_type: 'buff',
+            relic_key: 'crimson_cloak',
+            actor_nick: wallet.display_nick,
+            target_nick: null,
+            headline: `🧥 ${wallet.display_nick} vestiu o Manto da Invisibilidade Carmesim!`,
+            detail: `Ocultou seu saldo nos rankings e ficou invisível a ataques por ${durationHours}h.`,
+            accent_color: '#8B5CF6',
+          }),
+        ]);
+
+        return NextResponse.json(
+          {
+            ok: true,
+            message: `🧥 Manto da Invisibilidade Carmesim ativado por ${durationHours}h${
+              usedFromBag ? ' (usado da mochila)' : ''
+            }! Seu saldo está oculto nos rankings e você está invisível para ataques.`,
+            new_balance: newBalance,
+          },
+          { headers: { 'Cache-Control': 'no-store' } }
+        );
+      }
+
+      // 2b) Bobo da Corte Carmesim (Coringa dinâmico: transforma em +1 de qualquer habilidade ativa)
+      if (relicKey === 'crimson_jester') {
+        const sid = account.supporter_id;
+        const targetRelicKey = String(body?.target_relic_key || '').trim();
+        if (
+          !isValidRelicKey(targetRelicKey) ||
+          targetRelicKey === 'crimson_jester' ||
+          targetRelicKey === 'merchant_seal'
+        ) {
+          return NextResponse.json(
+            { error: 'Escolha uma habilidade válida para o Bobo da Corte assumir.' },
+            { status: 400 }
+          );
+        }
+        const targetRule = config.relics_settings[targetRelicKey];
+        if (!targetRule?.enabled) {
+          return NextResponse.json(
+            { error: 'A habilidade escolhida está desativada nesta loja.' },
+            { status: 403 }
+          );
+        }
+
+        const nowMs = Date.now();
+        const nowIso = new Date(nowMs).toISOString();
+        const [{ data: wallet }, { data: stateRow }, { data: invRow }] = await Promise.all([
+          supabaseAdmin
+            .from('supporter_points')
+            .select('id, display_nick, balance')
+            .eq('owner_id', ownerId)
+            .eq('id', sid)
+            .maybeSingle(),
+          supabaseAdmin
+            .from('supporter_grimoire_state')
+            .select('last_jester_at')
+            .eq('owner_id', ownerId)
+            .eq('supporter_id', sid)
+            .maybeSingle(),
+          supabaseAdmin
+            .from('supporter_relic_inventory')
+            .select('id, quantity')
+            .eq('owner_id', ownerId)
+            .eq('supporter_id', sid)
+            .eq('relic_key', 'crimson_jester')
+            .maybeSingle(),
+        ]);
+
+        if (!wallet) {
+          return NextResponse.json({ error: 'Carteira não encontrada.' }, { status: 404 });
+        }
+        if (!invRow || Number(invRow.quantity || 0) <= 0) {
+          return NextResponse.json(
+            { error: 'Você não possui nenhum Bobo da Corte Carmesim na mochila.' },
+            { status: 400 }
+          );
+        }
+
+        const cdHours = Math.max(0, Number(config.crimson_jester_cooldown_hours ?? 96));
+        if (cdHours > 0 && stateRow?.last_jester_at) {
+          const nextReady = Date.parse(stateRow.last_jester_at) + cdHours * 3600_000;
+          if (nextReady > nowMs) {
+            const remH = Math.ceil((nextReady - nowMs) / 3600_000);
+            return NextResponse.json(
+              { error: `Bobo da Corte em recarga! Aguarde mais ~${remH}h para usar novamente.` },
+              { status: 400 }
+            );
+          }
+        }
+
+        const { data: decRow } = await supabaseAdmin
+          .from('supporter_relic_inventory')
+          .update({ quantity: Number(invRow.quantity) - 1, updated_at: nowIso })
+          .eq('id', invRow.id)
+          .gt('quantity', 0)
+          .select('id')
+          .maybeSingle();
+
+        if (!decRow) {
+          return NextResponse.json(
+            { error: 'Bobo da Corte já foi consumido.' },
+            { status: 409 }
+          );
+        }
+
+        // Adiciona +1 unidade da habilidade escolhida na mochila
+        const { data: existingTargetInv } = await supabaseAdmin
+          .from('supporter_relic_inventory')
+          .select('id, quantity')
+          .eq('owner_id', ownerId)
+          .eq('supporter_id', sid)
+          .eq('relic_key', targetRelicKey)
+          .maybeSingle();
+
+        if (existingTargetInv) {
+          await supabaseAdmin
+            .from('supporter_relic_inventory')
+            .update({ quantity: Number(existingTargetInv.quantity || 0) + 1, updated_at: nowIso })
+            .eq('id', existingTargetInv.id);
+        } else {
+          await supabaseAdmin.from('supporter_relic_inventory').insert({
+            owner_id: ownerId,
+            supporter_id: sid,
+            relic_key: targetRelicKey,
+            quantity: 1,
+            updated_at: nowIso,
+          });
+        }
+
+        const targetCopy = formatGrimoireRelicCopy(targetRelicKey, targetRule.power);
+        await Promise.all([
+          supabaseAdmin
+            .from('supporter_grimoire_state')
+            .upsert(
+              {
+                owner_id: ownerId,
+                supporter_id: sid,
+                last_jester_at: nowIso,
+                updated_at: nowIso,
+              },
+              { onConflict: 'owner_id,supporter_id' }
+            ),
+          supabaseAdmin.from('grimoire_events').insert({
+            owner_id: ownerId,
+            event_type: 'buff',
+            relic_key: 'crimson_jester',
+            actor_nick: wallet.display_nick,
+            target_nick: null,
+            headline: `🃏 ${wallet.display_nick} invocou o Bobo da Corte Carmesim!`,
+            detail: `O Coringa assumiu a forma de ${targetCopy.name} (+1 na mochila)!`,
+            accent_color: '#F59E0B',
+          }),
+        ]);
+
+        return NextResponse.json(
+          {
+            ok: true,
+            transformed_to: targetRelicKey,
+            message: `🃏 Metamorfose concluída! O Bobo da Corte Carmesim virou +1 ${targetCopy.name} na sua mochila!`,
+            new_balance: Number(wallet.balance || 0),
+          },
+          { headers: { 'Cache-Control': 'no-store' } }
         );
       }
 
@@ -509,7 +826,7 @@ export async function POST(request: Request) {
       return NextResponse.json(res, { headers: { 'Cache-Control': 'no-store' } });
     }
 
-    // 4) Lançar maldição ou Mãos Leves contra outro participante
+    // 4) Lançar maldição, Mãos Leves ou Anulador Sanguinário contra outro participante
     if (action === 'cast_curse') {
       const relicKey = String(body?.relic_key || '').trim();
       const targetId = String(body?.target_supporter_id || '').trim();
@@ -521,11 +838,251 @@ export async function POST(request: Request) {
       }
 
       const rule = config.relics_settings[relicKey];
-      const relicLabel = formatGrimoireRelicCopy(relicKey, rule?.power).name;
+      const relicLabel = formatGrimoireRelicCopy(relicKey, rule?.power, undefined, {
+        bloodNullifierCooldownHours: config.blood_nullifier_cooldown_hours,
+      }).name;
       if (!rule?.enabled) {
         return NextResponse.json(
           { error: `${relicLabel} está desativada nesta loja.` },
           { status: 403 }
+        );
+      }
+
+      const sid = account.supporter_id;
+      const nowMs = Date.now();
+      const nowIso = new Date(nowMs).toISOString();
+
+      // Verifica Manto da Invisibilidade no alvo e no atacante
+      const [{ data: targetState }, { data: attackerState }] = await Promise.all([
+        supabaseAdmin
+          .from('supporter_grimoire_state')
+          .select('cloak_until, barrier_until, mirror_armed, mirror_until')
+          .eq('owner_id', ownerId)
+          .eq('supporter_id', targetId)
+          .maybeSingle(),
+        supabaseAdmin
+          .from('supporter_grimoire_state')
+          .select('cloak_until, last_nullifier_at, shadow_veil_armed, active_discount_percent')
+          .eq('owner_id', ownerId)
+          .eq('supporter_id', sid)
+          .maybeSingle(),
+      ]);
+
+      if (targetState?.cloak_until && Date.parse(targetState.cloak_until) > nowMs) {
+        return NextResponse.json(
+          {
+            error:
+              '🧥 Este alvo está envolto pelo Manto da Invisibilidade Carmesim e não pode ser atacado no momento!',
+          },
+          { status: 400 }
+        );
+      }
+
+      const attackerHadCloak = Boolean(
+        attackerState?.cloak_until && Date.parse(attackerState.cloak_until) > nowMs
+      );
+
+      // 4a) Anulador Sanguinário: uso instantâneo, ignora Barreira e Espelho, não gera cooldown de alvo
+      if (relicKey === 'blood_nullifier') {
+        if (targetId === sid) {
+          return NextResponse.json(
+            { error: 'Você não pode lançar o Anulador Sanguinário em si mesmo.' },
+            { status: 400 }
+          );
+        }
+
+        // Verifica limite diário de ataques
+        const nowBrt = new Date(nowMs - 3 * 60 * 60 * 1000);
+        const startBrtUtc = new Date(
+          Date.UTC(nowBrt.getUTCFullYear(), nowBrt.getUTCMonth(), nowBrt.getUTCDate(), 3, 0, 0)
+        ).toISOString();
+        const { count: cursesToday } = await supabaseAdmin
+          .from('grimoire_curses')
+          .select('id', { count: 'exact', head: true })
+          .eq('owner_id', ownerId)
+          .eq('attacker_supporter_id', sid)
+          .eq('is_reflected', false)
+          .gte('created_at', startBrtUtc);
+
+        const nullifierToday =
+          attackerState?.last_nullifier_at &&
+          Date.parse(attackerState.last_nullifier_at) >= Date.parse(startBrtUtc)
+            ? 1
+            : 0;
+        if (Number(cursesToday || 0) + nullifierToday >= config.daily_attack_limit) {
+          return NextResponse.json(
+            { error: `Você já atingiu o limite diário de ${config.daily_attack_limit} ataques hoje.` },
+            { status: 400 }
+          );
+        }
+
+        // Cooldown próprio do Anulador Sanguinário (padrão 48h = 2 dias)
+        const cdHours = Math.max(0, Number(config.blood_nullifier_cooldown_hours ?? 48));
+        if (cdHours > 0 && attackerState?.last_nullifier_at) {
+          const nextReady = Date.parse(attackerState.last_nullifier_at) + cdHours * 3600_000;
+          if (nextReady > nowMs) {
+            const remH = Math.ceil((nextReady - nowMs) / 3600_000);
+            return NextResponse.json(
+              {
+                error: `Anulador Sanguinário em recarga! Aguarde mais ~${remH}h para usar novamente.`,
+              },
+              { status: 400 }
+            );
+          }
+        }
+
+        // Verifica se o alvo realmente tem Barreira ou Espelho ativos (evita desperdício!)
+        const hasBarrier = Boolean(
+          targetState?.barrier_until && Date.parse(targetState.barrier_until) > nowMs
+        );
+        const hasMirror = Boolean(
+          targetState?.mirror_armed &&
+            (!targetState.mirror_until || Date.parse(targetState.mirror_until) > nowMs)
+        );
+        if (!hasBarrier && !hasMirror) {
+          return NextResponse.json(
+            {
+              error:
+                'Este alvo não possui defesas ativas (Barreira de Pétalas ou Espelho de Lycoris) no momento. Nenhum ponto ou recarga foi gasto.',
+            },
+            { status: 400 }
+          );
+        }
+
+        const [{ data: attackerWallet }, { data: targetWallet }, { data: invRow }] =
+          await Promise.all([
+            supabaseAdmin
+              .from('supporter_points')
+              .select('id, display_nick, balance, total_spent')
+              .eq('owner_id', ownerId)
+              .eq('id', sid)
+              .maybeSingle(),
+            supabaseAdmin
+              .from('supporter_points')
+              .select('id, display_nick')
+              .eq('owner_id', ownerId)
+              .eq('id', targetId)
+              .maybeSingle(),
+            supabaseAdmin
+              .from('supporter_relic_inventory')
+              .select('id, quantity')
+              .eq('owner_id', ownerId)
+              .eq('supporter_id', sid)
+              .eq('relic_key', 'blood_nullifier')
+              .maybeSingle(),
+          ]);
+
+        if (!attackerWallet || !targetWallet) {
+          return NextResponse.json({ error: 'Alvo ou carteira não encontrados.' }, { status: 404 });
+        }
+
+        const useInventory = body?.use_inventory !== false;
+        let newBalance = Number(attackerWallet.balance || 0);
+        let discountUsed = 0;
+
+        if (useInventory && invRow && Number(invRow.quantity || 0) > 0) {
+          const { data: decRow } = await supabaseAdmin
+            .from('supporter_relic_inventory')
+            .update({ quantity: Number(invRow.quantity) - 1, updated_at: nowIso })
+            .eq('id', invRow.id)
+            .gt('quantity', 0)
+            .select('id')
+            .maybeSingle();
+          if (!decRow) {
+            return NextResponse.json({ error: 'Item indisponível na mochila.' }, { status: 409 });
+          }
+        } else {
+          const activeDisc = Number(attackerState?.active_discount_percent || 0);
+          const finalCost = applyMerchantDiscount(rule.cost, activeDisc);
+          if (activeDisc > 0 && finalCost < rule.cost) discountUsed = activeDisc;
+          if (newBalance < finalCost) {
+            return NextResponse.json(
+              { error: `Saldo insuficiente! Você precisa de ${finalCost} pontos.` },
+              { status: 400 }
+            );
+          }
+          newBalance = Math.max(0, newBalance - finalCost);
+          await Promise.all([
+            supabaseAdmin
+              .from('supporter_points')
+              .update({
+                balance: newBalance,
+                total_spent: Number(attackerWallet.total_spent || 0) + finalCost,
+                last_activity_at: nowIso,
+              })
+              .eq('id', sid)
+              .eq('owner_id', ownerId),
+            finalCost > 0
+              ? supabaseAdmin.from('points_ledger').insert({
+                  owner_id: ownerId,
+                  supporter_id: sid,
+                  display_nick: attackerWallet.display_nick,
+                  delta: -finalCost,
+                  reason: 'grimoire_curse',
+                  note: `Anulador Sanguinário contra ${targetWallet.display_nick}${
+                    discountUsed > 0 ? ` (-${discountUsed}% OFF)` : ''
+                  }`.slice(0, 200),
+                  created_at: nowIso,
+                })
+              : Promise.resolve(),
+          ]);
+        }
+
+        const removedLabels: string[] = [];
+        if (hasBarrier) removedLabels.push('Barreira de Pétalas');
+        if (hasMirror) removedLabels.push('Espelho de Lycoris');
+        const isAnonymous = Boolean(attackerState?.shadow_veil_armed);
+        const actorPublicNick = isAnonymous ? 'Sombra Anônima' : attackerWallet.display_nick;
+
+        const attackerPatch: Record<string, unknown> = {
+          owner_id: ownerId,
+          supporter_id: sid,
+          last_nullifier_at: nowIso,
+          updated_at: nowIso,
+        };
+        if (attackerHadCloak) attackerPatch.cloak_until = null;
+        if (isAnonymous) attackerPatch.shadow_veil_armed = false;
+        if (discountUsed > 0) attackerPatch.active_discount_percent = 0;
+
+        await Promise.all([
+          supabaseAdmin
+            .from('supporter_grimoire_state')
+            .update({
+              barrier_until: null,
+              mirror_armed: false,
+              mirror_until: null,
+              updated_at: nowIso,
+            })
+            .eq('owner_id', ownerId)
+            .eq('supporter_id', targetId),
+          supabaseAdmin
+            .from('supporter_grimoire_state')
+            .upsert(attackerPatch, { onConflict: 'owner_id,supporter_id' }),
+          supabaseAdmin.from('grimoire_events').insert({
+            owner_id: ownerId,
+            event_type: 'applied',
+            relic_key: 'blood_nullifier',
+            actor_nick: actorPublicNick,
+            target_nick: targetWallet.display_nick,
+            headline: `💔 ${actorPublicNick} estilhaçou as defesas de ${targetWallet.display_nick}!`,
+            detail: `Anulador Sanguinário desfez: ${removedLabels.join(' + ')} (ignorando o Espelho)!`,
+            accent_color: '#9F1239',
+          }),
+        ]);
+
+        return NextResponse.json(
+          {
+            ok: true,
+            outcome: 'nullified',
+            cloak_dissipated: attackerHadCloak,
+            new_balance: newBalance,
+            message: `💔 ANULADOR SANGUINÁRIO! Defesas de ${targetWallet.display_nick} desfeitas (${removedLabels.join(
+              ' + '
+            )})! Você já pode lançar outra maldição em seguida.${
+              attackerHadCloak ? ' (Seu Manto da Invisibilidade foi dissipado ao atacar!)' : ''
+            }`,
+          },
+          { headers: { 'Cache-Control': 'no-store' } }
         );
       }
 
@@ -549,10 +1106,21 @@ export async function POST(request: Request) {
         error?: string;
         message?: string;
         outcome?: string;
+        cloak_dissipated?: boolean;
         stolen_item?: { relic_key?: string; label?: string; kind?: string; discount_percent?: number };
       };
       if (!res?.ok) {
         return NextResponse.json({ error: res?.error || 'Não foi possível lançar a maldição.' }, { status: 400 });
+      }
+
+      // Se o atacante estava sob o Manto da Invisibilidade, dissipa imediatamente ao atacar!
+      if (attackerHadCloak) {
+        await supabaseAdmin
+          .from('supporter_grimoire_state')
+          .update({ cloak_until: null, updated_at: nowIso })
+          .eq('owner_id', ownerId)
+          .eq('supporter_id', sid);
+        res.cloak_dissipated = true;
       }
 
       // Enriquece mensagem de Mãos Leves com o nome amigável do item furtado
@@ -567,6 +1135,10 @@ export async function POST(request: Request) {
               }`
             : stolenKey;
         res.message = `🧤 FURTO BEM-SUCEDIDO! Você roubou ${friendly} direto para a sua mochila!`;
+      }
+
+      if (attackerHadCloak && res.message) {
+        res.message = `${res.message} (Seu Manto da Invisibilidade foi dissipado ao atacar!)`;
       }
 
       return NextResponse.json(res, { headers: { 'Cache-Control': 'no-store' } });

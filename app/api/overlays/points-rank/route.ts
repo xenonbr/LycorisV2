@@ -92,7 +92,7 @@ export async function GET(request: Request) {
   const sortCol = widget.sort_by === 'total_earned' ? 'total_earned' : 'balance';
   const limit = Math.min(20, Math.max(1, Number(widget.limit_items || 5)));
 
-  const [pointsConfig, { data: supporters }] = await Promise.all([
+  const [pointsConfig, { data: supporters }, { data: cloakedRows }] = await Promise.all([
     getOrCreatePointsConfig(widgetOwnerId),
     supabaseAdmin
       .from('supporter_points')
@@ -102,7 +102,23 @@ export async function GET(request: Request) {
       .order(sortCol, { ascending: false })
       .order('total_earned', { ascending: false })
       .limit(limit),
+    supabaseAdmin
+      .from('supporter_grimoire_state')
+      .select('supporter_id')
+      .eq('owner_id', widgetOwnerId)
+      .gt('cloak_until', new Date().toISOString()),
   ]);
+
+  const cloakedSet = new Set((cloakedRows || []).map((r) => String(r.supporter_id)));
+  const maskedRanking = (supporters || []).map((s) => {
+    const hidden = cloakedSet.has(String(s.id));
+    return {
+      ...s,
+      balance: hidden ? 0 : Number(s.balance || 0),
+      total_earned: hidden ? 0 : Number(s.total_earned || 0),
+      balance_hidden: hidden,
+    };
+  });
 
   return NextResponse.json({
     widget,
@@ -111,7 +127,7 @@ export async function GET(request: Request) {
       currency_symbol: pointsConfig.currency_symbol,
       currency_icon_url: pointsConfig.currency_icon_url || null,
     },
-    ranking: supporters || [],
+    ranking: maskedRanking,
   });
 }
 
