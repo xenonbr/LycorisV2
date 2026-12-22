@@ -19,7 +19,7 @@ import { WalletCheckinState } from '@/lib/types';
 import { collectDeviceFingerprint } from '@/lib/deviceFingerprint';
 import { SpellFxTrigger } from './GrimoireSpellFxOverlay';
 import { GRIMOIRE_RELIC_MAP, isValidRelicKey } from '@/lib/grimoire';
-import { GrimoireRelicIcon, NitroBadgeIcon } from './GrimoireIcons';
+import { GrimoireRelicIcon, LycorisFlameIcon, NitroBadgeIcon } from './GrimoireIcons';
 
 export interface PublicStreakRankItem {
   rank: number;
@@ -340,15 +340,16 @@ export default function DailyCheckinCard({
         <div className="xl:col-span-5 flex flex-col justify-center space-y-4">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex items-center gap-2.5">
-              <div className="w-10 h-10 rounded-2xl bg-gradient-to-br from-orange-500/25 to-lycoris-600/25 border border-orange-400/50 flex items-center justify-center shrink-0">
-                <Flame className="w-5 h-5 text-orange-400" />
+              <div className="w-12 h-12 rounded-2xl bg-gradient-to-br from-orange-500/20 to-lycoris-600/25 border border-orange-400/50 flex items-center justify-center shrink-0 p-1">
+                <LycorisFlameIcon className="w-10 h-10" />
               </div>
               <div>
                 <h2 className="font-serif text-lg sm:text-xl font-bold text-white flex flex-wrap items-center gap-2">
                   Check-in Diário
                   {progPct > 0 && (
-                    <span className="px-2 py-0.5 rounded-full bg-amber-950/90 border border-gothic-gold/65 text-gothic-gold text-[10px] font-sans font-extrabold tracking-wide">
-                      🔥 Semana {progWeek} • +{progPct}%
+                    <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-amber-950/90 border border-gothic-gold/65 text-gothic-gold text-[10px] font-sans font-extrabold tracking-wide">
+                      <LycorisFlameIcon className="w-3.5 h-3.5" />
+                      Semana {progWeek} • +{progPct}%
                     </span>
                   )}
                   {isNitro && (
@@ -391,7 +392,7 @@ export default function DailyCheckinCard({
             {isAuthenticated && isLinked && (
               <div className="flex flex-wrap items-center gap-1.5">
                 <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-orange-950/85 border border-orange-500/55 text-orange-200 text-xs font-extrabold">
-                  <Flame className="w-3.5 h-3.5 text-orange-400" />
+                  <LycorisFlameIcon className="w-4 h-4" />
                   {currentStreak} {currentStreak === 1 ? 'dia' : 'dias'}
                 </span>
                 {bestStreak > 0 && (
@@ -541,7 +542,7 @@ export default function DailyCheckinCard({
             <div className="space-y-2.5">
               <div className="flex items-center justify-between gap-2">
                 <span className="font-serif text-xs sm:text-[13px] font-bold text-white flex items-center gap-1.5">
-                  <Flame className="w-3.5 h-3.5 text-orange-400 shrink-0" />
+                  <LycorisFlameIcon className="w-4 h-4 shrink-0" />
                   Top 5 Ofensiva
                 </span>
                 {streakActiveCount > 0 && (
@@ -553,7 +554,7 @@ export default function DailyCheckinCard({
 
               {top5Streak.length === 0 ? (
                 <div className="rounded-xl bg-zinc-950/70 border border-dashed border-zinc-800 px-3 py-6 text-center space-y-1">
-                  <Flame className="w-5 h-5 text-orange-400/60 mx-auto" />
+                  <LycorisFlameIcon className="w-7 h-7 opacity-75 mx-auto" />
                   <p className="text-[11px] font-semibold text-zinc-400">
                     Nenhuma ofensiva ativa ainda
                   </p>
@@ -630,8 +631,8 @@ export default function DailyCheckinCard({
                               aria-label="Check-in feito hoje"
                             />
                           )}
-                          <span className="px-1.5 py-0.5 rounded-md bg-orange-950/85 border border-orange-500/45 text-orange-200 font-mono text-[10px] font-extrabold inline-flex items-center gap-0.5">
-                            <Flame className="w-2.5 h-2.5 text-orange-400" />
+                          <span className="px-1.5 py-0.5 rounded-md bg-orange-950/85 border border-orange-500/45 text-orange-200 font-mono text-[10px] font-extrabold inline-flex items-center gap-1">
+                            <LycorisFlameIcon className="w-3.5 h-3.5" />
                             {item.current_streak}d
                           </span>
                         </div>
@@ -662,8 +663,8 @@ export default function DailyCheckinCard({
                             Você
                           </span>
                         </div>
-                        <span className="px-1.5 py-0.5 rounded-md bg-orange-950/85 border border-orange-500/45 text-orange-200 font-mono text-[10px] font-extrabold inline-flex items-center gap-0.5 shrink-0">
-                          <Flame className="w-2.5 h-2.5 text-orange-400" />
+                        <span className="px-1.5 py-0.5 rounded-md bg-orange-950/85 border border-orange-500/45 text-orange-200 font-mono text-[10px] font-extrabold inline-flex items-center gap-1 shrink-0">
+                          <LycorisFlameIcon className="w-3.5 h-3.5" />
                           {myStreakEntry.current_streak}d
                         </span>
                       </div>
@@ -756,7 +757,7 @@ export default function DailyCheckinCard({
                       {isBonusDay ? (
                         <Gift className="w-2.5 h-2.5 text-gothic-gold absolute -top-1 -right-1" />
                       ) : isChecked ? (
-                        <Flame className="w-2.5 h-2.5 text-orange-400 absolute -top-1 -right-1" />
+                        <LycorisFlameIcon className="w-3.5 h-3.5 absolute -top-1.5 -right-1.5" />
                       ) : null}
                     </button>
                   );
@@ -767,7 +768,7 @@ export default function DailyCheckinCard({
             <div className="space-y-1.5 pt-1.5 border-t border-zinc-800/80">
               <div className="flex flex-wrap items-center justify-center gap-3 text-[10px] text-zinc-400">
                 <span className="inline-flex items-center gap-1">
-                  <Flame className="w-3 h-3 text-orange-400" /> Feito
+                  <LycorisFlameIcon className="w-3.5 h-3.5" /> Feito
                 </span>
                 <span className="inline-flex items-center gap-1">
                   <Gift className="w-3 h-3 text-gothic-gold" /> Bônus

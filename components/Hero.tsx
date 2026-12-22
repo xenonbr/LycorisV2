@@ -5,6 +5,7 @@ import Image from 'next/image';
 import { ExternalLink, Calendar, ChevronDown, Flame } from 'lucide-react';
 import { INITIAL_HERO_STATS, INITIAL_HOME_CONTENT } from '@/lib/mockData';
 import { HeroStat, HomePageContent } from '@/lib/types';
+import { LycorisFlameIcon } from './GrimoireIcons';
 
 const COLOR_CLASS: Record<string, string> = {
   'lycoris-400': 'text-lycoris-400',
@@ -58,7 +59,7 @@ export default function Hero() {
           className="lycoris-reveal-step"
         >
           <div className="inline-flex items-center gap-2 px-4 py-1.5 rounded-full bg-lycoris-950/80 border border-lycoris-700/50 backdrop-blur-md shadow-lycoris-glow animate-float">
-            <Flame className="w-4 h-4 text-lycoris-500 animate-pulse" />
+            <LycorisFlameIcon className="w-5 h-5 animate-pulse" />
             <span className="text-xs uppercase tracking-widest text-lycoris-300 font-semibold">
               {homeContent.heroBadge}
             </span>

@@ -58,3 +58,15 @@ export function NitroBadgeIcon({ className = 'w-3.5 h-3.5' }: { className?: stri
     />
   );
 }
+
+export function LycorisFlameIcon({ className = 'w-4 h-4' }: { className?: string }) {
+  return (
+    <img
+      src="/icons/lycoris-flame.webp"
+      alt="Ofensiva"
+      loading="lazy"
+      decoding="async"
+      className={`${className} object-contain inline-block shrink-0`}
+    />
+  );
+}

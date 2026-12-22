@@ -29,7 +29,7 @@ import {
   Gift,
   BookOpen,
 } from 'lucide-react';
-import { NitroBadgeIcon } from '@/components/GrimoireIcons';
+import { LycorisFlameIcon, NitroBadgeIcon } from '@/components/GrimoireIcons';
 import {
   CheckinHistoryItem,
   PointsConfig,
@@ -931,7 +931,7 @@ export default function PointsTab({
                 : 'bg-zinc-900 hover:bg-zinc-800 border-zinc-700 text-zinc-200'
             }`}
           >
-            <Flame className="w-3.5 h-3.5 text-orange-400" />
+            <LycorisFlameIcon className="w-4 h-4" />
             <span>Check-in Diário</span>
             <span
               className={`w-2 h-2 rounded-full ${
@@ -1543,7 +1543,7 @@ export default function PointsTab({
                     : 'text-zinc-400 hover:text-white'
                 }`}
               >
-                <Flame className="w-3.5 h-3.5 shrink-0" />
+                <LycorisFlameIcon className="w-4 h-4 shrink-0" />
                 <span className="truncate">
                   Rank de Ofensiva ({streakRankData.activeRanking.length})
                 </span>
@@ -1699,7 +1699,7 @@ export default function PointsTab({
             if (filteredStreakRank.length === 0) {
               return (
                 <div className="rounded-2xl bg-zinc-950/75 border border-orange-500/25 p-10 text-center space-y-2">
-                  <Flame className="w-8 h-8 text-orange-400/70 mx-auto" />
+                  <LycorisFlameIcon className="w-10 h-10 opacity-80 mx-auto" />
                   <p className="text-sm font-bold text-white">
                     {q
                       ? `Nenhuma ofensiva ativa encontrada para "${checkinSearch}".`
@@ -1774,7 +1774,7 @@ export default function PointsTab({
 
                         <div className="flex items-center gap-2 shrink-0">
                           <span className="px-3 py-1.5 rounded-xl bg-gradient-to-r from-orange-950/90 to-lycoris-950/80 border border-orange-500/55 text-orange-200 text-xs font-extrabold font-mono inline-flex items-center gap-1.5 shadow-[0_0_20px_-8px_rgba(249,115,22,0.55)]">
-                            <Flame className="w-4 h-4 text-orange-400" />
+                            <LycorisFlameIcon className="w-4 h-4" />
                             {item.current_streak}{' '}
                             {item.current_streak === 1 ? 'dia' : 'dias'}
                           </span>
@@ -1843,7 +1843,7 @@ export default function PointsTab({
                         <div className="flex flex-wrap items-center gap-2">
                           <span className="font-bold text-white">{h.display_nick}</span>
                           <span className="px-2 py-0.5 rounded-full bg-orange-950/80 border border-orange-500/45 text-orange-200 text-[10px] font-bold inline-flex items-center gap-1">
-                            <Flame className="w-3 h-3 text-orange-400" />
+                            <LycorisFlameIcon className="w-3.5 h-3.5" />
                             Dia {h.streak_day}
                           </span>
                           {hasBonus && (

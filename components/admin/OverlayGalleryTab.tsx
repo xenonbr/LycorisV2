@@ -32,6 +32,7 @@ import {
   Flame,
   BookOpen,
 } from 'lucide-react';
+import { LycorisFlameIcon } from '@/components/GrimoireIcons';
 import {
   DEFAULT_OVERLAY_THEME,
   GrimoireOverlayWidget,
@@ -1385,7 +1386,7 @@ export default function OverlayGalleryTab({
                   <div className="space-y-3">
                     <div className="flex items-center justify-between gap-2">
                       <span className="inline-flex items-center gap-1.5 text-xs font-bold text-orange-300 truncate">
-                        <Flame className="w-4 h-4 shrink-0 text-orange-400" /> {sr.title}
+                        <LycorisFlameIcon className="w-4 h-4 shrink-0" /> {sr.title}
                       </span>
                       <div className="flex items-center gap-1.5 shrink-0">
                         <button
@@ -2992,7 +2993,7 @@ export default function OverlayGalleryTab({
           >
             <div className="flex items-center justify-between">
               <h3 className="font-serif text-base font-bold text-white flex items-center gap-2">
-                <Flame className="w-4 h-4 text-orange-400" />
+                <LycorisFlameIcon className="w-5 h-5" />
                 {editingSrId ? 'Editar Rank de Ofensiva' : 'Novo Overlay de Rank de Ofensiva'}
               </h3>
               {editingSrId && (
@@ -3043,7 +3044,7 @@ export default function OverlayGalleryTab({
                   style={{ color: srTheme.text_primary }}
                   className="font-serif text-sm font-black inline-flex items-center gap-1.5"
                 >
-                  <Flame className="w-4 h-4" style={{ color: srTheme.primary_color }} />
+                  <LycorisFlameIcon className="w-5 h-5" />
                   {srTitle || 'Rank de Ofensiva'}
                 </span>
                 <span style={{ color: srTheme.secondary_color }} className="text-[10px] font-bold">
@@ -3066,7 +3067,7 @@ export default function OverlayGalleryTab({
                     style={{ color: srTheme.secondary_color }}
                     className="font-mono font-bold inline-flex items-center gap-1"
                   >
-                    <Flame className="w-3 h-3" style={{ color: srTheme.primary_color }} />
+                    <LycorisFlameIcon className="w-3.5 h-3.5" />
                     {demo.days}
                   </span>
                 </div>
@@ -3103,7 +3104,7 @@ export default function OverlayGalleryTab({
                     <div className="flex items-start justify-between gap-2">
                       <div>
                         <h4 className="font-serif text-sm font-bold text-white flex items-center gap-1.5">
-                          <Flame className="w-4 h-4 text-orange-400" />
+                          <LycorisFlameIcon className="w-4 h-4" />
                           {sr.title}
                         </h4>
                         <p className="text-[11px] text-zinc-400 mt-0.5">

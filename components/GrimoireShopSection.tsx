@@ -37,7 +37,12 @@ import {
   isValidRelicKey,
 } from '@/lib/grimoire';
 import GrimoireSpellFxOverlay, { SpellFxTrigger } from './GrimoireSpellFxOverlay';
-import { GrimoireBookIcon, GrimoireRelicIcon, NitroBadgeIcon } from './GrimoireIcons';
+import {
+  GrimoireBookIcon,
+  GrimoireRelicIcon,
+  LycorisFlameIcon,
+  NitroBadgeIcon,
+} from './GrimoireIcons';
 
 export interface GrimoireTargetItem {
   id: string;
@@ -1749,7 +1754,7 @@ export default function GrimoireShopSection({
           {grimoire.outgoingCurses && grimoire.outgoingCurses.length > 0 && (
             <div className="rounded-2xl bg-rose-950/30 border border-rose-500/30 p-3.5 space-y-2">
               <p className="text-xs font-bold text-rose-200 flex items-center gap-1.5">
-                <Flame className="w-3.5 h-3.5 text-rose-400" />
+                <LycorisFlameIcon className="w-4 h-4" />
                 Suas maldições pairando sobre rivais agora:
               </p>
               <div className="space-y-1.5">

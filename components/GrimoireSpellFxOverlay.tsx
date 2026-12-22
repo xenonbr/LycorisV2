@@ -3,7 +3,7 @@
 import React, { useEffect } from 'react';
 import { createPortal } from 'react-dom';
 import { GRIMOIRE_RELIC_MAP, GrimoireRelicKey } from '@/lib/grimoire';
-import { GrimoireRelicIcon } from './GrimoireIcons';
+import { GrimoireRelicIcon, LycorisFlameIcon } from './GrimoireIcons';
 
 export interface SpellFxTrigger {
   id: number;
@@ -179,7 +179,7 @@ export default function GrimoireSpellFxOverlay({ fx, onDone }: GrimoireSpellFxOv
                 } as React.CSSProperties
               }
             >
-              🔥
+              <LycorisFlameIcon className="w-6 h-6" />
             </span>
           ))}
         </div>
