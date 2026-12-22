@@ -95,7 +95,13 @@ export default function GiveawayPublicClient({ giveawayId }: { giveawayId: strin
   useEffect(() => {
     fetchGiveaway();
 
-    const interval = window.setInterval(fetchGiveaway, 5000);
+    const interval = window.setInterval(() => {
+      if (!document.hidden) fetchGiveaway();
+    }, 15000);
+    const onVisible = () => {
+      if (!document.hidden) fetchGiveaway();
+    };
+    document.addEventListener('visibilitychange', onVisible);
     let channel: ReturnType<NonNullable<typeof supabase>['channel']> | null = null;
     if (supabase) {
       try {
@@ -131,6 +137,7 @@ export default function GiveawayPublicClient({ giveawayId }: { giveawayId: strin
 
     return () => {
       window.clearInterval(interval);
+      document.removeEventListener('visibilitychange', onVisible);
       if (supabase && channel) {
         try {
           supabase.removeChannel(channel);

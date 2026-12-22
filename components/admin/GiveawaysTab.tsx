@@ -122,7 +122,9 @@ export default function GiveawaysTab({
   }, [setGiveaways]);
 
   useEffect(() => {
-    const interval = window.setInterval(refreshGiveaways, 4000);
+    const interval = window.setInterval(() => {
+      if (!document.hidden) refreshGiveaways();
+    }, 12000);
     let channel: ReturnType<NonNullable<typeof supabase>['channel']> | null = null;
     if (supabase && selectedId) {
       try {

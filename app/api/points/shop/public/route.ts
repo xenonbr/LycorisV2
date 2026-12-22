@@ -6,6 +6,21 @@ import { getStreakRankForOwner } from '@/lib/streakRank';
 
 export const dynamic = 'force-dynamic';
 
+const SHOP_CONFIG_CACHE_TTL_MS = 15_000;
+const shopConfigCache = new Map<string, { data: any; expiresAt: number }>();
+
+function getCachedShopConfig(key: string): any | null {
+  const hit = shopConfigCache.get(key);
+  if (hit && hit.expiresAt > Date.now()) return hit.data;
+  if (hit) shopConfigCache.delete(key);
+  return null;
+}
+
+function setCachedShopConfig(key: string, data: any): void {
+  if (shopConfigCache.size > 200) shopConfigCache.clear();
+  shopConfigCache.set(key, { data, expiresAt: Date.now() + SHOP_CONFIG_CACHE_TTL_MS });
+}
+
 function normalizeLookup(str: string): string {
   return str
     .toLowerCase()
@@ -96,17 +111,21 @@ export async function GET(request: Request) {
 
   const candidates = Array.from(new Set([lowerKey, slugKey, decodedKey].filter(Boolean)));
 
-  // 1) Busca exata pelo shop_key atual (usa índice único e aceita variações de maiúsculas/acentos)
-  let shopConfig = null;
-  for (const cand of candidates) {
-    const { data } = await supabaseAdmin
-      .from('points_shop_config')
-      .select('*')
-      .eq('shop_key', cand)
-      .maybeSingle();
-    if (data) {
-      shopConfig = data;
-      break;
+  // 1) Busca exata pelo shop_key atual (com cache curto de 15s em memória para economizar egress)
+  const cacheKey = lowerKey || slugKey || decodedKey;
+  let shopConfig = getCachedShopConfig(cacheKey);
+  if (!shopConfig) {
+    for (const cand of candidates) {
+      const { data } = await supabaseAdmin
+        .from('points_shop_config')
+        .select('*')
+        .eq('shop_key', cand)
+        .maybeSingle();
+      if (data) {
+        shopConfig = data;
+        setCachedShopConfig(cacheKey, data);
+        break;
+      }
     }
   }
 

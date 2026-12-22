@@ -636,7 +636,13 @@ export default function PointsShopWheelBlock({
       }
     };
 
-    const interval = window.setInterval(pollLight, 3000);
+    const interval = window.setInterval(() => {
+      if (!document.hidden) pollLight();
+    }, 12000);
+    const onVisible = () => {
+      if (!document.hidden) pollLight();
+    };
+    document.addEventListener('visibilitychange', onVisible);
 
     let channel: ReturnType<NonNullable<typeof supabase>['channel']> | null = null;
     if (supabase) {
@@ -667,6 +673,7 @@ export default function PointsShopWheelBlock({
 
     return () => {
       window.clearInterval(interval);
+      document.removeEventListener('visibilitychange', onVisible);
       if (supabase && channel) {
         try {
           supabase.removeChannel(channel);

@@ -576,7 +576,9 @@ export default function WheelTab({
   // Atualiza histórico de giros em tempo real
   useEffect(() => {
     if (!selectedId) return;
-    const interval = window.setInterval(refreshWheels, 5000);
+    const interval = window.setInterval(() => {
+      if (!document.hidden) refreshWheels();
+    }, 15000);
     let channel: ReturnType<NonNullable<typeof supabase>['channel']> | null = null;
     if (supabase) {
       try {

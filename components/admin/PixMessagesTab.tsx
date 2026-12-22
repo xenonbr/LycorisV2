@@ -207,7 +207,9 @@ export default function PixMessagesTab({
   // Recarrega imediatamente quando o filtro de período/intervalo mudar + polling a cada 5s
   useEffect(() => {
     refreshMessages();
-    const interval = window.setInterval(refreshMessages, 5000);
+    const interval = window.setInterval(() => {
+      if (!document.hidden) refreshMessages();
+    }, 15000);
     return () => window.clearInterval(interval);
   }, [refreshMessages]);
 

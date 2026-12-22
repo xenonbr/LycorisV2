@@ -550,8 +550,14 @@ export default function PointsShopPublicClient({ shopKey }: { shopKey: string })
       }, 220);
     };
 
-    // Fallback periódico a cada 6s (também aciona auto-sync do LivePix no backend)
-    const interval = window.setInterval(fetchLiveRank, 6000);
+    // Fallback periódico a cada 20s (pausado quando a aba está oculta para economizar banda do Supabase)
+    const interval = window.setInterval(() => {
+      if (!document.hidden) fetchLiveRank();
+    }, 20000);
+    const onVisible = () => {
+      if (!document.hidden) fetchLiveRank();
+    };
+    document.addEventListener('visibilitychange', onVisible);
 
     let channel: ReturnType<NonNullable<typeof supabase>['channel']> | null = null;
     if (supabase) {
@@ -603,6 +609,7 @@ export default function PointsShopPublicClient({ shopKey }: { shopKey: string })
 
     return () => {
       window.clearInterval(interval);
+      document.removeEventListener('visibilitychange', onVisible);
       if (realtimeDebounceRef.current) window.clearTimeout(realtimeDebounceRef.current);
       if (deltaClearTimerRef.current) window.clearTimeout(deltaClearTimerRef.current);
       if (supabase && channel) {

@@ -306,8 +306,8 @@ export default function PointsTab({
   const ownerIdForRealtime = config.owner_id;
   useEffect(() => {
     const interval = window.setInterval(() => {
-      loadPoints(true);
-    }, 10000);
+      if (!document.hidden) loadPoints(true);
+    }, 20000);
 
     let channel: ReturnType<NonNullable<typeof supabase>['channel']> | null = null;
     if (supabase && ownerIdForRealtime) {
