@@ -5,6 +5,7 @@ import { Flame, Shield, Sparkles, Swords } from 'lucide-react';
 import { supabase } from '@/lib/supabase';
 import { GrimoireOverlayWidget } from '@/lib/types';
 import { GRIMOIRE_RELIC_MAP, GrimoireEventRecord, isValidRelicKey } from '@/lib/grimoire';
+import { GrimoireRelicIcon } from '@/components/GrimoireIcons';
 import {
   cardBgRgba,
   hexToRgbString,
@@ -303,9 +304,12 @@ export default function GrimoireOverlayClient({ widgetId }: { widgetId: string }
               borderColor: `rgba(${accentRgb}, 0.65)`,
               boxShadow: `0 0 30px -6px rgba(${accentRgb}, 0.8)`,
             }}
-            className="w-20 h-20 rounded-2xl border-2 flex items-center justify-center text-4xl shrink-0"
+            className="w-20 h-20 rounded-2xl border-2 flex items-center justify-center overflow-hidden shrink-0"
           >
-            {isShadowCast ? '👻' : isAllySave ? '🌹' : relicMeta?.emoji || '🌹'}
+            <GrimoireRelicIcon
+              relicKey={isShadowCast ? 'shadow_veil' : currentEvent.relic_key}
+              className="w-full h-full object-cover"
+            />
           </div>
 
           <div className="min-w-0 flex-1 space-y-1.5">

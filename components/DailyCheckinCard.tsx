@@ -19,6 +19,7 @@ import { WalletCheckinState } from '@/lib/types';
 import { collectDeviceFingerprint } from '@/lib/deviceFingerprint';
 import { SpellFxTrigger } from './GrimoireSpellFxOverlay';
 import { GRIMOIRE_RELIC_MAP, isValidRelicKey } from '@/lib/grimoire';
+import { NitroBadgeIcon } from './GrimoireIcons';
 
 export interface PublicStreakRankItem {
   rank: number;
@@ -351,8 +352,9 @@ export default function DailyCheckinCard({
                     </span>
                   )}
                   {isNitro && (
-                    <span className="px-2 py-0.5 rounded-full bg-purple-950/90 border border-purple-400/65 text-purple-200 text-[10px] font-sans font-extrabold tracking-wide">
-                      💜 Nitro 2x
+                    <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-purple-950/90 border border-purple-400/65 text-purple-200 text-[10px] font-sans font-extrabold tracking-wide">
+                      <NitroBadgeIcon className="w-3.5 h-3.5" />
+                      Nitro 2x
                     </span>
                   )}
                 </h2>
@@ -404,13 +406,16 @@ export default function DailyCheckinCard({
 
           {/* Aviso explícito quando Nitro 2x + Elixir 2x acumulam para 4x */}
           {isNitro && elixir2xActive && !claimedToday && (
-            <div className="rounded-2xl bg-gradient-to-r from-purple-950/75 via-emerald-950/60 to-amber-950/55 border border-purple-400/55 px-3.5 py-2.5 text-xs text-purple-100 font-semibold">
-              💜 <strong>Nitro 2x + 🧪 Elixir 2x acumulados!</strong> Seu check-in hoje renderá{' '}
-              <strong className="text-gothic-gold">
-                4x os pontos base (+{effectiveDailyToday.toLocaleString('pt-BR')}{' '}
-                {currency.currency_name})
-              </strong>
-              !
+            <div className="rounded-2xl bg-gradient-to-r from-purple-950/75 via-emerald-950/60 to-amber-950/55 border border-purple-400/55 px-3.5 py-2.5 text-xs text-purple-100 font-semibold flex items-center gap-2">
+              <NitroBadgeIcon className="w-4 h-4 shrink-0" />
+              <span>
+                <strong>Nitro 2x + 🧪 Elixir 2x acumulados!</strong> Seu check-in hoje renderá{' '}
+                <strong className="text-gothic-gold">
+                  4x os pontos base (+{effectiveDailyToday.toLocaleString('pt-BR')}{' '}
+                  {currency.currency_name})
+                </strong>
+                !
+              </span>
             </div>
           )}
 
@@ -441,7 +446,7 @@ export default function DailyCheckinCard({
               {isAuthenticated && isLinked && (
                 <p className="text-[11px] text-zinc-400">
                   {todayWillHitBonus
-                    ? `🎁 Hoje você completa ${nextStreakIfClaimedToday} dias seguidos e ganha o bônus extra de +${effectiveStreakBonus.toLocaleString('pt-BR')} ${currency.currency_name}${isNitro ? ' (💜 2x Nitro!)' : ''}!`
+                    ? `🎁 Hoje você completa ${nextStreakIfClaimedToday} dias seguidos e ganha o bônus extra de +${effectiveStreakBonus.toLocaleString('pt-BR')} ${currency.currency_name}${isNitro ? ' (2x Nitro!)' : ''}!`
                     : hasEarnedOneTimeBonus || (!repeatBonus && currentStreak >= streakTarget)
                     ? '🏆 Você já conquistou o bônus desta ofensiva! Continue fazendo check-in todo dia.'
                     : `Faltam ${checkinState?.days_until_bonus ?? streakTarget} ${
@@ -601,9 +606,10 @@ export default function DailyCheckinCard({
                           {item.is_nitro_booster && (
                             <span
                               title="Apoiador Nitro 2x"
-                              className="px-1 py-0.2 rounded bg-purple-950/85 border border-purple-500/45 text-[9px] font-bold text-purple-200 shrink-0"
+                              className="inline-flex items-center gap-1 px-1 py-0.2 rounded bg-purple-950/85 border border-purple-500/45 text-[9px] font-bold text-purple-200 shrink-0"
                             >
-                              💜 Nitro
+                              <NitroBadgeIcon className="w-3 h-3" />
+                              Nitro
                             </span>
                           )}
                           {isMe && (
@@ -642,9 +648,10 @@ export default function DailyCheckinCard({
                           {myStreakEntry.is_nitro_booster && (
                             <span
                               title="Apoiador Nitro 2x"
-                              className="px-1 py-0.2 rounded bg-purple-950/85 border border-purple-500/45 text-[9px] font-bold text-purple-200 shrink-0"
+                              className="inline-flex items-center gap-1 px-1 py-0.2 rounded bg-purple-950/85 border border-purple-500/45 text-[9px] font-bold text-purple-200 shrink-0"
                             >
-                              💜 Nitro
+                              <NitroBadgeIcon className="w-3 h-3" />
+                              Nitro
                             </span>
                           )}
                           <span className="px-1.5 py-0.2 rounded bg-orange-500/25 border border-orange-400/50 text-[9px] font-bold text-orange-200 shrink-0">

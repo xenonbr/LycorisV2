@@ -1,27 +1,61 @@
 "use client";
 
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
+  Backpack,
   BookOpen,
   Clock,
   Gift,
+  Minus,
+  Plus,
   RefreshCw,
   Save,
+  Search,
   Shield,
   Sparkles,
   Swords,
+  Trash2,
 } from 'lucide-react';
 import { SupporterPointsRecord } from '@/lib/types';
 import {
   GRIMOIRE_RELIC_CATALOG,
+  GRIMOIRE_RELIC_MAP,
   GrimoireConfig,
   GrimoireCurseRecord,
   GrimoireEventRecord,
   GrimoireRelicKey,
   formatGrimoireRelicCopy,
+  isValidRelicKey,
   normalizeGrimoireConfig,
 } from '@/lib/grimoire';
+import { GrimoireRelicIcon } from '@/components/GrimoireIcons';
 import { api } from './adminApi';
+
+interface AdminBackpackEntry {
+  supporter_id: string;
+  display_nick: string;
+  balance: number;
+  inventory: Record<string, number>;
+  discountTickets: {
+    id: string;
+    discount_percent: number;
+    source: string;
+    created_at: string;
+  }[];
+  state: {
+    barrier_until: string | null;
+    mirror_armed: boolean;
+    mirror_until: string | null;
+    elixir_2x_active: boolean;
+    fog_active: boolean;
+    blood_seal_active: boolean;
+    pix_boost_until: string | null;
+    pix_boost_multiplier: number;
+    shadow_veil_armed: boolean;
+    active_discount_percent: number;
+  } | null;
+  totalItems: number;
+}
 
 interface FreeNumberInputProps {
   value: number;
@@ -125,6 +159,10 @@ export default function GrimoireAdminPanel({
   );
   const [pendingCurses, setPendingCurses] = useState<GrimoireCurseRecord[]>([]);
   const [recentEvents, setRecentEvents] = useState<GrimoireEventRecord[]>([]);
+  const [backpacks, setBackpacks] = useState<AdminBackpackEntry[]>([]);
+  const [backpackSearch, setBackpackSearch] = useState('');
+  const [onlyWithItems, setOnlyWithItems] = useState(true);
+  const [busyBagKey, setBusyBagKey] = useState<string | null>(null);
 
   // Presentear relíquia / Selo do Mercador
   const [giftSupporterId, setGiftSupporterId] = useState('');
@@ -152,6 +190,7 @@ export default function GrimoireAdminPanel({
       }
       setPendingCurses(Array.isArray(data?.pendingCurses) ? data.pendingCurses : []);
       setRecentEvents(Array.isArray(data?.recentEvents) ? data.recentEvents : []);
+      setBackpacks(Array.isArray(data?.backpacks) ? data.backpacks : []);
     } catch (e) {
       onNotifyRef.current('error', e instanceof Error ? e.message : 'Erro ao carregar Grimório.');
     } finally {
@@ -159,6 +198,84 @@ export default function GrimoireAdminPanel({
       setRefreshing(false);
     }
   }, []);
+
+  const handleSetRelicQty = async (
+    supporterId: string,
+    relicKey: GrimoireRelicKey,
+    nextQty: number
+  ) => {
+    const key = `${supporterId}:${relicKey}`;
+    setBusyBagKey(key);
+    try {
+      const res = await api('/api/points/grimoire', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          action: 'set_relic_qty',
+          supporter_id: supporterId,
+          relic_key: relicKey,
+          quantity: Math.max(0, nextQty),
+        }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data?.error || 'Erro ao editar mochila.');
+      onNotify(
+        'success',
+        nextQty <= 0
+          ? `${GRIMOIRE_RELIC_MAP[relicKey].name} removido da mochila.`
+          : `Quantidade atualizada para ${nextQty}x.`
+      );
+      await loadGrimoire();
+    } catch (e) {
+      onNotify('error', e instanceof Error ? e.message : 'Erro ao editar mochila.');
+    } finally {
+      setBusyBagKey(null);
+    }
+  };
+
+  const handleDeleteTicket = async (ticketId: string) => {
+    setBusyBagKey(`ticket:${ticketId}`);
+    try {
+      const res = await api('/api/points/grimoire', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          action: 'delete_discount_ticket',
+          ticket_id: ticketId,
+        }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data?.error || 'Erro ao revogar cupom.');
+      onNotify('success', 'Cupom Selo do Mercador revogado da mochila.');
+      await loadGrimoire();
+    } catch (e) {
+      onNotify('error', e instanceof Error ? e.message : 'Erro ao revogar cupom.');
+    } finally {
+      setBusyBagKey(null);
+    }
+  };
+
+  const filteredBackpacks = useMemo(() => {
+    const q = backpackSearch.trim().toLowerCase();
+    return backpacks.filter((bp) => {
+      if (onlyWithItems) {
+        const hasAnyEffect = Boolean(
+          bp.state &&
+            (bp.state.barrier_until ||
+              bp.state.mirror_armed ||
+              bp.state.elixir_2x_active ||
+              bp.state.pix_boost_until ||
+              bp.state.shadow_veil_armed ||
+              bp.state.active_discount_percent > 0 ||
+              bp.state.fog_active ||
+              bp.state.blood_seal_active)
+        );
+        if (bp.totalItems === 0 && !hasAnyEffect) return false;
+      }
+      if (!q) return true;
+      return bp.display_nick.toLowerCase().includes(q);
+    });
+  }, [backpacks, backpackSearch, onlyWithItems]);
 
   useEffect(() => {
     loadGrimoire(true);
@@ -444,8 +561,8 @@ export default function GrimoireAdminPanel({
             >
               <div className="flex items-start justify-between gap-2">
                 <div className="flex items-center gap-2.5 min-w-0">
-                  <span className="w-9 h-9 rounded-xl bg-black/70 border border-zinc-800 flex items-center justify-center text-xl shrink-0">
-                    {item.emoji}
+                  <span className="w-10 h-10 rounded-xl bg-black/70 border border-zinc-800 flex items-center justify-center overflow-hidden shrink-0">
+                    <GrimoireRelicIcon relicKey={item.key} className="w-full h-full object-cover" />
                   </span>
                   <div className="min-w-0">
                     <p className="text-xs font-bold text-white truncate">{copy.name}</p>
@@ -722,6 +839,207 @@ export default function GrimoireAdminPanel({
             </div>
           )}
         </div>
+      </div>
+
+      {/* Mochilas dos Participantes (Visualização + Edição completa pelo Admin/Mestre) */}
+      <div className="rounded-2xl bg-zinc-950/85 border border-gothic-gold/30 p-4 sm:p-5 space-y-3.5">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+          <div>
+            <h4 className="font-serif text-sm sm:text-base font-bold text-white flex items-center gap-2">
+              <Backpack className="w-4 h-4 text-gothic-gold" />
+              Mochilas dos Participantes ({filteredBackpacks.length})
+            </h4>
+            <p className="text-[11px] text-zinc-400 mt-0.5">
+              Consulte e edite as relíquias, cupons Selo do Mercador e buffs ativos de cada
+              apoiador desta loja.
+            </p>
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            <div className="relative flex-1 sm:w-52">
+              <Search className="w-3.5 h-3.5 text-zinc-500 absolute left-3 top-1/2 -translate-y-1/2" />
+              <input
+                type="text"
+                value={backpackSearch}
+                onChange={(e) => setBackpackSearch(e.target.value)}
+                placeholder="Buscar participante..."
+                className="w-full pl-8 pr-3 py-1.5 rounded-xl bg-black border border-zinc-700 text-xs text-white focus:border-gothic-gold focus:outline-none"
+              />
+            </div>
+            <label className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl bg-black/70 border border-zinc-800 text-[11px] text-zinc-300 cursor-pointer select-none">
+              <input
+                type="checkbox"
+                checked={onlyWithItems}
+                onChange={(e) => setOnlyWithItems(e.target.checked)}
+                className="w-3.5 h-3.5 accent-amber-500"
+              />
+              Só com itens/buffs
+            </label>
+          </div>
+        </div>
+
+        {filteredBackpacks.length === 0 ? (
+          <p className="text-xs text-zinc-500 text-center py-6">
+            {onlyWithItems
+              ? 'Nenhum participante com itens ou buffs ativos encontrado neste filtro.'
+              : 'Nenhum participante encontrado.'}
+          </p>
+        ) : (
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-3 max-h-[520px] overflow-y-auto pr-1">
+            {filteredBackpacks.map((bp) => {
+              const relicEntries = Object.entries(bp.inventory)
+                .filter(([k, q]) => isValidRelicKey(k) && Number(q) > 0)
+                .map(([k, q]) => ({ key: k as GrimoireRelicKey, qty: Number(q) }));
+
+              const st = bp.state;
+              const activePills: string[] = [];
+              if (st?.pix_boost_until) activePills.push(`🌺 PIX ${st.pix_boost_multiplier}x`);
+              if (st?.barrier_until) activePills.push('🛡️ Barreira');
+              if (st?.mirror_armed) activePills.push('🪞 Espelho');
+              if (st?.elixir_2x_active) activePills.push('🧪 Elixir 2x');
+              if (st?.shadow_veil_armed) activePills.push('👻 Véu');
+              if (st && st.active_discount_percent > 0) {
+                activePills.push(`🎟️ -${st.active_discount_percent}% OFF`);
+              }
+              if (st?.fog_active) activePills.push('🕸️ Névoa');
+              if (st?.blood_seal_active) activePills.push('⛓️ Selo de Sangue');
+
+              return (
+                <div
+                  key={bp.supporter_id}
+                  className="rounded-2xl bg-black/55 border border-zinc-800/90 p-3.5 space-y-2.5"
+                >
+                  <div className="flex flex-wrap items-center justify-between gap-2 border-b border-zinc-800/70 pb-2">
+                    <div className="min-w-0">
+                      <p className="text-xs font-extrabold text-white truncate">
+                        {bp.display_nick}
+                      </p>
+                      <p className="text-[10px] font-mono text-zinc-400">
+                        Saldo: {bp.balance.toLocaleString('pt-BR')} {currencyName} •{' '}
+                        <span className="text-gothic-gold font-bold">{bp.totalItems}</span>{' '}
+                        {bp.totalItems === 1 ? 'item' : 'itens'}
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => setGiftSupporterId(bp.supporter_id)}
+                      className="px-2.5 py-1 rounded-lg bg-amber-950/70 hover:bg-amber-900/70 border border-gothic-gold/45 text-gothic-gold text-[10px] font-bold shrink-0"
+                    >
+                      + Presentear
+                    </button>
+                  </div>
+
+                  {activePills.length > 0 && (
+                    <div className="flex flex-wrap gap-1">
+                      {activePills.map((p) => (
+                        <span
+                          key={p}
+                          className="px-2 py-0.5 rounded-full bg-emerald-950/70 border border-emerald-500/40 text-emerald-200 text-[10px] font-bold"
+                        >
+                          {p}
+                        </span>
+                      ))}
+                    </div>
+                  )}
+
+                  {bp.discountTickets.length > 0 && (
+                    <div className="space-y-1">
+                      <p className="text-[10px] uppercase tracking-wider font-bold text-gothic-gold">
+                        Cupons Selo do Mercador ({bp.discountTickets.length})
+                      </p>
+                      <div className="flex flex-wrap gap-1.5">
+                        {bp.discountTickets.map((t) => {
+                          const busy = busyBagKey === `ticket:${t.id}`;
+                          return (
+                            <span
+                              key={t.id}
+                              className="inline-flex items-center gap-1.5 px-2 py-1 rounded-lg bg-amber-950/45 border border-gothic-gold/45 text-[11px] font-bold text-gothic-gold"
+                            >
+                              <GrimoireRelicIcon
+                                relicKey="merchant_seal"
+                                className="w-4 h-4 rounded object-cover"
+                              />
+                              -{t.discount_percent}% OFF
+                              <button
+                                type="button"
+                                disabled={busy}
+                                onClick={() => handleDeleteTicket(t.id)}
+                                title="Revogar cupom"
+                                className="p-0.5 rounded hover:bg-rose-900/70 text-rose-300 disabled:opacity-40"
+                              >
+                                <Trash2 className="w-3 h-3" />
+                              </button>
+                            </span>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  )}
+
+                  {relicEntries.length > 0 ? (
+                    <div className="space-y-1.5">
+                      {relicEntries.map(({ key, qty }) => {
+                        const meta = GRIMOIRE_RELIC_MAP[key];
+                        const busy = busyBagKey === `${bp.supporter_id}:${key}`;
+                        return (
+                          <div
+                            key={key}
+                            className="rounded-xl bg-zinc-950/90 border border-zinc-800/80 px-2.5 py-1.5 flex items-center justify-between gap-2 text-xs"
+                          >
+                            <div className="flex items-center gap-2 min-w-0">
+                              <span className="w-6 h-6 rounded-md overflow-hidden border border-zinc-700 shrink-0">
+                                <GrimoireRelicIcon
+                                  relicKey={key}
+                                  className="w-full h-full object-cover"
+                                />
+                              </span>
+                              <span className="truncate font-semibold text-zinc-100">
+                                {meta.name}
+                              </span>
+                            </div>
+                            <div className="flex items-center gap-1 shrink-0">
+                              <button
+                                type="button"
+                                disabled={busy}
+                                onClick={() => handleSetRelicQty(bp.supporter_id, key, qty - 1)}
+                                title="Remover 1"
+                                className="w-6 h-6 rounded-md bg-zinc-900 hover:bg-zinc-800 border border-zinc-700 text-zinc-200 inline-flex items-center justify-center disabled:opacity-40"
+                              >
+                                <Minus className="w-3 h-3" />
+                              </button>
+                              <span className="w-7 text-center font-mono font-extrabold text-gothic-gold">
+                                {qty}
+                              </span>
+                              <button
+                                type="button"
+                                disabled={busy}
+                                onClick={() => handleSetRelicQty(bp.supporter_id, key, qty + 1)}
+                                title="Adicionar 1"
+                                className="w-6 h-6 rounded-md bg-zinc-900 hover:bg-zinc-800 border border-zinc-700 text-zinc-200 inline-flex items-center justify-center disabled:opacity-40"
+                              >
+                                <Plus className="w-3 h-3" />
+                              </button>
+                              <button
+                                type="button"
+                                disabled={busy}
+                                onClick={() => handleSetRelicQty(bp.supporter_id, key, 0)}
+                                title="Remover tudo desta relíquia"
+                                className="w-6 h-6 rounded-md bg-rose-950/70 hover:bg-rose-900/80 border border-rose-500/40 text-rose-300 inline-flex items-center justify-center disabled:opacity-40 ml-0.5"
+                              >
+                                <Trash2 className="w-3 h-3" />
+                              </button>
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  ) : bp.discountTickets.length === 0 ? (
+                    <p className="text-[11px] text-zinc-500 italic">Mochila vazia.</p>
+                  ) : null}
+                </div>
+              );
+            })}
+          </div>
+        )}
       </div>
     </div>
   );

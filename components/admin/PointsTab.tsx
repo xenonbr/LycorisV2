@@ -29,6 +29,7 @@ import {
   Gift,
   BookOpen,
 } from 'lucide-react';
+import { NitroBadgeIcon } from '@/components/GrimoireIcons';
 import {
   CheckinHistoryItem,
   PointsConfig,
@@ -1982,7 +1983,7 @@ export default function PointsTab({
                             onChange={() => handleToggleNitro(wallet)}
                             className="w-3 h-3 accent-fuchsia-500"
                           />
-                          💜 Nitro 2x
+                          <NitroBadgeIcon className="w-3.5 h-3.5" /> Nitro 2x
                         </label>
                       </div>
                       <p className="text-[11px] text-zinc-500">

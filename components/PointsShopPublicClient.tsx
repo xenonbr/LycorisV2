@@ -47,6 +47,7 @@ import GrimoireShopSection, {
   PendingCurseAlertBanner,
 } from './GrimoireShopSection';
 import GrimoireSpellFxOverlay, { SpellFxTrigger } from './GrimoireSpellFxOverlay';
+import { NitroBadgeIcon } from './GrimoireIcons';
 import ShopActionToast, { ShopToastMessage } from './ShopActionToast';
 import PwaInstallPrompt, { usePwaInstallStatus } from './PwaInstallPrompt';
 import {
@@ -883,9 +884,9 @@ export default function PointsShopPublicClient({ shopKey }: { shopKey: string })
                         {walletMe.wallet?.is_nitro_booster && (
                           <span
                             title="Apoiador Nitro — Check-in 2x ativo!"
-                            className="px-1.5 py-0.5 rounded-full bg-purple-950/90 border border-purple-400/60 text-purple-200 text-[10px] font-extrabold shrink-0"
+                            className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full bg-purple-950/90 border border-purple-400/60 text-purple-200 text-[10px] font-extrabold shrink-0"
                           >
-                            💜 Nitro 2x
+                            <NitroBadgeIcon className="w-3 h-3" /> Nitro 2x
                           </span>
                         )}
                         {walletMe.wallet ? (
@@ -1309,9 +1310,9 @@ export default function PointsShopPublicClient({ shopKey }: { shopKey: string })
                             {row.is_nitro_booster && (
                               <span
                                 title="Apoiador Nitro 2x"
-                                className="px-1.5 py-0.5 rounded bg-purple-950/85 border border-purple-500/45 text-[9px] font-bold text-purple-200 shrink-0"
+                                className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-purple-950/85 border border-purple-500/45 text-[9px] font-bold text-purple-200 shrink-0"
                               >
-                                💜 Nitro
+                                <NitroBadgeIcon className="w-2.5 h-2.5" /> Nitro
                               </span>
                             )}
                           </div>

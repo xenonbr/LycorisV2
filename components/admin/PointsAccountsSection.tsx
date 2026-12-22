@@ -38,6 +38,7 @@ import {
   SupporterPointsRecord,
 } from '@/lib/types';
 import { api } from './adminApi';
+import { NitroBadgeIcon } from '@/components/GrimoireIcons';
 
 function normalizeSearchText(raw: string): string {
   return String(raw || '')
@@ -1023,7 +1024,7 @@ export default function PointsAccountsSection({
                                   }}
                                   className="w-3 h-3 accent-fuchsia-500"
                                 />
-                                💜 Nitro 2x
+                                <NitroBadgeIcon className="w-3.5 h-3.5" /> Nitro 2x
                               </label>
                             )}
                           </>

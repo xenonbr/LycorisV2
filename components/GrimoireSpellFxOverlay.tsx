@@ -3,6 +3,7 @@
 import React, { useEffect } from 'react';
 import { createPortal } from 'react-dom';
 import { GRIMOIRE_RELIC_MAP, GrimoireRelicKey } from '@/lib/grimoire';
+import { GrimoireRelicIcon } from './GrimoireIcons';
 
 export interface SpellFxTrigger {
   id: number;
@@ -468,7 +469,9 @@ export default function GrimoireSpellFxOverlay({ fx, onDone }: GrimoireSpellFxOv
           animation: 'lyc-badge-pop 2.05s cubic-bezier(0.22,1,0.36,1) forwards',
         }}
       >
-        <div className="text-4xl mb-1.5 drop-shadow">{meta?.emoji || '🌹'}</div>
+        <div className="w-16 h-16 mx-auto mb-2 rounded-2xl overflow-hidden border border-white/20 shadow-lg">
+          <GrimoireRelicIcon relicKey={fx.relicKey} className="w-full h-full object-cover" />
+        </div>
         <p className="font-serif text-base sm:text-lg font-black text-white leading-tight">
           {fx.title}
         </p>

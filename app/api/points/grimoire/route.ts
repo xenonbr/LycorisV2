@@ -24,7 +24,15 @@ export async function GET(request: Request) {
   const ownerId = session.accountId || 'master';
   await resolveExpiredCursesForOwner(ownerId);
 
-  const [config, { data: pendingCurses }, { data: recentEvents }] = await Promise.all([
+  const [
+    config,
+    { data: pendingCurses },
+    { data: recentEvents },
+    { data: supportersRows },
+    { data: invRows },
+    { data: ticketRows },
+    { data: stateRows },
+  ] = await Promise.all([
     getOrCreateGrimoireConfig(ownerId),
     supabaseAdmin
       .from('grimoire_curses')
@@ -39,13 +47,113 @@ export async function GET(request: Request) {
       .eq('owner_id', ownerId)
       .order('created_at', { ascending: false })
       .limit(40),
+    supabaseAdmin
+      .from('supporter_points')
+      .select('id, display_nick, balance')
+      .eq('owner_id', ownerId)
+      .order('balance', { ascending: false })
+      .limit(400),
+    supabaseAdmin
+      .from('supporter_relic_inventory')
+      .select('supporter_id, relic_key, quantity')
+      .eq('owner_id', ownerId)
+      .gt('quantity', 0),
+    supabaseAdmin
+      .from('supporter_discount_tickets')
+      .select('id, supporter_id, discount_percent, source, created_at')
+      .eq('owner_id', ownerId)
+      .is('used_at', null)
+      .order('discount_percent', { ascending: false })
+      .order('created_at', { ascending: true }),
+    supabaseAdmin
+      .from('supporter_grimoire_state')
+      .select('*')
+      .eq('owner_id', ownerId),
   ]);
+
+  const invBySupporter = new Map<string, Record<string, number>>();
+  for (const r of invRows || []) {
+    const qty = Number(r.quantity || 0);
+    if (qty <= 0) continue;
+    const bag = invBySupporter.get(r.supporter_id) || {};
+    bag[r.relic_key] = qty;
+    invBySupporter.set(r.supporter_id, bag);
+  }
+
+  const ticketsBySupporter = new Map<
+    string,
+    { id: string; discount_percent: number; source: string; created_at: string }[]
+  >();
+  for (const t of ticketRows || []) {
+    const arr = ticketsBySupporter.get(t.supporter_id) || [];
+    arr.push({
+      id: t.id,
+      discount_percent: Number(t.discount_percent || 25),
+      source: String(t.source || 'checkin_drop'),
+      created_at: t.created_at,
+    });
+    ticketsBySupporter.set(t.supporter_id, arr);
+  }
+
+  const nowMs = Date.now();
+  const stateBySupporter = new Map<
+    string,
+    {
+      barrier_until: string | null;
+      mirror_armed: boolean;
+      mirror_until: string | null;
+      elixir_2x_active: boolean;
+      fog_active: boolean;
+      blood_seal_active: boolean;
+      pix_boost_until: string | null;
+      pix_boost_multiplier: number;
+      shadow_veil_armed: boolean;
+      active_discount_percent: number;
+    }
+  >();
+  for (const s of stateRows || []) {
+    const mirrorValid = Boolean(
+      s.mirror_armed && (!s.mirror_until || Date.parse(s.mirror_until) > nowMs)
+    );
+    const pixValid = Boolean(s.pix_boost_until && Date.parse(s.pix_boost_until) > nowMs);
+    const barrierValid = Boolean(s.barrier_until && Date.parse(s.barrier_until) > nowMs);
+    stateBySupporter.set(s.supporter_id, {
+      barrier_until: barrierValid ? s.barrier_until : null,
+      mirror_armed: mirrorValid,
+      mirror_until: mirrorValid ? s.mirror_until || null : null,
+      elixir_2x_active: Boolean(s.elixir_2x_active),
+      fog_active: Boolean(s.fog_active),
+      blood_seal_active: Boolean(s.blood_seal_active),
+      pix_boost_until: pixValid ? s.pix_boost_until : null,
+      pix_boost_multiplier: pixValid ? Number(s.pix_boost_multiplier || 1) : 1,
+      shadow_veil_armed: Boolean(s.shadow_veil_armed),
+      active_discount_percent: Number(s.active_discount_percent || 0),
+    });
+  }
+
+  const backpacks = (supportersRows || []).map((sp) => {
+    const inventory = invBySupporter.get(sp.id) || {};
+    const discountTickets = ticketsBySupporter.get(sp.id) || [];
+    const totalItems =
+      Object.values(inventory).reduce((sum, n) => sum + Number(n || 0), 0) +
+      discountTickets.length;
+    return {
+      supporter_id: sp.id,
+      display_nick: sp.display_nick,
+      balance: Number(sp.balance || 0),
+      inventory,
+      discountTickets,
+      state: stateBySupporter.get(sp.id) || null,
+      totalItems,
+    };
+  });
 
   return NextResponse.json(
     {
       config,
       pendingCurses: pendingCurses || [],
       recentEvents: recentEvents || [],
+      backpacks,
     },
     { headers: { 'Cache-Control': 'no-store' } }
   );
@@ -260,6 +368,69 @@ export async function POST(request: Request) {
       });
 
       return NextResponse.json({ ok: true, quantity: nextQty });
+    }
+
+    if (action === 'set_relic_qty') {
+      const supporterId = String(body.supporter_id || '').trim();
+      const relicKey = String(body.relic_key || '').trim();
+      const rawQty = Math.trunc(Number(body.quantity ?? 0));
+      const qty = Number.isFinite(rawQty) ? Math.max(0, Math.min(999, rawQty)) : 0;
+
+      if (!supporterId || !isValidRelicKey(relicKey) || relicKey === 'merchant_seal') {
+        return NextResponse.json({ error: 'Apoiador ou relíquia inválida.' }, { status: 400 });
+      }
+
+      const { data: supporter } = await supabaseAdmin
+        .from('supporter_points')
+        .select('id')
+        .eq('id', supporterId)
+        .eq('owner_id', ownerId)
+        .maybeSingle();
+
+      if (!supporter) {
+        return NextResponse.json({ error: 'Apoiador não encontrado nesta loja.' }, { status: 404 });
+      }
+
+      if (qty <= 0) {
+        const { error: delErr } = await supabaseAdmin
+          .from('supporter_relic_inventory')
+          .delete()
+          .eq('owner_id', ownerId)
+          .eq('supporter_id', supporterId)
+          .eq('relic_key', relicKey);
+        if (delErr) return NextResponse.json({ error: delErr.message }, { status: 500 });
+      } else {
+        const { error: upErr } = await supabaseAdmin.from('supporter_relic_inventory').upsert(
+          {
+            owner_id: ownerId,
+            supporter_id: supporterId,
+            relic_key: relicKey,
+            quantity: qty,
+            updated_at: new Date().toISOString(),
+          },
+          { onConflict: 'owner_id,supporter_id,relic_key' }
+        );
+        if (upErr) return NextResponse.json({ error: upErr.message }, { status: 500 });
+      }
+
+      return NextResponse.json({ ok: true, quantity: qty });
+    }
+
+    if (action === 'delete_discount_ticket') {
+      const ticketId = String(body.ticket_id || '').trim();
+      if (!ticketId) {
+        return NextResponse.json({ error: 'Cupom inválido.' }, { status: 400 });
+      }
+
+      const { error: delErr } = await supabaseAdmin
+        .from('supporter_discount_tickets')
+        .delete()
+        .eq('id', ticketId)
+        .eq('owner_id', ownerId)
+        .is('used_at', null);
+
+      if (delErr) return NextResponse.json({ error: delErr.message }, { status: 500 });
+      return NextResponse.json({ ok: true });
     }
 
     return NextResponse.json({ error: 'Ação inválida.' }, { status: 400 });
