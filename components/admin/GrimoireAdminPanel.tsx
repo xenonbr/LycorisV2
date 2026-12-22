@@ -28,7 +28,12 @@ import {
   isValidRelicKey,
   normalizeGrimoireConfig,
 } from '@/lib/grimoire';
-import { GrimoireBookIcon, GrimoireRelicIcon } from '@/components/GrimoireIcons';
+import {
+  GrimoireBookIcon,
+  GrimoireEntityPortrait,
+  GrimoireRelicIcon,
+} from '@/components/GrimoireIcons';
+import { GRIMOIRE_ENCOUNTER_CATALOG } from '@/lib/grimoireEvents';
 import { api } from './adminApi';
 
 interface AdminBackpackEntry {
@@ -154,6 +159,7 @@ export default function GrimoireAdminPanel({
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [saving, setSaving] = useState(false);
+  const [showEventsCatalog, setShowEventsCatalog] = useState(false);
   const [config, setConfig] = useState<GrimoireConfig>(() =>
     normalizeGrimoireConfig('master', null)
   );
@@ -297,6 +303,12 @@ export default function GrimoireAdminPanel({
           checkin_drop_every_days: config.checkin_drop_every_days,
           pix_blessing_duration_minutes: config.pix_blessing_duration_minutes,
           pix_blessing_cooldown_hours: config.pix_blessing_cooldown_hours,
+          random_events_enabled: config.random_events_enabled,
+          random_events_chance_percent: config.random_events_chance_percent,
+          random_events_daily_limit: config.random_events_daily_limit,
+          random_events_cooldown_hours: config.random_events_cooldown_hours,
+          random_events_points_multiplier: config.random_events_points_multiplier,
+          random_events_disabled_keys: config.random_events_disabled_keys,
           relics_settings: config.relics_settings,
         }),
       });
@@ -532,7 +544,182 @@ export default function GrimoireAdminPanel({
         </div>
       </div>
 
-      {/* Catálogo Configurável das 9 Relíquias & Maldições */}
+      {/* Eventos Aleatórios do Grimório — Chamados do Jardim Carmesim */}
+      <div className="rounded-2xl bg-gradient-to-br from-purple-950/35 via-zinc-950/90 to-lycoris-950/35 border border-gothic-gold/35 p-5 space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-center gap-3 min-w-0">
+            <div className="w-11 h-11 rounded-xl overflow-hidden border border-gothic-gold/55 shrink-0 bg-black">
+              <GrimoireEntityPortrait
+                entityKey="queen_pratus"
+                alt="Rainha Carmesim Pratus"
+                className="w-full h-full object-cover"
+              />
+            </div>
+            <div className="min-w-0">
+              <h4 className="font-serif text-sm sm:text-base font-bold text-white">
+                Eventos Aleatórios — Chamados do Jardim Carmesim
+              </h4>
+              <p className="text-[11px] text-zinc-400">
+                Encontros interativos com a Rainha Carmesim Pratus, Mercador, Vozes do Espelho e
+                demais entidades (20 eventos canônicos prontos).
+              </p>
+            </div>
+          </div>
+
+          <label className="inline-flex items-center gap-2 px-3 py-1.5 rounded-xl bg-black/60 border border-zinc-800 cursor-pointer shrink-0">
+            <span className="text-xs font-bold text-zinc-200">
+              {config.random_events_enabled ? 'Ativado' : 'Desativado'}
+            </span>
+            <input
+              type="checkbox"
+              checked={config.random_events_enabled}
+              onChange={(e) =>
+                setConfig((p) => ({ ...p, random_events_enabled: e.target.checked }))
+              }
+              className="w-4 h-4 accent-gothic-gold rounded"
+            />
+          </label>
+        </div>
+
+        <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-3">
+          <div className="rounded-xl bg-black/50 border border-zinc-800 p-3 space-y-1">
+            <label className="block text-[11px] font-bold text-zinc-300">
+              🎲 Chance por interação (%)
+            </label>
+            <FreeNumberInput
+              min={0}
+              max={100}
+              fallback={25}
+              value={config.random_events_chance_percent}
+              onChangeValue={(v) => setConfig((p) => ({ ...p, random_events_chance_percent: v }))}
+              className="w-full px-3 py-1.5 rounded-lg bg-zinc-950 border border-zinc-700 text-sm font-mono text-white focus:border-gothic-gold focus:outline-none"
+            />
+          </div>
+
+          <div className="rounded-xl bg-black/50 border border-zinc-800 p-3 space-y-1">
+            <label className="block text-[11px] font-bold text-zinc-300">
+              📅 Máx. eventos/dia por pessoa
+            </label>
+            <FreeNumberInput
+              min={1}
+              max={50}
+              fallback={2}
+              value={config.random_events_daily_limit}
+              onChangeValue={(v) => setConfig((p) => ({ ...p, random_events_daily_limit: v }))}
+              className="w-full px-3 py-1.5 rounded-lg bg-zinc-950 border border-zinc-700 text-sm font-mono text-white focus:border-gothic-gold focus:outline-none"
+            />
+          </div>
+
+          <div className="rounded-xl bg-black/50 border border-zinc-800 p-3 space-y-1">
+            <label className="block text-[11px] font-bold text-zinc-300">
+              ⏱️ Intervalo mínimo (horas)
+            </label>
+            <FreeNumberInput
+              min={0}
+              max={168}
+              fallback={4}
+              value={config.random_events_cooldown_hours}
+              onChangeValue={(v) => setConfig((p) => ({ ...p, random_events_cooldown_hours: v }))}
+              className="w-full px-3 py-1.5 rounded-lg bg-zinc-950 border border-zinc-700 text-sm font-mono text-white focus:border-gothic-gold focus:outline-none"
+            />
+          </div>
+
+          <div className="rounded-xl bg-black/50 border border-zinc-800 p-3 space-y-1">
+            <label className="block text-[11px] font-bold text-zinc-300">
+              ⚖️ Escala de {currencyName} (ex: 1 = padrão, 2 = 2x)
+            </label>
+            <input
+              type="number"
+              step="0.1"
+              min="0.1"
+              max="100"
+              value={config.random_events_points_multiplier}
+              onChange={(e) => {
+                const v = Number(e.target.value);
+                if (Number.isFinite(v)) {
+                  setConfig((p) => ({ ...p, random_events_points_multiplier: v }));
+                }
+              }}
+              className="w-full px-3 py-1.5 rounded-lg bg-zinc-950 border border-zinc-700 text-sm font-mono text-white focus:border-gothic-gold focus:outline-none"
+            />
+          </div>
+        </div>
+
+        <div className="space-y-2.5">
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-[11px] text-zinc-400">
+              Eventos ativos:{' '}
+              <strong className="text-gothic-gold">
+                {GRIMOIRE_ENCOUNTER_CATALOG.length -
+                  (config.random_events_disabled_keys || []).length}
+                /{GRIMOIRE_ENCOUNTER_CATALOG.length}
+              </strong>
+            </span>
+            <button
+              type="button"
+              onClick={() => setShowEventsCatalog((v) => !v)}
+              className="px-3 py-1 rounded-lg bg-zinc-900 hover:bg-zinc-800 border border-zinc-700 text-xs font-bold text-zinc-200"
+            >
+              {showEventsCatalog
+                ? 'Ocultar lista de eventos'
+                : 'Personalizar eventos individuais (20)'}
+            </button>
+          </div>
+
+          {showEventsCatalog && (
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-2 max-h-[320px] overflow-y-auto pr-1">
+              {GRIMOIRE_ENCOUNTER_CATALOG.map((ev) => {
+                const disabled = (config.random_events_disabled_keys || []).includes(ev.key);
+                return (
+                  <label
+                    key={ev.key}
+                    className={`rounded-xl border p-2.5 flex items-center justify-between gap-2.5 cursor-pointer transition-all ${
+                      disabled
+                        ? 'bg-zinc-950/40 border-zinc-900 opacity-55'
+                        : 'bg-black/55 border-zinc-800 hover:border-gothic-gold/40'
+                    }`}
+                  >
+                    <div className="flex items-center gap-2.5 min-w-0">
+                      <span className="w-9 h-9 rounded-lg overflow-hidden border border-zinc-800 shrink-0 bg-black">
+                        <GrimoireEntityPortrait
+                          entityKey={ev.entityKey}
+                          alt={ev.entityName}
+                          className="w-full h-full object-cover"
+                        />
+                      </span>
+                      <div className="min-w-0">
+                        <p className="text-xs font-bold text-white truncate">{ev.title}</p>
+                        <p className="text-[10px] text-zinc-400 truncate">
+                          {ev.entityName} ·{' '}
+                          <span className="uppercase font-semibold text-gothic-gold">
+                            {ev.rarity}
+                          </span>
+                        </p>
+                      </div>
+                    </div>
+                    <input
+                      type="checkbox"
+                      checked={!disabled}
+                      onChange={(e) => {
+                        const enabled = e.target.checked;
+                        setConfig((p) => {
+                          const curr = new Set(p.random_events_disabled_keys || []);
+                          if (enabled) curr.delete(ev.key);
+                          else curr.add(ev.key);
+                          return { ...p, random_events_disabled_keys: Array.from(curr) };
+                        });
+                      }}
+                      className="w-4 h-4 accent-gothic-gold rounded shrink-0"
+                    />
+                  </label>
+                );
+              })}
+            </div>
+          )}
+        </div>
+      </div>
+
+      {/* Catálogo Configurável das Relíquias & Maldições */}
       <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-3">
         {GRIMOIRE_RELIC_CATALOG.map((item) => {
           const rule = config.relics_settings[item.key];

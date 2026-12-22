@@ -19,7 +19,12 @@ import { WalletCheckinState } from '@/lib/types';
 import { collectDeviceFingerprint } from '@/lib/deviceFingerprint';
 import { SpellFxTrigger } from './GrimoireSpellFxOverlay';
 import { GRIMOIRE_RELIC_MAP, isValidRelicKey } from '@/lib/grimoire';
-import { GrimoireRelicIcon, LycorisFlameIcon, NitroBadgeIcon } from './GrimoireIcons';
+import {
+  GrimoireRelicIcon,
+  LycorisFlameIcon,
+  LycorisTrophyIcon,
+  NitroBadgeIcon,
+} from './GrimoireIcons';
 
 export interface PublicStreakRankItem {
   rank: number;
@@ -397,7 +402,7 @@ export default function DailyCheckinCard({
                 </span>
                 {bestStreak > 0 && (
                   <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-zinc-900 border border-zinc-700 text-zinc-300 text-[11px] font-semibold">
-                    <Trophy className="w-3 h-3 text-gothic-gold" />
+                    <LycorisTrophyIcon className="w-4 h-4" />
                     Recorde: {bestStreak}d
                   </span>
                 )}

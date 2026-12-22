@@ -10,7 +10,7 @@ import {
   mergeOverlayTheme,
 } from '@/components/admin/OverlayThemeEditor';
 import { usePeriodicVisibility } from './usePeriodicVisibility';
-import { LycorisFlameIcon } from '@/components/GrimoireIcons';
+import { LycorisFlameIcon, LycorisTrophyIcon } from '@/components/GrimoireIcons';
 
 export default function StreakRankOverlayClient({ widgetId }: { widgetId: string }) {
   const [widget, setWidget] = useState<StreakRankWidget | null>(null);
@@ -219,7 +219,7 @@ export default function StreakRankOverlayClient({ widgetId }: { widgetId: string
                           className="text-[10px] inline-flex items-center gap-1 opacity-80"
                           style={{ color: theme.text_secondary }}
                         >
-                          <Trophy className="w-2.5 h-2.5" />
+                          <LycorisTrophyIcon className="w-3.5 h-3.5" />
                           Recorde: {item.best_streak}d
                         </p>
                       )}

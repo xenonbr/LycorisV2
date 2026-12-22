@@ -406,15 +406,104 @@ a[class*="rounded-lg"]:active {
   animation: lycoris-podium-pop 620ms cubic-bezier(0.16, 1, 0.3, 1) both;
 }
 
+/* Efeito Camaleão / Iridescente (Categoria Legendary da Roleta) */
+@keyframes lycoris-chameleon-shift {
+  0% {
+    background-position: 0% 50%;
+    filter: hue-rotate(0deg);
+  }
+  50% {
+    background-position: 100% 50%;
+    filter: hue-rotate(180deg);
+  }
+  100% {
+    background-position: 0% 50%;
+    filter: hue-rotate(360deg);
+  }
+}
+
+@keyframes lycoris-chameleon-gradient {
+  0% {
+    background-position: 0% 50%;
+  }
+  50% {
+    background-position: 100% 50%;
+  }
+  100% {
+    background-position: 0% 50%;
+  }
+}
+
+.lycoris-legendary-badge {
+  background: linear-gradient(
+    115deg,
+    #f43f5e,
+    #f59e0b,
+    #10b981,
+    #06b6d4,
+    #8b5cf6,
+    #ec4899,
+    #f43f5e
+  );
+  background-size: 320% 320%;
+  animation: lycoris-chameleon-gradient 4.5s ease infinite;
+  color: #ffffff;
+  text-shadow: 0 1px 3px rgba(0, 0, 0, 0.7);
+}
+
+.lycoris-legendary-card {
+  position: relative;
+  background:
+    linear-gradient(135deg, rgba(16, 8, 24, 0.94), rgba(10, 12, 22, 0.96)) padding-box,
+    linear-gradient(
+      120deg,
+      #f43f5e,
+      #f59e0b,
+      #10b981,
+      #06b6d4,
+      #8b5cf6,
+      #ec4899,
+      #f43f5e
+    ) border-box;
+  background-size: 100% 100%, 300% 300%;
+  border: 2px solid transparent;
+  animation: lycoris-chameleon-gradient 5s ease infinite;
+  box-shadow:
+    0 0 28px -6px rgba(236, 72, 153, 0.55),
+    0 0 42px -12px rgba(6, 182, 212, 0.45);
+}
+
+.lycoris-legendary-text {
+  background: linear-gradient(
+    90deg,
+    #fb7185,
+    #fbbf24,
+    #34d399,
+    #22d3ee,
+    #c084fc,
+    #f472b6,
+    #fb7185
+  );
+  background-size: 300% 300%;
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  animation: lycoris-chameleon-gradient 4s ease infinite;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .lycoris-page-transition,
   .lycoris-modal-backdrop,
   .lycoris-modal-panel,
   .lycoris-expand-panel,
   .lycoris-tab-panel,
-  .lycoris-podium-pop {
+  .lycoris-podium-pop,
+  .lycoris-legendary-badge,
+  .lycoris-legendary-card,
+  .lycoris-legendary-text {
     animation: none !important;
   }
 }
+
 
 

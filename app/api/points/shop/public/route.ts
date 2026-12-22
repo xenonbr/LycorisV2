@@ -210,7 +210,7 @@ export async function GET(request: Request) {
       trigger_source: 'manual' | 'livepix' | 'test' | 'shop_redeem';
       donor_name?: string | null;
       amount_brl?: number | null;
-      prize_tier?: 'bronze' | 'gold' | 'diamond' | null;
+      prize_tier?: 'bronze' | 'gold' | 'diamond' | 'legendary' | null;
       status: 'queued' | 'completed' | 'cancelled';
       created_at: string;
     }[] = [];
@@ -292,7 +292,7 @@ export async function GET(request: Request) {
       id: string;
       donor_name: string;
       slice_label: string;
-      prize_tier: 'diamond' | 'gold' | 'bronze';
+      prize_tier: 'legendary' | 'diamond' | 'gold' | 'bronze';
       delivery_status: 'pending' | 'preparing' | 'shipped' | 'delivered';
       delivery_updated_at: string | null;
       wheel_title: string;
@@ -310,7 +310,7 @@ export async function GET(request: Request) {
             'id, wheel_id, donor_name, slice_label, prize_tier, delivery_status, delivery_updated_at, external_event_id, created_at'
           )
           .in('wheel_id', wheelIds)
-          .in('prize_tier', ['diamond', 'gold', 'bronze'])
+          .in('prize_tier', ['legendary', 'diamond', 'gold', 'bronze'])
           .order('created_at', { ascending: false })
           .limit(80);
 
@@ -318,7 +318,7 @@ export async function GET(request: Request) {
           id: sp.id,
           donor_name: sp.donor_name || 'Giro na Live',
           slice_label: sp.slice_label,
-          prize_tier: sp.prize_tier as 'diamond' | 'gold' | 'bronze',
+          prize_tier: sp.prize_tier as 'legendary' | 'diamond' | 'gold' | 'bronze',
           delivery_status:
             (sp.delivery_status as 'pending' | 'preparing' | 'shipped' | 'delivered') || 'pending',
           delivery_updated_at: sp.delivery_updated_at || null,
@@ -517,7 +517,7 @@ export async function GET(request: Request) {
     id: string;
     donor_name: string;
     slice_label: string;
-    prize_tier: 'diamond' | 'gold' | 'bronze';
+    prize_tier: 'legendary' | 'diamond' | 'gold' | 'bronze';
     delivery_status: 'pending' | 'preparing' | 'shipped' | 'delivered';
     delivery_updated_at: string | null;
     wheel_title: string;
@@ -533,7 +533,7 @@ export async function GET(request: Request) {
     trigger_source: 'manual' | 'livepix' | 'test' | 'shop_redeem';
     donor_name?: string | null;
     amount_brl?: number | null;
-    prize_tier?: 'bronze' | 'gold' | 'diamond' | null;
+    prize_tier?: 'bronze' | 'gold' | 'diamond' | 'legendary' | null;
     status: 'queued' | 'completed' | 'cancelled';
     created_at: string;
   }[] = [];
@@ -547,7 +547,7 @@ export async function GET(request: Request) {
               'id, wheel_id, donor_name, slice_label, prize_tier, delivery_status, delivery_updated_at, external_event_id, created_at'
             )
             .in('wheel_id', wheelIds)
-            .in('prize_tier', ['diamond', 'gold', 'bronze'])
+            .in('prize_tier', ['legendary', 'diamond', 'gold', 'bronze'])
             .order('created_at', { ascending: false })
             .limit(80)
         : Promise.resolve({ data: [] }),
@@ -567,7 +567,7 @@ export async function GET(request: Request) {
       id: sp.id,
       donor_name: sp.donor_name || 'Giro na Live',
       slice_label: sp.slice_label,
-      prize_tier: sp.prize_tier as 'diamond' | 'gold' | 'bronze',
+      prize_tier: sp.prize_tier as 'legendary' | 'diamond' | 'gold' | 'bronze',
       delivery_status:
         (sp.delivery_status as 'pending' | 'preparing' | 'shipped' | 'delivered') || 'pending',
       delivery_updated_at: sp.delivery_updated_at || null,

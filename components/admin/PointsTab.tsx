@@ -29,7 +29,11 @@ import {
   Gift,
   BookOpen,
 } from 'lucide-react';
-import { LycorisFlameIcon, NitroBadgeIcon } from '@/components/GrimoireIcons';
+import {
+  LycorisFlameIcon,
+  LycorisTrophyIcon,
+  NitroBadgeIcon,
+} from '@/components/GrimoireIcons';
 import {
   CheckinHistoryItem,
   PointsConfig,
@@ -824,7 +828,7 @@ export default function PointsTab({
             </p>
           </div>
           <div className="w-11 h-11 rounded-xl bg-lycoris-950/70 border border-lycoris-600/40 flex items-center justify-center text-lycoris-400 shrink-0">
-            <Trophy className="w-5 h-5" />
+            <LycorisTrophyIcon className="w-6 h-6" />
           </div>
         </div>
 

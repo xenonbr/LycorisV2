@@ -76,7 +76,7 @@ export async function GET(request: Request) {
           .from('wheel_spins')
           .select('*')
           .in('wheel_id', ids)
-          .in('prize_tier', ['bronze', 'gold', 'diamond'])
+          .in('prize_tier', ['bronze', 'gold', 'diamond', 'legendary'])
           .order('created_at', { ascending: false })
           .limit(250),
       ]);

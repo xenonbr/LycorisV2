@@ -21,6 +21,11 @@ import {
   GachaBatchSummary,
   takeNextRunFromQueue,
 } from '@/lib/gachaBatch';
+import {
+  LycorisCrownIcon,
+  LycorisTrophyIcon,
+  LycorisWheelIcon,
+} from './GrimoireIcons';
 
 const PRE_SPIN_HOLD_MS = 300;
 const WINDUP_DURATION_MS = 700;
@@ -30,6 +35,7 @@ const REVEAL_HOLD_MS = 5000;
 const BRONZE_PRIZE_HOLD_MS = 6200;
 const GRAND_PRIZE_HOLD_MS = 7500;
 const DIAMOND_PRIZE_HOLD_MS = 8800;
+const LEGENDARY_PRIZE_HOLD_MS = 10200;
 const GACHA_REVEAL_HOLD_MS = 11500;
 const GACHA_SUPER_REVEAL_HOLD_MS = 13500;
 
@@ -255,7 +261,18 @@ export default function PointsShopWheelBlock({
         ctx.moveTo(cx, cy);
         ctx.arc(cx, cy, radius, startA, endA);
         ctx.closePath();
-        ctx.fillStyle = slice.bg_color || '#E11D48';
+        if (slice.is_legendary_prize) {
+          const hueBase = ((performance.now() * 0.055) + i * 28) % 360;
+          const gx = cx + Math.cos(midA) * radius;
+          const gy = cy + Math.sin(midA) * radius;
+          const chameleonGrad = ctx.createLinearGradient(cx, cy, gx, gy);
+          chameleonGrad.addColorStop(0, `hsl(${hueBase}, 88%, 42%)`);
+          chameleonGrad.addColorStop(0.5, `hsl(${(hueBase + 75) % 360}, 92%, 50%)`);
+          chameleonGrad.addColorStop(1, `hsl(${(hueBase + 150) % 360}, 88%, 44%)`);
+          ctx.fillStyle = chameleonGrad;
+        } else {
+          ctx.fillStyle = slice.bg_color || '#E11D48';
+        }
         ctx.fill();
 
         const imgUrl = slice.bg_image_url?.trim();
@@ -695,17 +712,24 @@ export default function PointsShopWheelBlock({
     return spinningWheel.slices[revealedSpin.slice_index] || null;
   }, [revealedSpin, spinningWheel]);
 
+  const isLegendaryReveal = Boolean(
+    (revealedSpin && (revealedSlice?.is_legendary_prize || revealedSpin.prize_tier === 'legendary')) ||
+      revealedBatch?.highestTier === 'legendary'
+  );
   const isDiamondReveal = Boolean(
-    (revealedSpin && (revealedSlice?.is_diamond_prize || revealedSpin.prize_tier === 'diamond')) ||
-      revealedBatch?.highestTier === 'diamond'
+    !isLegendaryReveal &&
+      ((revealedSpin && (revealedSlice?.is_diamond_prize || revealedSpin.prize_tier === 'diamond')) ||
+        revealedBatch?.highestTier === 'diamond')
   );
   const isGoldReveal = Boolean(
-    !isDiamondReveal &&
+    !isLegendaryReveal &&
+      !isDiamondReveal &&
       ((revealedSpin && (revealedSlice?.is_grand_prize || revealedSpin.prize_tier === 'gold')) ||
         revealedBatch?.highestTier === 'gold')
   );
   const isBronzeReveal = Boolean(
-    !isDiamondReveal &&
+    !isLegendaryReveal &&
+      !isDiamondReveal &&
       !isGoldReveal &&
       ((revealedSpin &&
         (revealedSlice?.is_bronze_prize || revealedSpin.prize_tier === 'bronze')) ||
@@ -868,11 +892,10 @@ export default function PointsShopWheelBlock({
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="min-w-0 flex-1">
           <h2 className="font-serif text-xl font-bold text-white flex items-center gap-2 min-w-0">
-            <Disc3
-              className={`w-5 h-5 shrink-0 ${
+            <LycorisWheelIcon
+              className={`w-7 h-7 rounded-xl shrink-0 ${
                 isLiveMode && !revealedSpin && !revealedBatch ? 'animate-spin' : ''
               }`}
-              style={{ color: activeAccent }}
             />
             <span className="truncate">
               {displayWheel?.title || 'Roleta da Live'}
@@ -935,11 +958,14 @@ export default function PointsShopWheelBlock({
             {/* Grade Gacha Compacta */}
             <div className="grid grid-cols-2 gap-2.5 max-h-[345px] overflow-y-auto pr-1">
               {revealedBatch.cards.map((card) => {
+                const cLeg = card.tier === 'legendary';
                 const cDia = card.tier === 'diamond';
                 const cGold = card.tier === 'gold';
                 const cBrz = card.tier === 'bronze';
-                const starCount = cDia ? 5 : cGold ? 4 : cBrz ? 3 : 2;
-                const barColor = cDia
+                const starCount = cLeg ? 6 : cDia ? 5 : cGold ? 4 : cBrz ? 3 : 2;
+                const barColor = cLeg
+                  ? '#EC4899'
+                  : cDia
                   ? '#22D3EE'
                   : cGold
                   ? '#FDE047'
@@ -947,7 +973,9 @@ export default function PointsShopWheelBlock({
                   ? '#F59E0B'
                   : card.color || activeAccent;
 
-                const cardCls = cDia
+                const cardCls = cLeg
+                  ? 'lycoris-legendary-card'
+                  : cDia
                   ? 'border-cyan-400/80 bg-gradient-to-b from-cyan-950/70 to-[#08121f]'
                   : cGold
                   ? 'border-gothic-gold/85 bg-gradient-to-b from-amber-950/70 to-[#0e0b06]'
@@ -961,13 +989,17 @@ export default function PointsShopWheelBlock({
                     className={`relative rounded-xl border overflow-hidden flex flex-col justify-between min-h-[138px] ${cardCls}`}
                   >
                     <div className="p-1.5 flex items-start justify-between gap-1 relative z-10">
-                      {cDia ? (
+                      {cLeg ? (
+                        <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded lycoris-legendary-badge text-[8px] font-black uppercase">
+                          <LycorisCrownIcon className="w-3 h-3" /> Legendary
+                        </span>
+                      ) : cDia ? (
                         <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded bg-cyan-950/90 border border-cyan-400/60 text-[8px] font-black uppercase text-cyan-200">
                           <Gem className="w-2.5 h-2.5" /> Diamond
                         </span>
                       ) : cGold ? (
                         <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded bg-amber-950/90 border border-gothic-gold/70 text-[8px] font-black uppercase text-gothic-gold">
-                          <Trophy className="w-2.5 h-2.5" /> Ouro
+                          <LycorisTrophyIcon className="w-3 h-3" /> Ouro
                         </span>
                       ) : cBrz ? (
                         <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded bg-orange-950/90 border border-amber-600/70 text-[8px] font-black uppercase text-amber-300">
@@ -980,7 +1012,9 @@ export default function PointsShopWheelBlock({
                       {card.count > 1 && (
                         <span
                           className={`px-1.5 py-0.5 rounded-md border text-[10px] font-mono font-black ${
-                            cDia
+                            cLeg
+                              ? 'lycoris-legendary-badge border-white/60'
+                              : cDia
                               ? 'bg-cyan-400 text-slate-950 border-white/60'
                               : cGold
                               ? 'bg-gothic-gold text-zinc-950 border-amber-200'
@@ -1002,12 +1036,14 @@ export default function PointsShopWheelBlock({
                       ) : (
                         <span
                           style={{ backgroundColor: `${barColor}30`, borderColor: `${barColor}80` }}
-                          className="w-11 h-11 rounded-xl border flex items-center justify-center"
+                          className="w-11 h-11 rounded-xl border flex items-center justify-center p-1"
                         >
-                          {cDia ? (
+                          {cLeg ? (
+                            <LycorisCrownIcon className="w-7 h-7" />
+                          ) : cDia ? (
                             <Gem className="w-5 h-5 text-cyan-200" />
                           ) : cGold ? (
-                            <Trophy className="w-5 h-5 text-gothic-gold" />
+                            <LycorisTrophyIcon className="w-7 h-7" />
                           ) : cBrz ? (
                             <Award className="w-5 h-5 text-amber-400" />
                           ) : (
@@ -1023,7 +1059,15 @@ export default function PointsShopWheelBlock({
                       </p>
                       <span
                         style={{
-                          color: cDia ? '#67E8F9' : cGold ? '#FDE047' : cBrz ? '#F59E0B' : '#A1A1AA',
+                          color: cLeg
+                            ? '#F472B6'
+                            : cDia
+                            ? '#67E8F9'
+                            : cGold
+                            ? '#FDE047'
+                            : cBrz
+                            ? '#F59E0B'
+                            : '#A1A1AA',
                         }}
                         className="text-[9px] tracking-widest leading-none"
                       >

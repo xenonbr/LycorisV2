@@ -52,7 +52,7 @@ export async function POST(request: Request) {
         .from('wheel_spins')
         .delete()
         .eq('wheel_id', wheel_id)
-        .in('prize_tier', ['bronze', 'gold', 'diamond']);
+        .in('prize_tier', ['bronze', 'gold', 'diamond', 'legendary']);
       return NextResponse.json({ clearedSuperWins: true });
     }
 

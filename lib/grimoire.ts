@@ -388,6 +388,12 @@ export interface GrimoireConfig {
   checkin_drop_every_days: number;
   pix_blessing_duration_minutes: number;
   pix_blessing_cooldown_hours: number;
+  random_events_enabled: boolean;
+  random_events_chance_percent: number;
+  random_events_daily_limit: number;
+  random_events_cooldown_hours: number;
+  random_events_points_multiplier: number;
+  random_events_disabled_keys: string[];
   relics_settings: Record<GrimoireRelicKey, GrimoireRelicRule>;
   updated_at?: string;
 }
@@ -442,6 +448,7 @@ export interface GrimoireEventRecord {
     | 'freeze_saved'
     | 'drop'
     | 'seal_broken'
+    | 'encounter'
     | 'test';
   relic_key: string;
   actor_nick: string;
@@ -560,6 +567,29 @@ export function normalizeGrimoireConfig(
       720,
       Math.max(0, Math.round(Number(row?.pix_blessing_cooldown_hours ?? 24)))
     ),
+    random_events_enabled: row?.random_events_enabled !== false,
+    random_events_chance_percent: Math.min(
+      100,
+      Math.max(0, Math.round(Number(row?.random_events_chance_percent ?? 25)))
+    ),
+    random_events_daily_limit: Math.min(
+      50,
+      Math.max(1, Math.round(Number(row?.random_events_daily_limit ?? 2)))
+    ),
+    random_events_cooldown_hours: Math.min(
+      168,
+      Math.max(0, Math.round(Number(row?.random_events_cooldown_hours ?? 4)))
+    ),
+    random_events_points_multiplier: Math.min(
+      100,
+      Math.max(0.1, Number(Number(row?.random_events_points_multiplier ?? 1).toFixed(2)) || 1)
+    ),
+    random_events_disabled_keys: Array.isArray(row?.random_events_disabled_keys)
+      ? row.random_events_disabled_keys
+          .map((k) => String(k || '').trim())
+          .filter(Boolean)
+          .slice(0, 100)
+      : [],
     relics_settings: sanitizeRelicsSettings(row?.relics_settings),
     updated_at: row?.updated_at,
   };
@@ -595,6 +625,12 @@ export async function getOrCreateGrimoireConfig(ownerId: string): Promise<Grimoi
         checkin_drop_every_days: defaults.checkin_drop_every_days,
         pix_blessing_duration_minutes: defaults.pix_blessing_duration_minutes,
         pix_blessing_cooldown_hours: defaults.pix_blessing_cooldown_hours,
+        random_events_enabled: defaults.random_events_enabled,
+        random_events_chance_percent: defaults.random_events_chance_percent,
+        random_events_daily_limit: defaults.random_events_daily_limit,
+        random_events_cooldown_hours: defaults.random_events_cooldown_hours,
+        random_events_points_multiplier: defaults.random_events_points_multiplier,
+        random_events_disabled_keys: defaults.random_events_disabled_keys,
         relics_settings: defaults.relics_settings,
       },
       { onConflict: 'owner_id' }

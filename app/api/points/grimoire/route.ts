@@ -208,6 +208,29 @@ export async function PATCH(request: Request) {
         body.pix_blessing_cooldown_hours !== undefined
           ? Number(body.pix_blessing_cooldown_hours)
           : current.pix_blessing_cooldown_hours,
+      random_events_enabled:
+        typeof body.random_events_enabled === 'boolean'
+          ? body.random_events_enabled
+          : current.random_events_enabled,
+      random_events_chance_percent:
+        body.random_events_chance_percent !== undefined
+          ? Number(body.random_events_chance_percent)
+          : current.random_events_chance_percent,
+      random_events_daily_limit:
+        body.random_events_daily_limit !== undefined
+          ? Number(body.random_events_daily_limit)
+          : current.random_events_daily_limit,
+      random_events_cooldown_hours:
+        body.random_events_cooldown_hours !== undefined
+          ? Number(body.random_events_cooldown_hours)
+          : current.random_events_cooldown_hours,
+      random_events_points_multiplier:
+        body.random_events_points_multiplier !== undefined
+          ? Number(body.random_events_points_multiplier)
+          : current.random_events_points_multiplier,
+      random_events_disabled_keys: Array.isArray(body.random_events_disabled_keys)
+        ? body.random_events_disabled_keys
+        : current.random_events_disabled_keys,
       relics_settings:
         body.relics_settings !== undefined
           ? sanitizeRelicsSettings(body.relics_settings)
@@ -228,6 +251,12 @@ export async function PATCH(request: Request) {
           checkin_drop_every_days: nextCfg.checkin_drop_every_days,
           pix_blessing_duration_minutes: nextCfg.pix_blessing_duration_minutes,
           pix_blessing_cooldown_hours: nextCfg.pix_blessing_cooldown_hours,
+          random_events_enabled: nextCfg.random_events_enabled,
+          random_events_chance_percent: nextCfg.random_events_chance_percent,
+          random_events_daily_limit: nextCfg.random_events_daily_limit,
+          random_events_cooldown_hours: nextCfg.random_events_cooldown_hours,
+          random_events_points_multiplier: nextCfg.random_events_points_multiplier,
+          random_events_disabled_keys: nextCfg.random_events_disabled_keys,
           relics_settings: nextCfg.relics_settings,
           updated_at: new Date().toISOString(),
         },

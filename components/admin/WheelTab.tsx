@@ -492,7 +492,7 @@ export default function WheelTab({
   const [obsHideIdle, setObsHideIdle] = useState(false);
   const [draggedIdx, setDraggedIdx] = useState<number | null>(null);
   const [dragOverIdx, setDragOverIdx] = useState<number | null>(null);
-  const [superWinFilter, setSuperWinFilter] = useState<'all' | 'diamond' | 'gold' | 'bronze'>('all');
+  const [superWinFilter, setSuperWinFilter] = useState<'all' | 'legendary' | 'diamond' | 'gold' | 'bronze'>('all');
   const [superWinArchiveTab, setSuperWinArchiveTab] = useState<'active' | 'archived'>('active');
   const [superWinsExpanded, setSuperWinsExpanded] = useState(false);
   const [updatingDeliveryId, setUpdatingDeliveryId] = useState<string | null>(null);
@@ -506,7 +506,7 @@ export default function WheelTab({
       bg_color: string;
       expectedPct: number;
       hits: number;
-      tier: 'diamond' | 'gold' | 'bronze' | null;
+      tier: 'legendary' | 'diamond' | 'gold' | 'bronze' | null;
     }>;
   } | null>(null);
 
@@ -531,13 +531,15 @@ export default function WheelTab({
       bg_color: s.bg_color || '#E11D48',
       expectedPct: sumW > 0 ? ((Math.max(0, Number(s.weight) || 0) / sumW) * 100) : 0,
       hits: counts[idx],
-      tier: (s.is_diamond_prize
+      tier: (s.is_legendary_prize
+        ? 'legendary'
+        : s.is_diamond_prize
         ? 'diamond'
         : s.is_grand_prize
         ? 'gold'
         : s.is_bronze_prize
         ? 'bronze'
-        : null) as 'diamond' | 'gold' | 'bronze' | null,
+        : null) as 'legendary' | 'diamond' | 'gold' | 'bronze' | null,
     }));
     setInternalTestReport({
       wheelId: wheelToTest.id,
@@ -1495,7 +1497,7 @@ export default function WheelTab({
                           handleUpdateSlice(idx, {
                             is_grand_prize: e.target.checked,
                             ...(e.target.checked
-                              ? { is_bronze_prize: false, is_diamond_prize: false }
+                              ? { is_bronze_prize: false, is_diamond_prize: false, is_legendary_prize: false }
                               : {}),
                           })
                         }
@@ -1508,19 +1510,19 @@ export default function WheelTab({
                     <label
                       title="Ativar animação suprema de Ganho Diamond (chuva de diamantes, visual de joias, fanfarra cristalina e destaque da imagem)"
                       className={`inline-flex items-center gap-1.5 px-2 py-1 rounded-lg border cursor-pointer shrink-0 select-none transition-colors ${
-                        slice.is_diamond_prize
+                        slice.is_diamond_prize && !slice.is_legendary_prize
                           ? 'bg-cyan-950/80 border-cyan-300 text-cyan-200 font-semibold shadow-[0_0_12px_rgba(34,211,238,0.35)]'
                           : 'bg-zinc-950 border-zinc-800 text-zinc-400 hover:border-cyan-400/60 hover:text-cyan-100'
                       }`}
                     >
                       <input
                         type="checkbox"
-                        checked={Boolean(slice.is_diamond_prize)}
+                        checked={Boolean(slice.is_diamond_prize && !slice.is_legendary_prize)}
                         onChange={(e) =>
                           handleUpdateSlice(idx, {
                             is_diamond_prize: e.target.checked,
                             ...(e.target.checked
-                              ? { is_bronze_prize: false, is_grand_prize: false }
+                              ? { is_bronze_prize: false, is_grand_prize: false, is_legendary_prize: false }
                               : {}),
                           })
                         }
@@ -1528,6 +1530,30 @@ export default function WheelTab({
                       />
                       <Gem className="w-3 h-3" />
                       <span>Ganho Diamond</span>
+                    </label>
+
+                    <label
+                      title="Ativar categoria máxima Legendary (cor camaleão iridescente animada na roleta, no resultado e na loja)"
+                      className={`inline-flex items-center gap-1.5 px-2 py-1 rounded-lg border cursor-pointer shrink-0 select-none transition-colors ${
+                        slice.is_legendary_prize
+                          ? 'lycoris-legendary-badge border-white/75 font-bold shadow-[0_0_16px_rgba(236,72,153,0.5)]'
+                          : 'bg-zinc-950 border-zinc-800 text-zinc-400 hover:border-fuchsia-400/60 hover:text-fuchsia-100'
+                      }`}
+                    >
+                      <input
+                        type="checkbox"
+                        checked={Boolean(slice.is_legendary_prize)}
+                        onChange={(e) =>
+                          handleUpdateSlice(idx, {
+                            is_legendary_prize: e.target.checked,
+                            ...(e.target.checked
+                              ? { is_bronze_prize: false, is_grand_prize: false, is_diamond_prize: false }
+                              : {}),
+                          })
+                        }
+                        className="w-3.5 h-3.5 accent-fuchsia-400 rounded cursor-pointer"
+                      />
+                      <span>👑 Legendary</span>
                     </label>
 
                     <label
@@ -2149,6 +2175,12 @@ export default function WheelTab({
                   : currentGrouped.filter((g) => g.tiers.includes(superWinFilter));
 
               const tierMeta = {
+                legendary: {
+                  label: 'Legendary',
+                  cls: 'lycoris-legendary-badge border-white/60',
+                  pillCls: 'lycoris-legendary-badge border-white/50',
+                  Icon: Gem,
+                },
                 diamond: {
                   label: 'Diamond',
                   cls: 'bg-cyan-950/80 border-cyan-400/60 text-cyan-200',
@@ -2255,6 +2287,7 @@ export default function WheelTab({
                       {(
                         [
                           { id: 'all', label: 'Todos' },
+                          { id: 'legendary', label: '👑 Legendary' },
                           { id: 'diamond', label: '💎 Diamond' },
                           { id: 'gold', label: '🏆 Ouro' },
                           { id: 'bronze', label: '🥉 Bronze' },

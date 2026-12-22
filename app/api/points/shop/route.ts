@@ -1102,7 +1102,7 @@ export async function POST(request: Request) {
     const comment = String(body?.comment || '').trim().slice(0, 260);
     const imageUrl = sanitizeImageUrl(body?.image_url);
     const rawTier = String(body?.prize_tier || '').trim();
-    const prizeTier = ['diamond', 'gold', 'bronze', 'shop'].includes(rawTier) ? rawTier : null;
+    const prizeTier = ['legendary', 'diamond', 'gold', 'bronze', 'shop'].includes(rawTier) ? rawTier : null;
     const isActive = body?.is_active !== false;
 
     if (!winnerNick) {
@@ -1171,7 +1171,7 @@ export async function POST(request: Request) {
     }
     if (body?.prize_tier !== undefined) {
       const rawTier = String(body.prize_tier || '').trim();
-      patch.prize_tier = ['diamond', 'gold', 'bronze', 'shop'].includes(rawTier) ? rawTier : null;
+      patch.prize_tier = ['legendary', 'diamond', 'gold', 'bronze', 'shop'].includes(rawTier) ? rawTier : null;
     }
     if (typeof body?.is_active === 'boolean') {
       patch.is_active = body.is_active;

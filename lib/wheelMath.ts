@@ -57,9 +57,11 @@ export function sanitizeSlices(raw: unknown): WheelSlice[] {
     const bg_image_offset_y = Number.isFinite(rawOffY)
       ? Math.min(120, Math.max(-120, Math.round(rawOffY)))
       : 0;
-    const is_diamond_prize = Boolean(item.is_diamond_prize);
-    const is_grand_prize = !is_diamond_prize && Boolean(item.is_grand_prize);
-    const is_bronze_prize = !is_diamond_prize && !is_grand_prize && Boolean(item.is_bronze_prize);
+    const is_legendary_prize = Boolean(item.is_legendary_prize);
+    const is_diamond_prize = !is_legendary_prize && Boolean(item.is_diamond_prize);
+    const is_grand_prize = !is_legendary_prize && !is_diamond_prize && Boolean(item.is_grand_prize);
+    const is_bronze_prize =
+      !is_legendary_prize && !is_diamond_prize && !is_grand_prize && Boolean(item.is_bronze_prize);
     const locked = Boolean(item.locked);
     const rawPtsDelta = Number(item.points_delta);
     const points_delta =
@@ -76,6 +78,7 @@ export function sanitizeSlices(raw: unknown): WheelSlice[] {
       weight,
       bg_color,
       text_color,
+      ...(is_legendary_prize ? { is_legendary_prize: true } : {}),
       ...(is_diamond_prize ? { is_diamond_prize: true } : {}),
       ...(is_grand_prize ? { is_grand_prize: true } : {}),
       ...(is_bronze_prize ? { is_bronze_prize: true } : {}),
@@ -98,8 +101,9 @@ export function sanitizeSlices(raw: unknown): WheelSlice[] {
 
 export function getSlicePrizeTier(
   slice?: Partial<WheelSlice> | null
-): 'bronze' | 'gold' | 'diamond' | null {
+): 'bronze' | 'gold' | 'diamond' | 'legendary' | null {
   if (!slice) return null;
+  if (slice.is_legendary_prize) return 'legendary';
   if (slice.is_diamond_prize) return 'diamond';
   if (slice.is_grand_prize) return 'gold';
   if (slice.is_bronze_prize) return 'bronze';

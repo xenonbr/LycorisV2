@@ -32,7 +32,11 @@ import {
   Flame,
   BookOpen,
 } from 'lucide-react';
-import { LycorisFlameIcon } from '@/components/GrimoireIcons';
+import {
+  LycorisCrownIcon,
+  LycorisFlameIcon,
+  LycorisWheelIcon,
+} from '@/components/GrimoireIcons';
 import {
   DEFAULT_OVERLAY_THEME,
   GrimoireOverlayWidget,
@@ -1220,7 +1224,7 @@ export default function OverlayGalleryTab({
                   <div className="space-y-3">
                     <div className="flex items-center justify-between gap-2">
                       <span className="inline-flex items-center gap-1.5 text-xs font-bold text-gothic-gold truncate">
-                        <Crown className="w-4 h-4 shrink-0" /> {w.title}
+                        <LycorisCrownIcon className="w-4 h-4 shrink-0" /> {w.title}
                       </span>
                       <div className="flex items-center gap-1.5 shrink-0">
                         <button
@@ -1581,7 +1585,7 @@ export default function OverlayGalleryTab({
                   <div className="space-y-3">
                     <div className="flex items-center justify-between gap-2">
                       <span className="inline-flex items-center gap-1.5 text-xs font-bold text-gothic-gold truncate">
-                        <Disc3 className="w-4 h-4 shrink-0" /> Wheel: {wh.title}
+                        <LycorisWheelIcon className="w-4 h-4 shrink-0" /> Wheel: {wh.title}
                       </span>
                       <span className="text-[10px] font-mono text-zinc-400 bg-zinc-900 px-2 py-0.5 rounded shrink-0">
                         700×700
@@ -2851,7 +2855,7 @@ export default function OverlayGalleryTab({
                   style={{ color: prTheme.text_primary }}
                   className="font-serif text-sm font-black inline-flex items-center gap-1.5"
                 >
-                  <Crown className="w-4 h-4" style={{ color: prTheme.secondary_color }} />
+                  <LycorisCrownIcon className="w-5 h-5" />
                   {prTitle || 'Rank de Pontos'}
                 </span>
                 <span style={{ color: prTheme.secondary_color }} className="text-[10px] font-bold">

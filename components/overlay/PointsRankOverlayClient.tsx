@@ -10,6 +10,7 @@ import {
   mergeOverlayTheme,
 } from '@/components/admin/OverlayThemeEditor';
 import { usePeriodicVisibility } from './usePeriodicVisibility';
+import { LycorisCrownIcon } from '@/components/GrimoireIcons';
 
 interface RankItem {
   id: string;
@@ -193,7 +194,7 @@ export default function PointsRankOverlayClient({ widgetId }: { widgetId: string
       >
         <div className="flex items-center justify-between gap-2">
           <div className="flex items-center gap-2 min-w-0">
-            <Crown className="w-5 h-5 shrink-0" style={{ color: theme.secondary_color }} />
+            <LycorisCrownIcon className="w-6 h-6 shrink-0" />
             <h1
               className="font-serif text-base font-black tracking-wide truncate"
               style={{ color: theme.text_primary }}

@@ -226,6 +226,7 @@ export interface WheelSlice {
   is_bronze_prize?: boolean;
   is_grand_prize?: boolean; // Ganho Ouro
   is_diamond_prize?: boolean;
+  is_legendary_prize?: boolean; // Ganho Legendary (Camaleão)
   points_delta?: number; // pontos ganhos (+) ou perdidos (-) quando cair via PIX
   locked?: boolean; // trava a % da fatia ao usar Nivelar %
 }
@@ -258,7 +259,7 @@ export interface WheelSpinRecord {
   donor_name?: string | null;
   amount_brl?: number | null;
   external_event_id?: string | null;
-  prize_tier?: 'bronze' | 'gold' | 'diamond' | null;
+  prize_tier?: 'bronze' | 'gold' | 'diamond' | 'legendary' | null;
   delivery_status?: WheelDeliveryStatus | null;
   delivery_updated_at?: string | null;
   admin_archived?: boolean | null;
@@ -533,7 +534,7 @@ export interface WalletPrizeDeliveryItem {
   source: 'wheel' | 'shop';
   prize_name: string;
   image_url?: string | null;
-  prize_tier?: 'diamond' | 'gold' | 'bronze' | 'shop' | null;
+  prize_tier?: 'legendary' | 'diamond' | 'gold' | 'bronze' | 'shop' | null;
   wheel_title?: string | null;
   delivery_status: 'pending' | 'preparing' | 'shipped' | 'delivered' | 'refunded';
   delivery_updated_at?: string | null;
@@ -709,7 +710,7 @@ export interface PointsShopFeedback {
   owner_id: string;
   winner_nick: string;
   prize_name: string;
-  prize_tier?: 'diamond' | 'gold' | 'bronze' | 'shop' | null;
+  prize_tier?: 'legendary' | 'diamond' | 'gold' | 'bronze' | 'shop' | null;
   comment: string;
   image_url: string;
   is_active: boolean;

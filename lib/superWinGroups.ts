@@ -2,7 +2,7 @@ import { WheelDeliveryStatus } from './types';
 
 export const SUPER_WIN_GROUP_WINDOW_MS = 2 * 60 * 60 * 1000; // 2 horas
 
-export type SuperWinTier = 'diamond' | 'gold' | 'bronze';
+export type SuperWinTier = 'legendary' | 'diamond' | 'gold' | 'bronze';
 
 export interface SuperWinInputItem {
   id: string;
@@ -41,6 +41,7 @@ export interface GroupedSuperWin {
 }
 
 const TIER_PRIORITY: Record<SuperWinTier, number> = {
+  legendary: 4,
   diamond: 3,
   gold: 2,
   bronze: 1,
@@ -108,7 +109,10 @@ export function groupSuperWinsByWindow<T extends SuperWinInputItem>(
     const ts = new Date(sp.created_at).getTime();
     const itemMs = Number.isFinite(ts) ? ts : Date.now();
     const tier: SuperWinTier =
-      sp.prize_tier === 'diamond' || sp.prize_tier === 'gold' || sp.prize_tier === 'bronze'
+      sp.prize_tier === 'legendary' ||
+      sp.prize_tier === 'diamond' ||
+      sp.prize_tier === 'gold' ||
+      sp.prize_tier === 'bronze'
         ? sp.prize_tier
         : 'gold';
     const delivery: WheelDeliveryStatus =

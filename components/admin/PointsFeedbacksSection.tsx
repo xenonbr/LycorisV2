@@ -26,6 +26,7 @@ interface PointsFeedbacksSectionProps {
 }
 
 const TIER_OPTIONS = [
+  { id: 'legendary', label: '👑 Legendary', badgeCls: 'lycoris-legendary-badge border-white/50', Icon: Gem },
   { id: 'diamond', label: '💎 Diamond', badgeCls: 'bg-cyan-950/80 border-cyan-400/60 text-cyan-200', Icon: Gem },
   { id: 'gold', label: '🏆 Ouro', badgeCls: 'bg-amber-950/80 border-gothic-gold/70 text-gothic-gold', Icon: Trophy },
   { id: 'bronze', label: '🥉 Bronze', badgeCls: 'bg-orange-950/80 border-amber-600/70 text-amber-300', Icon: Award },
@@ -41,7 +42,7 @@ export default function PointsFeedbacksSection({
   const [editingId, setEditingId] = useState<string | null>(null);
   const [winnerNick, setWinnerNick] = useState('');
   const [prizeName, setPrizeName] = useState('');
-  const [prizeTier, setPrizeTier] = useState<'diamond' | 'gold' | 'bronze' | 'shop'>('bronze');
+  const [prizeTier, setPrizeTier] = useState<'legendary' | 'diamond' | 'gold' | 'bronze' | 'shop'>('bronze');
   const [comment, setComment] = useState('');
   const [imageUrl, setImageUrl] = useState('');
   const [isActive, setIsActive] = useState(true);
@@ -64,7 +65,7 @@ export default function PointsFeedbacksSection({
     setWinnerNick(fb.winner_nick);
     setPrizeName(fb.prize_name);
     setPrizeTier(
-      fb.prize_tier && ['diamond', 'gold', 'bronze', 'shop'].includes(fb.prize_tier)
+      fb.prize_tier && ['legendary', 'diamond', 'gold', 'bronze', 'shop'].includes(fb.prize_tier)
         ? fb.prize_tier
         : 'bronze'
     );

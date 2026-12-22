@@ -84,7 +84,7 @@ export async function queueSpinsForSingleWheel(
     donor_name: string;
     amount_brl: number | null;
     external_event_id: string | null;
-    prize_tier: 'bronze' | 'gold' | 'diamond' | null;
+    prize_tier: 'bronze' | 'gold' | 'diamond' | 'legendary' | null;
     status: 'queued';
     created_at: string;
   }> = [];

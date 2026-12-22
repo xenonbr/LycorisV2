@@ -6,7 +6,7 @@ export const GACHA_MULTI_THRESHOLD = 10;
 // Tempo curto para agrupar todos os giros de um mesmo batch insert que chegam pelo Realtime
 export const GACHA_BATCH_COLLECT_MS = 450;
 
-export type GachaPrizeTier = 'diamond' | 'gold' | 'bronze' | null;
+export type GachaPrizeTier = 'legendary' | 'diamond' | 'gold' | 'bronze' | null;
 
 export interface GachaResultCard {
   key: string;
@@ -28,6 +28,7 @@ export interface GachaBatchSummary {
   amountBrl: number | null;
   highestTier: GachaPrizeTier;
   tierCounts: {
+    legendary: number;
     diamond: number;
     gold: number;
     bronze: number;
@@ -45,6 +46,7 @@ export function getBatchGroupKey(spin: WheelSpinRecord): string | null {
 }
 
 export function tierRank(tier: GachaPrizeTier): number {
+  if (tier === 'legendary') return 4;
   if (tier === 'diamond') return 3;
   if (tier === 'gold') return 2;
   if (tier === 'bronze') return 1;
@@ -56,6 +58,7 @@ export function resolveSpinTier(
   slices: WheelSlice[]
 ): GachaPrizeTier {
   const slice = slices[spin.slice_index];
+  if (slice?.is_legendary_prize || spin.prize_tier === 'legendary') return 'legendary';
   if (slice?.is_diamond_prize || spin.prize_tier === 'diamond') return 'diamond';
   if (slice?.is_grand_prize || spin.prize_tier === 'gold') return 'gold';
   if (slice?.is_bronze_prize || spin.prize_tier === 'bronze') return 'bronze';
@@ -128,7 +131,7 @@ export function buildGachaBatchSummary(
   let leadSpin = spins[0];
   let bestTierRank = -1;
   let totalPointsDelta = 0;
-  const tierCounts = { diamond: 0, gold: 0, bronze: 0 };
+  const tierCounts = { legendary: 0, diamond: 0, gold: 0, bronze: 0 };
 
   let donorName: string | null = null;
   let amountBrl: number | null = null;
@@ -143,7 +146,8 @@ export function buildGachaBatchSummary(
     const tier = resolveSpinTier(sp, slices);
     const tRank = tierRank(tier);
 
-    if (tier === 'diamond') tierCounts.diamond += 1;
+    if (tier === 'legendary') tierCounts.legendary += 1;
+    else if (tier === 'diamond') tierCounts.diamond += 1;
     else if (tier === 'gold') tierCounts.gold += 1;
     else if (tier === 'bronze') tierCounts.bronze += 1;
 
@@ -188,7 +192,7 @@ export function buildGachaBatchSummary(
     }
   }
 
-  // Ordena por raridade (Diamond -> Ouro -> Bronze -> Comum) e depois por quantidade (desc)
+  // Ordena por raridade (Legendary -> Diamond -> Ouro -> Bronze -> Comum) e depois por quantidade (desc)
   const cards = Array.from(cardMap.values()).sort((a, b) => {
     const rDiff = tierRank(b.tier) - tierRank(a.tier);
     if (rDiff !== 0) return rDiff;
@@ -197,7 +201,9 @@ export function buildGachaBatchSummary(
   });
 
   const highestTier: GachaPrizeTier =
-    tierCounts.diamond > 0
+    tierCounts.legendary > 0
+      ? 'legendary'
+      : tierCounts.diamond > 0
       ? 'diamond'
       : tierCounts.gold > 0
       ? 'gold'

@@ -5,7 +5,7 @@ import { Flame, Shield, Sparkles, Swords } from 'lucide-react';
 import { supabase } from '@/lib/supabase';
 import { GrimoireOverlayWidget } from '@/lib/types';
 import { GRIMOIRE_RELIC_MAP, GrimoireEventRecord, isValidRelicKey } from '@/lib/grimoire';
-import { GrimoireRelicIcon } from '@/components/GrimoireIcons';
+import { GrimoireEntityPortrait, GrimoireRelicIcon } from '@/components/GrimoireIcons';
 import {
   cardBgRgba,
   hexToRgbString,
@@ -265,6 +265,8 @@ export default function GrimoireOverlayClient({ widgetId }: { widgetId: string }
       ? 'RELÍQUIA CONQUISTADA'
       : currentEvent.event_type === 'seal_broken'
       ? 'SELO QUEBRADO'
+      : currentEvent.event_type === 'encounter'
+      ? 'CHAMADO DO JARDIM'
       : 'GRIMÓRIO DA LYCORIS';
 
   const BadgeIcon =
@@ -306,10 +308,17 @@ export default function GrimoireOverlayClient({ widgetId }: { widgetId: string }
             }}
             className="w-20 h-20 rounded-2xl border-2 flex items-center justify-center overflow-hidden shrink-0"
           >
-            <GrimoireRelicIcon
-              relicKey={isShadowCast ? 'shadow_veil' : currentEvent.relic_key}
-              className="w-full h-full object-cover"
-            />
+            {currentEvent.event_type === 'encounter' ? (
+              <GrimoireEntityPortrait
+                entityKey={currentEvent.relic_key}
+                className="w-full h-full object-cover"
+              />
+            ) : (
+              <GrimoireRelicIcon
+                relicKey={isShadowCast ? 'shadow_veil' : currentEvent.relic_key}
+                className="w-full h-full object-cover"
+              />
+            )}
           </div>
 
           <div className="min-w-0 flex-1 space-y-1.5">

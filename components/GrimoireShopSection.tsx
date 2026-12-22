@@ -39,10 +39,12 @@ import {
 import GrimoireSpellFxOverlay, { SpellFxTrigger } from './GrimoireSpellFxOverlay';
 import {
   GrimoireBookIcon,
+  GrimoireEntityPortrait,
   GrimoireRelicIcon,
   LycorisFlameIcon,
   NitroBadgeIcon,
 } from './GrimoireIcons';
+import { ActiveEncounterPayload } from './GrimoireEncounterModal';
 
 export interface GrimoireTargetItem {
   id: string;
@@ -150,7 +152,12 @@ function classifyPersonalEvent(
 
   return {
     role: 'buff',
-    badge: ev.event_type === 'drop' ? '🎁 Relíquia ganha' : '✨ Buff / Efeito',
+    badge:
+      ev.event_type === 'encounter'
+        ? '✨ Chamado do Jardim'
+        : ev.event_type === 'drop'
+        ? '🎁 Relíquia ganha'
+        : '✨ Buff / Efeito',
     badgeClass: 'bg-amber-950/75 border-gothic-gold/50 text-gothic-gold',
     canCounterattack: false,
     rivalNick: null,
@@ -461,6 +468,9 @@ interface GrimoireShopSectionProps {
   onClearPreselectedTarget?: () => void;
   onTriggerSpellFx?: (fx: Omit<SpellFxTrigger, 'id'>) => void;
   onNotify?: (type: 'success' | 'error' | 'info', text: string) => void;
+  pendingEncounter?: ActiveEncounterPayload | null;
+  onOpenEncounterModal?: () => void;
+  onCheckEncounter?: () => void;
 }
 
 export default function GrimoireShopSection({
@@ -480,6 +490,9 @@ export default function GrimoireShopSection({
   onClearPreselectedTarget,
   onTriggerSpellFx,
   onNotify,
+  pendingEncounter,
+  onOpenEncounterModal,
+  onCheckEncounter,
 }: GrimoireShopSectionProps) {
   const [activeTab, setActiveTab] = useState<
     'curses' | 'defenses' | 'bag' | 'under_attack' | 'chronicles'
@@ -815,6 +828,7 @@ export default function GrimoireShopSection({
         if (onNotify) onNotify('success', okMsg);
         else setFeedback({ type: 'success', text: okMsg });
         await onRefreshAll();
+        onCheckEncounter?.();
         return data as Record<string, unknown>;
       } catch {
         const netMsg = 'Erro de conexão ao acessar o Grimório.';
@@ -825,7 +839,7 @@ export default function GrimoireShopSection({
         setBusyKey(null);
       }
     },
-    [shopKey, onRefreshAll, onNotify]
+    [shopKey, onRefreshAll, onNotify, onCheckEncounter]
   );
 
   const availableTargets = useMemo(() => {
@@ -1181,6 +1195,36 @@ export default function GrimoireShopSection({
                 {grimoire.attacksUsedToday || 0}/{cfg.daily_attack_limit} hoje
               </span>
             </span>
+          </div>
+        )}
+
+        {/* Chamado do Grimório Pendente (caso o usuário tenha fechado o modal sem responder) */}
+        {isLinked && pendingEncounter && onOpenEncounterModal && (
+          <div className="rounded-2xl bg-gradient-to-r from-lycoris-950/90 via-purple-950/60 to-amber-950/50 border border-gothic-gold/60 px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2.5 shadow-[0_0_24px_-8px_rgba(218,175,55,0.6)]">
+            <div className="flex items-center gap-2.5 min-w-0">
+              <span className="w-9 h-9 rounded-xl overflow-hidden border border-gothic-gold/60 shrink-0 bg-black">
+                <GrimoireEntityPortrait
+                  entityKey={pendingEncounter.entity_key}
+                  alt={pendingEncounter.entity_name}
+                  className="w-full h-full object-cover"
+                />
+              </span>
+              <div className="min-w-0">
+                <p className="text-xs font-extrabold text-gothic-gold truncate">
+                  ✨ Chamado do Grimório Pendente
+                </p>
+                <p className="text-[11px] text-zinc-200 truncate">
+                  {pendingEncounter.entity_name}: {pendingEncounter.title}
+                </p>
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={onOpenEncounterModal}
+              className="px-3.5 py-1.5 rounded-xl bg-gradient-to-r from-amber-500 to-lycoris-600 hover:brightness-110 text-white text-xs font-extrabold shrink-0 shadow"
+            >
+              Responder agora
+            </button>
           </div>
         )}
       </div>
@@ -2033,10 +2077,17 @@ export default function GrimoireShopSection({
                             }`}
                           >
                             <span className="w-9 h-9 rounded-xl bg-zinc-900 border border-zinc-800 flex items-center justify-center overflow-hidden shrink-0">
-                              <GrimoireRelicIcon
-                                relicKey={ev.relic_key}
-                                className="w-full h-full object-cover"
-                              />
+                              {ev.event_type === 'encounter' ? (
+                                <GrimoireEntityPortrait
+                                  entityKey={ev.relic_key}
+                                  className="w-full h-full object-cover"
+                                />
+                              ) : (
+                                <GrimoireRelicIcon
+                                  relicKey={ev.relic_key}
+                                  className="w-full h-full object-cover"
+                                />
+                              )}
                             </span>
                             <div className="min-w-0 flex-1 space-y-1">
                               <div className="flex flex-wrap items-center gap-1.5">
@@ -2116,10 +2167,17 @@ export default function GrimoireShopSection({
                         }`}
                       >
                         <span className="w-9 h-9 rounded-xl bg-zinc-900 border border-zinc-800 flex items-center justify-center overflow-hidden shrink-0">
-                          <GrimoireRelicIcon
-                            relicKey={ev.relic_key}
-                            className="w-full h-full object-cover"
-                          />
+                          {ev.event_type === 'encounter' ? (
+                            <GrimoireEntityPortrait
+                              entityKey={ev.relic_key}
+                              className="w-full h-full object-cover"
+                            />
+                          ) : (
+                            <GrimoireRelicIcon
+                              relicKey={ev.relic_key}
+                              className="w-full h-full object-cover"
+                            />
+                          )}
                         </span>
                         <div className="min-w-0 flex-1">
                           <div className="flex items-start justify-between gap-1.5">

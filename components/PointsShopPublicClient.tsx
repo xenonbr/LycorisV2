@@ -47,7 +47,13 @@ import GrimoireShopSection, {
   PendingCurseAlertBanner,
 } from './GrimoireShopSection';
 import GrimoireSpellFxOverlay, { SpellFxTrigger } from './GrimoireSpellFxOverlay';
-import { NitroBadgeIcon } from './GrimoireIcons';
+import GrimoireEncounterModal, { ActiveEncounterPayload } from './GrimoireEncounterModal';
+import {
+  LycorisCrownIcon,
+  LycorisTrophyIcon,
+  LycorisWheelIcon,
+  NitroBadgeIcon,
+} from './GrimoireIcons';
 import ShopActionToast, { ShopToastMessage } from './ShopActionToast';
 import PwaInstallPrompt, { usePwaInstallStatus } from './PwaInstallPrompt';
 import {
@@ -61,7 +67,7 @@ interface PublicShopFeedback {
   id: string;
   winner_nick: string;
   prize_name: string;
-  prize_tier?: 'diamond' | 'gold' | 'bronze' | 'shop' | null;
+  prize_tier?: 'legendary' | 'diamond' | 'gold' | 'bronze' | 'shop' | null;
   comment: string;
   image_url: string;
   created_at: string;
@@ -145,7 +151,7 @@ interface PublicShopData {
     id: string;
     donor_name: string;
     slice_label: string;
-    prize_tier: 'diamond' | 'gold' | 'bronze';
+    prize_tier: 'legendary' | 'diamond' | 'gold' | 'bronze';
     delivery_status?: WheelDeliveryStatus | null;
     delivery_updated_at?: string | null;
     wheel_title: string;
@@ -178,7 +184,7 @@ export default function PointsShopPublicClient({ shopKey }: { shopKey: string })
   const [nickInput, setNickInput] = useState('');
   const [searching, setSearching] = useState(false);
   const [lookupResult, setLookupResult] = useState<PublicShopData['lookup']>(null);
-  const [tierFilter, setTierFilter] = useState<'all' | 'diamond' | 'gold' | 'bronze'>('all');
+  const [tierFilter, setTierFilter] = useState<'all' | 'legendary' | 'diamond' | 'gold' | 'bronze'>('all');
   const [rankDeltas, setRankDeltas] = useState<Record<string, number>>({});
 
   // Filtros de busca, categoria, ordenação e paginação do catálogo
@@ -210,6 +216,49 @@ export default function PointsShopPublicClient({ shopKey }: { shopKey: string })
   const pendingToastRef = useRef<ShopToastMessage | null>(null);
   const [depositModalOpen, setDepositModalOpen] = useState(false);
   const [copiedNick, setCopiedNick] = useState(false);
+  const [pendingEncounter, setPendingEncounter] = useState<ActiveEncounterPayload | null>(null);
+  const [encounterModalOpen, setEncounterModalOpen] = useState(false);
+  const initialEncounterCheckedRef = useRef(false);
+
+  const checkRandomEncounter = useCallback(
+    async (trigger = true, autoOpen = true) => {
+      try {
+        const res = await fetch(
+          `/api/points/wallet/grimoire/encounters?shop_key=${encodeURIComponent(shopKey)}${
+            trigger ? '&trigger=1' : ''
+          }`,
+          { cache: 'no-store' }
+        );
+        if (!res.ok) return;
+        const json = await res.json();
+        const enc = (json?.encounter || null) as ActiveEncounterPayload | null;
+        setPendingEncounter(enc);
+        if (enc && autoOpen && json?.newlyTriggered) {
+          setEncounterModalOpen(true);
+        }
+      } catch {
+        // silencioso
+      }
+    },
+    [shopKey]
+  );
+
+  useEffect(() => {
+    const isWalletLinked = Boolean(
+      walletMe?.authenticated && walletMe?.account?.link_status === 'linked' && walletMe?.wallet
+    );
+    if (!isWalletLinked) {
+      initialEncounterCheckedRef.current = false;
+      setPendingEncounter(null);
+      return;
+    }
+    if (initialEncounterCheckedRef.current) return;
+    initialEncounterCheckedRef.current = true;
+    const timer = window.setTimeout(() => {
+      checkRandomEncounter(true, true);
+    }, 1800);
+    return () => window.clearTimeout(timer);
+  }, [walletMe?.authenticated, walletMe?.account?.link_status, walletMe?.wallet, checkRandomEncounter]);
 
   const showToast = useCallback((type: 'success' | 'error' | 'info', text: string) => {
     const next: ShopToastMessage = {
@@ -764,6 +813,12 @@ export default function PointsShopPublicClient({ shopKey }: { shopKey: string })
       : groupedSuperWins.filter((g) => g.tiers.includes(tierFilter));
 
   const tierMeta = {
+    legendary: {
+      label: 'Legendary',
+      cls: 'lycoris-legendary-badge border-white/60',
+      pillCls: 'lycoris-legendary-badge border-white/50',
+      Icon: Crown,
+    },
     diamond: {
       label: 'Diamond',
       cls: 'bg-cyan-950/85 border-cyan-400/60 text-cyan-200',
@@ -1116,6 +1171,9 @@ export default function PointsShopPublicClient({ shopKey }: { shopKey: string })
                 fetchGrimoire(),
                 fetchShop(lookupQueryRef.current || undefined),
               ]);
+              window.setTimeout(() => {
+                checkRandomEncounter(true, true);
+              }, 2400);
             }}
             onTriggerSpellFx={triggerSpellFx}
             onNotify={showToast}
@@ -1149,6 +1207,30 @@ export default function PointsShopPublicClient({ shopKey }: { shopKey: string })
           onClearPreselectedTarget={() => setVengeanceTargetId(null)}
           onTriggerSpellFx={triggerSpellFx}
           onNotify={showToast}
+          pendingEncounter={pendingEncounter}
+          onOpenEncounterModal={() => setEncounterModalOpen(true)}
+          onCheckEncounter={() => {
+            window.setTimeout(() => {
+              checkRandomEncounter(true, true);
+            }, 2400);
+          }}
+        />
+
+        {/* Modal de Evento Aleatório do Grimório ("Chamados do Jardim Carmesim") */}
+        <GrimoireEncounterModal
+          open={encounterModalOpen}
+          encounter={pendingEncounter}
+          shopKey={shopKey}
+          currencyName={currency.currency_name}
+          onClose={() => setEncounterModalOpen(false)}
+          onResolved={async () => {
+            setPendingEncounter(null);
+            await Promise.all([
+              fetchWalletMe(),
+              fetchGrimoire(),
+              fetchShop(lookupQueryRef.current || undefined),
+            ]);
+          }}
         />
 
         {/* Meus Prêmios & Acompanhamento de Envio (exibido automaticamente para contas vinculadas com prêmios) */}
@@ -1254,7 +1336,7 @@ export default function PointsShopPublicClient({ shopKey }: { shopKey: string })
               <div className="rounded-3xl bg-zinc-950/90 border border-zinc-800 p-6 space-y-4 backdrop-blur-xl">
                 <div className="flex items-center justify-between gap-2">
                   <h2 className="font-serif text-xl font-bold text-white flex items-center gap-2">
-                    <Crown className="w-5 h-5 text-gothic-gold" />
+                    <LycorisCrownIcon className="w-6 h-6" />
                     Rank de Pontos
                   </h2>
                   <span className="text-[11px] font-semibold text-zinc-500">
@@ -1359,7 +1441,7 @@ export default function PointsShopPublicClient({ shopKey }: { shopKey: string })
               <div className="rounded-3xl bg-zinc-950/90 border border-gothic-gold/30 p-6 space-y-4 backdrop-blur-xl">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <h2 className="font-serif text-xl font-bold text-white flex items-center gap-2">
-                    <Trophy className="w-5 h-5 text-gothic-gold" />
+                    <LycorisTrophyIcon className="w-6 h-6" />
                     Últimos Superprêmios
                   </h2>
 
@@ -1367,6 +1449,7 @@ export default function PointsShopPublicClient({ shopKey }: { shopKey: string })
                     {(
                       [
                         { id: 'all', label: 'Todos' },
+                        { id: 'legendary', label: '👑' },
                         { id: 'diamond', label: '💎' },
                         { id: 'gold', label: '🏆' },
                         { id: 'bronze', label: '🥉' },
@@ -1518,7 +1601,13 @@ export default function PointsShopPublicClient({ shopKey }: { shopKey: string })
               <div className="flex flex-wrap justify-center gap-4">
                 {visibleFeedbacks.map((fb) => {
                   const fbBadge =
-                    fb.prize_tier === 'diamond'
+                    fb.prize_tier === 'legendary'
+                      ? {
+                          label: 'Legendary',
+                          cls: 'lycoris-legendary-badge border-white/60',
+                          Icon: Crown,
+                        }
+                      : fb.prize_tier === 'diamond'
                       ? {
                           label: 'Diamond',
                           cls: 'bg-cyan-950/90 border-cyan-400/70 text-cyan-200',
@@ -1845,10 +1934,7 @@ export default function PointsShopPublicClient({ shopKey }: { shopKey: string })
                         ) : (
                           <div className="w-full h-full flex items-center justify-center bg-gradient-to-br from-zinc-900 to-zinc-950">
                             {isWheelSpin ? (
-                              <Disc3
-                                className="w-12 h-12 text-lycoris-400/70 animate-spin"
-                                style={{ animationDuration: '12s' }}
-                              />
+                              <LycorisWheelIcon className="w-16 h-16 rounded-2xl shadow-lg" />
                             ) : (
                               <Sparkles className="w-10 h-10 text-gothic-gold/40" />
                             )}
@@ -1858,7 +1944,7 @@ export default function PointsShopPublicClient({ shopKey }: { shopKey: string })
                         <div className="absolute top-3 left-3 flex flex-wrap gap-1.5">
                           {isWheelSpin && (
                             <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-lycoris-950/90 border border-lycoris-400/70 text-[10px] font-bold text-lycoris-100 backdrop-blur-sm shadow">
-                              <Disc3 className="w-3 h-3 text-gothic-gold" />
+                              <LycorisWheelIcon className="w-3.5 h-3.5 rounded-full" />
                               ×{Math.max(1, Number(item.spin_count || 1))}{' '}
                               {Number(item.spin_count || 1) > 1 ? 'Giros' : 'Giro'}
                               {item.wheel_title ? ` · ${item.wheel_title}` : ''}
@@ -2170,7 +2256,13 @@ export default function PointsShopPublicClient({ shopKey }: { shopKey: string })
               <div className="max-w-6xl mx-auto flex flex-wrap justify-center gap-4">
                 {data.feedbacks!.map((fb) => {
                   const fbBadge =
-                    fb.prize_tier === 'diamond'
+                    fb.prize_tier === 'legendary'
+                      ? {
+                          label: 'Legendary',
+                          cls: 'lycoris-legendary-badge border-white/60',
+                          Icon: Crown,
+                        }
+                      : fb.prize_tier === 'diamond'
                       ? {
                           label: 'Diamond',
                           cls: 'bg-cyan-950/90 border-cyan-400/70 text-cyan-200',

@@ -12,6 +12,7 @@ import {
   GachaBatchSummary,
   takeNextRunFromQueue,
 } from '@/lib/gachaBatch';
+import { LycorisCrownIcon, LycorisTrophyIcon } from '@/components/GrimoireIcons';
 
 const PRE_SPIN_HOLD_MS = 350;
 const WINDUP_DURATION_MS = 750;
@@ -21,6 +22,7 @@ const REVEAL_HOLD_MS = 4500;
 const BRONZE_PRIZE_HOLD_MS = 6000;
 const GRAND_PRIZE_HOLD_MS = 7500;
 const DIAMOND_PRIZE_HOLD_MS = 9000;
+const LEGENDARY_PRIZE_HOLD_MS = 10500;
 const GACHA_REVEAL_HOLD_MS = 11500;
 const GACHA_SUPER_REVEAL_HOLD_MS = 13500;
 
@@ -332,13 +334,24 @@ export default function WheelOverlayClient({ wheelId }: { wheelId: string }) {
           const endA = startA + sliceAngle;
           const midA = startA + sliceAngle / 2;
 
-          // Fatia base (cor de fundo personalizada)
+          // Fatia base (cor de fundo personalizada ou gradiente Camaleão para Legendary)
           ctx.save();
           ctx.beginPath();
           ctx.moveTo(cx, cy);
           ctx.arc(cx, cy, radius, startA, endA);
           ctx.closePath();
-          ctx.fillStyle = slice.bg_color || '#E11D48';
+          if (slice.is_legendary_prize) {
+            const hueBase = ((performance.now() * 0.055) + i * 28) % 360;
+            const gx = cx + Math.cos(midA) * radius;
+            const gy = cy + Math.sin(midA) * radius;
+            const chameleonGrad = ctx.createLinearGradient(cx, cy, gx, gy);
+            chameleonGrad.addColorStop(0, `hsl(${hueBase}, 88%, 42%)`);
+            chameleonGrad.addColorStop(0.5, `hsl(${(hueBase + 75) % 360}, 92%, 50%)`);
+            chameleonGrad.addColorStop(1, `hsl(${(hueBase + 150) % 360}, 88%, 44%)`);
+            ctx.fillStyle = chameleonGrad;
+          } else {
+            ctx.fillStyle = slice.bg_color || '#E11D48';
+          }
           ctx.fill();
 
           // Imagem de fundo personalizada recortada na fatia (respeitando fit, rotação, zoom e posição)
@@ -475,66 +488,20 @@ export default function WheelOverlayClient({ wheelId }: { wheelId: string }) {
     const launchAngle = baseStart - WINDUP_ANGLE_RAD;
     const launchMod = ((launchAngle % twoPi) + twoPi) % twoPi;
 
-    // Física de suspense determinística (Quase Ganhou + Ameaçou Sair do Superganho)
-    // Obs.: Nunca altera a fatia sorteada pelo servidor — sempre finaliza estritamente dentro de targetIdx!
+    // Parada limpa e direta dentro da fatia sorteada pelo servidor (sem fake spin / recuo)
     const h = hashSpinId(next.id);
-    const dramaRoll = (h >>> 8) % 100;
-    const targetSlice = slices[targetIdx];
-    const prevIdx = (targetIdx - 1 + count) % count; // fatia logo à frente no giro horário (borda u = 0)
-    const nextIdx = (targetIdx + 1) % count; // fatia logo atrás no giro horário (borda u = 1)
-    const targetIsSuper = isSuperPrizeSlice(targetSlice);
-    const prevIsSuper = isSuperPrizeSlice(slices[prevIdx]);
-    const nextIsSuper = isSuperPrizeSlice(slices[nextIdx]);
+    const finalU = 0.25 + ((h % 51) / 100); // sempre centralizado em [0.25, 0.75] da fatia sorteada
 
-    let peakU = 0.5; // posição atingida ao fim do giro principal
-    let finalU = 0.5; // posição final de repouso (sempre dentro de [0.06, 0.94] da fatia sorteada)
-    let suspenseDurationMs = 0; // Fase 4 opcional: hesitação na borda + recuo gravitacional
-
-    if (targetIsSuper) {
-      if (dramaRoll < 55) {
-        // 🔥 Ameaçou sair do Superganho! Passa um pouco do pino para a fatia vizinha e volta para o Superganho
-        peakU = -0.14;
-        finalU = 0.24;
-        suspenseDurationMs = 1150;
-      } else if (dramaRoll < 80) {
-        // 🔥 Para por um triz na borda de saída do Superganho (sem escapar)
-        peakU = 0.08;
-        finalU = 0.08;
-      } else {
-        const naturalU = 0.35 + ((h % 31) / 100);
-        peakU = naturalU;
-        finalU = naturalU;
-      }
-    } else {
-      if (prevIsSuper && dramaRoll < 60) {
-        // 🎭 Quase entrou no Superganho! Encosta no pino dourado (u = 0.03) e recua levemente para u = 0.09
-        peakU = 0.03;
-        finalU = 0.09;
-        suspenseDurationMs = 700;
-      } else if (nextIsSuper && dramaRoll < 60) {
-        // 🎭 Quase parou no Superganho! Passa raspando o pino e cai logo no comecinho da fatia normal (u = 0.93)
-        peakU = 0.93;
-        finalU = 0.93;
-      } else {
-        const naturalU = 0.25 + ((h % 51) / 100);
-        peakU = naturalU;
-        finalU = naturalU;
-      }
-    }
-
-    const peakMod =
-      (((-Math.PI / 2 - (targetIdx + peakU) * sliceAngle) % twoPi) + twoPi) % twoPi;
-    let delta = peakMod - launchMod;
+    const finalMod =
+      (((-Math.PI / 2 - (targetIdx + finalU) * sliceAngle) % twoPi) + twoPi) % twoPi;
+    let delta = finalMod - launchMod;
     if (delta <= 0) delta += twoPi;
 
     const fullTurns = deterministicTurns(next.id);
-    const peakAngle = launchAngle + fullTurns * twoPi + delta;
-    // Diferença exata para o recuo de suspense (se finalU > peakU, angleRad diminui = roleta recua levemente)
-    const finalAngle = peakAngle + (peakU - finalU) * sliceAngle;
+    const finalAngle = launchAngle + fullTurns * twoPi + delta;
 
     const totalLeadMs = PRE_SPIN_HOLD_MS + WINDUP_DURATION_MS;
-    const spinEndMs = totalLeadMs + SPIN_DURATION_MS;
-    const totalAnimMs = spinEndMs + suspenseDurationMs;
+    const totalAnimMs = totalLeadMs + SPIN_DURATION_MS;
     const startTime = performance.now();
     let lastSlice = -1;
 
@@ -549,7 +516,7 @@ export default function WheelOverlayClient({ wheelId }: { wheelId: string }) {
         return;
       }
 
-      // Fase 2: "ameaça começar" — puxa levemente para trás com desaceleração suave (750ms)
+      // Fase 2: puxada inicial suave antes de lançar o giro (750ms)
       if (elapsed < totalLeadMs) {
         const w = (elapsed - PRE_SPIN_HOLD_MS) / WINDUP_DURATION_MS;
         const easedW = w < 0.5 ? 2 * w * w : 1 - Math.pow(-2 * w + 2, 2) / 2;
@@ -560,25 +527,11 @@ export default function WheelOverlayClient({ wheelId }: { wheelId: string }) {
         return;
       }
 
-      // Fase 3: giro completo de 5–7 voltas até o ponto de pico (ou parada final)
-      let currentAngle = finalAngle;
-      if (elapsed < spinEndMs) {
-        const spinElapsed = elapsed - totalLeadMs;
-        const progress = Math.min(1, Math.max(0, spinElapsed / SPIN_DURATION_MS));
-        const eased = easeOutQuint(progress);
-        currentAngle = launchAngle + (peakAngle - launchAngle) * eased;
-      } else if (suspenseDurationMs > 0 && elapsed < totalAnimMs) {
-        // Fase 4: Suspense na borda do pino! Pequena pausa dramática (32%) + recuo gravitacional suave (68%)
-        const suspProgress = Math.min(1, Math.max(0, (elapsed - spinEndMs) / suspenseDurationMs));
-        if (suspProgress < 0.32) {
-          // Micro-tremor de tensão encostado no pino
-          const tremble = Math.sin(suspProgress * Math.PI * 10) * 0.004 * (1 - suspProgress);
-          currentAngle = peakAngle + tremble;
-        } else {
-          const backT = (suspProgress - 0.32) / 0.68;
-          currentAngle = peakAngle + (finalAngle - peakAngle) * easeInOutCubic(backT);
-        }
-      }
+      // Fase 3: giro completo de 5–7 voltas parando diretamente na fatia sorteada
+      const spinElapsed = elapsed - totalLeadMs;
+      const progress = Math.min(1, Math.max(0, spinElapsed / SPIN_DURATION_MS));
+      const eased = easeOutQuint(progress);
+      const currentAngle = launchAngle + (finalAngle - launchAngle) * eased;
 
       rotationRef.current = currentAngle;
       drawWheel(currentAngle);
@@ -602,11 +555,12 @@ export default function WheelOverlayClient({ wheelId }: { wheelId: string }) {
 
         if (batchSummary) {
           setRevealedBatch(batchSummary);
+          const isLegendary = batchSummary.highestTier === 'legendary';
           const isDiamond = batchSummary.highestTier === 'diamond';
           const isGrand = batchSummary.highestTier === 'gold';
           const isBronze = batchSummary.highestTier === 'bronze';
           if (soundEnabled && soundRef.current) {
-            if (isDiamond) soundRef.current.diamondWin();
+            if (isLegendary || isDiamond) soundRef.current.diamondWin();
             else if (isGrand) soundRef.current.grandWin();
             else if (isBronze) soundRef.current.bronzeWin();
             else soundRef.current.win();
@@ -617,15 +571,17 @@ export default function WheelOverlayClient({ wheelId }: { wheelId: string }) {
             setActiveBatch(null);
             isBusyRef.current = false;
             processNextInQueue();
-          }, isDiamond || isGrand ? GACHA_SUPER_REVEAL_HOLD_MS : GACHA_REVEAL_HOLD_MS);
+          }, isLegendary || isDiamond || isGrand ? GACHA_SUPER_REVEAL_HOLD_MS : GACHA_REVEAL_HOLD_MS);
         } else {
           setRevealedSpin(next);
           const winningSlice = (wheelRef.current?.slices || [])[targetIdx];
-          const isDiamond = Boolean(winningSlice?.is_diamond_prize);
-          const isGrand = !isDiamond && Boolean(winningSlice?.is_grand_prize);
-          const isBronze = !isDiamond && !isGrand && Boolean(winningSlice?.is_bronze_prize);
+          const isLegendary = Boolean(winningSlice?.is_legendary_prize || next.prize_tier === 'legendary');
+          const isDiamond = !isLegendary && Boolean(winningSlice?.is_diamond_prize);
+          const isGrand = !isLegendary && !isDiamond && Boolean(winningSlice?.is_grand_prize);
+          const isBronze =
+            !isLegendary && !isDiamond && !isGrand && Boolean(winningSlice?.is_bronze_prize);
           if (soundEnabled && soundRef.current) {
-            if (isDiamond) {
+            if (isLegendary || isDiamond) {
               soundRef.current.diamondWin();
             } else if (isGrand) {
               soundRef.current.grandWin();
@@ -640,7 +596,7 @@ export default function WheelOverlayClient({ wheelId }: { wheelId: string }) {
             setRevealedSpin(null);
             isBusyRef.current = false;
             processNextInQueue();
-          }, isDiamond ? DIAMOND_PRIZE_HOLD_MS : isGrand ? GRAND_PRIZE_HOLD_MS : isBronze ? BRONZE_PRIZE_HOLD_MS : REVEAL_HOLD_MS);
+          }, isLegendary ? LEGENDARY_PRIZE_HOLD_MS : isDiamond ? DIAMOND_PRIZE_HOLD_MS : isGrand ? GRAND_PRIZE_HOLD_MS : isBronze ? BRONZE_PRIZE_HOLD_MS : REVEAL_HOLD_MS);
         }
       }
     };
@@ -823,6 +779,23 @@ export default function WheelOverlayClient({ wheelId }: { wheelId: string }) {
     });
   }, []);
 
+  // Animação contínua do gradiente Camaleão para fatias Legendary mesmo quando a roleta está parada
+  const hasLegendarySlice = Boolean(wheel?.slices?.some((s) => s.is_legendary_prize));
+  useEffect(() => {
+    if (!hasLegendarySlice) return;
+    let rafId = 0;
+    let lastDraw = 0;
+    const tick = (now: number) => {
+      if (!animFrameRef.current && now - lastDraw >= 36) {
+        lastDraw = now;
+        drawWheel(rotationRef.current);
+      }
+      rafId = requestAnimationFrame(tick);
+    };
+    rafId = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(rafId);
+  }, [hasLegendarySlice, drawWheel]);
+
   if (notFound) {
     return (
       <div className="w-full h-full flex items-center justify-center p-4 bg-transparent">
@@ -840,18 +813,35 @@ export default function WheelOverlayClient({ wheelId }: { wheelId: string }) {
   const isRunningOrRevealing = Boolean(activeSpin || revealedSpin || activeBatch || revealedBatch);
   const shouldHide = hideIdle && !isRunningOrRevealing;
   const revealedSlice = revealedSpin ? wheel.slices[revealedSpin.slice_index] : undefined;
-  const isDiamondPrizeReveal = Boolean(revealedSpin && revealedSlice?.is_diamond_prize);
+  const isLegendaryPrizeReveal = Boolean(
+    revealedSpin && (revealedSlice?.is_legendary_prize || revealedSpin.prize_tier === 'legendary')
+  );
+  const isDiamondPrizeReveal = Boolean(
+    revealedSpin && !isLegendaryPrizeReveal && revealedSlice?.is_diamond_prize
+  );
   const isGrandPrizeReveal = Boolean(
-    revealedSpin && !isDiamondPrizeReveal && revealedSlice?.is_grand_prize
+    revealedSpin &&
+      !isLegendaryPrizeReveal &&
+      !isDiamondPrizeReveal &&
+      revealedSlice?.is_grand_prize
   );
   const isBronzePrizeReveal = Boolean(
     revealedSpin &&
+      !isLegendaryPrizeReveal &&
       !isDiamondPrizeReveal &&
       !isGrandPrizeReveal &&
       revealedSlice?.is_bronze_prize
   );
-  const showDiamondRain = isDiamondPrizeReveal || revealedBatch?.highestTier === 'diamond';
-  const showGrandConfetti = isGrandPrizeReveal || revealedBatch?.highestTier === 'gold';
+  const showDiamondRain =
+    isLegendaryPrizeReveal ||
+    isDiamondPrizeReveal ||
+    revealedBatch?.highestTier === 'legendary' ||
+    revealedBatch?.highestTier === 'diamond';
+  const showGrandConfetti =
+    isLegendaryPrizeReveal ||
+    isGrandPrizeReveal ||
+    revealedBatch?.highestTier === 'legendary' ||
+    revealedBatch?.highestTier === 'gold';
   const revealedImageUrl = revealedSlice?.bg_image_url?.trim() || '';
   const revealedPointsDelta = Number(revealedSlice?.points_delta || 0);
 
@@ -1066,7 +1056,11 @@ export default function WheelOverlayClient({ wheelId }: { wheelId: string }) {
         <canvas ref={canvasRef} className="w-full h-full object-contain" />
 
         {/* Card Comemorativo Central */}
-        {revealedSpin && !isGrandPrizeReveal && !isDiamondPrizeReveal && !isBronzePrizeReveal && (
+        {revealedSpin &&
+          !isLegendaryPrizeReveal &&
+          !isGrandPrizeReveal &&
+          !isDiamondPrizeReveal &&
+          !isBronzePrizeReveal && (
           <div className="absolute inset-0 z-30 flex items-center justify-center p-6">
             <div
               style={{
@@ -1094,8 +1088,8 @@ export default function WheelOverlayClient({ wheelId }: { wheelId: string }) {
               </div>
 
               <div className="relative z-10 space-y-2.5">
-                <div className="w-14 h-14 rounded-2xl bg-amber-950/70 border border-gothic-gold/70 mx-auto flex items-center justify-center shadow-gold-glow">
-                  <Trophy className="w-7 h-7 text-gothic-gold" />
+                <div className="w-14 h-14 rounded-2xl bg-amber-950/70 border border-gothic-gold/70 mx-auto flex items-center justify-center shadow-gold-glow p-1.5">
+                  <LycorisTrophyIcon className="w-10 h-10" />
                 </div>
 
                 {revealedSpin.donor_name && (
@@ -1264,9 +1258,9 @@ export default function WheelOverlayClient({ wheelId }: { wheelId: string }) {
                 }}
                 className="inline-flex items-center gap-2 px-4 py-1 rounded-full text-zinc-950 font-black text-xs uppercase tracking-[0.2em] shadow-[0_0_24px_rgba(253,224,71,0.65)]"
               >
-                <Crown className="w-4 h-4" />
+                <LycorisCrownIcon className="w-4 h-4" />
                 Ganho Ouro!
-                <Crown className="w-4 h-4" />
+                <LycorisCrownIcon className="w-4 h-4" />
               </div>
 
               <p className="text-xs font-bold uppercase tracking-[0.18em] text-amber-200">
@@ -1285,8 +1279,8 @@ export default function WheelOverlayClient({ wheelId }: { wheelId: string }) {
                   />
                 </div>
               ) : (
-                <div className="w-16 h-16 rounded-2xl bg-gradient-to-br from-amber-500/30 to-lycoris-600/30 border-2 border-gothic-gold mx-auto flex items-center justify-center shadow-[0_0_30px_rgba(218,175,55,0.6)]">
-                  <Trophy className="w-9 h-9 text-gothic-gold animate-bounce" />
+                <div className="w-16 h-16 rounded-2xl bg-gradient-to-br from-amber-500/30 to-lycoris-600/30 border-2 border-gothic-gold mx-auto flex items-center justify-center shadow-[0_0_30px_rgba(218,175,55,0.6)] p-1.5">
+                  <LycorisTrophyIcon className="w-11 h-11 animate-bounce" />
                 </div>
               )}
 
@@ -1445,23 +1439,97 @@ export default function WheelOverlayClient({ wheelId }: { wheelId: string }) {
             </div>
           </div>
         )}
+
+        {/* Animação Especial de GANHO LEGENDARY (Camaleão Iridescente) */}
+        {revealedSpin && isLegendaryPrizeReveal && (
+          <div className="absolute inset-0 z-50 flex items-center justify-center p-4">
+            <div
+              className="pointer-events-none absolute w-[480px] h-[480px] rounded-full opacity-60 blur-3xl"
+              style={{
+                background:
+                  'conic-gradient(from 0deg, #f43f5e, #f59e0b, #10b981, #06b6d4, #8b5cf6, #ec4899, #f43f5e)',
+                animation: 'lycoris-grand-sunburst 7s linear infinite',
+              }}
+            />
+            <div className="relative w-full max-w-[440px] overflow-hidden rounded-3xl p-6 text-center space-y-3 lycoris-podium-pop lycoris-legendary-card">
+              <div
+                className="pointer-events-none absolute inset-y-0 -left-1/2 w-1/2 bg-gradient-to-r from-transparent via-white/30 to-transparent"
+                style={{ animation: 'lycoris-diamond-sweep 2.2s ease-in-out infinite' }}
+              />
+              <div className="relative z-10 inline-flex items-center gap-1.5 px-4 py-1 rounded-full lycoris-legendary-badge text-xs font-black uppercase tracking-[0.2em] shadow-xl">
+                <LycorisCrownIcon className="w-4 h-4" />
+                <span>LEGENDARY</span>
+                <LycorisCrownIcon className="w-4 h-4" />
+              </div>
+
+              <div className="relative z-10 flex items-center justify-center">
+                {revealedImageUrl ? (
+                  <img
+                    src={revealedImageUrl}
+                    alt={revealedSpin.slice_label}
+                    className="w-32 h-32 object-contain rounded-2xl drop-shadow-[0_0_24px_rgba(236,72,153,0.75)]"
+                  />
+                ) : (
+                  <div className="w-20 h-20 rounded-2xl bg-black/60 border border-white/30 flex items-center justify-center p-2 shadow-2xl">
+                    <LycorisCrownIcon className="w-14 h-14 animate-bounce" />
+                  </div>
+                )}
+              </div>
+
+              {revealedSpin.donor_name && (
+                <div className="relative z-10 inline-flex items-center gap-1.5 px-3.5 py-1 rounded-full bg-black/65 border border-white/30 text-xs font-extrabold text-white">
+                  <Zap className="w-3.5 h-3.5 text-amber-300" />
+                  {revealedSpin.donor_name}
+                  {revealedSpin.amount_brl
+                    ? ` • R$ ${Number(revealedSpin.amount_brl).toFixed(2).replace('.', ',')}`
+                    : ''}
+                </div>
+              )}
+
+              <h2 className="relative z-10 font-serif text-3xl sm:text-4xl font-black lycoris-legendary-text break-words drop-shadow">
+                {revealedSpin.slice_label}
+              </h2>
+
+              {revealedPointsDelta !== 0 && revealedSpin.donor_name && (
+                <div
+                  className={`relative z-10 inline-flex items-center gap-1.5 px-3.5 py-1 rounded-full border text-xs font-black tracking-wide ${
+                    revealedPointsDelta > 0
+                      ? 'bg-emerald-950/85 border-emerald-400/70 text-emerald-300'
+                      : 'bg-rose-950/85 border-rose-500/70 text-rose-300'
+                  }`}
+                >
+                  <Coins className="w-3.5 h-3.5" />
+                  <span>
+                    {revealedPointsDelta > 0 ? '+' : ''}
+                    {revealedPointsDelta.toLocaleString('pt-BR')} pontos
+                  </span>
+                </div>
+              )}
+            </div>
+          </div>
+        )}
       </div>
 
       {/* Tela Gacha Multi-Pull (ativada automaticamente ao passar de 10 giros) */}
       {revealedBatch && (() => {
+        const isLeg = revealedBatch.highestTier === 'legendary';
         const isDia = revealedBatch.highestTier === 'diamond';
         const isGold = revealedBatch.highestTier === 'gold';
         const isBrz = revealedBatch.highestTier === 'bronze';
-        const holdDurationMs = isDia || isGold ? GACHA_SUPER_REVEAL_HOLD_MS : GACHA_REVEAL_HOLD_MS;
+        const holdDurationMs = isLeg || isDia || isGold ? GACHA_SUPER_REVEAL_HOLD_MS : GACHA_REVEAL_HOLD_MS;
 
-        const panelBorder = isDia
+        const panelBorder = isLeg
+          ? '#F472B6'
+          : isDia
           ? '#67E8F9'
           : isGold
           ? '#DAAF37'
           : isBrz
           ? '#D97706'
           : accent;
-        const panelGlow = isDia
+        const panelGlow = isLeg
+          ? '0 0 90px -10px rgba(236, 72, 153, 0.75), 0 0 130px -18px rgba(6, 182, 212, 0.65)'
+          : isDia
           ? '0 0 80px -12px rgba(103, 232, 249, 0.7), 0 0 120px -20px rgba(168, 85, 247, 0.55)'
           : isGold
           ? '0 0 80px -12px rgba(218, 175, 55, 0.72), 0 0 120px -20px rgba(225, 29, 72, 0.5)'
@@ -1486,20 +1554,26 @@ export default function WheelOverlayClient({ wheelId }: { wheelId: string }) {
                 borderColor: `${panelBorder}cc`,
                 boxShadow: panelGlow,
               }}
-              className="relative w-full max-w-[min(540px,94vw)] max-h-[86vh] overflow-hidden rounded-2xl bg-[#09090d]/95 backdrop-blur-2xl border-2 flex flex-col lycoris-podium-pop"
+              className={`relative w-full max-w-[min(540px,94vw)] max-h-[86vh] overflow-hidden rounded-2xl bg-[#09090d]/95 backdrop-blur-2xl border-2 flex flex-col lycoris-podium-pop ${
+                isLeg ? 'lycoris-legendary-card' : ''
+              }`}
             >
               {/* Barra superior compacta estilo Gacha (compatível com modo retrato) */}
               <div className="px-3.5 py-2.5 border-b border-white/10 bg-gradient-to-r from-black/70 via-zinc-950/70 to-black/70 flex flex-wrap items-center justify-between gap-2">
                 <div className="flex flex-wrap items-center gap-1.5 min-w-0">
                   <span
                     style={{
-                      backgroundImage: isDia
+                      backgroundImage: isLeg
+                        ? 'linear-gradient(90deg, #f43f5e, #f59e0b, #10b981, #06b6d4, #8b5cf6, #ec4899, #f43f5e)'
+                        : isDia
                         ? 'linear-gradient(90deg, #06B6D4, #E0F2FE, #67E8F9, #C084FC, #06B6D4)'
                         : 'linear-gradient(90deg, #B45309, #FDE047, #DAAF37, #E11D48, #FDE047, #B45309)',
-                      backgroundSize: '240% 240%',
+                      backgroundSize: '280% 280%',
                       animation: 'lycoris-grand-shimmer 2.8s ease infinite',
                     }}
-                    className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-zinc-950 font-black text-[10px] uppercase tracking-[0.14em] shadow"
+                    className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full font-black text-[10px] uppercase tracking-[0.14em] shadow ${
+                      isLeg ? 'text-white' : 'text-zinc-950'
+                    }`}
                   >
                     <Sparkles className="w-3 h-3" />
                     Multi-Giro ×{revealedBatch.totalSpins}
@@ -1522,6 +1596,11 @@ export default function WheelOverlayClient({ wheelId }: { wheelId: string }) {
 
                 {/* Extra Rewards (Superprêmios & Pontos Totais) */}
                 <div className="flex flex-wrap items-center gap-1.5">
+                  {revealedBatch.tierCounts.legendary > 0 && (
+                    <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg lycoris-legendary-badge text-[11px] font-extrabold">
+                      <LycorisCrownIcon className="w-3.5 h-3.5" /> {revealedBatch.tierCounts.legendary}
+                    </span>
+                  )}
                   {revealedBatch.tierCounts.diamond > 0 && (
                     <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-cyan-950/85 border border-cyan-400/65 text-cyan-200 text-[11px] font-extrabold">
                       <Gem className="w-3 h-3" /> {revealedBatch.tierCounts.diamond}
@@ -1529,7 +1608,7 @@ export default function WheelOverlayClient({ wheelId }: { wheelId: string }) {
                   )}
                   {revealedBatch.tierCounts.gold > 0 && (
                     <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-amber-950/85 border border-gothic-gold/75 text-gothic-gold text-[11px] font-extrabold">
-                      <Trophy className="w-3 h-3" /> {revealedBatch.tierCounts.gold}
+                      <LycorisTrophyIcon className="w-3.5 h-3.5" /> {revealedBatch.tierCounts.gold}
                     </span>
                   )}
                   {revealedBatch.tierCounts.bronze > 0 && (
@@ -1557,11 +1636,14 @@ export default function WheelOverlayClient({ wheelId }: { wheelId: string }) {
               <div className="p-3 overflow-y-auto">
                 <div className={`grid ${gridColsCls} gap-2`}>
                   {cards.map((card, idx) => {
+                    const cLeg = card.tier === 'legendary';
                     const cDia = card.tier === 'diamond';
                     const cGold = card.tier === 'gold';
                     const cBrz = card.tier === 'bronze';
-                    const starCount = cDia ? 5 : cGold ? 4 : cBrz ? 3 : 2;
-                    const barColor = cDia
+                    const starCount = cLeg ? 6 : cDia ? 5 : cGold ? 4 : cBrz ? 3 : 2;
+                    const barColor = cLeg
+                      ? '#EC4899'
+                      : cDia
                       ? '#22D3EE'
                       : cGold
                       ? '#FDE047'
@@ -1569,7 +1651,9 @@ export default function WheelOverlayClient({ wheelId }: { wheelId: string }) {
                       ? '#F59E0B'
                       : card.color || '#E11D48';
 
-                    const cardCls = cDia
+                    const cardCls = cLeg
+                      ? 'lycoris-legendary-card'
+                      : cDia
                       ? 'border-cyan-300/90 bg-gradient-to-b from-cyan-950/75 via-[#0b1322] to-[#08121f] shadow-[0_0_24px_-6px_rgba(34,211,238,0.7)]'
                       : cGold
                       ? 'border-gothic-gold/95 bg-gradient-to-b from-amber-950/75 via-[#181207] to-[#0d0a06] shadow-[0_0_24px_-6px_rgba(250,204,21,0.72)]'
@@ -1596,8 +1680,8 @@ export default function WheelOverlayClient({ wheelId }: { wheelId: string }) {
                           className="pointer-events-none absolute inset-0"
                         />
 
-                        {/* Shimmer varrendo cards Diamond e Ouro */}
-                        {(cDia || cGold) && (
+                        {/* Shimmer varrendo cards Legendary, Diamond e Ouro */}
+                        {(cLeg || cDia || cGold) && (
                           <div
                             className="pointer-events-none absolute inset-y-0 -left-1/2 w-1/2 bg-gradient-to-r from-transparent via-white/25 to-transparent z-20"
                             style={{ animation: 'lycoris-diamond-sweep 2.8s ease-in-out infinite' }}
@@ -1606,13 +1690,17 @@ export default function WheelOverlayClient({ wheelId }: { wheelId: string }) {
 
                         {/* Topo do card: selo de raridade + quantidade ×N */}
                         <div className="relative z-20 p-1.5 flex items-start justify-between gap-1">
-                          {cDia ? (
+                          {cLeg ? (
+                            <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded lycoris-legendary-badge text-[8px] font-black uppercase tracking-wider">
+                              <LycorisCrownIcon className="w-3 h-3" /> Legendary
+                            </span>
+                          ) : cDia ? (
                             <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded bg-cyan-950/90 border border-cyan-300/80 text-[8px] font-black uppercase tracking-wider text-cyan-100">
                               <Gem className="w-2.5 h-2.5" /> Diamond
                             </span>
                           ) : cGold ? (
                             <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded bg-amber-950/90 border border-gothic-gold/85 text-[8px] font-black uppercase tracking-wider text-amber-200">
-                              <Crown className="w-2.5 h-2.5" /> Ouro
+                              <LycorisCrownIcon className="w-3 h-3" /> Ouro
                             </span>
                           ) : cBrz ? (
                             <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded bg-orange-950/90 border border-amber-600/80 text-[8px] font-black uppercase tracking-wider text-amber-300">
@@ -1625,7 +1713,9 @@ export default function WheelOverlayClient({ wheelId }: { wheelId: string }) {
                           {card.count > 1 && (
                             <span
                               className={`px-1.5 py-0.5 rounded-md border text-[10px] font-mono font-black shadow-md ${
-                                cDia
+                                cLeg
+                                  ? 'lycoris-legendary-badge border-white/70'
+                                  : cDia
                                   ? 'bg-cyan-400 text-slate-950 border-white/70'
                                   : cGold
                                   ? 'bg-gothic-gold text-zinc-950 border-amber-200'
@@ -1651,12 +1741,14 @@ export default function WheelOverlayClient({ wheelId }: { wheelId: string }) {
                                 borderColor: `${barColor}90`,
                                 boxShadow: `0 0 22px -4px ${barColor}70`,
                               }}
-                              className="w-11 h-11 rounded-xl bg-black/55 border flex items-center justify-center"
+                              className="w-11 h-11 rounded-xl bg-black/55 border flex items-center justify-center p-1"
                             >
-                              {cDia ? (
+                              {cLeg ? (
+                                <LycorisCrownIcon className="w-7 h-7" />
+                              ) : cDia ? (
                                 <Gem className="w-5 h-5 text-cyan-200" />
                               ) : cGold ? (
-                                <Trophy className="w-5 h-5 text-gothic-gold" />
+                                <LycorisTrophyIcon className="w-7 h-7" />
                               ) : cBrz ? (
                                 <Award className="w-5 h-5 text-amber-400" />
                               ) : (
@@ -1673,7 +1765,17 @@ export default function WheelOverlayClient({ wheelId }: { wheelId: string }) {
                           </p>
                           <div className="flex items-center justify-between gap-1">
                             <span
-                              style={{ color: cDia ? '#67E8F9' : cGold ? '#FDE047' : cBrz ? '#F59E0B' : '#A1A1AA' }}
+                              style={{
+                                color: cLeg
+                                  ? '#F472B6'
+                                  : cDia
+                                  ? '#67E8F9'
+                                  : cGold
+                                  ? '#FDE047'
+                                  : cBrz
+                                  ? '#F59E0B'
+                                  : '#A1A1AA',
+                              }}
                               className="text-[10px] tracking-widest leading-none drop-shadow"
                             >
                               {'✦'.repeat(starCount)}

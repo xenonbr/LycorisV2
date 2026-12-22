@@ -10,6 +10,7 @@ import {
   mergeOverlayTheme,
 } from '@/components/admin/OverlayThemeEditor';
 import { usePeriodicVisibility } from './usePeriodicVisibility';
+import { LycorisCrownIcon } from '@/components/GrimoireIcons';
 
 interface PixLite {
   id: string;
@@ -241,7 +242,7 @@ export default function SupporterWidgetOverlayClient({ widgetId }: { widgetId: s
         className="w-full max-w-[440px] rounded-2xl border backdrop-blur-xl p-5 space-y-3"
       >
         <div className="flex items-center gap-2">
-          <Crown className="w-5 h-5 shrink-0" style={{ color: theme.secondary_color }} />
+          <LycorisCrownIcon className="w-6 h-6 shrink-0" />
           <h1
             style={{ color: theme.text_primary }}
             className="font-serif text-base font-bold truncate"
