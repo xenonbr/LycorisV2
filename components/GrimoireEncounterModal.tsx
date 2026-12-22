@@ -2,8 +2,19 @@
 
 import React, { useEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { Sparkles, X, ShieldCheck, AlertTriangle, CheckCircle2, Coins } from 'lucide-react';
-import { GrimoireEntityPortrait, GrimoireEntityKey } from './GrimoireIcons';
+import {
+  Sparkles,
+  X,
+  ShieldCheck,
+  AlertTriangle,
+  CheckCircle2,
+  Coins,
+  Tag,
+  Zap,
+  Backpack,
+} from 'lucide-react';
+import { GrimoireEntityPortrait, GrimoireEntityKey, GrimoireRelicIcon } from './GrimoireIcons';
+import { GRIMOIRE_RELIC_MAP, isValidRelicKey } from '@/lib/grimoire';
 
 export interface ActiveEncounterOption {
   key: string;
@@ -53,6 +64,13 @@ interface GrimoireEncounterModalProps {
   onResolved: (result: EncounterResolveResult) => Promise<void> | void;
 }
 
+const BUFF_LABELS: Record<string, string> = {
+  barrier_6h: 'Barreira de Pétalas ativa por 6h',
+  elixir_2x: 'Elixir Carmesim (2x no próximo check-in) ativado',
+  mirror_24h: 'Espelho de Lycoris armado por 24h',
+  shadow_veil: 'Véu das Sombras armado para seu próximo ataque',
+};
+
 export default function GrimoireEncounterModal({
   open,
   encounter,
@@ -61,31 +79,84 @@ export default function GrimoireEncounterModal({
   onClose,
   onResolved,
 }: GrimoireEncounterModalProps) {
+  const [snapshotEncounter, setSnapshotEncounter] = useState<ActiveEncounterPayload | null>(null);
   const [submittingKey, setSubmittingKey] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [result, setResult] = useState<EncounterResolveResult | null>(null);
 
+  // Mantém uma cópia local do encontro enquanto o modal estiver aberto,
+  // para que limpar pendingEncounter no pai após a resposta NÃO feche o modal antes do usuário ver o resultado.
   useEffect(() => {
-    setSubmittingKey(null);
-    setErrorMsg(null);
-    setResult(null);
-  }, [encounter?.id, open]);
+    if (!open) {
+      setSnapshotEncounter(null);
+      setSubmittingKey(null);
+      setErrorMsg(null);
+      setResult(null);
+      return;
+    }
+    if (encounter) {
+      setSnapshotEncounter((prev) => {
+        if (!prev || prev.id !== encounter.id) {
+          setSubmittingKey(null);
+          setErrorMsg(null);
+          setResult(null);
+          return encounter;
+        }
+        return encounter;
+      });
+    }
+  }, [encounter, open]);
 
+  const activeEncounter = encounter || snapshotEncounter;
+  const isVisible = Boolean(open && activeEncounter);
+
+  // Trava 100% o scroll da página atrás (desktop + mobile Chrome / iOS Safari)
   useEffect(() => {
-    if (!open || !encounter) return;
-    const prevOverflow = document.body.style.overflow;
-    document.body.style.overflow = 'hidden';
+    if (!isVisible || typeof window === 'undefined') return;
+    const scrollY = window.scrollY;
+    const html = document.documentElement;
+    const body = document.body;
+
+    const prevHtmlOverflow = html.style.overflow;
+    const prevHtmlOverscroll = html.style.overscrollBehavior;
+    const prevBodyOverflow = body.style.overflow;
+    const prevBodyPosition = body.style.position;
+    const prevBodyTop = body.style.top;
+    const prevBodyLeft = body.style.left;
+    const prevBodyRight = body.style.right;
+    const prevBodyWidth = body.style.width;
+    const prevBodyOverscroll = body.style.overscrollBehavior;
+
+    html.style.overflow = 'hidden';
+    html.style.overscrollBehavior = 'none';
+    body.style.overflow = 'hidden';
+    body.style.position = 'fixed';
+    body.style.top = `-${scrollY}px`;
+    body.style.left = '0';
+    body.style.right = '0';
+    body.style.width = '100%';
+    body.style.overscrollBehavior = 'none';
+
     return () => {
-      document.body.style.overflow = prevOverflow;
+      html.style.overflow = prevHtmlOverflow;
+      html.style.overscrollBehavior = prevHtmlOverscroll;
+      body.style.overflow = prevBodyOverflow;
+      body.style.position = prevBodyPosition;
+      body.style.top = prevBodyTop;
+      body.style.left = prevBodyLeft;
+      body.style.right = prevBodyRight;
+      body.style.width = prevBodyWidth;
+      body.style.overscrollBehavior = prevBodyOverscroll;
+      window.scrollTo(0, scrollY);
     };
-  }, [open, encounter]);
+  }, [isVisible]);
 
-  if (!open || !encounter || typeof document === 'undefined') return null;
+  if (!isVisible || !activeEncounter || typeof document === 'undefined') return null;
 
   const rarityBadge =
-    encounter.rarity === 'legendary'
+    activeEncounter.rarity === 'legendary'
       ? { label: 'Chamado Lendário', cls: 'lycoris-legendary-badge border-white/60' }
-      : encounter.rarity === 'rare'
+      : activeEncounter.rarity === 'rare'
       ? {
           label: 'Chamado Raro',
           cls: 'bg-purple-950/90 border-purple-400/70 text-purple-200',
@@ -105,7 +176,7 @@ export default function GrimoireEncounterModal({
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           shop_key: shopKey,
-          encounter_id: encounter.id,
+          encounter_id: activeEncounter.id,
           option_key: option.key,
         }),
       });
@@ -116,7 +187,7 @@ export default function GrimoireEncounterModal({
       }
       const parsed = json as EncounterResolveResult;
       setResult(parsed);
-      await onResolved(parsed);
+      void Promise.resolve(onResolved(parsed)).catch(() => {});
     } catch {
       setErrorMsg('Erro de conexão ao responder ao chamado.');
     } finally {
@@ -124,19 +195,24 @@ export default function GrimoireEncounterModal({
     }
   };
 
+  const grantedRelic =
+    result?.rewardRelicKey && isValidRelicKey(result.rewardRelicKey)
+      ? GRIMOIRE_RELIC_MAP[result.rewardRelicKey]
+      : null;
+
   return createPortal(
     <div
-      className="fixed inset-0 z-[120] flex items-center justify-center p-3 sm:p-5 bg-black/80 backdrop-blur-md lycoris-modal-backdrop"
+      className="fixed inset-0 z-[120] flex items-center justify-center p-3 sm:p-5 bg-black/80 backdrop-blur-md overscroll-none touch-none lycoris-modal-backdrop"
       onClick={(e) => {
         if (e.target === e.currentTarget && !submittingKey) onClose();
       }}
     >
       <div
         style={{
-          borderColor: `${encounter.accent_color}88`,
-          boxShadow: `0 0 65px -15px ${encounter.accent_color}99`,
+          borderColor: `${activeEncounter.accent_color}88`,
+          boxShadow: `0 0 65px -15px ${activeEncounter.accent_color}99`,
         }}
-        className="relative w-full max-w-lg max-h-[90vh] overflow-y-auto rounded-3xl bg-gradient-to-b from-[#160914] via-[#0d0911] to-[#08080c] border-2 p-5 sm:p-6 space-y-4 lycoris-modal-panel"
+        className="relative w-full max-w-lg max-h-[90vh] overflow-y-auto overscroll-contain touch-pan-y rounded-3xl bg-gradient-to-b from-[#160914] via-[#0d0911] to-[#08080c] border-2 p-5 sm:p-6 space-y-4 lycoris-modal-panel"
       >
         <button
           type="button"
@@ -151,12 +227,12 @@ export default function GrimoireEncounterModal({
         {/* Cabeçalho com Retrato da Entidade */}
         <div className="flex items-center gap-4 pr-6">
           <div
-            style={{ borderColor: `${encounter.accent_color}aa` }}
+            style={{ borderColor: `${activeEncounter.accent_color}aa` }}
             className="w-20 h-20 sm:w-24 sm:h-24 rounded-2xl overflow-hidden border-2 shrink-0 shadow-xl bg-black"
           >
             <GrimoireEntityPortrait
-              entityKey={encounter.entity_key}
-              alt={encounter.entity_name}
+              entityKey={activeEncounter.entity_key}
+              alt={activeEncounter.entity_name}
               className="w-full h-full object-cover"
             />
           </div>
@@ -168,11 +244,11 @@ export default function GrimoireEncounterModal({
               {rarityBadge.label}
             </span>
             <h3 className="font-serif text-lg sm:text-xl font-black text-white leading-tight">
-              {encounter.title}
+              {activeEncounter.title}
             </h3>
             <p className="text-[11px] font-semibold text-gothic-gold">
-              {encounter.entity_name} ·{' '}
-              <span className="text-zinc-400 font-normal">{encounter.entity_title}</span>
+              {activeEncounter.entity_name} ·{' '}
+              <span className="text-zinc-400 font-normal">{activeEncounter.entity_title}</span>
             </p>
           </div>
         </div>
@@ -181,7 +257,7 @@ export default function GrimoireEncounterModal({
         {!result ? (
           <>
             <div className="rounded-2xl bg-black/55 border border-zinc-800/90 p-4 text-xs sm:text-sm text-zinc-200 leading-relaxed italic">
-              “{encounter.narrative}”
+              “{activeEncounter.narrative}”
             </div>
 
             {errorMsg && (
@@ -192,7 +268,7 @@ export default function GrimoireEncounterModal({
             )}
 
             <div className="space-y-2">
-              {encounter.options.map((opt) => {
+              {activeEncounter.options.map((opt) => {
                 const isBusy = submittingKey === opt.key;
                 const disabled = Boolean(submittingKey) || !opt.canAfford;
                 return (
@@ -241,7 +317,7 @@ export default function GrimoireEncounterModal({
         ) : (
           <div className="space-y-4">
             <div
-              className={`rounded-2xl border p-4 space-y-2.5 text-center ${
+              className={`rounded-2xl border p-4 sm:p-5 space-y-3 text-center ${
                 result.isSafeDecline
                   ? 'bg-zinc-900/80 border-zinc-700 text-zinc-200'
                   : result.isPositive
@@ -250,7 +326,9 @@ export default function GrimoireEncounterModal({
               }`}
             >
               <div className="flex items-center justify-center gap-2 text-sm font-black uppercase tracking-wider">
-                {result.isPositive ? (
+                {result.isSafeDecline ? (
+                  <ShieldCheck className="w-5 h-5 text-zinc-300" />
+                ) : result.isPositive ? (
                   <CheckCircle2 className="w-5 h-5 text-emerald-400" />
                 ) : (
                   <AlertTriangle className="w-5 h-5 text-rose-400" />
@@ -266,15 +344,62 @@ export default function GrimoireEncounterModal({
 
               <p className="text-xs sm:text-sm leading-relaxed">{result.summary}</p>
 
-              {result.pointsDelta !== 0 && (
-                <div className="inline-flex items-center gap-1.5 px-3.5 py-1 rounded-full bg-black/60 border border-white/20 text-xs font-mono font-black">
-                  <Coins className="w-3.5 h-3.5 text-gothic-gold" />
-                  <span className={result.pointsDelta > 0 ? 'text-emerald-300' : 'text-rose-300'}>
-                    {result.pointsDelta > 0 ? '+' : ''}
-                    {result.pointsDelta.toLocaleString('pt-BR')} {currencyName}
-                  </span>
-                </div>
-              )}
+              {/* Resumo objetivo dos ganhos / perdas / recompensas */}
+              <div className="flex flex-col items-center gap-2 pt-1">
+                {result.pointsDelta !== 0 ? (
+                  <div className="inline-flex flex-wrap items-center justify-center gap-2">
+                    <span className="inline-flex items-center gap-1.5 px-3.5 py-1 rounded-full bg-black/65 border border-white/20 text-xs font-mono font-black">
+                      <Coins className="w-3.5 h-3.5 text-gothic-gold" />
+                      <span
+                        className={result.pointsDelta > 0 ? 'text-emerald-300' : 'text-rose-300'}
+                      >
+                        {result.pointsDelta > 0 ? '+' : ''}
+                        {result.pointsDelta.toLocaleString('pt-BR')} {currencyName}
+                      </span>
+                    </span>
+                    <span className="text-[11px] text-zinc-300 font-mono">
+                      Saldo atual: <strong className="text-white">{result.newBalance.toLocaleString('pt-BR')}</strong>
+                    </span>
+                  </div>
+                ) : (
+                  !grantedRelic &&
+                  !result.rewardDiscountPercent &&
+                  !result.rewardBuff && (
+                    <span className="text-[11px] text-zinc-400">
+                      Seu saldo permaneceu inalterado ({result.newBalance.toLocaleString('pt-BR')}{' '}
+                      {currencyName}).
+                    </span>
+                  )
+                )}
+
+                {grantedRelic && (
+                  <div className="inline-flex items-center gap-2 px-3 py-1.5 rounded-xl bg-amber-950/75 border border-gothic-gold/50 text-xs text-amber-100 font-semibold">
+                    <GrimoireRelicIcon
+                      relicKey={grantedRelic.key}
+                      alt={grantedRelic.name}
+                      className="w-5 h-5 rounded object-cover"
+                    />
+                    <Backpack className="w-3.5 h-3.5 text-gothic-gold shrink-0" />
+                    <span>+1 {grantedRelic.name} na mochila!</span>
+                  </div>
+                )}
+
+                {result.rewardDiscountPercent > 0 && (
+                  <div className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-amber-950/75 border border-gothic-gold/50 text-xs text-gothic-gold font-bold">
+                    <Tag className="w-3.5 h-3.5 shrink-0" />
+                    <span>
+                      Selo do Mercador ({result.rewardDiscountPercent}% OFF) adicionado à mochila!
+                    </span>
+                  </div>
+                )}
+
+                {result.rewardBuff && (
+                  <div className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-purple-950/80 border border-purple-400/50 text-xs text-purple-200 font-bold">
+                    <Zap className="w-3.5 h-3.5 text-purple-300 shrink-0" />
+                    <span>{BUFF_LABELS[result.rewardBuff] || result.rewardBuff}</span>
+                  </div>
+                )}
+              </div>
             </div>
 
             <button
