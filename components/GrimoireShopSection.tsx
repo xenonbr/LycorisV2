@@ -1054,51 +1054,58 @@ export default function GrimoireShopSection({
     >
       {/* Cabeçalho do Grimório */}
       <div className="space-y-3">
-        <div className="flex items-start justify-between gap-3">
-          <div className="flex items-center gap-3 min-w-0">
-            <div
-              style={{ borderColor: `${accentColor}77` }}
-              className="w-14 h-14 rounded-2xl bg-gradient-to-br from-lycoris-900/70 to-purple-950/70 border overflow-hidden shadow-[0_0_24px_-6px_rgba(225,29,72,0.7)] shrink-0"
+        <div className="space-y-2">
+          <div className="flex items-center justify-between gap-2.5">
+            <div className="flex items-center gap-3 min-w-0">
+              <div
+                style={{ borderColor: `${accentColor}77` }}
+                className="w-12 h-12 sm:w-14 sm:h-14 rounded-2xl bg-gradient-to-br from-lycoris-900/70 to-purple-950/70 border overflow-hidden shadow-[0_0_24px_-6px_rgba(225,29,72,0.7)] shrink-0"
+              >
+                <GrimoireBookIcon className="w-full h-full object-cover" />
+              </div>
+              <div className="min-w-0">
+                <h2 className="font-serif text-base sm:text-xl font-black text-white leading-tight flex flex-wrap items-center gap-1.5 sm:gap-2">
+                  <span>Grimório da Lycoris</span>
+                  <span className="px-2 py-0.5 rounded-full bg-lycoris-950/90 border border-lycoris-500/45 text-lycoris-200 text-[9px] sm:text-[10px] font-sans font-bold uppercase tracking-wider whitespace-nowrap">
+                    Relíquias &amp; Maldições
+                  </span>
+                </h2>
+                <p className="hidden sm:block text-xs text-zinc-400 mt-0.5">
+                  Use seus {currencyName} (ou ganhe na ofensiva) para se proteger, turbinar seu
+                  check-in/PIX ou lançar maldições nos rivais!
+                </p>
+              </div>
+            </div>
+
+            <button
+              type="button"
+              onClick={() => toggleExpanded()}
+              aria-expanded={expanded}
+              className="px-2.5 sm:px-3 py-1.5 sm:py-2 rounded-xl bg-zinc-900/90 hover:bg-zinc-800 border border-lycoris-500/45 text-zinc-100 text-xs font-bold inline-flex items-center gap-1.5 shrink-0 transition-colors"
             >
-              <GrimoireBookIcon className="w-full h-full object-cover" />
-            </div>
-            <div className="min-w-0">
-              <h2 className="font-serif text-lg sm:text-xl font-black text-white flex flex-wrap items-center gap-2">
-                Grimório da Lycoris
-                <span className="px-2 py-0.5 rounded-full bg-lycoris-950/90 border border-lycoris-500/45 text-lycoris-200 text-[10px] font-sans font-bold uppercase tracking-wider">
-                  Relíquias & Maldições
-                </span>
-              </h2>
-              <p className="text-xs text-zinc-400">
-                Use seus {currencyName} (ou ganhe na ofensiva) para se proteger, turbinar seu
-                check-in/PIX ou lançar maldições nos rivais!
-              </p>
-            </div>
+              {expanded ? (
+                <>
+                  <ChevronUp className="w-4 h-4 text-gothic-gold" />
+                  <span>Ocultar</span>
+                </>
+              ) : (
+                <>
+                  <ChevronDown className="w-4 h-4 text-gothic-gold" />
+                  <span>Expandir</span>
+                  {activeBoard.length > 0 && (
+                    <span className="px-1.5 py-0.5 rounded-full bg-rose-600 text-white text-[10px] font-black leading-none animate-pulse">
+                      🚨 {activeBoard.length}
+                    </span>
+                  )}
+                </>
+              )}
+            </button>
           </div>
 
-          <button
-            type="button"
-            onClick={() => toggleExpanded()}
-            aria-expanded={expanded}
-            className="px-3 py-2 rounded-xl bg-zinc-900/90 hover:bg-zinc-800 border border-lycoris-500/45 text-zinc-100 text-xs font-bold inline-flex items-center gap-1.5 shrink-0 transition-colors"
-          >
-            {expanded ? (
-              <>
-                <ChevronUp className="w-4 h-4 text-gothic-gold" />
-                <span>Ocultar</span>
-              </>
-            ) : (
-              <>
-                <ChevronDown className="w-4 h-4 text-gothic-gold" />
-                <span>Expandir</span>
-                {activeBoard.length > 0 && (
-                  <span className="px-1.5 py-0.5 rounded-full bg-rose-600 text-white text-[10px] font-black leading-none animate-pulse">
-                    🚨 {activeBoard.length}
-                  </span>
-                )}
-              </>
-            )}
-          </button>
+          <p className="sm:hidden text-xs text-zinc-400 leading-relaxed">
+            Use seus {currencyName} (ou ganhe na ofensiva) para se proteger, turbinar seu
+            check-in/PIX ou lançar maldições nos rivais!
+          </p>
         </div>
 
         {/* Status ativos do jogador */}
