@@ -491,6 +491,62 @@ a[class*="rounded-lg"]:active {
   animation: lycoris-chameleon-gradient 4s ease infinite;
 }
 
+/* Animações sutis do Palco RPG dos Chamados do Grimório */
+@keyframes lycoris-rpg-dialogue-in {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, 6px, 0);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+.lycoris-rpg-dialogue-in {
+  animation: lycoris-rpg-dialogue-in 260ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+@keyframes lycoris-rpg-loss-shake {
+  0%,
+  100% {
+    transform: translate3d(0, 0, 0);
+  }
+  20% {
+    transform: translate3d(-3px, 0, 0);
+  }
+  40% {
+    transform: translate3d(3px, 0, 0);
+  }
+  60% {
+    transform: translate3d(-2px, 0, 0);
+  }
+  80% {
+    transform: translate3d(2px, 0, 0);
+  }
+}
+
+.lycoris-rpg-stage-loss {
+  animation: lycoris-rpg-loss-shake 380ms ease-in-out both;
+  box-shadow: inset 0 0 38px rgba(225, 29, 72, 0.35);
+}
+
+@keyframes lycoris-rpg-win-pulse {
+  0% {
+    box-shadow: inset 0 0 0 rgba(218, 175, 55, 0);
+  }
+  45% {
+    box-shadow: inset 0 0 42px rgba(218, 175, 55, 0.38), inset 0 0 24px rgba(16, 185, 129, 0.25);
+  }
+  100% {
+    box-shadow: inset 0 0 18px rgba(218, 175, 55, 0.16);
+  }
+}
+
+.lycoris-rpg-stage-win {
+  animation: lycoris-rpg-win-pulse 520ms ease-out both;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .lycoris-page-transition,
   .lycoris-modal-backdrop,
@@ -500,7 +556,10 @@ a[class*="rounded-lg"]:active {
   .lycoris-podium-pop,
   .lycoris-legendary-badge,
   .lycoris-legendary-card,
-  .lycoris-legendary-text {
+  .lycoris-legendary-text,
+  .lycoris-rpg-dialogue-in,
+  .lycoris-rpg-stage-loss,
+  .lycoris-rpg-stage-win {
     animation: none !important;
   }
 }

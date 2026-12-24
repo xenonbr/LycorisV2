@@ -10,6 +10,7 @@ export type GrimoireEntityKey =
 
 export type EncounterRarity = 'common' | 'rare' | 'legendary';
 export type EncounterContextTag = 'recent_attack' | 'high_streak' | 'has_bag_items';
+export type EncounterScenePhase = 'idle' | 'win' | 'loss';
 
 export type EncounterBuffReward =
   | 'barrier_6h'
@@ -73,39 +74,116 @@ export const GRIMOIRE_ENTITY_META: Record<
 > = {
   queen_pratus: {
     name: 'Rainha Carmesim Pratus',
-    title: 'Soberana do Jardim Carmesim',
+    title: 'Soberana do Trono das Pétalas',
     accent: '#E11D48',
   },
   petal_merchant: {
     name: 'O Mercador das Pétalas',
-    title: 'Guardião da Balança de Prata',
+    title: 'Agiota da Balança de Prata',
     accent: '#DAAF37',
   },
   mirror_voice: {
     name: 'Vozes do Espelho',
-    title: 'Ecos dos Reflexos Antigos',
+    title: 'Memórias dos Guardiões Caídos',
     accent: '#38BDF8',
   },
   eclipse_shadow: {
     name: 'Sombra do Eclipse',
-    title: 'Arauto da Lua Carmesim',
+    title: 'Fenda da Lua Carmesim',
     accent: '#A855F7',
   },
   blood_altar: {
     name: 'Altar Carmesim',
-    title: 'Santuário das Velas Eternas',
+    title: 'Primeiro Santuário das Raízes',
     accent: '#F43F5E',
   },
   crimson_raven: {
     name: 'Corvo Mensageiro',
-    title: 'Batedor da Rainha Pratus',
+    title: 'Batedor das Cinzas Reais',
     accent: '#FB7185',
   },
 };
 
+const VALID_ENTITY_KEYS: ReadonlySet<string> = new Set<GrimoireEntityKey>([
+  'queen_pratus',
+  'petal_merchant',
+  'mirror_voice',
+  'eclipse_shadow',
+  'blood_altar',
+  'crimson_raven',
+]);
+
+/**
+ * Cenas especiais animadas (WebP 16:9 otimizado) exibidas no estado inicial (idle)
+ * de encontros lendários e reativos ao PvP. Eventos sem cena especial usam o idle da entidade.
+ */
+export const GRIMOIRE_SPECIAL_SCENE_MAP: Record<string, string> = {
+  altar_crimson_ritual: '/icons/grimoire/events/scenes/scene_altar_ritual.webp',
+  queen_pratus_audience: '/icons/grimoire/events/scenes/scene_queen_audience.webp',
+  queen_pratus_vengeance_decree: '/icons/grimoire/events/scenes/scene_queen_vengeance.webp',
+  raven_rival_intel: '/icons/grimoire/events/scenes/scene_raven_intel.webp',
+};
+
+export function hasSpecialGrimoireScene(eventKey?: string | null): boolean {
+  if (!eventKey) return false;
+  return Object.prototype.hasOwnProperty.call(GRIMOIRE_SPECIAL_SCENE_MAP, eventKey);
+}
+
+export function getGrimoireEncounterSceneSrc(
+  entityKey: GrimoireEntityKey | string,
+  eventKey?: string | null,
+  phase: EncounterScenePhase = 'idle'
+): string {
+  const safeEntity = VALID_ENTITY_KEYS.has(entityKey) ? entityKey : 'queen_pratus';
+  if (phase === 'idle' && eventKey && hasSpecialGrimoireScene(eventKey)) {
+    return GRIMOIRE_SPECIAL_SCENE_MAP[eventKey];
+  }
+  const safePhase: EncounterScenePhase = phase === 'win' || phase === 'loss' ? phase : 'idle';
+  return `/icons/grimoire/events/scenes/${safeEntity}_${safePhase}.webp`;
+}
+
+export interface NarrativeSegment {
+  kind: 'narration' | 'speech';
+  text: string;
+}
+
+/**
+ * Separa descrição de cena (itálico) e falas entre aspas duplas (destaque de diálogo RPG),
+ * evitando aspas duplas aninhadas no modal de encontro.
+ */
+export function splitEncounterNarrative(narrative: string): NarrativeSegment[] {
+  const raw = String(narrative || '').trim();
+  if (!raw) return [];
+
+  const segments: NarrativeSegment[] = [];
+  const regex = /"([^"]+)"/g;
+  let lastIndex = 0;
+  let match: RegExpExecArray | null;
+
+  while ((match = regex.exec(raw)) !== null) {
+    const before = raw.slice(lastIndex, match.index).trim();
+    if (before) {
+      segments.push({ kind: 'narration', text: before });
+    }
+    const speech = match[1].trim();
+    if (speech) {
+      segments.push({ kind: 'speech', text: speech });
+    }
+    lastIndex = match.index + match[0].length;
+  }
+
+  const tail = raw.slice(lastIndex).trim();
+  if (tail) {
+    segments.push({ kind: 'narration', text: tail });
+  }
+
+  return segments;
+}
+
 /**
  * Catálogo inicial canônico com 20 eventos aleatórios do Grimório ("Chamados do Jardim Carmesim").
  * Arquitetura extensível: basta adicionar novos objetos a este array.
+ * Lore central: O Ciclo da Raiz e da Chama (ofensivas = chamas vivas; moeda = essência/seiva do Jardim).
  */
 export const GRIMOIRE_ENCOUNTER_CATALOG: GrimoireEncounterDef[] = [
   // ======================== RAINHA CARMESIM PRATUS (4 eventos) ========================
@@ -116,18 +194,18 @@ export const GRIMOIRE_ENCOUNTER_CATALOG: GrimoireEncounterDef[] = [
     title: 'Audiência no Trono das Pétalas',
     rarity: 'legendary',
     narrative:
-      'As raízes se abrem diante de você e a Rainha Carmesim Pratus sorri do trono. "Mostre-me sua devoção ao Jardim, {player}, e talvez eu derrame minha graça sobre sua carteira."',
+      'As raízes se abrem como portões de obsidiana e a Rainha Carmesim Pratus repousa o queixo sobre a luva escura, olhos em brasa. "Sua chama ainda respira sob o meu céu, {player}. Prove se ela merece crescer — ou virar seiva para as flores do trono."',
     options: [
       {
         key: 'kneel_tribute',
-        label: 'Ajoelhar-se e jurar lealdade',
+        label: 'Ajoelhar-se e jurar lealdade à Coroa',
         hint: 'Pode render uma grande bênção de {currency} ou um teste de humildade',
         outcomes: [
           {
             key: 'royal_blessing',
             weight: 65,
             pointsDelta: 120,
-            summary: 'A Rainha Carmesim Pratus abençoou {player} no trono com +{points} {currency}!',
+            summary: 'A Rainha Pratus ergueu a mão em graça real e concedeu +{points} {currency} a {player}!',
             isPositive: true,
           },
           {
@@ -136,7 +214,7 @@ export const GRIMOIRE_ENCOUNTER_CATALOG: GrimoireEncounterDef[] = [
             pointsDelta: 50,
             grantRelicKey: 'petal_barrier',
             summary:
-              'A Rainha Pratus presenteou {player} com +{points} {currency} e 1x Barreira de Pétalas!',
+              'A Rainha Pratus selou {player} com +{points} {currency} e 1x Barreira de Pétalas!',
             isPositive: true,
           },
           {
@@ -144,15 +222,15 @@ export const GRIMOIRE_ENCOUNTER_CATALOG: GrimoireEncounterDef[] = [
             weight: 15,
             pointsDelta: -45,
             summary:
-              'A Rainha Pratus julgou o juramento apressado e cobrou {points} {currency} de tributo.',
+              'A Rainha Pratus julgou a reverência apressada e recolheu {points} {currency} em tributo ao solo real.',
             isPositive: false,
           },
         ],
       },
       {
         key: 'ask_power',
-        label: 'Pedir poder para esmagar rivais',
-        hint: 'Alto risco: pode conceder relíquia ofensiva ou despertar a fúria real',
+        label: 'Pedir um instrumento para dobrar rivais',
+        hint: 'Alto risco: pode conceder relíquia ofensiva ou despertar a fúria do trono',
         minBalance: 50,
         outcomes: [
           {
@@ -161,7 +239,7 @@ export const GRIMOIRE_ENCOUNTER_CATALOG: GrimoireEncounterDef[] = [
             pointsDelta: 40,
             grantRelicKey: 'crimson_leech',
             summary:
-              'A Rainha Pratus sorriu e entregou 1x Sanguessuga Carmesim + {points} {currency} a {player}!',
+              'Um sorriso frio atravessou o trono: {player} recebeu 1x Sanguessuga Carmesim + {points} {currency}!',
             isPositive: true,
           },
           {
@@ -169,22 +247,22 @@ export const GRIMOIRE_ENCOUNTER_CATALOG: GrimoireEncounterDef[] = [
             weight: 55,
             pointsDelta: -70,
             summary:
-              '"Ousadia demais." A Rainha Pratus drenou {points} {currency} de {player} como lição.',
+              'Ambição sem lastro irrita a Coroa. As raízes drenaram {points} {currency} de {player}.',
             isPositive: false,
           },
         ],
       },
       {
         key: 'decline',
-        label: 'Curvar-se em silêncio e partir',
-        hint: 'Opção segura — nenhum ponto ganho ou perdido',
+        label: 'Curvar-se em silêncio e deixar a sala',
+        hint: 'Opção segura — nenhuma essência ganha ou perdida',
         isSafeDecline: true,
         outcomes: [
           {
             key: 'safe_leave',
             weight: 100,
             pointsDelta: 0,
-            summary: '{player} reverenciou a Rainha Pratus em silêncio e seguiu seu caminho.',
+            summary: '{player} reverenciou o Trono das Pétalas em silêncio e seguiu adiante.',
             isPositive: true,
           },
         ],
@@ -199,19 +277,19 @@ export const GRIMOIRE_ENCOUNTER_CATALOG: GrimoireEncounterDef[] = [
     rarity: 'rare',
     contextTag: 'high_streak',
     narrative:
-      'A Rainha Carmesim Pratus nota sua ofensiva de {streak} dias brilhando forte no Jardim. "Poucos mantêm a chama acesa por tanto tempo, {player}. Deseja arriscar sua sorte por uma coroa de pétalas?"',
+      'Entre pétalas suspensas, a Rainha Carmesim Pratus fixa o olhar na chama de {streak} dias que arde em seu peito. "Muitos acendem o fogo por vaidade, {player}; raros o alimentam quando a noite pesa. Aceita que eu sopre sobre a sua?"',
     options: [
       {
         key: 'accept_trial',
-        label: 'Aceitar o teste da Chama Real',
-        hint: 'Chance alta de ganhar muitos {currency} ou Elixir 2x',
+        label: 'Aceitar o sopro da Chama Real',
+        hint: 'Alta chance de render {currency} ou ativar Elixir 2x',
         outcomes: [
           {
             key: 'flame_reward',
             weight: 55,
             pointsDelta: 95,
             summary:
-              'A chama de {player} encantou a Rainha Pratus: +{points} {currency} concedidos!',
+              'A chama de {player} resistiu firme e dourada: +{points} {currency} concedidos pelo trono!',
             isPositive: true,
           },
           {
@@ -220,35 +298,35 @@ export const GRIMOIRE_ENCOUNTER_CATALOG: GrimoireEncounterDef[] = [
             pointsDelta: 30,
             grantBuff: 'elixir_2x',
             summary:
-              'A Rainha Pratus ativou Elixir 2x no próximo check-in de {player} + {points} {currency}!',
+              'A Rainha Pratus consagrou a ofensiva de {player} com Elixir 2x no próximo check-in + {points} {currency}!',
             isPositive: true,
           },
           {
             key: 'flame_scorch',
             weight: 15,
             pointsDelta: -35,
-            summary: 'Uma faísca rebelde queimou {points} {currency} de {player} durante o teste.',
+            summary: 'Uma fagulha indisciplinada consumiu {points} {currency} da essência de {player}.',
             isPositive: false,
           },
         ],
       },
       {
         key: 'accept_humble_gift',
-        label: 'Aceitar apenas uma pétala de gratidão',
-        hint: 'Ganho garantido, porém modesto',
+        label: 'Aceitar apenas a pétala de constância',
+        hint: 'Recompensa garantida, porém discreta',
         outcomes: [
           {
             key: 'humble_petal',
             weight: 100,
             pointsDelta: 35,
-            summary: 'A Rainha Pratus presenteou {player} com +{points} {currency} pela constância.',
+            summary: 'A Rainha Pratus deixou cair +{points} {currency} em reconhecimento à constância de {player}.',
             isPositive: true,
           },
         ],
       },
       {
         key: 'decline',
-        label: 'Agradecer e manter o foco na ofensiva',
+        label: 'Agradecer e proteger sua chama intacta',
         hint: 'Opção segura — sem risco',
         isSafeDecline: true,
         outcomes: [
@@ -271,12 +349,12 @@ export const GRIMOIRE_ENCOUNTER_CATALOG: GrimoireEncounterDef[] = [
     rarity: 'rare',
     contextTag: 'recent_attack',
     narrative:
-      '"Soube que {lastAttacker} ousou manchar seu caminho no meu jardim", murmura a Rainha Carmesim Pratus. "Posso lhe dar meios para responder — ou compensar sua dor."',
+      'Um estilhaço de espelho e uma adaga de pétala giram lentamente diante do trono. "O rastro de {lastAttacker} ainda mancha o meu solo, {player}. Diga-me: deseja um escudo para sobreviver à caça ou o direito de devolver o golpe?"',
     options: [
       {
         key: 'claim_mirror',
-        label: 'Pedir proteção real contra futuros golpes',
-        hint: 'Pode armar Espelho de Lycoris (24h) ou conceder {currency}',
+        label: 'Suplicar proteção contra o próximo golpe',
+        hint: 'Pode armar Espelho de Lycoris (24h) ou render reparação em {currency}',
         outcomes: [
           {
             key: 'royal_mirror',
@@ -284,22 +362,22 @@ export const GRIMOIRE_ENCOUNTER_CATALOG: GrimoireEncounterDef[] = [
             pointsDelta: 25,
             grantBuff: 'mirror_24h',
             summary:
-              'A Rainha Pratus armou um Espelho de Lycoris (24h) em {player} + {points} {currency}!',
+              'A Rainha Pratus armou um Espelho de Lycoris (24h) diante de {player} + {points} {currency}!',
             isPositive: true,
           },
           {
             key: 'royal_compensation',
             weight: 40,
             pointsDelta: 75,
-            summary: 'A Rainha Pratus compensou {player} com +{points} {currency} pelo golpe sofrido.',
+            summary: 'A Rainha Pratus indenizou {player} com +{points} {currency} pela ofensa no jardim.',
             isPositive: true,
           },
         ],
       },
       {
         key: 'blood_wager',
-        label: 'Apostar no contra-ataque implacável',
-        hint: 'Alto risco: grande prêmio ou perda de {currency}',
+        label: 'Aceitar o decreto de contra-ataque',
+        hint: 'Alto risco: grande prêmio para revidar ou tributo de {currency}',
         minBalance: 40,
         outcomes: [
           {
@@ -307,21 +385,21 @@ export const GRIMOIRE_ENCOUNTER_CATALOG: GrimoireEncounterDef[] = [
             weight: 50,
             pointsDelta: 110,
             summary:
-              'O decreto real favoreceu {player}, rendendo +{points} {currency} para a vingança!',
+              'O decreto real favoreceu {player}, derramando +{points} {currency} para a represália!',
             isPositive: true,
           },
           {
             key: 'vengeance_cost',
             weight: 50,
             pointsDelta: -55,
-            summary: 'O preço da vingança cobrou {points} {currency} da carteira de {player}.',
+            summary: 'O preço do decreto pesou: {player} cedeu {points} {currency} ao Trono das Pétalas.',
             isPositive: false,
           },
         ],
       },
       {
         key: 'decline',
-        label: 'Deixar o passado para trás',
+        label: 'Deixar a ofensa esfriar nas cinzas',
         hint: 'Opção segura — sem alterações',
         isSafeDecline: true,
         outcomes: [
@@ -329,7 +407,7 @@ export const GRIMOIRE_ENCOUNTER_CATALOG: GrimoireEncounterDef[] = [
             key: 'safe_leave',
             weight: 100,
             pointsDelta: 0,
-            summary: '{player} recusou o decreto de vingança e manteve a calma.',
+            summary: '{player} recusou o decreto de vingança e manteve o passo sereno.',
             isPositive: true,
           },
         ],
@@ -343,18 +421,18 @@ export const GRIMOIRE_ENCOUNTER_CATALOG: GrimoireEncounterDef[] = [
     title: 'O Banquete das Pétalas Douradas',
     rarity: 'common',
     narrative:
-      'A Rainha Carmesim Pratus ergue duas taças: uma brilha em ouro líquido, a outra pulsa em carmesim profundo. "Escolha uma taça, {player}."',
+      'Duas taças repousam sobre o veludo do salão: uma cintila em ouro sereno, a outra pulsa como seiva viva. "Todo guardião bebe do jardim cedo ou tarde, {player}. Escolha qual gosto ficará em sua língua."',
     options: [
       {
         key: 'gold_chalice',
         label: 'Beber da Taça Dourada',
-        hint: 'Equilibrada: boa chance de ganhar {currency} ou um Selo de desconto',
+        hint: 'Equilibrada: boa chance de {currency} ou um Selo de desconto',
         outcomes: [
           {
             key: 'gold_points',
             weight: 60,
             pointsDelta: 65,
-            summary: 'A Taça Dourada da Rainha Pratus concedeu +{points} {currency} a {player}!',
+            summary: 'A Taça Dourada aqueceu a chama de {player} com +{points} {currency}!',
             isPositive: true,
           },
           {
@@ -363,14 +441,14 @@ export const GRIMOIRE_ENCOUNTER_CATALOG: GrimoireEncounterDef[] = [
             pointsDelta: 15,
             grantDiscountPercent: 25,
             summary:
-              'A Taça Dourada revelou um Selo do Mercador (-25% OFF) + {points} {currency} para {player}!',
+              'No fundo da taça brilhava um Selo do Mercador (-25% OFF) + {points} {currency} para {player}!',
             isPositive: true,
           },
           {
             key: 'gold_bitter',
             weight: 15,
             pointsDelta: -25,
-            summary: 'O néctar estava amargo: {player} perdeu {points} {currency}.',
+            summary: 'O néctar estava amargo: o jardim recolheu {points} {currency} de {player}.',
             isPositive: false,
           },
         ],
@@ -378,27 +456,27 @@ export const GRIMOIRE_ENCOUNTER_CATALOG: GrimoireEncounterDef[] = [
       {
         key: 'crimson_chalice',
         label: 'Beber da Taça Carmesim',
-        hint: 'Volátil: grande ganho ou drenagem moderada',
+        hint: 'Volátil: grande ganho de essência ou drenagem severa',
         outcomes: [
           {
             key: 'crimson_feast',
             weight: 50,
             pointsDelta: 105,
-            summary: 'A Taça Carmesim transbordou poder: +{points} {currency} para {player}!',
+            summary: 'A seiva carmesim transbordou em poder: +{points} {currency} para {player}!',
             isPositive: true,
           },
           {
             key: 'crimson_drain',
             weight: 50,
             pointsDelta: -50,
-            summary: 'A Taça Carmesim exigiu tributo de {points} {currency} de {player}.',
+            summary: 'A taça cobrou seu preço em raízes: {player} perdeu {points} {currency}.',
             isPositive: false,
           },
         ],
       },
       {
         key: 'decline',
-        label: 'Recusar o banquete educadamente',
+        label: 'Recusar ambas as taças com mesura',
         hint: 'Opção segura',
         isSafeDecline: true,
         outcomes: [
@@ -406,7 +484,7 @@ export const GRIMOIRE_ENCOUNTER_CATALOG: GrimoireEncounterDef[] = [
             key: 'safe_leave',
             weight: 100,
             pointsDelta: 0,
-            summary: '{player} recusou as taças da Rainha Pratus com cautela.',
+            summary: '{player} afastou as taças da Rainha Pratus com prudência.',
             isPositive: true,
           },
         ],
@@ -422,62 +500,62 @@ export const GRIMOIRE_ENCOUNTER_CATALOG: GrimoireEncounterDef[] = [
     title: 'A Balança de Prata',
     rarity: 'common',
     narrative:
-      'O Mercador das Pétalas ajusta sua balança sob a névoa. "Coloque algumas moedas no prato, {player}. Se a balança pender a seu favor, dobro sua aposta."',
+      'Sob o capuz escuro, o Mercador deixa uma pétala incandescente tocar o prato de prata. "Essência parada perde brilho, {player}. Ponha um pouco sobre a balança — se ela inclinar a seu favor, pago o dobro com juros do eclipse."',
     options: [
       {
         key: 'wager_small',
-        label: 'Colocar 40 na balança (aposta moderada)',
-        hint: 'Exige 40+ de saldo • Pode dobrar ou perder a aposta',
+        label: 'Pesar uma aposta moderada na balança',
+        hint: 'Pode dobrar sua oferta ou ficar no prato do Mercador',
         minBalance: 40,
         outcomes: [
           {
             key: 'scale_win',
             weight: 58,
             pointsDelta: 80,
-            summary: 'A balança pendeu para {player}! O Mercador pagou +{points} {currency}.',
+            summary: 'A prata pendeu para o ouro! O Mercador quitou +{points} {currency} para {player}.',
             isPositive: true,
           },
           {
             key: 'scale_loss',
             weight: 42,
             pointsDelta: -40,
-            summary: 'A balança pesou contra {player}, custando {points} {currency}.',
+            summary: 'A balança favoreceu a casa: {player} deixou {points} {currency} no balcão.',
             isPositive: false,
           },
         ],
       },
       {
         key: 'haggle_seal',
-        label: 'Pechinchar por um Selo de Desconto',
-        hint: 'Chance de ganhar um Selo do Mercador (-20% OFF) sem arriscar muito',
+        label: 'Negociar um Selo do Mercador',
+        hint: 'Boa chance de arrancar um cupom (-20% OFF) com risco baixo',
         outcomes: [
           {
             key: 'seal_won',
             weight: 55,
             pointsDelta: 0,
             grantDiscountPercent: 20,
-            summary: '{player} convenceu o Mercador e ganhou 1x Selo do Mercador (-20% OFF)!',
+            summary: '{player} venceu a pechincha e guardou 1x Selo do Mercador (-20% OFF)!',
             isPositive: true,
           },
           {
             key: 'seal_tip',
             weight: 30,
             pointsDelta: 25,
-            summary: 'Sem selos sobrando, o Mercador deu +{points} {currency} de troco a {player}.',
+            summary: 'Sem selos no bolso, o Mercador saldou a conversa com +{points} {currency} para {player}.',
             isPositive: true,
           },
           {
             key: 'seal_fail',
             weight: 15,
             pointsDelta: -15,
-            summary: 'O Mercador se irritou com a pechincha e cobrou {points} {currency} de taxa.',
+            summary: 'Pechincha longa demais paga aluguel: {player} deixou {points} {currency} de taxa.',
             isPositive: false,
           },
         ],
       },
       {
         key: 'decline',
-        label: 'Guardar a carteira e seguir andando',
+        label: 'Fechar a carteira e seguir caminho',
         hint: 'Opção segura',
         isSafeDecline: true,
         outcomes: [
@@ -485,7 +563,7 @@ export const GRIMOIRE_ENCOUNTER_CATALOG: GrimoireEncounterDef[] = [
             key: 'safe_leave',
             weight: 100,
             pointsDelta: 0,
-            summary: '{player} fechou a carteira e se despediu do Mercador das Pétalas.',
+            summary: '{player} guardou sua essência e despediu-se da balança de prata.',
             isPositive: true,
           },
         ],
@@ -499,12 +577,12 @@ export const GRIMOIRE_ENCOUNTER_CATALOG: GrimoireEncounterDef[] = [
     title: 'A Bolsa Lacrada em Cera',
     rarity: 'rare',
     narrative:
-      'O Mercador segura um embrulho lacrado com cera carmesim. "Compre sem olhar, {player}. Pode haver uma relíquia rara, ouro puro... ou apenas cinzas."',
+      'O Mercador empurra um embrulho atado com lacre vermelho ainda morno. "Recolhi isto entre o último eclipse e o amanhecer, {player}. Nem eu sei o que dorme lá dentro — pode ser relíquia de guardião, ouro puro ou só cinza."',
     options: [
       {
         key: 'buy_satchel',
-        label: 'Abrir a bolsa misteriosa',
-        hint: 'Exige 50+ de saldo • Pode conter relíquia, grande prêmio ou cinzas',
+        label: 'Romper o lacre e abrir a bolsa',
+        hint: 'Pode conter relíquia rara, grande prêmio ou pétalas secas',
         minBalance: 50,
         outcomes: [
           {
@@ -513,21 +591,21 @@ export const GRIMOIRE_ENCOUNTER_CATALOG: GrimoireEncounterDef[] = [
             pointsDelta: 20,
             grantRelicKey: 'frozen_petal',
             summary:
-              '{player} abriu a bolsa do Mercador e encontrou 1x Pétala Congelada + {points} {currency}!',
+              'Entre a cera fria, {player} encontrou 1x Pétala Congelada + {points} {currency}!',
             isPositive: true,
           },
           {
             key: 'satchel_jackpot',
             weight: 30,
             pointsDelta: 115,
-            summary: 'A bolsa estava cheia de essência! {player} faturou +{points} {currency}!',
+            summary: 'A bolsa transbordava seiva dourada! {player} faturou +{points} {currency}!',
             isPositive: true,
           },
           {
             key: 'satchel_ash',
             weight: 35,
             pointsDelta: -50,
-            summary: 'Só havia pétalas secas na bolsa... {player} perdeu {points} {currency}.',
+            summary: 'Apenas cinzas secas... O negócio custou {points} {currency} a {player}.',
             isPositive: false,
           },
         ],
@@ -542,7 +620,7 @@ export const GRIMOIRE_ENCOUNTER_CATALOG: GrimoireEncounterDef[] = [
             key: 'safe_leave',
             weight: 100,
             pointsDelta: 0,
-            summary: '{player} desconfiou da bolsa lacrada e recusou a oferta.',
+            summary: '{player} desconfiou do lacre antigo e recusou a bolsa.',
             isPositive: true,
           },
         ],
@@ -557,18 +635,18 @@ export const GRIMOIRE_ENCOUNTER_CATALOG: GrimoireEncounterDef[] = [
     rarity: 'common',
     contextTag: 'has_bag_items',
     narrative:
-      'O Mercador ouve o tilintar de relíquias na sua mochila. "Belo acervo, {player}! Deixe-me polir seus artefatos — colecionadores pagam bem só para admirá-los."',
+      'O Mercador inclina o capuz ao ouvir o tilintar abafado dentro da sua mochila. "Relíquias que nunca veem a lua enferrujam, {player}. Deixe a Balança pesá-las — um colecionador do Trono paga ouro só para admirar seu brilho."',
     options: [
       {
         key: 'show_collection',
-        label: 'Exibir a mochila ao Mercador',
-        hint: 'Pode render gorjeta de colecionador ou um cupom de desconto',
+        label: 'Exibir a mochila sobre o balcão',
+        hint: 'Pode render gorjeta de colecionador ou um Selo de desconto',
         outcomes: [
           {
             key: 'appraisal_gold',
             weight: 65,
             pointsDelta: 60,
-            summary: 'Impressionado com a mochila de {player}, o Mercador pagou +{points} {currency}!',
+            summary: 'Encantado com o acervo de {player}, o Mercador pagou +{points} {currency} pela exibição!',
             isPositive: true,
           },
           {
@@ -577,7 +655,7 @@ export const GRIMOIRE_ENCOUNTER_CATALOG: GrimoireEncounterDef[] = [
             pointsDelta: 10,
             grantDiscountPercent: 30,
             summary:
-              'O Mercador deu a {player} um Selo do Mercador (-30% OFF) + {points} {currency}!',
+              'O Mercador selou um acordo: 1x Selo do Mercador (-30% OFF) + {points} {currency} para {player}!',
             isPositive: true,
           },
           {
@@ -591,7 +669,7 @@ export const GRIMOIRE_ENCOUNTER_CATALOG: GrimoireEncounterDef[] = [
       },
       {
         key: 'decline',
-        label: 'Manter a mochila fechada',
+        label: 'Manter a mochila lacrada',
         hint: 'Opção segura',
         isSafeDecline: true,
         outcomes: [
@@ -599,7 +677,7 @@ export const GRIMOIRE_ENCOUNTER_CATALOG: GrimoireEncounterDef[] = [
             key: 'safe_leave',
             weight: 100,
             pointsDelta: 0,
-            summary: '{player} manteve suas relíquias longe dos olhos curiosos do Mercador.',
+            summary: '{player} manteve suas relíquias longe dos olhos atentos do Mercador.',
             isPositive: true,
           },
         ],
@@ -613,32 +691,32 @@ export const GRIMOIRE_ENCOUNTER_CATALOG: GrimoireEncounterDef[] = [
     title: 'Feira Clandestina da Meia-Noite',
     rarity: 'common',
     narrative:
-      'Uma lanterna bruxuleia num beco do Jardim. O Mercador oferece um brinde rápido a quem passar pela barraca antes que a névoa feche.',
+      'Uma lanterna de vidro fumê range num beco coberto de espinhos. "Sem registro no Grimório, sem juros da Rainha, {player}. Uma moeda no ar antes que a névoa feche minha barraca?"',
     options: [
       {
         key: 'spin_coin',
-        label: 'Jogar cara ou coroa com o Mercador',
-        hint: '50/50 clássico: ganhe ou perca uma pequena quantia',
+        label: 'Apostar no cara ou coroa do Mercador',
+        hint: 'Aposta rápida: ganho ou pequena perda de {currency}',
         outcomes: [
           {
             key: 'coin_win',
             weight: 55,
             pointsDelta: 55,
-            summary: 'Deu cara! {player} ganhou +{points} {currency} do Mercador das Pétalas.',
+            summary: 'A moeda girou a favor de {player}: +{points} {currency} na feira clandestina!',
             isPositive: true,
           },
           {
             key: 'coin_loss',
             weight: 45,
             pointsDelta: -30,
-            summary: 'Deu coroa... {player} deixou {points} {currency} na barraca do Mercador.',
+            summary: 'O lado errado brilhou na lanterna: {player} deixou {points} {currency} na mesa.',
             isPositive: false,
           },
         ],
       },
       {
         key: 'decline',
-        label: 'Apenas observar e ir embora',
+        label: 'Apenas observar a barraca e partir',
         hint: 'Opção segura',
         isSafeDecline: true,
         outcomes: [
@@ -646,7 +724,7 @@ export const GRIMOIRE_ENCOUNTER_CATALOG: GrimoireEncounterDef[] = [
             key: 'safe_leave',
             weight: 100,
             pointsDelta: 0,
-            summary: '{player} passeou pela feira clandestina sem gastar nada.',
+            summary: '{player} percorreu a feira clandestina em silêncio sem arriscar moedas.',
             isPositive: true,
           },
         ],
@@ -662,12 +740,12 @@ export const GRIMOIRE_ENCOUNTER_CATALOG: GrimoireEncounterDef[] = [
     title: 'Sussurros Atrás do Vidro',
     rarity: 'rare',
     narrative:
-      'Um espelho partido chama pelo seu nome no meio do jardim. As Vozes do Espelho oferecem um reflexo protetor... se você aguentar encarar o próprio olhar.',
+      'Molduras partidas respiram névoa prateada entre as flores. Do outro lado, rostos antigos chamam em coro. "Nós também já carregamos chamas, {player}. Encare o vidro sem piscar... e emprestaremos um reflexo contra a lâmina alheia."',
     options: [
       {
         key: 'gaze_mirror',
-        label: 'Encarar o espelho sem piscar',
-        hint: 'Pode armar Espelho de Lycoris (24h) ou drenar pontos',
+        label: 'Encarar os ecos sem piscar',
+        hint: 'Pode armar Espelho de Lycoris (24h) ou drenar essência',
         outcomes: [
           {
             key: 'mirror_blessing',
@@ -675,42 +753,42 @@ export const GRIMOIRE_ENCOUNTER_CATALOG: GrimoireEncounterDef[] = [
             pointsDelta: 20,
             grantBuff: 'mirror_24h',
             summary:
-              'As Vozes do Espelho armaram Espelho de Lycoris (24h) em {player} + {points} {currency}!',
+              'Os ecos ergueram um Espelho de Lycoris (24h) diante de {player} + {points} {currency}!',
             isPositive: true,
           },
           {
             key: 'mirror_coins',
             weight: 30,
             pointsDelta: 70,
-            summary: 'O reflexo brilhou em prata e concedeu +{points} {currency} a {player}!',
+            summary: 'O vidro verteu prata líquida: +{points} {currency} para {player}!',
             isPositive: true,
           },
           {
             key: 'mirror_shatter',
             weight: 25,
             pointsDelta: -45,
-            summary: 'O vidro rachou em um grito frio, drenando {points} {currency} de {player}.',
+            summary: 'Uma fenda se abriu com um grito frio, sugando {points} {currency} de {player}.',
             isPositive: false,
           },
         ],
       },
       {
         key: 'touch_frame',
-        label: 'Apenas tocar a moldura dourada',
-        hint: 'Risco baixo com recompensa modesta',
+        label: 'Tocar de leve a moldura dourada',
+        hint: 'Risco baixo com retorno modesto',
         outcomes: [
           {
             key: 'frame_spark',
             weight: 75,
             pointsDelta: 35,
-            summary: 'A moldura antiga liberou +{points} {currency} para {player}.',
+            summary: 'A moldura lembrou de {player} e liberou +{points} {currency}.',
             isPositive: true,
           },
           {
             key: 'frame_chill',
             weight: 25,
             pointsDelta: -15,
-            summary: 'Um arrepio gelado tirou {points} {currency} de {player}.',
+            summary: 'Um sopro gélido escapou da moldura e roubou {points} {currency} de {player}.',
             isPositive: false,
           },
         ],
@@ -725,7 +803,7 @@ export const GRIMOIRE_ENCOUNTER_CATALOG: GrimoireEncounterDef[] = [
             key: 'safe_leave',
             weight: 100,
             pointsDelta: 0,
-            summary: '{player} desviou o olhar das Vozes do Espelho e seguiu ileso.',
+            summary: '{player} desviou o olhar dos ecos e atravessou ileso.',
             isPositive: true,
           },
         ],
@@ -739,12 +817,12 @@ export const GRIMOIRE_ENCOUNTER_CATALOG: GrimoireEncounterDef[] = [
     title: 'O Reflexo de um Rival',
     rarity: 'common',
     narrative:
-      'No espelho embaçado, você vê vultos tramando maldições contra os guardiões do jardim. As vozes oferecem revelar um escudo temporário.',
+      'No espelho embaçado, vultos murmuram nomes e afiam maldições. As vozes ressoam juntas em sua nuca. "Nós vimos quem prepara o bote antes da meia-noite. Aceite a película do vidro e passe ileso."',
     options: [
       {
         key: 'absorb_shield',
-        label: 'Absorver o brilho defensivo do espelho',
-        hint: 'Pode ativar Barreira (6h) ou gerar {currency}',
+        label: 'Absorver o reflexo protetor',
+        hint: 'Pode ativar Barreira de Pétalas (6h) ou render {currency}',
         outcomes: [
           {
             key: 'barrier_6h_win',
@@ -752,28 +830,28 @@ export const GRIMOIRE_ENCOUNTER_CATALOG: GrimoireEncounterDef[] = [
             pointsDelta: 15,
             grantBuff: 'barrier_6h',
             summary:
-              'As Vozes do Espelho envolveram {player} em Barreira de Pétalas (6h) + {points} {currency}!',
+              'Os ecos envolveram {player} em Barreira de Pétalas (6h) + {points} {currency}!',
             isPositive: true,
           },
           {
             key: 'echo_points',
             weight: 30,
             pointsDelta: 45,
-            summary: 'O eco defensivo rendeu +{points} {currency} para {player}.',
+            summary: 'O aviso do reflexo valeu +{points} {currency} para {player}.',
             isPositive: true,
           },
           {
             key: 'echo_backfire',
             weight: 20,
             pointsDelta: -30,
-            summary: 'O reflexo enganou {player} e sugou {points} {currency}.',
+            summary: 'O vidro mentiu e drenou {points} {currency} das mãos de {player}.',
             isPositive: false,
           },
         ],
       },
       {
         key: 'decline',
-        label: 'Cobrir o espelho e ir embora',
+        label: 'Cobrir o espelho e partir',
         hint: 'Opção segura',
         isSafeDecline: true,
         outcomes: [
@@ -781,7 +859,7 @@ export const GRIMOIRE_ENCOUNTER_CATALOG: GrimoireEncounterDef[] = [
             key: 'safe_leave',
             weight: 100,
             pointsDelta: 0,
-            summary: '{player} cobriu o espelho e evitou qualquer truque.',
+            summary: '{player} cobriu a superfície partida e afastou os sussurros.',
             isPositive: true,
           },
         ],
@@ -795,33 +873,33 @@ export const GRIMOIRE_ENCOUNTER_CATALOG: GrimoireEncounterDef[] = [
     title: 'O Dobro ou Nada do Reflexo',
     rarity: 'rare',
     narrative:
-      'Seu reflexo sorri antes de você e estende uma pilha de moedas idêntica à sua. "Segure minha mão através do vidro, {player}."',
+      'Seu próprio reflexo sorri antes de você e estende uma mão pálida carregando um punhado idêntico de essência. "Nós guardamos o que você quase perdeu, {player}. Segure nossa mão... e puxe para o seu lado."',
     options: [
       {
         key: 'grasp_hand',
-        label: 'Segurar a mão do reflexo',
-        hint: 'Exige 60+ de saldo • Grande ganho ou perda salgada',
+        label: 'Segurar a mão através do vidro',
+        hint: 'Disputa acirrada: grande ganho ou perda salgada de {currency}',
         minBalance: 60,
         outcomes: [
           {
             key: 'twin_jackpot',
             weight: 52,
             pointsDelta: 125,
-            summary: 'O reflexo puxou +{points} {currency} do outro lado para {player}!',
+            summary: 'O reflexo cedeu! {player} puxou +{points} {currency} para o lado vivo do espelho!',
             isPositive: true,
           },
           {
             key: 'twin_steal',
             weight: 48,
             pointsDelta: -60,
-            summary: 'O reflexo riu e arrancou {points} {currency} da mão de {player}!',
+            summary: 'Os ecos riram frio e arrancaram {points} {currency} da mão de {player}!',
             isPositive: false,
           },
         ],
       },
       {
         key: 'decline',
-        label: 'Recuar do espelho',
+        label: 'Recuar antes de tocar o vidro',
         hint: 'Opção segura',
         isSafeDecline: true,
         outcomes: [
@@ -829,7 +907,7 @@ export const GRIMOIRE_ENCOUNTER_CATALOG: GrimoireEncounterDef[] = [
             key: 'safe_leave',
             weight: 100,
             pointsDelta: 0,
-            summary: '{player} recuou antes que o reflexo tocasse sua carteira.',
+            summary: '{player} recuou antes que o reflexo alcançasse sua carteira.',
             isPositive: true,
           },
         ],
@@ -845,12 +923,12 @@ export const GRIMOIRE_ENCOUNTER_CATALOG: GrimoireEncounterDef[] = [
     title: 'Manto da Lua Carmesim',
     rarity: 'rare',
     narrative:
-      'A lua se tinge de vermelho sangue sobre o jardim. A Sombra do Eclipse sussurra: "Caminhe comigo no escuro, {player}, e esconderei seus passos dos seus rivais."',
+      'A lua sangra sobre o horizonte e o som do jardim desaparece. Da fenda nasce uma voz seca como lâmina. "Ande no escuro comigo, {player}. Escondo seu nome do próximo golpe — se pagar o silêncio."',
     options: [
       {
         key: 'embrace_shadow',
-        label: 'Aceitar o manto da Sombra',
-        hint: 'Pode armar Véu das Sombras no próximo ataque ou render {currency}',
+        label: 'Aceitar o manto da fenda lunar',
+        hint: 'Pode armar Véu das Sombras ou derramar {currency}',
         outcomes: [
           {
             key: 'shadow_armed',
@@ -858,28 +936,28 @@ export const GRIMOIRE_ENCOUNTER_CATALOG: GrimoireEncounterDef[] = [
             pointsDelta: 25,
             grantBuff: 'shadow_veil',
             summary:
-              'A Sombra do Eclipse armou Véu das Sombras em {player} + {points} {currency}!',
+              'A Sombra do Eclipse envolveu {player} com Véu das Sombras + {points} {currency}!',
             isPositive: true,
           },
           {
             key: 'shadow_harvest',
             weight: 25,
             pointsDelta: 85,
-            summary: 'O eclipse derramou +{points} {currency} nas mãos de {player}!',
+            summary: 'O eclipse despejou +{points} {currency} silenciosamente para {player}!',
             isPositive: true,
           },
           {
             key: 'shadow_bite',
             weight: 20,
             pointsDelta: -40,
-            summary: 'A escuridão cobrou seu preço: {player} perdeu {points} {currency}.',
+            summary: 'A escuridão mordeu fundo: {player} perdeu {points} {currency}.',
             isPositive: false,
           },
         ],
       },
       {
         key: 'decline',
-        label: 'Esperar a lua clarear',
+        label: 'Aguardar a luz retornar',
         hint: 'Opção segura',
         isSafeDecline: true,
         outcomes: [
@@ -887,7 +965,7 @@ export const GRIMOIRE_ENCOUNTER_CATALOG: GrimoireEncounterDef[] = [
             key: 'safe_leave',
             weight: 100,
             pointsDelta: 0,
-            summary: '{player} aguardou o fim do eclipse em segurança.',
+            summary: '{player} permaneceu sob a luz até o fim da fenda lunar.',
             isPositive: true,
           },
         ],
@@ -901,18 +979,18 @@ export const GRIMOIRE_ENCOUNTER_CATALOG: GrimoireEncounterDef[] = [
     title: 'Tesouro Perdido na Penumbra',
     rarity: 'common',
     narrative:
-      'Sob o brilho fraco do eclipse, um baú entreaberto brilha entre espinhos de Lycoris. Pode ser um tesouro abandonado — ou uma armadilha.',
+      'Sob o aro vermelho do eclipse, um cofre entreaberto cintila preso em espinhos de Lycoris. A sombra não adverte nem implora — apenas aponta a abertura estreita.',
     options: [
       {
         key: 'reach_inside',
-        label: 'Enfiar a mão no baú entre os espinhos',
-        hint: 'Boa chance de encontrar {currency} ou relíquia; pequeno risco de espinhos',
+        label: 'Enfiar a mão entre os espinhos',
+        hint: 'Boa chance de {currency} ou relíquia; risco de ferimento',
         outcomes: [
           {
             key: 'chest_gold',
             weight: 60,
             pointsDelta: 70,
-            summary: '{player} resgatou +{points} {currency} do baú oculto na penumbra!',
+            summary: 'Sem um arranhão, {player} resgatou +{points} {currency} da penumbra!',
             isPositive: true,
           },
           {
@@ -920,21 +998,21 @@ export const GRIMOIRE_ENCOUNTER_CATALOG: GrimoireEncounterDef[] = [
             weight: 15,
             pointsDelta: 10,
             grantRelicKey: 'sleight_of_hand',
-            summary: '{player} encontrou 1x Mãos Leves + {points} {currency} no baú do eclipse!',
+            summary: 'Os dedos acharam o prêmio: 1x Mãos Leves + {points} {currency} para {player}!',
             isPositive: true,
           },
           {
             key: 'chest_thorns',
             weight: 25,
             pointsDelta: -35,
-            summary: 'Os espinhos fecharam o baú! {player} perdeu {points} {currency} ao escapar.',
+            summary: 'Os espinhos fecharam num estalo! {player} deixou {points} {currency} para escapar.',
             isPositive: false,
           },
         ],
       },
       {
         key: 'decline',
-        label: 'Deixar o baú para outro curioso',
+        label: 'Deixar o cofre na penumbra',
         hint: 'Opção segura',
         isSafeDecline: true,
         outcomes: [
@@ -942,7 +1020,7 @@ export const GRIMOIRE_ENCOUNTER_CATALOG: GrimoireEncounterDef[] = [
             key: 'safe_leave',
             weight: 100,
             pointsDelta: 0,
-            summary: '{player} ignorou o baú entre os espinhos e seguiu adiante.',
+            summary: '{player} ignorou a isca entre os espinhos e seguiu em silêncio.',
             isPositive: true,
           },
         ],
@@ -956,32 +1034,32 @@ export const GRIMOIRE_ENCOUNTER_CATALOG: GrimoireEncounterDef[] = [
     title: 'A Travessia da Névoa',
     rarity: 'common',
     narrative:
-      'Uma névoa densa corta o atalho principal do jardim. Atravessá-la economiza tempo e esconde pétalas caídas, mas desorienta os distraídos.',
+      'Uma cortina baixa de névoa corta o atalho entre os túmulos floridos. Ali dentro, pétalas carregadas de essência se acumulam — para quem não perde o rumo.',
     options: [
       {
         key: 'cross_mist',
         label: 'Atravessar a névoa colhendo pétalas',
-        hint: 'Chance alta de colher {currency} no caminho',
+        hint: 'Boa chance de colher {currency} no atalho',
         outcomes: [
           {
             key: 'mist_harvest',
             weight: 68,
             pointsDelta: 50,
-            summary: '{player} atravessou a névoa do eclipse e colheu +{points} {currency}!',
+            summary: '{player} cruzou o atalho do eclipse e colheu +{points} {currency}!',
             isPositive: true,
           },
           {
             key: 'mist_lost',
             weight: 32,
             pointsDelta: -25,
-            summary: '{player} se perdeu na névoa e deixou cair {points} {currency}.',
+            summary: 'A névoa fechou a trilha e {player} deixou cair {points} {currency}.',
             isPositive: false,
           },
         ],
       },
       {
         key: 'decline',
-        label: 'Dar a volta pela estrada iluminada',
+        label: 'Contornar pela estrada iluminada',
         hint: 'Opção segura',
         isSafeDecline: true,
         outcomes: [
@@ -989,7 +1067,7 @@ export const GRIMOIRE_ENCOUNTER_CATALOG: GrimoireEncounterDef[] = [
             key: 'safe_leave',
             weight: 100,
             pointsDelta: 0,
-            summary: '{player} pegou o caminho iluminado sem nenhum imprevisto.',
+            summary: '{player} escolheu o caminho iluminado sem nenhum contratempo.',
             isPositive: true,
           },
         ],
@@ -1005,19 +1083,19 @@ export const GRIMOIRE_ENCOUNTER_CATALOG: GrimoireEncounterDef[] = [
     title: 'As Velas do Altar Carmesim',
     rarity: 'common',
     narrative:
-      'As velas do Altar Carmesim tremulam quando você se aproxima. O cálice no centro aguarda uma oferenda — ou uma prece silenciosa.',
+      'A pedra esculpida respira cera quente e incenso antigo. Doze velas inclinam a chama na sua direção enquanto o cálice dourado permanece vazio, esperando sacrifício real ou silêncio respeitoso.',
     options: [
       {
         key: 'offer_points',
-        label: 'Fazer oferenda no cálice (30+ de saldo)',
-        hint: 'Exige 30+ de saldo • Pode multiplicar sua oferenda ou consumi-la',
+        label: 'Depositar uma oferenda no cálice',
+        hint: 'Pode multiplicar sua oferenda ou ser consumida pela chama',
         minBalance: 30,
         outcomes: [
           {
             key: 'altar_blessing',
             weight: 58,
             pointsDelta: 90,
-            summary: 'As velas brilharam em ouro! O Altar recompensou {player} com +{points} {currency}!',
+            summary: 'As velas ergueram-se em ouro! O Altar devolveu +{points} {currency} a {player}!',
             isPositive: true,
           },
           {
@@ -1026,42 +1104,42 @@ export const GRIMOIRE_ENCOUNTER_CATALOG: GrimoireEncounterDef[] = [
             pointsDelta: 15,
             grantBuff: 'elixir_2x',
             summary:
-              'O cálice transbordou! {player} recebeu Elixir 2x para o próximo check-in + {points} {currency}!',
+              'O cálice transbordou essência viva! {player} recebeu Elixir 2x + {points} {currency}!',
             isPositive: true,
           },
           {
             key: 'altar_consume',
             weight: 20,
             pointsDelta: -30,
-            summary: 'O fogo das velas apagou e consumiu {points} {currency} de {player}.',
+            summary: 'A chama baixou em fumaça densa e absorveu {points} {currency} de {player}.',
             isPositive: false,
           },
         ],
       },
       {
         key: 'silent_prayer',
-        label: 'Fazer apenas uma prece silenciosa',
-        hint: 'Sem custo — pequena chance de bênção',
+        label: 'Inclinar a cabeça em prece silenciosa',
+        hint: 'Sem oferta — pequena chance de graça espontânea',
         outcomes: [
           {
             key: 'prayer_heard',
             weight: 70,
             pointsDelta: 25,
-            summary: 'O Altar Carmesim ouviu a prece de {player} e concedeu +{points} {currency}.',
+            summary: 'O incenso respondeu à prece de {player} com +{points} {currency}.',
             isPositive: true,
           },
           {
             key: 'prayer_silence',
             weight: 30,
             pointsDelta: 0,
-            summary: 'Apenas o vento respondeu à prece de {player} no Altar.',
+            summary: 'Apenas o estalo da cera respondeu ao silêncio de {player}.',
             isPositive: true,
           },
         ],
       },
       {
         key: 'decline',
-        label: 'Afastar-se do altar',
+        label: 'Afastar-se do santuário',
         hint: 'Opção segura',
         isSafeDecline: true,
         outcomes: [
@@ -1069,7 +1147,7 @@ export const GRIMOIRE_ENCOUNTER_CATALOG: GrimoireEncounterDef[] = [
             key: 'safe_leave',
             weight: 100,
             pointsDelta: 0,
-            summary: '{player} respeitou o silêncio do Altar Carmesim e partiu.',
+            summary: '{player} respeitou o silêncio do Altar Carmesim e seguiu viagem.',
             isPositive: true,
           },
         ],
@@ -1083,12 +1161,12 @@ export const GRIMOIRE_ENCOUNTER_CATALOG: GrimoireEncounterDef[] = [
     title: 'Ritual da Pétala Ardente',
     rarity: 'legendary',
     narrative:
-      'Uma flor de Lycoris em chamas flutua sobre o Altar Carmesim. O ar vibra com poder puro — tocá-la pode multiplicar sua fortuna ou queimar seus dedos.',
+      'Acima da pedra ancestral, uma única flor de Lycoris gira suspensa em fogo dourado-carmesim. O calor não queima o ar — ele julga quem se aproxima. Onde nasceram as primeiras relíquias, só os decididos tocam a brasa.',
     options: [
       {
         key: 'claim_flame_flower',
-        label: 'Colher a flor em chamas',
-        hint: 'Exige 70+ de saldo • Recompensa lendária ou queimadura severa',
+        label: 'Estender a mão e colher a flor ardente',
+        hint: 'Recompensa lendária ou queimadura severa na essência',
         minBalance: 70,
         outcomes: [
           {
@@ -1096,7 +1174,7 @@ export const GRIMOIRE_ENCOUNTER_CATALOG: GrimoireEncounterDef[] = [
             weight: 45,
             pointsDelta: 160,
             summary:
-              'Ritual perfeito! {player} colheu a flor ardente e ganhou +{points} {currency}!',
+              'Ritual consumado! A flor ardente rendeu +{points} {currency} puros a {player}!',
             isPositive: true,
           },
           {
@@ -1105,21 +1183,21 @@ export const GRIMOIRE_ENCOUNTER_CATALOG: GrimoireEncounterDef[] = [
             pointsDelta: 65,
             grantRelicKey: 'lycoris_mirror',
             summary:
-              'O Altar presenteou {player} com 1x Espelho de Lycoris + {points} {currency}!',
+              'As cinzas se cristalizaram em 1x Espelho de Lycoris + {points} {currency} para {player}!',
             isPositive: true,
           },
           {
             key: 'ritual_burn',
             weight: 35,
             pointsDelta: -70,
-            summary: 'A chama rejeitou o toque! {player} perdeu {points} {currency} no altar.',
+            summary: 'O fogo rejeitou o toque e incinerou {points} {currency} de {player}.',
             isPositive: false,
           },
         ],
       },
       {
         key: 'decline',
-        label: 'Não perturbar o ritual',
+        label: 'Não perturbar o ritual ancestral',
         hint: 'Opção segura',
         isSafeDecline: true,
         outcomes: [
@@ -1127,7 +1205,7 @@ export const GRIMOIRE_ENCOUNTER_CATALOG: GrimoireEncounterDef[] = [
             key: 'safe_leave',
             weight: 100,
             pointsDelta: 0,
-            summary: '{player} deixou a flor ardente intacta sobre o Altar Carmesim.',
+            summary: '{player} deixou a flor em chamas intacta sobre o Altar Carmesim.',
             isPositive: true,
           },
         ],
@@ -1141,33 +1219,33 @@ export const GRIMOIRE_ENCOUNTER_CATALOG: GrimoireEncounterDef[] = [
     title: 'Fonte de Purificação',
     rarity: 'common',
     narrative:
-      'Água cristalina escorre pela pedra do Altar Carmesim, carregando pétalas brilhantes. Lavar as mãos ali acalma o espírito e afasta maldições.',
+      'Água fria e cristalina brota de uma fenda nas raízes do altar, carregando pétalas que ainda emitem luz própria. Não há preço anunciado — apenas o convite para lavar a cinza das mãos.',
     options: [
       {
         key: 'wash_hands',
-        label: 'Lavar as mãos na fonte',
-        hint: 'Chance de ganhar Barreira (6h) ou {currency}',
+        label: 'Lavar as mãos na bacia sagrada',
+        hint: 'Chance de receber Barreira de Pétalas (6h) ou {currency}',
         outcomes: [
           {
             key: 'basin_barrier',
             weight: 45,
             pointsDelta: 20,
             grantBuff: 'barrier_6h',
-            summary: 'A fonte purificou {player}, ativando Barreira (6h) + {points} {currency}!',
+            summary: 'As águas purificaram {player}, erguendo Barreira de Pétalas (6h) + {points} {currency}!',
             isPositive: true,
           },
           {
             key: 'basin_points',
             weight: 55,
             pointsDelta: 45,
-            summary: '{player} recolheu +{points} {currency} das águas da Fonte Carmesim.',
+            summary: 'Pétalas douradas pousaram nas mãos de {player}: +{points} {currency}.',
             isPositive: true,
           },
         ],
       },
       {
         key: 'decline',
-        label: 'Seguir caminho sem parar',
+        label: 'Seguir caminho sem tocar a água',
         hint: 'Opção segura',
         isSafeDecline: true,
         outcomes: [
@@ -1175,7 +1253,7 @@ export const GRIMOIRE_ENCOUNTER_CATALOG: GrimoireEncounterDef[] = [
             key: 'safe_leave',
             weight: 100,
             pointsDelta: 0,
-            summary: '{player} seguiu viagem sem beber da fonte.',
+            summary: '{player} manteve o passo e deixou a fonte repousando em paz.',
             isPositive: true,
           },
         ],
@@ -1191,18 +1269,18 @@ export const GRIMOIRE_ENCOUNTER_CATALOG: GrimoireEncounterDef[] = [
     title: 'O Bilhete do Corvo Mensageiro',
     rarity: 'common',
     narrative:
-      'Um corvo negro com uma flor de Lycoris no bico pousa à sua frente e deixa cair um pequeno pergaminho selado com o brasão da Rainha Pratus.',
+      'Penas negras brilham em ouro sob a bruma quando o batedor da Rainha pousa no galho seco. Ele inclina a cabeça, pisca o olho carmesim e solta a seus pés um pergaminho com lacre real — sem soltar a flor do bico.',
     options: [
       {
         key: 'open_scroll',
-        label: 'Abrir o pergaminho imediatamente',
-        hint: 'Pode trazer um presente em {currency} ou um desconto secreto',
+        label: 'Romper o lacre e ler o despacho',
+        hint: 'Pode trazer {currency}, um Selo de desconto ou travessura de rival',
         outcomes: [
           {
             key: 'scroll_reward',
             weight: 65,
             pointsDelta: 55,
-            summary: 'O Corvo Mensageiro entregou +{points} {currency} enviados para {player}!',
+            summary: 'O despacho trazia +{points} {currency} destinados a {player}!',
             isPositive: true,
           },
           {
@@ -1211,14 +1289,14 @@ export const GRIMOIRE_ENCOUNTER_CATALOG: GrimoireEncounterDef[] = [
             pointsDelta: 10,
             grantDiscountPercent: 20,
             summary:
-              'O Corvo trouxe um Selo do Mercador (-20% OFF) + {points} {currency} para {player}!',
+              'Junto ao bilhete havia 1x Selo do Mercador (-20% OFF) + {points} {currency} para {player}!',
             isPositive: true,
           },
           {
             key: 'scroll_prank',
             weight: 10,
             pointsDelta: -20,
-            summary: 'Era uma pegadinha de um rival! O corvo bicou {points} {currency} de {player}.',
+            summary: 'Era isca de rival! Antes de voar, o corvo levou {points} {currency} de {player}.',
             isPositive: false,
           },
         ],
@@ -1226,28 +1304,28 @@ export const GRIMOIRE_ENCOUNTER_CATALOG: GrimoireEncounterDef[] = [
       {
         key: 'feed_raven',
         label: 'Oferecer uma migalha de essência ao corvo',
-        hint: 'Exige 15+ de saldo • O corvo costuma retribuir em dobro',
+        hint: 'Batedores lembram bem de quem os alimenta',
         minBalance: 15,
         outcomes: [
           {
             key: 'raven_grateful',
             weight: 80,
             pointsDelta: 65,
-            summary: 'Grato pela gentileza, o Corvo trouxe +{points} {currency} para {player}!',
+            summary: 'Satisfeito, o Corvo Mensageiro trouxe +{points} {currency} em retribuição a {player}!',
             isPositive: true,
           },
           {
             key: 'raven_flies',
             weight: 20,
             pointsDelta: -15,
-            summary: 'O corvo pegou seus {points} {currency} e voou para o topo das árvores.',
+            summary: 'O corvo engoliu {points} {currency} e sumiu acima das copas escuras.',
             isPositive: false,
           },
         ],
       },
       {
         key: 'decline',
-        label: 'Espantar o corvo com cuidado',
+        label: 'Deixar o corvo seguir viagem',
         hint: 'Opção segura',
         isSafeDecline: true,
         outcomes: [
@@ -1255,7 +1333,7 @@ export const GRIMOIRE_ENCOUNTER_CATALOG: GrimoireEncounterDef[] = [
             key: 'safe_leave',
             weight: 100,
             pointsDelta: 0,
-            summary: '{player} deixou o Corvo Mensageiro seguir seu voo.',
+            summary: '{player} acenou em silêncio e o Corvo Mensageiro alçou voo.',
             isPositive: true,
           },
         ],
@@ -1270,19 +1348,19 @@ export const GRIMOIRE_ENCOUNTER_CATALOG: GrimoireEncounterDef[] = [
     rarity: 'rare',
     contextTag: 'recent_attack',
     narrative:
-      'O Corvo Mensageiro crocita agitado: ele seguiu {lastAttacker} até um esconderijo onde ficaram cair moedas e pergaminhos de feitiço.',
+      'O Corvo sobrevoa um beco úmido de pétalas e aponta com o bico moedas reluzentes meio soterradas na névoa. Ele seguiu o rastro de {lastAttacker} até um esconderijo apressado.',
     options: [
       {
         key: 'follow_raven',
-        label: 'Seguir o corvo até o esconderijo',
-        hint: 'Chance de recuperar {currency} ou achar uma relíquia',
+        label: 'Seguir o voo do corvo pelo beco',
+        hint: 'Pode recuperar {currency} ou achar uma relíquia esquecida',
         outcomes: [
           {
             key: 'intel_stash',
             weight: 60,
             pointsDelta: 85,
             summary:
-              'Guiado pelo Corvo Mensageiro, {player} recuperou +{points} {currency} perdidos!',
+              'Seguindo as penas do Corvo, {player} recolheu +{points} {currency} perdidos no rastro!',
             isPositive: true,
           },
           {
@@ -1291,21 +1369,21 @@ export const GRIMOIRE_ENCOUNTER_CATALOG: GrimoireEncounterDef[] = [
             pointsDelta: 15,
             grantRelicKey: 'fog_curse',
             summary:
-              '{player} achou 1x Névoa do Esquecimento + {points} {currency} no rastro do rival!',
+              'No esconderijo do rival, {player} tomou 1x Névoa do Esquecimento + {points} {currency}!',
             isPositive: true,
           },
           {
             key: 'intel_ambush',
             weight: 20,
             pointsDelta: -35,
-            summary: 'Era uma pista falsa! {player} perdeu {points} {currency} na busca.',
+            summary: 'Era pista falsa! A busca custou {points} {currency} a {player}.',
             isPositive: false,
           },
         ],
       },
       {
         key: 'decline',
-        label: 'Ignorar a provocação',
+        label: 'Ignorar o rastro e recuar',
         hint: 'Opção segura',
         isSafeDecline: true,
         outcomes: [
@@ -1313,7 +1391,7 @@ export const GRIMOIRE_ENCOUNTER_CATALOG: GrimoireEncounterDef[] = [
             key: 'safe_leave',
             weight: 100,
             pointsDelta: 0,
-            summary: '{player} ignorou os rumores trazidos pelo Corvo.',
+            summary: '{player} ignorou os rumores das cinzas e seguiu caminho.',
             isPositive: true,
           },
         ],
@@ -1327,19 +1405,19 @@ export const GRIMOIRE_ENCOUNTER_CATALOG: GrimoireEncounterDef[] = [
     title: 'Encomenda Real Extraviada',
     rarity: 'common',
     narrative:
-      'O Corvo Mensageiro derruba uma caixa dourada perto dos seus pés e olha fixamente para você, esperando ver se você vai abri-la ou devolvê-la à Rainha Pratus.',
+      'Uma caixa dourada escorrega das garras do batedor e cai intacta diante das suas botas. O corvo não pia — apenas observa firme se sua mão escolherá honrar a Coroa ou violar o lacre.',
     options: [
       {
         key: 'return_to_queen',
-        label: 'Devolver a caixa intacta à Rainha Pratus',
-        hint: 'Honestidade: recompensa segura quase garantida',
+        label: 'Devolver a caixa lacrada à Rainha Pratus',
+        hint: 'Lealdade: recompensa quase certa da Coroa',
         outcomes: [
           {
             key: 'honest_reward',
             weight: 85,
             pointsDelta: 60,
             summary:
-              'A Rainha Pratus recompensou a honestidade de {player} com +{points} {currency}!',
+              'A Rainha Pratus saudou a lealdade de {player} com +{points} {currency}!',
             isPositive: true,
           },
           {
@@ -1348,35 +1426,35 @@ export const GRIMOIRE_ENCOUNTER_CATALOG: GrimoireEncounterDef[] = [
             pointsDelta: 20,
             grantBuff: 'elixir_2x',
             summary:
-              'Pela honestidade, o Corvo trouxe Elixir 2x + {points} {currency} para {player}!',
+              'Pela honra intacta, o Corvo trouxe Elixir 2x + {points} {currency} a {player}!',
             isPositive: true,
           },
         ],
       },
       {
         key: 'peek_inside',
-        label: 'Abrir a caixa antes de devolver',
-        hint: 'Arriscado: pode pegar mais {currency} ou levar multa real',
+        label: 'Forçar a fresta da caixa antes de devolver',
+        hint: 'Arriscado: saque maior ou delação direta ao Trono',
         outcomes: [
           {
             key: 'peek_loot',
             weight: 45,
             pointsDelta: 100,
-            summary: '{player} pegou +{points} {currency} da caixa sem o Corvo notar!',
+            summary: 'Antes que o corvo notasse, {player} recolheu +{points} {currency} da caixa!',
             isPositive: true,
           },
           {
             key: 'peek_caught',
             weight: 55,
             pointsDelta: -45,
-            summary: 'O Corvo delatou {player} à Rainha Pratus: multa de {points} {currency}!',
+            summary: 'O batedor viu tudo e delatou {player}: multa real de {points} {currency}!',
             isPositive: false,
           },
         ],
       },
       {
         key: 'decline',
-        label: 'Nem encostar na caixa',
+        label: 'Não encostar na encomenda',
         hint: 'Opção segura',
         isSafeDecline: true,
         outcomes: [
@@ -1384,7 +1462,7 @@ export const GRIMOIRE_ENCOUNTER_CATALOG: GrimoireEncounterDef[] = [
             key: 'safe_leave',
             weight: 100,
             pointsDelta: 0,
-            summary: '{player} deixou a encomenda real intacta para o Corvo.',
+            summary: '{player} manteve as mãos longe da caixa real até o Corvo recolhê-la.',
             isPositive: true,
           },
         ],

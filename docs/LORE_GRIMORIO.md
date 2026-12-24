@@ -4,45 +4,54 @@
 
 ---
 
-## 1. O Universo: O Jardim Carmesim
+## 1. O Universo: O Jardim Carmesim & O Ciclo da Raiz e da Chama
 
-O **Jardim Carmesim** é um domínio crepuscular onde flores de *Lycoris radiata* (lírios-aranha vermelhos) florescem sob um céu perpetuamente banhado por névoa dourada e luz de eclipse. Cada apoiador que acende sua **Ofensiva** cultiva uma chama no jardim; cada moeda acumulada (Lírios / Lycoris ou a moeda configurada pela loja) representa essência vital colhida desse solo místico.
+O **Jardim Carmesim** é um domínio crepuscular onde flores de *Lycoris radiata* (lírios-aranha vermelhos) florescem sob um céu perpetuamente banhado por névoa dourada e luz de eclipse. Não é apenas um cenário: o Jardim é um **organismo vivo** regido pelo **Ciclo da Raiz e da Chama**.
 
-Mas o Jardim nunca dorme em paz: rivalidades nascem entre os guardiões das chamas, maldições pairam sobre os descuidados e entidades antigas observam cada passo — oferecendo pactos, provações e bênçãos a quem ousa responder aos **Chamados do Grimório**.
+* **A Chama (Ofensiva):** Cada apoiador que mantém sua ofensiva acesa sustenta uma chama viva contra o crepúsculo.
+* **A Essência / Seiva (`{currency}`):** Cada moeda acumulada (Lírios / Lycoris ou a moeda configurada pela loja) representa seiva vital colhida desse solo místico. Todo tributo perdido num pacto é essência devolvida às raízes.
+* **O Eclipse:** Quando a lua se tinge de vermelho, as raízes soltam relíquias esquecidas, ecos de guardiões antigos e cobranças da Coroa — despertando os **Chamados do Grimório**.
 
 ---
 
-## 2. Entidades Canônicas (Retratos em `public/icons/grimoire/events/`)
+## 2. Entidades Canônicas (Retratos e Cenas Animadas em `public/icons/grimoire/events/`)
 
-| Chave (`entityKey`) | Nome Canônico | Retrato | Papel no Universo |
+Cada entidade possui um retrato estático (`<entity_key>.webp`, `240×240`) e três cenas animadas (`scenes/<entity_key>_idle.webp`, `_win.webp` e `_loss.webp`).
+
+| Chave (`entityKey`) | Nome Canônico | Subtítulo Canônico | Papel no Universo |
 |---|---|---|---|
-| `queen_pratus` | **Rainha Carmesim Pratus** | `/icons/grimoire/events/queen_pratus.webp` | Soberana absoluta do Jardim Carmesim. Observa do Trono das Pétalas com olhar carmesim e sorriso enigmático. Recompensa devoção (ofensivas altas), testa a coragem dos súditos e concede audiências raras que podem mudar o destino de uma carteira ou conceder relíquias poderosas. **Entidade canônica oficial em todas as lojas.** |
-| `petal_merchant` | **O Mercador das Pétalas** | `/icons/grimoire/events/petal_merchant.webp` | Viajante mascarado e encapuzado que pesa pétalas de Lycoris em sua balança de prata. Negocia Selos de Desconto, relíquias raras, trocas misteriosas e apostas de risco calculado. |
-| `mirror_voice` | **Vozes do Espelho** | `/icons/grimoire/events/mirror_voice.webp` | Ecos presos nos espelhos antigos do jardim. Sussurram segredos sobre rivais, oferecem reflexões de proteção (Espelho de Lycoris) ou testam a vaidade de quem se olha tempo demais. |
-| `eclipse_shadow` | **Sombra do Eclipse** | `/icons/grimoire/events/eclipse_shadow.webp` | Manifestação da Lua Carmesim quando o eclipse toca o jardim. Ligada a poderes proibidos, furtividade (Véu das Sombras), névoa e grandes viradas de sorte — sempre exigindo sangue frio. |
-| `blood_altar` | **Altar Carmesim** | `/icons/grimoire/events/blood_altar.webp` | Altar gótico cercado de velas e raízes espinhosas. Aceita oferendas de pontos para multiplicar ganhos ou purificar maldições, mas pune a ganância desmedida. |
-| `crimson_raven` | **Corvo Mensageiro** | `/icons/grimoire/events/crimson_raven.webp` | Arauto alado da Rainha Pratus que carrega uma flor de Lycoris no bico. Traz recados sobre ataques sofridos, rumores de rivais, presentes esquecidos e pactos de vingança. |
+| `queen_pratus` | **Rainha Carmesim Pratus** | *Soberana do Trono das Pétalas* | Observa do Trono das Pétalas com olhar carmesim e sorriso enigmático. Testa quem merece manter a chama acesa, premia constância (`high_streak`), pune ambição vazia e emite decretos de vingança (`recent_attack`). **Entidade canônica oficial em todas as lojas.** |
+| `petal_merchant` | **O Mercador das Pétalas** | *Agiota da Balança de Prata* | Viajante encapuzado que pesa pétalas e dívidas entre eclipses. Odeia relíquias paradas (`has_bag_items`); negocia Selos de Desconto, lacres misteriosos e apostas com juros do eclipse. |
+| `mirror_voice` | **Vozes do Espelho** | *Memórias dos Guardiões Caídos* | Reflexos presos de antigos guardiões cujas chamas se apagaram. Falam sempre em 1ª pessoa do plural (*"nós vimos..."*), oferecendo barreiras de vidro ou testando a vaidade de quem encara o passado. |
+| `eclipse_shadow` | **Sombra do Eclipse** | *Fenda da Lua Carmesim* | Nasce quando a lua sangra e quando um guardião oculta o próprio nome (`shadow_veil` / `crimson_cloak`). Curta, cortante e ligada a atalhos na névoa, cofres entre espinhos e furtos silenciosos. |
+| `blood_altar` | **Altar Carmesim** | *Primeiro Santuário das Raízes* | Onde foram forjadas as relíquias originais. Ritualístico e quase silencioso: responde apenas a oferenda verdadeira, silêncio respeitoso ou coragem diante da flor ardente. |
+| `crimson_raven` | **Corvo Mensageiro** | *Batedor das Cinzas Reais* | Arauto alado da Rainha Pratus que carrega uma *Lycoris* no bico. Transporta despachos lacrados, vigia rastros de ataques recentes (`recent_attack`) e testa a lealdade diante da Coroa. |
 
 ---
 
-## 3. As 13 Relíquias do Grimório (Ícones em `public/icons/grimoire/`)
+## 3. As 16 Relíquias do Grimório (Ícones em `public/icons/grimoire/`)
 
 ### Ofensivas (Maldições)
-1. **Ceifador de Ofensiva (`reaper_streak`)** — Ceifa 2 dias da ofensiva do alvo e zera o buff semanal acumulado.
+1. **Ceifador de Ofensiva (`reaper_streak`)** — Ceifa dias da ofensiva do alvo e zera o buff semanal acumulado.
 2. **Sanguessuga Carmesim (`crimson_leech`)** — Drena pontos da carteira do rival para o atacante.
-3. **Névoa do Esquecimento (`fog_curse`)** — Reduz em 50% os pontos do próximo check-in diário do alvo.
+3. **Névoa do Esquecimento (`fog_curse`)** — Reduz pela metade os pontos do próximo check-in diário do alvo.
 4. **Selo de Sangue (`blood_seal`)** — Tranca o check-in diário do alvo até pagar pedágio ou purificar.
 5. **Mãos Leves (`sleight_of_hand`)** — Uso instantâneo; furta 1 item aleatório da mochila do alvo (se vazia, consome o uso).
+6. **Anulador Sanguinário (`blood_nullifier`)** — Fragmento proibido forjado quando o Eclipse fende o Altar. Uso instantâneo capaz de estilhaçar Barreira de Pétalas e Espelho de Lycoris ativos, ignorando inclusive o reflexo do Espelho.
 
-### Defensivas & Buffs
-6. **Espelho de Lycoris (`lycoris_mirror`)** — Arma reflexo por 24h (uso único) ou revida imediatamente uma maldição pairando.
-7. **Barreira de Pétalas (`petal_barrier`)** — Protege o usuário ou um aliado sob ataque, purificando maldições e concedendo imunidade temporária.
-8. **Pétala Congelada (`frozen_petal`)** — Protege automaticamente a ofensiva caso o usuário perca 1 dia de check-in.
-9. **Elixir Carmesim (`crimson_elixir`)** — Dobra os pontos do próximo check-in (acumula com Discord Nitro 2x = 4x!).
-10. **Flor do Eclipse (`eclipse_flower`)** — Recupera dias perdidos de ofensiva (recarga de 7 dias).
-11. **Bênção Carmesim (`pix_blessing`)** — Multiplicador temporário de pontos nos PIX enviados pelo usuário.
-12. **Selo do Mercador (`merchant_seal`)** — Cupom de desconto (% OFF) para a próxima ação no Grimório (drop de check-in ou presente do streamer).
-13. **Véu das Sombras (`shadow_veil`)** — Oculta a identidade do atacante no próximo ataque (*Sombra Anônima*), revelando-se se refletido.
+### Defensivas
+7. **Espelho de Lycoris (`lycoris_mirror`)** — Arma reflexo por 24h (uso único, rasga o Véu das Sombras) ou revida imediatamente uma maldição pairando.
+8. **Barreira de Pétalas (`petal_barrier`)** — Purifica maldições/Selos de Sangue e cria imunidade temporária no usuário ou em um aliado sob ataque.
+9. **Pétala Congelada (`frozen_petal`)** — Protege automaticamente a ofensiva caso o usuário perca 1 dia de check-in.
+10. **Véu das Sombras (`shadow_veil`)** — Oculta a identidade do atacante no próximo ataque (*Sombra Anônima*), revelando-se se refletido pelo Espelho.
+11. **Manto da Invisibilidade Carmesim (`crimson_cloak`)** — Tecido da própria névoa da Sombra do Eclipse. Oculta o saldo nos rankings e protege contra ataques por 24h — mas se rompe imediatamente ao derramar sangue (atacar alguém).
+
+### Buffs & Relíquias Especiais
+12. **Elixir Carmesim (`crimson_elixir`)** — Dobra os pontos base do próximo check-in (acumula com Discord Nitro 2x para 4x).
+13. **Flor do Eclipse (`eclipse_flower`)** — Avança a ofensiva ativa em dias extras (recarga de 7 dias).
+14. **Bênção Carmesim (`pix_blessing`)** — Multiplicador temporário de pontos nos PIX enviados pelo usuário.
+15. **Selo do Mercador (`merchant_seal`)** — Cupom de desconto (% OFF) para a próxima ação paga no Grimório (drop de check-in, evento ou presente do streamer).
+16. **Bobo da Corte Carmesim (`crimson_jester`)** — Relíquia apócrifa que ri das regras da Rainha. Drop raro do Check-in Diário (ou presente do streamer) que assume a forma de qualquer habilidade ativa do Grimório na mochila.
 
 ---
 
@@ -52,13 +61,20 @@ Mas o Jardim nunca dorme em paz: rivalidades nascem entre os guardiões das cham
 2. **Segurança Financeira:** O saldo do apoiador **nunca fica negativo** (trava em `0`). Opções que envolvem oferta/aposta de pontos exigem saldo mínimo (`minBalance`).
 3. **Consentimento Sempre Presente:** Todo evento possui 2–3 escolhas narrativas + **1 opção segura/neutra** (*"Recusar / Seguir em frente"*). Se o modal for fechado sem decisão, o chamado fica pendente no topo do Grimório e expira automaticamente em 6 horas.
 4. **Reatividade ao Contexto:** Eventos com `contextTag` (`recent_attack`, `high_streak`, `has_bag_items`) recebem prioridade quando o jogador está naquela situação, conectando a narrativa diretamente às batalhas de ataque/defesa e à ofensiva.
-5. **Crônicas & OBS:** Toda decisão resolvida gera registro em `grimoire_events` (`event_type = 'encounter'`), aparecendo nas **Crônicas Pessoais** e nas **Crônicas Globais** (como conquistas/acontecimentos do Jardim).
+5. **Apresentação RPG (Palco + Diálogo):** O modal `GrimoireEncounterModal` exibe um palco animado `16:9` no topo (`idle` durante a escolha; `win` / `loss` na reação; filtro crepuscular em `isSafeDecline`). Narrações (itálico) e falas entre aspas duplas (destaque) são separadas por `splitEncounterNarrative`.
+6. **Crônicas & OBS:** Toda decisão resolvida gera registro em `grimoire_events` (`event_type = 'encounter'`), aparecendo nas **Crônicas Pessoais** e nas **Crônicas Globais**.
 
 ---
 
-## 5. Guia para Expansão Futura (Para Próximos Agentes)
+## 5. Cenas Animadas & Guia para Expansão Futura
 
-- **Catálogo de eventos:** `lib/grimoireEvents.ts` → adicione novos objetos ao array `GRIMOIRE_ENCOUNTER_CATALOG`.
+- **Catálogo e helpers:** `lib/grimoireEvents.ts` → `GRIMOIRE_ENCOUNTER_CATALOG`, `GRIMOIRE_SPECIAL_SCENE_MAP`, `getGrimoireEncounterSceneSrc` e `splitEncounterNarrative`.
 - **Tabela de encontros:** `public.grimoire_encounters` (isolada por `owner_id`, com RLS ativado).
-- **API pública:** `app/api/points/shop/public/grimoire/encounters/route.ts` (`GET` para checar/sortear chamado, `POST` para resolver escolha).
-- **Novos retratos:** sempre salvar compactados em WebP (`240×240`, `< 20 KB`) em `public/icons/grimoire/events/` para manter **0 bytes** de uso no Storage da Supabase.
+- **API pública:** `app/api/points/wallet/grimoire/encounters/route.ts` (`GET` para checar/sortear chamado, `POST` para resolver escolha).
+- **Retratos estáticos:** WebP (`240×240`, `< 20 KB`) em `public/icons/grimoire/events/` — **0 bytes** no Storage da Supabase.
+- **Cenas animadas do Palco RPG (`public/icons/grimoire/events/scenes/`):**
+  - Formato obrigatório: **WebP animado** (`libwebp_anim`, `16:9`, preferencialmente `512×288`, `10–12 fps`, loop infinito, sem áudio) — compatível com cache Stale-While-Revalidate do Service Worker e Economia de Energia do iOS.
+  - Orçamento de peso: meta `<= 400 KB` por arquivo (teto `500 KB`).
+  - Padrão de nomes: `<entity_key>_idle.webp`, `<entity_key>_win.webp`, `<entity_key>_loss.webp` (6 entidades × 3 = 18 cenas base).
+  - Cenas especiais (`GRIMOIRE_SPECIAL_SCENE_MAP`): `scene_altar_ritual.webp`, `scene_queen_audience.webp`, `scene_queen_vengeance.webp`, `scene_raven_intel.webp`. Qualquer evento sem cena especial (como `queen_pratus_flame_favor`) usa automaticamente o `_idle.webp` da sua entidade.
+  - Preload sob demanda: `_win` e `_loss` só são pré-carregados quando o jogador clica em uma escolha não-neutra (`!isSafeDecline`).
