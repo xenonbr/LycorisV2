@@ -70,6 +70,15 @@ export default function AdminBonusNotificationModal({
     };
   }, [isVisible]);
 
+  useEffect(() => {
+    if (!isVisible || dismissing || typeof window === 'undefined') return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onDismiss();
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [isVisible, dismissing, onDismiss]);
+
   if (!isVisible || typeof document === 'undefined') return null;
 
   const hasPositive = notifications.some(
@@ -123,7 +132,7 @@ export default function AdminBonusNotificationModal({
                 <Sparkles className="w-3 h-3 text-gothic-gold" />
                 Aviso do Administrador
               </p>
-              <h3 className="font-serif text-lg font-black text-white leading-tight truncate">
+              <h3 className="font-serif text-base sm:text-lg font-black text-white leading-tight">
                 {headerTitle}
               </h3>
             </div>

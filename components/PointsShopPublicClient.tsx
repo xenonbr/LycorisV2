@@ -358,23 +358,23 @@ export default function PointsShopPublicClient({ shopKey }: { shopKey: string })
   const handleDismissAdminNotifications = useCallback(async () => {
     const ids = unreadAdminNotifications.map((n) => n.id);
     if (ids.length === 0) return;
+    setDismissedNotifIds((prev) => Array.from(new Set([...prev, ...ids])));
     setDismissingNotifs(true);
     try {
       const res = await fetch('/api/points/wallet/notifications/read', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ ids }),
+        body: JSON.stringify({ shop_key: shopKey, ids }),
       });
       if (res.ok) {
-        setDismissedNotifIds((prev) => Array.from(new Set([...prev, ...ids])));
         await Promise.all([fetchWalletMe(), fetchGrimoire()]);
       }
     } catch {
-      // mantém visível se falhar
+      // modal já foi fechado localmente para não travar a tela
     } finally {
       setDismissingNotifs(false);
     }
-  }, [unreadAdminNotifications, fetchWalletMe, fetchGrimoire]);
+  }, [shopKey, unreadAdminNotifications, fetchWalletMe, fetchGrimoire]);
 
   const prevBalancesRef = useRef<Map<string, number> | null>(null);
   const lookupQueryRef = useRef<string>('');

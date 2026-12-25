@@ -11,7 +11,10 @@ export async function POST(request: Request) {
 
   try {
     const body = await request.json().catch(() => ({}));
-    const shopKey = String(body?.shop_key || '').trim();
+    const url = new URL(request.url);
+    const shopKey = String(
+      body?.shop_key || body?.key || url.searchParams.get('shop_key') || url.searchParams.get('key') || ''
+    ).trim();
     const shop = await resolveShopConfigByKey(shopKey);
     if (!shop) {
       return NextResponse.json(
