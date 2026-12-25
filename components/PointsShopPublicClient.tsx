@@ -1001,10 +1001,10 @@ export default function PointsShopPublicClient({ shopKey }: { shopKey: string })
             </div>
 
             {/* Barra de Conta / Carteira do Apoiador */}
-            <div className="rounded-2xl bg-gradient-to-r from-lycoris-950/65 via-zinc-900/85 to-zinc-900/85 border border-lycoris-500/35 px-3.5 sm:px-4 py-3 flex flex-col sm:flex-row sm:flex-wrap items-stretch sm:items-center justify-between gap-3 overflow-hidden">
+            <div className="rounded-2xl bg-gradient-to-r from-lycoris-950/65 via-zinc-900/85 to-zinc-900/85 border border-lycoris-500/35 px-3.5 sm:px-4 py-3.5 flex flex-col gap-3 overflow-hidden">
               {walletMe?.authenticated && walletMe.account ? (
                 <>
-                  <div className="flex flex-wrap sm:flex-nowrap items-center gap-3 min-w-0 flex-1">
+                  <div className="w-full flex flex-col sm:flex-row sm:items-center justify-between gap-3 min-w-0">
                     <div className="flex items-center gap-3 min-w-0 flex-1">
                       <div className="w-9 h-9 rounded-xl bg-lycoris-950 border border-lycoris-500/45 flex items-center justify-center shrink-0">
                         <Wallet className="w-4 h-4 text-lycoris-300" />
@@ -1053,7 +1053,7 @@ export default function PointsShopPublicClient({ shopKey }: { shopKey: string })
                       </div>
                     )}
                   </div>
-                  <div className="w-full sm:w-auto flex flex-wrap items-center gap-2">
+                  <div className="w-full flex flex-wrap items-center gap-2 pt-2.5 border-t border-white/10">
                     {walletMe.wallet && shop.livepix_url && (
                       <button
                         type="button"
@@ -1126,7 +1126,7 @@ export default function PointsShopPublicClient({ shopKey }: { shopKey: string })
                   </div>
                 </>
               ) : (
-                <>
+                <div className="w-full flex flex-col md:flex-row md:items-center justify-between gap-3">
                   <div className="flex items-center gap-3 min-w-0">
                     <div className="w-9 h-9 rounded-xl bg-lycoris-950/80 border border-lycoris-500/40 flex items-center justify-center shrink-0">
                       <Wallet className="w-4 h-4 text-lycoris-400" />
@@ -1141,7 +1141,7 @@ export default function PointsShopPublicClient({ shopKey }: { shopKey: string })
                       </p>
                     </div>
                   </div>
-                  <div className="w-full sm:w-auto flex flex-wrap items-center gap-2 shrink-0">
+                  <div className="w-full md:w-auto flex flex-wrap items-center gap-2 shrink-0">
                     <button
                       type="button"
                       onClick={() => {
@@ -1166,7 +1166,7 @@ export default function PointsShopPublicClient({ shopKey }: { shopKey: string })
                       </a>
                     )}
                   </div>
-                </>
+                </div>
               )}
             </div>
           </div>
