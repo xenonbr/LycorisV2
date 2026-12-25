@@ -76,16 +76,8 @@ function deterministicTurns(spinId: string): number {
   return 5 + (hashSpinId(spinId) % 3);
 }
 
-function isSuperPrizeSlice(slice?: WheelSlice | null): boolean {
-  return Boolean(slice?.is_bronze_prize || slice?.is_grand_prize || slice?.is_diamond_prize);
-}
-
 function easeOutQuint(t: number): number {
   return 1 - Math.pow(1 - t, 5);
-}
-
-function easeInOutCubic(t: number): number {
-  return t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2;
 }
 
 export default function PointsShopWheelBlock({
@@ -407,60 +399,20 @@ export default function PointsShopWheelBlock({
     const launchAngle = baseStart - WINDUP_ANGLE_RAD;
     const launchMod = ((launchAngle % twoPi) + twoPi) % twoPi;
 
-    // Mesma física de suspense determinística do Overlay OBS
+    // Parada limpa e direta dentro da fatia sorteada pelo servidor (sem fake spin / recuo)
     const h = hashSpinId(next.id);
-    const dramaRoll = (h >>> 8) % 100;
-    const targetSlice = slices[targetIdx];
-    const prevIdx = (targetIdx - 1 + count) % count;
-    const nextIdx = (targetIdx + 1) % count;
-    const targetIsSuper = isSuperPrizeSlice(targetSlice);
-    const prevIsSuper = isSuperPrizeSlice(slices[prevIdx]);
-    const nextIsSuper = isSuperPrizeSlice(slices[nextIdx]);
+    const finalU = 0.25 + ((h % 51) / 100); // sempre dentro de [0.25, 0.75] da fatia sorteada
 
-    let peakU = 0.5;
-    let finalU = 0.5;
-    let suspenseDurationMs = 0;
-
-    if (targetIsSuper) {
-      if (dramaRoll < 55) {
-        peakU = -0.14;
-        finalU = 0.24;
-        suspenseDurationMs = 1100;
-      } else if (dramaRoll < 80) {
-        peakU = 0.08;
-        finalU = 0.08;
-      } else {
-        const naturalU = 0.35 + (h % 31) / 100;
-        peakU = naturalU;
-        finalU = naturalU;
-      }
-    } else {
-      if (prevIsSuper && dramaRoll < 60) {
-        peakU = 0.03;
-        finalU = 0.09;
-        suspenseDurationMs = 680;
-      } else if (nextIsSuper && dramaRoll < 60) {
-        peakU = 0.93;
-        finalU = 0.93;
-      } else {
-        const naturalU = 0.25 + (h % 51) / 100;
-        peakU = naturalU;
-        finalU = naturalU;
-      }
-    }
-
-    const peakMod =
-      (((-Math.PI / 2 - (targetIdx + peakU) * sliceAngle) % twoPi) + twoPi) % twoPi;
-    let delta = peakMod - launchMod;
+    const finalMod =
+      (((-Math.PI / 2 - (targetIdx + finalU) * sliceAngle) % twoPi) + twoPi) % twoPi;
+    let delta = finalMod - launchMod;
     if (delta <= 0) delta += twoPi;
 
     const fullTurns = deterministicTurns(next.id);
-    const peakAngle = launchAngle + fullTurns * twoPi + delta;
-    const finalAngle = peakAngle + (peakU - finalU) * sliceAngle;
+    const finalAngle = launchAngle + fullTurns * twoPi + delta;
 
     const totalLeadMs = PRE_SPIN_HOLD_MS + WINDUP_DURATION_MS;
-    const spinEndMs = totalLeadMs + SPIN_DURATION_MS;
-    const totalAnimMs = spinEndMs + suspenseDurationMs;
+    const totalAnimMs = totalLeadMs + SPIN_DURATION_MS;
     const startTime = performance.now();
 
     const step = (now: number) => {
@@ -483,25 +435,10 @@ export default function PointsShopWheelBlock({
         return;
       }
 
-      let currentAngle = finalAngle;
-      if (elapsed < spinEndMs) {
-        const spinElapsed = elapsed - totalLeadMs;
-        const progress = Math.min(1, Math.max(0, spinElapsed / SPIN_DURATION_MS));
-        const eased = easeOutQuint(progress);
-        currentAngle = launchAngle + (peakAngle - launchAngle) * eased;
-      } else if (suspenseDurationMs > 0 && elapsed < totalAnimMs) {
-        const suspProgress = Math.min(
-          1,
-          Math.max(0, (elapsed - spinEndMs) / suspenseDurationMs)
-        );
-        if (suspProgress < 0.32) {
-          const tremble = Math.sin(suspProgress * Math.PI * 10) * 0.004 * (1 - suspProgress);
-          currentAngle = peakAngle + tremble;
-        } else {
-          const backT = (suspProgress - 0.32) / 0.68;
-          currentAngle = peakAngle + (finalAngle - peakAngle) * easeInOutCubic(backT);
-        }
-      }
+      const spinElapsed = elapsed - totalLeadMs;
+      const progress = Math.min(1, Math.max(0, spinElapsed / SPIN_DURATION_MS));
+      const eased = easeOutQuint(progress);
+      const currentAngle = launchAngle + (finalAngle - launchAngle) * eased;
 
       rotationRef.current = currentAngle;
       drawWheel(currentAngle, targetWheel);
@@ -518,7 +455,9 @@ export default function PointsShopWheelBlock({
         if (batchSummary) {
           setRevealedBatch(batchSummary);
           const isSuper =
-            batchSummary.highestTier === 'diamond' || batchSummary.highestTier === 'gold';
+            batchSummary.highestTier === 'legendary' ||
+            batchSummary.highestTier === 'diamond' ||
+            batchSummary.highestTier === 'gold';
           revealTimerRef.current = window.setTimeout(() => {
             setRevealedBatch(null);
             setActiveBatch(null);
@@ -529,11 +468,21 @@ export default function PointsShopWheelBlock({
           setRevealedSpin(next);
 
           const winningSlice = targetWheel.slices[targetIdx];
-          const isDiamond = Boolean(winningSlice?.is_diamond_prize);
-          const isGrand = !isDiamond && Boolean(winningSlice?.is_grand_prize);
-          const isBronze = !isDiamond && !isGrand && Boolean(winningSlice?.is_bronze_prize);
+          const isLegendary = Boolean(
+            winningSlice?.is_legendary_prize || next.prize_tier === 'legendary'
+          );
+          const isDiamond = !isLegendary && Boolean(winningSlice?.is_diamond_prize);
+          const isGrand =
+            !isLegendary && !isDiamond && Boolean(winningSlice?.is_grand_prize);
+          const isBronze =
+            !isLegendary &&
+            !isDiamond &&
+            !isGrand &&
+            Boolean(winningSlice?.is_bronze_prize);
 
-          const holdMs = isDiamond
+          const holdMs = isLegendary
+            ? LEGENDARY_PRIZE_HOLD_MS
+            : isDiamond
             ? DIAMOND_PRIZE_HOLD_MS
             : isGrand
             ? GRAND_PRIZE_HOLD_MS

@@ -49,16 +49,8 @@ function deterministicTurns(spinId: string): number {
   return 5 + (hashSpinId(spinId) % 3); // 5, 6 ou 7 voltas completas
 }
 
-function isSuperPrizeSlice(slice?: WheelSlice | null): boolean {
-  return Boolean(slice?.is_bronze_prize || slice?.is_grand_prize || slice?.is_diamond_prize);
-}
-
 function easeOutQuint(t: number): number {
   return 1 - Math.pow(1 - t, 5);
-}
-
-function easeInOutCubic(t: number): number {
-  return t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2;
 }
 
 class WheelSoundEngine {

@@ -31,34 +31,19 @@ function hashSpinSeed(spinId: string, salt = 0): number {
 function deterministicSpinProfile(spinId: string, sliceCount: number): {
   fullTurns: number;
   landingFrac: number;
-  pegBounce: boolean;
 } {
   const h1 = hashSpinSeed(spinId, 11);
-  const h2 = hashSpinSeed(spinId, 37);
   const h3 = hashSpinSeed(spinId, 73);
 
   const fullTurns = 7 + (h1 % 4); // 7 a 10 voltas completas
-  const roll = h2 % 100;
 
   if (sliceCount <= 1) {
-    return { fullTurns, landingFrac: 0.5, pegBounce: false };
+    return { fullTurns, landingFrac: 0.5 };
   }
 
-  // Como a roleta gira em sentido horário (angleRad crescente), o ponteiro no topo percorre cada fatia
-  // de 1.00 -> 0.00 (entra por ~0.99 vindo do vizinho anterior e sai por ~0.00 para o próximo vizinho).
-  if (roll < 50) {
-    // 50%: "Virada no último centímetro" — entra na fatia vencedora quase parando no limite da anterior!
-    const frac = 0.86 + (h3 % 8) / 100; // 0.86..0.93
-    return { fullTurns, landingFrac: frac, pegBounce: false };
-  }
-  if (roll < 85) {
-    // 35%: "Quase escapou pro vizinho!" — percorre quase toda a fatia e trava milímetros antes de trocar!
-    const frac = 0.06 + (h3 % 8) / 100; // 0.06..0.13
-    return { fullTurns, landingFrac: frac, pegBounce: (h3 & 1) === 1 && sliceCount >= 3 };
-  }
-  // 15%: Parada clássica com leve variação natural
-  const frac = 0.32 + (h3 % 37) / 100; // 0.32..0.68
-  return { fullTurns, landingFrac: frac, pegBounce: false };
+  // Parada limpa e direta dentro da fatia sorteada (sem bordas extremas nem recuo)
+  const frac = 0.25 + (h3 % 51) / 100; // 0.25..0.75
+  return { fullTurns, landingFrac: frac };
 }
 
 /**
@@ -453,7 +438,7 @@ export default function GiveawayOverlayClient({ giveawayId }: { giveawayId: stri
       const startAngle = rotationRef.current;
       const startMod = ((startAngle % twoPi) + twoPi) % twoPi;
 
-      const { fullTurns, landingFrac, pegBounce } = deterministicSpinProfile(
+      const { fullTurns, landingFrac } = deterministicSpinProfile(
         giveaway.spin_id,
         count
       );
@@ -489,14 +474,7 @@ export default function GiveawayOverlayClient({ giveawayId }: { giveawayId: stri
         const elapsed = now - animStart;
         const progress = Math.min(1, Math.max(0, elapsed / SPIN_DURATION_MS));
         const eased = dramaticSuspenseEase(progress);
-        let currentAngle = startAngle + (finalAngle - startAngle) * eased;
-
-        // Micro-recuo sutil de tensão contra o pino na reta final (sem sair da fatia vencedora)
-        if (pegBounce && progress > 0.88 && progress < 1) {
-          const bouncePhase = (progress - 0.88) / 0.12;
-          const nudge = Math.sin(bouncePhase * Math.PI) * sliceAngle * 0.032;
-          currentAngle += nudge;
-        }
+        const currentAngle = startAngle + (finalAngle - startAngle) * eased;
 
         rotationRef.current = currentAngle;
         drawWheel(currentAngle, null);
