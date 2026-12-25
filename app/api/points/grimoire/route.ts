@@ -3,6 +3,7 @@ import { supabaseAdmin, isSupabaseConfigured } from '@/lib/supabase';
 import { resolveAdminSession, forbiddenMaster } from '@/lib/auth';
 import {
   getOrCreateGrimoireConfig,
+  invalidateGrimoireConfigCache,
   isValidRelicKey,
   normalizeGrimoireConfig,
   resolveExpiredCursesForOwner,
@@ -317,6 +318,7 @@ export async function PATCH(request: Request) {
       return NextResponse.json({ error: error.message }, { status: 500 });
     }
 
+    invalidateGrimoireConfigCache(ownerId);
     return NextResponse.json(
       { config: normalizeGrimoireConfig(ownerId, data) },
       { headers: { 'Cache-Control': 'no-store' } }

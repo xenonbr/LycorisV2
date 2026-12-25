@@ -167,6 +167,13 @@ export function readCookieFromRequest(request: Request, cookieName: string): str
   return null;
 }
 
+const SHOP_CONFIG_CACHE_TTL_MS = 15_000;
+const shopConfigByKeyCache = new Map<string, { data: PointsShopConfig; expiresAt: number }>();
+
+export function invalidateShopConfigCache(): void {
+  shopConfigByKeyCache.clear();
+}
+
 export async function resolveShopConfigByKey(rawShopKey: string): Promise<PointsShopConfig | null> {
   if (!isSupabaseConfigured || !supabaseAdmin) return null;
   const trimmed = String(rawShopKey || '').trim();
@@ -186,7 +193,21 @@ export async function resolveShopConfigByKey(rawShopKey: string): Promise<Points
     .replace(/[^a-z0-9]+/g, '-')
     .replace(/^-+|-+$/g, '');
 
+  const cacheKey = lowerKey || slugKey || decodedKey;
+  const now = Date.now();
+  const hit = shopConfigByKeyCache.get(cacheKey);
+  if (hit && hit.expiresAt > now) {
+    return hit.data;
+  }
+  if (hit) shopConfigByKeyCache.delete(cacheKey);
+
   const candidates = Array.from(new Set([lowerKey, slugKey, decodedKey].filter(Boolean)));
+
+  const remember = (cfg: PointsShopConfig) => {
+    if (shopConfigByKeyCache.size > 200) shopConfigByKeyCache.clear();
+    shopConfigByKeyCache.set(cacheKey, { data: cfg, expiresAt: Date.now() + SHOP_CONFIG_CACHE_TTL_MS });
+    return cfg;
+  };
 
   for (const cand of candidates) {
     const { data } = await supabaseAdmin
@@ -194,7 +215,7 @@ export async function resolveShopConfigByKey(rawShopKey: string): Promise<Points
       .select('*')
       .eq('shop_key', cand)
       .maybeSingle();
-    if (data) return data as PointsShopConfig;
+    if (data) return remember(data as PointsShopConfig);
   }
 
   for (const cand of candidates) {
@@ -203,7 +224,7 @@ export async function resolveShopConfigByKey(rawShopKey: string): Promise<Points
       .select('*')
       .eq('previous_shop_key', cand)
       .limit(1);
-    if (data && data.length > 0) return data[0] as PointsShopConfig;
+    if (data && data.length > 0) return remember(data[0] as PointsShopConfig);
   }
 
   return null;

@@ -3,6 +3,7 @@ import { supabaseAdmin, isSupabaseConfigured } from '@/lib/supabase';
 import { INITIAL_HOME_CONTENT } from '@/lib/mockData';
 import { HomePageContent } from '@/lib/types';
 import { canAccessAdminModule, forbiddenMaster } from '@/lib/auth';
+import { readStorageJsonCached, primeStorageJsonCache } from '@/lib/storageJsonCache';
 
 export const dynamic = 'force-dynamic';
 
@@ -67,25 +68,21 @@ function sanitizeHomeContent(raw: any): HomePageContent {
 }
 
 export async function GET() {
+  const cacheHeaders = {
+    'Cache-Control': 'public, s-maxage=30, stale-while-revalidate=120',
+  };
   if (isSupabaseConfigured && supabaseAdmin) {
-    try {
-      const { data, error } = await supabaseAdmin.storage
-        .from(BUCKET_NAME)
-        .download(SETTINGS_PATH);
-      if (!error && data) {
-        const text = await data.text();
-        const parsed = JSON.parse(text);
-        if (parsed && typeof parsed === 'object') {
-          const normalized = sanitizeHomeContent(parsed);
-          localHomeContent = normalized;
-          return NextResponse.json(normalized);
-        }
-      }
-    } catch {
-      // Usa padrão caso ainda não exista no bucket
+    const parsed = await readStorageJsonCached<Record<string, unknown>>(
+      BUCKET_NAME,
+      SETTINGS_PATH
+    );
+    if (parsed && typeof parsed === 'object') {
+      const normalized = sanitizeHomeContent(parsed);
+      localHomeContent = normalized;
+      return NextResponse.json(normalized, { headers: cacheHeaders });
     }
   }
-  return NextResponse.json(localHomeContent);
+  return NextResponse.json(localHomeContent, { headers: cacheHeaders });
 }
 
 export async function PUT(request: Request) {
@@ -109,6 +106,7 @@ export async function PUT(request: Request) {
       if (error) {
         return NextResponse.json({ error: error.message }, { status: 400 });
       }
+      primeStorageJsonCache(BUCKET_NAME, SETTINGS_PATH, sanitized);
     }
 
     return NextResponse.json(sanitized);

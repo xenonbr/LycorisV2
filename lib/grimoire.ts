@@ -727,27 +727,51 @@ export function normalizeGrimoireConfig(
   };
 }
 
+const GRIMOIRE_CONFIG_CACHE_TTL_MS = 15_000;
+const grimoireConfigCache = new Map<string, { data: GrimoireConfig; expiresAt: number }>();
+
+export function invalidateGrimoireConfigCache(ownerId?: string): void {
+  if (ownerId) {
+    grimoireConfigCache.delete(ownerId.trim());
+  } else {
+    grimoireConfigCache.clear();
+  }
+}
+
 export async function getOrCreateGrimoireConfig(ownerId: string): Promise<GrimoireConfig> {
+  const cleanOwner = (ownerId || 'master').trim();
   if (!isSupabaseConfigured || !supabaseAdmin) {
-    return normalizeGrimoireConfig(ownerId, null);
+    return normalizeGrimoireConfig(cleanOwner, null);
+  }
+
+  const now = Date.now();
+  const cached = grimoireConfigCache.get(cleanOwner);
+  if (cached && cached.expiresAt > now) {
+    return cached.data;
   }
 
   const { data } = await supabaseAdmin
     .from('grimoire_configs')
     .select('*')
-    .eq('owner_id', ownerId)
+    .eq('owner_id', cleanOwner)
     .maybeSingle();
 
   if (data) {
-    return normalizeGrimoireConfig(ownerId, data as Partial<GrimoireConfig>);
+    const normalized = normalizeGrimoireConfig(cleanOwner, data as Partial<GrimoireConfig>);
+    if (grimoireConfigCache.size > 200) grimoireConfigCache.clear();
+    grimoireConfigCache.set(cleanOwner, {
+      data: normalized,
+      expiresAt: Date.now() + GRIMOIRE_CONFIG_CACHE_TTL_MS,
+    });
+    return normalized;
   }
 
-  const defaults = normalizeGrimoireConfig(ownerId, null);
+  const defaults = normalizeGrimoireConfig(cleanOwner, null);
   await supabaseAdmin
     .from('grimoire_configs')
     .upsert(
       {
-        owner_id: ownerId,
+        owner_id: cleanOwner,
         is_enabled: defaults.is_enabled,
         defense_window_hours: defaults.defense_window_hours,
         daily_attack_limit: defaults.daily_attack_limit,
@@ -775,6 +799,10 @@ export async function getOrCreateGrimoireConfig(ownerId: string): Promise<Grimoi
     .select('*')
     .maybeSingle();
 
+  grimoireConfigCache.set(cleanOwner, {
+    data: defaults,
+    expiresAt: Date.now() + GRIMOIRE_CONFIG_CACHE_TTL_MS,
+  });
   return defaults;
 }
 

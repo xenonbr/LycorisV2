@@ -16,6 +16,7 @@ import { INITIAL_GALLERY, INITIAL_SUPPORTERS } from '@/lib/mockData';
 import { validateCommentInput } from '@/lib/moderation';
 import { CommentIdentityBinding } from '@/lib/types';
 import { getCommentIdentities, saveCommentIdentities } from '@/lib/commentIdentities';
+import { readStorageJsonCached } from '@/lib/storageJsonCache';
 
 export const dynamic = 'force-dynamic';
 
@@ -34,17 +35,8 @@ function normalizeNick(nick: string): string {
 
 async function getCustomBlockedWords(): Promise<string[]> {
   if (isSupabaseConfigured && supabaseAdmin) {
-    try {
-      const { data, error } = await supabaseAdmin.storage
-        .from(PUBLIC_BUCKET)
-        .download(BLOCKED_WORDS_PATH);
-      if (!error && data) {
-        const parsed = JSON.parse(await data.text());
-        if (Array.isArray(parsed)) return parsed;
-      }
-    } catch {
-      // ignora se arquivo ainda não existir
-    }
+    const parsed = await readStorageJsonCached<unknown>(PUBLIC_BUCKET, BLOCKED_WORDS_PATH);
+    if (Array.isArray(parsed)) return parsed.map((w) => String(w || ''));
   }
   return [];
 }

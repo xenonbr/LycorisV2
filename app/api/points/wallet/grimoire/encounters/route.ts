@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import { supabaseAdmin, isSupabaseConfigured } from '@/lib/supabase';
 import { resolveAuthenticatedSupporter, resolveShopConfigByKey } from '@/lib/supporterAuth';
 import { getOrCreateGrimoireConfig } from '@/lib/grimoire';
+import { getOrCreatePointsConfig } from '@/lib/points';
 import {
   EncounterOutcomeDef,
   GRIMOIRE_ENCOUNTER_CATALOG,
@@ -113,14 +114,10 @@ export async function GET(request: Request) {
     }
 
     const ownerId = shop.owner_id;
-    const [config, account, { data: pointsCfg }] = await Promise.all([
+    const [config, account, pointsCfg] = await Promise.all([
       getOrCreateGrimoireConfig(ownerId),
       resolveAuthenticatedSupporter(request, ownerId),
-      supabaseAdmin
-        .from('points_configs')
-        .select('currency_name')
-        .eq('owner_id', ownerId)
-        .maybeSingle(),
+      getOrCreatePointsConfig(ownerId),
     ]);
 
     if (!account || !account.supporter_id) {
@@ -407,13 +404,9 @@ export async function POST(request: Request) {
     }
 
     const supporterId = account.supporter_id;
-    const [config, { data: pointsCfg }, { data: enc }, { data: wallet }] = await Promise.all([
+    const [config, pointsCfg, { data: enc }, { data: wallet }] = await Promise.all([
       getOrCreateGrimoireConfig(ownerId),
-      supabaseAdmin
-        .from('points_configs')
-        .select('currency_name')
-        .eq('owner_id', ownerId)
-        .maybeSingle(),
+      getOrCreatePointsConfig(ownerId),
       supabaseAdmin
         .from('grimoire_encounters')
         .select('*')

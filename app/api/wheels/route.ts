@@ -3,7 +3,7 @@ import { NextResponse } from 'next/server';
 import { supabaseAdmin, isSupabaseConfigured } from '@/lib/supabase';
 import { resolveAdminSession, forbiddenMaster } from '@/lib/auth';
 import { sanitizeHexColor, sanitizeSlices } from '@/lib/wheelMath';
-import { syncLivePixForOwner } from '@/lib/livepixSync';
+import { syncLivePixForOwner, invalidateLivePixCredentialsCache } from '@/lib/livepixSync';
 
 export const dynamic = 'force-dynamic';
 
@@ -312,6 +312,13 @@ export async function PATCH(request: Request) {
         { error: 'Erro ao atualizar roleta.', details: error.message },
         { status: 500 }
       );
+    }
+
+    if (
+      patch.livepix_client_id !== undefined ||
+      patch.livepix_client_secret !== undefined
+    ) {
+      invalidateLivePixCredentialsCache(ownerId);
     }
 
     return NextResponse.json({ wheel: serializeAdminWheel(updated) });

@@ -3,23 +3,9 @@ import { supabaseAdmin, isSupabaseConfigured } from '@/lib/supabase';
 import { getOrCreatePointsConfig } from '@/lib/points';
 import { syncLivePixForOwner } from '@/lib/livepixSync';
 import { getStreakRankForOwner } from '@/lib/streakRank';
+import { resolveShopConfigByKey } from '@/lib/supporterAuth';
 
 export const dynamic = 'force-dynamic';
-
-const SHOP_CONFIG_CACHE_TTL_MS = 15_000;
-const shopConfigCache = new Map<string, { data: any; expiresAt: number }>();
-
-function getCachedShopConfig(key: string): any | null {
-  const hit = shopConfigCache.get(key);
-  if (hit && hit.expiresAt > Date.now()) return hit.data;
-  if (hit) shopConfigCache.delete(key);
-  return null;
-}
-
-function setCachedShopConfig(key: string, data: any): void {
-  if (shopConfigCache.size > 200) shopConfigCache.clear();
-  shopConfigCache.set(key, { data, expiresAt: Date.now() + SHOP_CONFIG_CACHE_TTL_MS });
-}
 
 function normalizeLookup(str: string): string {
   return str
@@ -91,58 +77,17 @@ export async function GET(request: Request) {
   const spinsOnly = url.searchParams.get('spins_only') === '1';
   const rankOnly = url.searchParams.get('rank_only') === '1';
 
+  const isFresh = url.searchParams.get('fresh') === '1';
+  const publicCacheHeaders =
+    !nickQuery && !isFresh
+      ? { 'Cache-Control': 'public, s-maxage=5, stale-while-revalidate=10' }
+      : { 'Cache-Control': 'no-store' };
+
   if (!rawShopKey) {
     return NextResponse.json({ error: 'Chave da loja é obrigatória.' }, { status: 400 });
   }
 
-  let decodedKey = rawShopKey;
-  try {
-    decodedKey = decodeURIComponent(rawShopKey).trim();
-  } catch {
-    decodedKey = rawShopKey;
-  }
-  const lowerKey = decodedKey.toLowerCase();
-  const slugKey = decodedKey
-    .normalize('NFD')
-    .replace(/[\u0300-\u036f]/g, '')
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/g, '-')
-    .replace(/^-+|-+$/g, '');
-
-  const candidates = Array.from(new Set([lowerKey, slugKey, decodedKey].filter(Boolean)));
-
-  // 1) Busca exata pelo shop_key atual (com cache curto de 15s em memória para economizar egress)
-  const cacheKey = lowerKey || slugKey || decodedKey;
-  let shopConfig = getCachedShopConfig(cacheKey);
-  if (!shopConfig) {
-    for (const cand of candidates) {
-      const { data } = await supabaseAdmin
-        .from('points_shop_config')
-        .select('*')
-        .eq('shop_key', cand)
-        .maybeSingle();
-      if (data) {
-        shopConfig = data;
-        setCachedShopConfig(cacheKey, data);
-        break;
-      }
-    }
-  }
-
-  // 2) Fallback: links antigos salvos em previous_shop_key continuam funcionando sem 404
-  if (!shopConfig) {
-    for (const cand of candidates) {
-      const { data } = await supabaseAdmin
-        .from('points_shop_config')
-        .select('*')
-        .eq('previous_shop_key', cand)
-        .limit(1);
-      if (data && data.length > 0) {
-        shopConfig = data[0];
-        break;
-      }
-    }
-  }
+  const shopConfig = await resolveShopConfigByKey(rawShopKey);
 
   if (!shopConfig) {
     return NextResponse.json({ error: 'Loja não encontrada.' }, { status: 404 });
@@ -246,18 +191,21 @@ export async function GET(request: Request) {
       recentSpins = (spins || []) as typeof recentSpins;
     }
 
-    return NextResponse.json({
-      show_wheel_showcase: shopConfig.show_wheel_showcase !== false,
-      featured_wheel_id: shopConfig.featured_wheel_id || null,
-      wheels,
-      recentSpins,
-    });
+    return NextResponse.json(
+      {
+        show_wheel_showcase: shopConfig.show_wheel_showcase !== false,
+        featured_wheel_id: shopConfig.featured_wheel_id || null,
+        wheels,
+        recentSpins,
+      },
+      { headers: publicCacheHeaders }
+    );
   }
 
   // Modo leve para atualização em tempo real do Rank de Pontos + Consulta de Saldo + Superprêmios
   if (rankOnly) {
-    // Auto-sync LivePix com throttle interno de 6s por conta
-    await syncLivePixForOwner(ownerId).catch(() => {});
+    // Auto-sync LivePix com throttle interno de 15s no polling de ranking (mantém 6s nos overlays)
+    await syncLivePixForOwner(ownerId, { minIntervalMs: 15_000 }).catch(() => {});
 
     const [pointsConfig, supportersRes, wheelsRes, streakData] = await Promise.all([
       getOrCreatePointsConfig(ownerId),
@@ -375,7 +323,7 @@ export async function GET(request: Request) {
           totalSupporters: allSupporters.length,
         },
       },
-      { headers: { 'Cache-Control': 'no-store' } }
+      { headers: publicCacheHeaders }
     );
   }
 

@@ -4,6 +4,7 @@ import { resolveAdminSession, forbiddenMaster } from '@/lib/auth';
 import { DEFAULT_OVERLAY_THEME, OverlayThemeConfig } from '@/lib/types';
 import { getOrCreatePointsConfig } from '@/lib/points';
 import { getStreakRankForOwner } from '@/lib/streakRank';
+import { broadcastPointsUpdate } from '@/lib/pointsBroadcast';
 
 export const dynamic = 'force-dynamic';
 
@@ -209,6 +210,7 @@ export async function PATCH(request: Request) {
       .single();
 
     if (error) return NextResponse.json({ error: error.message }, { status: 500 });
+    void broadcastPointsUpdate(ownerId);
     return NextResponse.json({ widget: updated });
   } catch {
     return NextResponse.json(

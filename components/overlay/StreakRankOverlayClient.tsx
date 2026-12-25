@@ -51,56 +51,19 @@ export default function StreakRankOverlayClient({ widgetId }: { widgetId: string
     return () => window.clearInterval(interval);
   }, [fetchWidget]);
 
-  // Supabase Realtime: atualiza ao vivo quando o tema muda ou alguém faz check-in (atualiza supporter_points)
+  // Supabase Realtime Broadcast: atualiza ao vivo sem gerar erros de filtro em tabelas privadas
   const ownerId = widget?.owner_id || '';
   useEffect(() => {
-    if (!supabase) return;
+    if (!supabase || !ownerId) return;
     const channel = supabase
-      .channel(`streak-rank-overlay-${widgetId}`)
-      .on(
-        'postgres_changes',
-        {
-          event: 'UPDATE',
-          schema: 'public',
-          table: 'streak_rank_widgets',
-          filter: `id=eq.${widgetId}`,
-        },
-        (payload) => {
-          const updated = payload.new as StreakRankWidget | undefined;
-          if (updated) setWidget(updated);
-          fetchWidget();
-        }
-      );
+      .channel(`points-events-${ownerId}`)
+      .on('broadcast', { event: 'points-updated' }, () => fetchWidget())
+      .subscribe();
 
-    if (ownerId) {
-      channel
-        .on(
-          'postgres_changes',
-          {
-            event: '*',
-            schema: 'public',
-            table: 'supporter_points',
-            filter: `owner_id=eq.${ownerId}`,
-          },
-          () => fetchWidget()
-        )
-        .on(
-          'postgres_changes',
-          {
-            event: '*',
-            schema: 'public',
-            table: 'points_config',
-            filter: `owner_id=eq.${ownerId}`,
-          },
-          () => fetchWidget()
-        );
-    }
-
-    channel.subscribe();
     return () => {
       supabase?.removeChannel(channel);
     };
-  }, [widgetId, ownerId, fetchWidget]);
+  }, [ownerId, fetchWidget]);
 
   const isPeriodicVisible = usePeriodicVisibility(widget?.theme_config, false);
 

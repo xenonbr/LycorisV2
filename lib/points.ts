@@ -1,5 +1,17 @@
 import { supabaseAdmin, isSupabaseConfigured } from '@/lib/supabase';
 import { PointsConfig, SupporterPointsRecord } from '@/lib/types';
+import { broadcastPointsUpdate } from '@/lib/pointsBroadcast';
+
+const POINTS_CONFIG_CACHE_TTL_MS = 15_000;
+const pointsConfigCache = new Map<string, { data: PointsConfig; expiresAt: number }>();
+
+export function invalidatePointsConfigCache(ownerId?: string): void {
+  if (ownerId) {
+    pointsConfigCache.delete(ownerId.trim());
+  } else {
+    pointsConfigCache.clear();
+  }
+}
 
 export const DEFAULT_POINTS_CONFIG: Omit<PointsConfig, 'owner_id'> = {
   currency_name: 'Pétalas',
@@ -56,6 +68,12 @@ export async function getOrCreatePointsConfig(ownerId: string): Promise<PointsCo
   const fallback: PointsConfig = { owner_id: cleanOwner, ...DEFAULT_POINTS_CONFIG };
   if (!isSupabaseConfigured || !supabaseAdmin) return fallback;
 
+  const now = Date.now();
+  const cached = pointsConfigCache.get(cleanOwner);
+  if (cached && cached.expiresAt > now) {
+    return cached.data;
+  }
+
   const { data } = await supabaseAdmin
     .from('points_config')
     .select('*')
@@ -63,7 +81,7 @@ export async function getOrCreatePointsConfig(ownerId: string): Promise<PointsCo
     .maybeSingle();
 
   if (data) {
-    return {
+    const normalized: PointsConfig = {
       owner_id: data.owner_id,
       currency_name: String(data.currency_name || DEFAULT_POINTS_CONFIG.currency_name),
       currency_symbol: String(data.currency_symbol || DEFAULT_POINTS_CONFIG.currency_symbol),
@@ -88,6 +106,12 @@ export async function getOrCreatePointsConfig(ownerId: string): Promise<PointsCo
       checkin_secret_activated_at: data.checkin_secret_activated_at ? String(data.checkin_secret_activated_at) : null,
       updated_at: data.updated_at,
     };
+    if (pointsConfigCache.size > 200) pointsConfigCache.clear();
+    pointsConfigCache.set(cleanOwner, {
+      data: normalized,
+      expiresAt: Date.now() + POINTS_CONFIG_CACHE_TTL_MS,
+    });
+    return normalized;
   }
 
   const { data: created } = await supabaseAdmin
@@ -104,7 +128,7 @@ export async function getOrCreatePointsConfig(ownerId: string): Promise<PointsCo
     .maybeSingle();
 
   if (created) {
-    return {
+    const normalizedCreated: PointsConfig = {
       owner_id: created.owner_id,
       currency_name: String(created.currency_name || DEFAULT_POINTS_CONFIG.currency_name),
       currency_symbol: String(created.currency_symbol || DEFAULT_POINTS_CONFIG.currency_symbol),
@@ -125,6 +149,11 @@ export async function getOrCreatePointsConfig(ownerId: string): Promise<PointsCo
       checkin_secret_activated_at: created.checkin_secret_activated_at ? String(created.checkin_secret_activated_at) : null,
       updated_at: created.updated_at,
     };
+    pointsConfigCache.set(cleanOwner, {
+      data: normalizedCreated,
+      expiresAt: Date.now() + POINTS_CONFIG_CACHE_TTL_MS,
+    });
+    return normalizedCreated;
   }
 
   return fallback;
@@ -294,6 +323,7 @@ export async function awardPointsForPix(params: {
     })
     .eq('id', wallet.id);
 
+  void broadcastPointsUpdate(cleanOwner);
   return { awarded: pts };
 }
 
@@ -367,6 +397,7 @@ export async function adjustSupporterPoints(params: {
     return { wallet: null, error: 'Erro ao atualizar saldo do apoiador.' };
   }
 
+  void broadcastPointsUpdate(cleanOwner);
   return { wallet: updated as SupporterPointsRecord };
 }
 

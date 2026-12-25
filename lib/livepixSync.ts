@@ -143,32 +143,53 @@ async function fetchLivePixMessagesCached(
   }
 }
 
+const CRED_CACHE_TTL_MS = 5 * 60 * 1000;
+const credsCacheByOwner = new Map<
+  string,
+  { creds: { clientId: string; clientSecret: string } | null; expiresAt: number }
+>();
+
+export function invalidateLivePixCredentialsCache(ownerId?: string): void {
+  if (ownerId) {
+    credsCacheByOwner.delete(ownerId.trim());
+  } else {
+    credsCacheByOwner.clear();
+  }
+}
+
 async function resolveLivePixCredentialsForOwner(
   ownerId: string
 ): Promise<{ clientId: string; clientSecret: string } | null> {
   if (!supabaseAdmin) return null;
+  const cleanOwner = (ownerId || 'master').trim();
+  const cached = credsCacheByOwner.get(cleanOwner);
+  if (cached && cached.expiresAt > Date.now()) {
+    return cached.creds;
+  }
 
   const { data: integration } = await supabaseAdmin
     .from('pix_integrations')
     .select('livepix_client_id, livepix_client_secret')
-    .eq('owner_id', ownerId)
+    .eq('owner_id', cleanOwner)
     .maybeSingle();
 
   if (
     integration?.livepix_client_id?.trim() &&
     integration?.livepix_client_secret?.trim()
   ) {
-    return {
+    const creds = {
       clientId: integration.livepix_client_id.trim(),
       clientSecret: integration.livepix_client_secret.trim(),
     };
+    credsCacheByOwner.set(cleanOwner, { creds, expiresAt: Date.now() + CRED_CACHE_TTL_MS });
+    return creds;
   }
 
   // Fallback para credenciais legadas salvas em wheel_configs
   const { data: wheel } = await supabaseAdmin
     .from('wheel_configs')
     .select('livepix_client_id, livepix_client_secret')
-    .eq('created_by_id', ownerId)
+    .eq('created_by_id', cleanOwner)
     .not('livepix_client_id', 'is', null)
     .not('livepix_client_secret', 'is', null)
     .order('created_at', { ascending: false })
@@ -176,12 +197,15 @@ async function resolveLivePixCredentialsForOwner(
     .maybeSingle();
 
   if (wheel?.livepix_client_id?.trim() && wheel?.livepix_client_secret?.trim()) {
-    return {
+    const creds = {
       clientId: wheel.livepix_client_id.trim(),
       clientSecret: wheel.livepix_client_secret.trim(),
     };
+    credsCacheByOwner.set(cleanOwner, { creds, expiresAt: Date.now() + CRED_CACHE_TTL_MS });
+    return creds;
   }
 
+  credsCacheByOwner.set(cleanOwner, { creds: null, expiresAt: Date.now() + 60_000 });
   return null;
 }
 
@@ -365,15 +389,16 @@ async function runSyncInternal(
 
 export async function syncLivePixForOwner(
   ownerId: string,
-  options: { force?: boolean; limit?: number } = {}
+  options: { force?: boolean; limit?: number; minIntervalMs?: number } = {}
 ): Promise<SyncResult> {
   const cleanOwner = (ownerId || 'master').trim();
   const force = Boolean(options.force);
   const now = Date.now();
+  const throttleMs = Math.max(SYNC_THROTTLE_MS, options.minIntervalMs ?? SYNC_THROTTLE_MS);
 
   if (!force) {
     const last = lastSyncByOwner.get(cleanOwner) || 0;
-    if (now - last < SYNC_THROTTLE_MS) {
+    if (now - last < throttleMs) {
       return { synced: false, fetched: 0, imported: 0, queuedWheels: 0 };
     }
   }

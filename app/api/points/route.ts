@@ -6,9 +6,11 @@ import {
   adjustSupporterPoints,
   backfillPointsFromPixHistory,
   getOrCreatePointsConfig,
+  invalidatePointsConfigCache,
 } from '@/lib/points';
 import { syncShopKeyWithCurrency } from '@/lib/pointsShopKey';
 import { getStreakRankForOwner } from '@/lib/streakRank';
+import { broadcastPointsUpdate } from '@/lib/pointsBroadcast';
 
 export const dynamic = 'force-dynamic';
 
@@ -189,7 +191,9 @@ export async function POST(request: Request) {
       );
     }
 
+    invalidatePointsConfigCache(ownerId);
     const syncedShopKey = await syncShopKeyWithCurrency(ownerId, currency_name);
+    void broadcastPointsUpdate(ownerId);
     return NextResponse.json({
       config: data,
       ...(syncedShopKey ? { shop_key: syncedShopKey } : {}),
@@ -295,6 +299,9 @@ export async function POST(request: Request) {
         { status: 500 }
       );
     }
+
+    invalidatePointsConfigCache(ownerId);
+    void broadcastPointsUpdate(ownerId);
 
     const { data: unlocks } = checkin_secret_round_id
       ? await supabaseAdmin
@@ -492,6 +499,9 @@ export async function POST(request: Request) {
       await supabaseAdmin.from('supporter_admin_notifications').insert(notificationRows);
     }
 
+    if (updatedCount > 0) {
+      void broadcastPointsUpdate(ownerId);
+    }
     return NextResponse.json({ ok: true, updatedCount });
   }
 
@@ -512,6 +522,7 @@ export async function POST(request: Request) {
     if (error) {
       return NextResponse.json({ error: 'Erro ao excluir carteiras selecionadas.' }, { status: 500 });
     }
+    void broadcastPointsUpdate(ownerId);
     return NextResponse.json({ ok: true, deletedCount: ids.length });
   }
 
@@ -568,6 +579,7 @@ export async function DELETE(request: Request) {
     if (error) {
       return NextResponse.json({ error: 'Erro ao apagar todas as carteiras.' }, { status: 500 });
     }
+    void broadcastPointsUpdate(ownerId);
     return NextResponse.json({ ok: true, clearedAll: true });
   }
 
@@ -585,5 +597,6 @@ export async function DELETE(request: Request) {
     return NextResponse.json({ error: 'Erro ao remover carteira.' }, { status: 500 });
   }
 
+  void broadcastPointsUpdate(ownerId);
   return NextResponse.json({ ok: true });
 }

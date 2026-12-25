@@ -2,19 +2,13 @@ import { supabaseAdmin, isSupabaseConfigured } from '@/lib/supabase';
 import { DEFAULT_BLOCKED_WORDS } from '@/lib/moderation';
 import { pickWeightedSliceIndex } from '@/lib/wheelMath';
 import { DEFAULT_OVERLAY_THEME, WheelSlice } from '@/lib/types';
+import { readStorageJsonCached } from '@/lib/storageJsonCache';
 
 async function loadCustomBlockedWords(): Promise<string[]> {
   if (!isSupabaseConfigured || !supabaseAdmin) return [];
-  try {
-    const { data, error } = await supabaseAdmin.storage
-      .from('lycoris-media')
-      .download('settings/blocked-words.json');
-    if (!error && data) {
-      const parsed = JSON.parse(await data.text());
-      if (Array.isArray(parsed)) return parsed.map((w) => String(w || '').trim()).filter(Boolean);
-    }
-  } catch {
-    // ignora se o arquivo ainda não existir
+  const parsed = await readStorageJsonCached<unknown>('lycoris-media', 'settings/blocked-words.json');
+  if (Array.isArray(parsed)) {
+    return parsed.map((w) => String(w || '').trim()).filter(Boolean);
   }
   return [];
 }

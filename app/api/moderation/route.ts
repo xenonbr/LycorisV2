@@ -11,6 +11,7 @@ import {
   saveCommentIdentities,
 } from '@/lib/commentIdentities';
 import { stripForbiddenChars } from '@/lib/moderation';
+import { readStorageJsonCached, primeStorageJsonCache } from '@/lib/storageJsonCache';
 
 export const dynamic = 'force-dynamic';
 
@@ -30,17 +31,8 @@ let localCustomWords: string[] = [];
 
 async function getCustomBlockedWords(): Promise<string[]> {
   if (isSupabaseConfigured && supabaseAdmin) {
-    try {
-      const { data, error } = await supabaseAdmin.storage
-        .from(BUCKET_NAME)
-        .download(BLOCKED_WORDS_PATH);
-      if (!error && data) {
-        const parsed = JSON.parse(await data.text());
-        if (Array.isArray(parsed)) return parsed;
-      }
-    } catch {
-      // ignora se arquivo ainda não existir
-    }
+    const parsed = await readStorageJsonCached<unknown>(BUCKET_NAME, BLOCKED_WORDS_PATH);
+    if (Array.isArray(parsed)) return parsed.map((w) => String(w || ''));
   }
   return localCustomWords;
 }
@@ -187,6 +179,7 @@ export async function PUT(request: Request) {
       if (error) {
         return NextResponse.json({ error: error.message }, { status: 400 });
       }
+      primeStorageJsonCache(BUCKET_NAME, BLOCKED_WORDS_PATH, cleaned);
     }
 
     return NextResponse.json({ words: cleaned });

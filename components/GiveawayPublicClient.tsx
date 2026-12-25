@@ -108,29 +108,9 @@ export default function GiveawayPublicClient({ giveawayId }: { giveawayId: strin
         channel = supabase
           .channel(`giveaway-events-${giveawayId}`)
           .on('broadcast', { event: 'giveaway-updated' }, () => fetchGiveaway())
-          .on(
-            'postgres_changes',
-            {
-              event: '*',
-              schema: 'public',
-              table: 'giveaways',
-              filter: `id=eq.${giveawayId}`,
-            },
-            () => fetchGiveaway()
-          )
-          .on(
-            'postgres_changes',
-            {
-              event: '*',
-              schema: 'public',
-              table: 'giveaway_entries',
-              filter: `giveaway_id=eq.${giveawayId}`,
-            },
-            () => fetchGiveaway()
-          )
           .subscribe();
       } catch {
-        // Fallback automático via polling HTTP de 5s caso WebSocket esteja bloqueado no dispositivo
+        // Fallback automático via polling HTTP caso WebSocket esteja bloqueado no dispositivo
         channel = null;
       }
     }

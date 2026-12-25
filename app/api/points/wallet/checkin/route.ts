@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import { supabaseAdmin, isSupabaseConfigured } from '@/lib/supabase';
 import { resolveAuthenticatedSupporter, resolveShopConfigByKey } from '@/lib/supporterAuth';
 import { checkActiveShopBan, extractRequestBanIdentifiers } from '@/lib/shopBans';
+import { broadcastPointsUpdate } from '@/lib/pointsBroadcast';
 
 export const dynamic = 'force-dynamic';
 
@@ -106,6 +107,8 @@ export async function POST(request: Request) {
         { status: 400, headers: { 'Cache-Control': 'no-store' } }
       );
     }
+
+    void broadcastPointsUpdate(shop.owner_id);
 
     return NextResponse.json(
       {

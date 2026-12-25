@@ -74,81 +74,35 @@ export default function PointsRankOverlayClient({ widgetId }: { widgetId: string
     return () => window.clearInterval(interval);
   }, [fetchWidget]);
 
-  // Supabase Realtime: atualiza instantaneamente quando pontos, moeda ou tema mudam
+  // Supabase Realtime Broadcast: atualiza instantaneamente pontos, tema e comandos TikTok sem gerar erros de filtro
   const ownerId = widget?.owner_id || '';
   useEffect(() => {
-    if (!supabase) return;
+    if (!supabase || !ownerId) return;
     const channel = supabase
-      .channel(`points-rank-overlay-${widgetId}`)
-      .on(
-        'postgres_changes',
-        {
-          event: 'UPDATE',
-          schema: 'public',
-          table: 'points_rank_widgets',
-          filter: `id=eq.${widgetId}`,
-        },
-        (payload) => {
-          const updated = payload.new as PointsRankWidget | undefined;
-          if (updated) setWidget(updated);
-          fetchWidget();
+      .channel(`points-events-${ownerId}`)
+      .on('broadcast', { event: 'points-updated' }, () => fetchWidget())
+      .on('broadcast', { event: 'tiktok-command' }, (msg) => {
+        const ev = (msg?.payload || null) as TikTokOverlayEvent | null;
+        if (!ev) return;
+        setTiktokEvent(ev);
+        fetchWidget();
+        if (tiktokTimerRef.current) {
+          window.clearTimeout(tiktokTimerRef.current);
         }
-      );
+        const durationMs = Math.max(3, Math.min(120, Number(ev.display_sec) || 10)) * 1000;
+        tiktokTimerRef.current = window.setTimeout(() => {
+          setTiktokEvent(null);
+        }, durationMs);
+      })
+      .subscribe();
 
-    if (ownerId) {
-      channel
-        .on(
-          'postgres_changes',
-          {
-            event: '*',
-            schema: 'public',
-            table: 'supporter_points',
-            filter: `owner_id=eq.${ownerId}`,
-          },
-          () => fetchWidget()
-        )
-        .on(
-          'postgres_changes',
-          {
-            event: '*',
-            schema: 'public',
-            table: 'points_config',
-            filter: `owner_id=eq.${ownerId}`,
-          },
-          () => fetchWidget()
-        )
-        .on(
-          'postgres_changes',
-          {
-            event: 'INSERT',
-            schema: 'public',
-            table: 'tiktok_overlay_events',
-            filter: `owner_id=eq.${ownerId}`,
-          },
-          (payload) => {
-            const ev = payload.new as TikTokOverlayEvent | undefined;
-            if (!ev) return;
-            setTiktokEvent(ev);
-            fetchWidget();
-            if (tiktokTimerRef.current) {
-              window.clearTimeout(tiktokTimerRef.current);
-            }
-            const durationMs = Math.max(3, Math.min(120, Number(ev.display_sec) || 10)) * 1000;
-            tiktokTimerRef.current = window.setTimeout(() => {
-              setTiktokEvent(null);
-            }, durationMs);
-          }
-        );
-    }
-
-    channel.subscribe();
     return () => {
       supabase?.removeChannel(channel);
       if (tiktokTimerRef.current) {
         window.clearTimeout(tiktokTimerRef.current);
       }
     };
-  }, [widgetId, ownerId, fetchWidget]);
+  }, [ownerId, fetchWidget]);
 
   const isPeriodicVisible = usePeriodicVisibility(widget?.theme_config, Boolean(tiktokEvent));
 

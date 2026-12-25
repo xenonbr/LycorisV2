@@ -3,6 +3,7 @@ import { supabaseAdmin, isSupabaseConfigured } from '@/lib/supabase';
 import { checkRateLimit, tooManyRequests } from '@/lib/auth';
 import { resolveAuthenticatedSupporter, resolveShopConfigByKey } from '@/lib/supporterAuth';
 import { queueShopRedeemWheelSpins } from '@/lib/wheelSpinQueue';
+import { broadcastPointsUpdate } from '@/lib/pointsBroadcast';
 
 export const dynamic = 'force-dynamic';
 
@@ -126,6 +127,7 @@ export async function POST(request: Request) {
 
       const countLabel =
         spinRes.inserted.length > 1 ? `${spinRes.inserted.length} giros` : '1 giro';
+      void broadcastPointsUpdate(shop.owner_id);
       return NextResponse.json({
         ok: true,
         redemption: result,
@@ -138,6 +140,7 @@ export async function POST(request: Request) {
       });
     }
 
+    void broadcastPointsUpdate(shop.owner_id);
     return NextResponse.json({
       ok: true,
       redemption: result,

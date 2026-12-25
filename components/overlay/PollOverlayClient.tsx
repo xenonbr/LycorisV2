@@ -111,7 +111,7 @@ export default function PollOverlayClient({ pollId }: { pollId: string }) {
     // Fallback de polling a cada 5 segundos
     const interval = window.setInterval(fetchPoll, 5000);
 
-    // Assinatura Supabase Realtime (Broadcast + Postgres Changes caso tabela exista)
+    // Assinatura Supabase Realtime Broadcast (tabelas polls/poll_votes não existem no Postgres)
     let channel: ReturnType<NonNullable<typeof supabase>['channel']> | null = null;
     if (supabase) {
       channel = supabase
@@ -119,20 +119,6 @@ export default function PollOverlayClient({ pollId }: { pollId: string }) {
         .on('broadcast', { event: 'poll-updated' }, () => {
           fetchPoll();
         })
-        .on(
-          'postgres_changes',
-          { event: '*', schema: 'public', table: 'poll_votes' },
-          () => {
-            fetchPoll();
-          }
-        )
-        .on(
-          'postgres_changes',
-          { event: '*', schema: 'public', table: 'polls' },
-          () => {
-            fetchPoll();
-          }
-        )
         .subscribe();
     }
 

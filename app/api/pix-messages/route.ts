@@ -3,7 +3,7 @@ import { NextResponse } from 'next/server';
 import { supabaseAdmin, isSupabaseConfigured } from '@/lib/supabase';
 import { resolveAdminSession, forbiddenMaster } from '@/lib/auth';
 import { recordPixMessage } from '@/lib/livepix';
-import { syncLivePixForOwner } from '@/lib/livepixSync';
+import { syncLivePixForOwner, invalidateLivePixCredentialsCache } from '@/lib/livepixSync';
 
 export const dynamic = 'force-dynamic';
 
@@ -197,6 +197,7 @@ export async function POST(request: Request) {
           { status: 500 }
         );
       }
+      invalidateLivePixCredentialsCache(ownerId);
       return NextResponse.json({ saved: true });
     }
 

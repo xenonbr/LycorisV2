@@ -384,6 +384,12 @@ export default function PointsShopPublicClient({ shopKey }: { shopKey: string })
   const ownerWheelIdsRef = useRef<Set<string>>(new Set());
   const realtimeDebounceRef = useRef<number | null>(null);
   const deltaClearTimerRef = useRef<number | null>(null);
+  const walletAuthenticatedRef = useRef<boolean>(false);
+  const rankPollTickRef = useRef<number>(0);
+
+  useEffect(() => {
+    walletAuthenticatedRef.current = Boolean(walletMe?.authenticated);
+  }, [walletMe?.authenticated]);
 
   useEffect(() => {
     setCatalogPage(1);
@@ -522,75 +528,87 @@ export default function PointsShopPublicClient({ shopKey }: { shopKey: string })
   );
 
   // Atualização leve em tempo real apenas do Rank de Pontos, Saldo Consultado e Superprêmios
-  const fetchLiveRank = useCallback(async () => {
-    try {
-      const qs = new URLSearchParams({ key: shopKey, rank_only: '1' });
-      const activeNick = lookupQueryRef.current.trim();
-      if (activeNick) qs.set('nick', activeNick);
+  const fetchLiveRank = useCallback(
+    async (freshArg?: unknown) => {
+      const isFresh = freshArg === true;
+      try {
+        const qs = new URLSearchParams({ key: shopKey, rank_only: '1' });
+        const activeNick = lookupQueryRef.current.trim();
+        if (activeNick) qs.set('nick', activeNick);
+        if (isFresh) qs.set('fresh', '1');
 
-      const res = await fetch(`/api/points/shop/public?${qs.toString()}`, {
-        cache: 'no-store',
-      });
-      if (!res.ok) return;
-      const json = await res.json();
+        const res = await fetch(`/api/points/shop/public?${qs.toString()}`, {
+          cache: 'no-store',
+        });
+        if (!res.ok) return;
+        const json = await res.json();
 
-      if (Array.isArray(json?.ranking)) {
-        trackRankChanges(json.ranking);
+        if (Array.isArray(json?.ranking)) {
+          trackRankChanges(json.ranking);
+        }
+
+        setData((prev) => {
+          if (!prev) return prev;
+          return {
+            ...prev,
+            currency: json.currency || prev.currency,
+            ranking: Array.isArray(json.ranking) ? json.ranking : prev.ranking,
+            streakRanking: Array.isArray(json.streakRanking)
+              ? json.streakRanking
+              : prev.streakRanking,
+            streakActiveCount:
+              typeof json.streakActiveCount === 'number'
+                ? json.streakActiveCount
+                : prev.streakActiveCount,
+            superWins: Array.isArray(json.superWins) ? json.superWins : prev.superWins,
+            stats: json.stats || prev.stats,
+          };
+        });
+
+        if (activeNick && json?.lookup !== undefined) {
+          setLookupResult(json.lookup);
+        }
+
+        // Visitante deslogado não faz polling contínuo em wallet/me;
+        // e o Grimório passivo atualiza a cada 3 ciclos (~60s), mantendo atualização imediata em ações e eventos Realtime.
+        rankPollTickRef.current += 1;
+        if (walletAuthenticatedRef.current) {
+          fetchWalletMe();
+        }
+        if (isFresh || rankPollTickRef.current % 3 === 0) {
+          fetchGrimoire();
+        }
+      } catch {
+        // ignora oscilação temporária de rede
       }
-
-      setData((prev) => {
-        if (!prev) return prev;
-        return {
-          ...prev,
-          currency: json.currency || prev.currency,
-          ranking: Array.isArray(json.ranking) ? json.ranking : prev.ranking,
-          streakRanking: Array.isArray(json.streakRanking)
-            ? json.streakRanking
-            : prev.streakRanking,
-          streakActiveCount:
-            typeof json.streakActiveCount === 'number'
-              ? json.streakActiveCount
-              : prev.streakActiveCount,
-          superWins: Array.isArray(json.superWins) ? json.superWins : prev.superWins,
-          stats: json.stats || prev.stats,
-        };
-      });
-
-      if (activeNick && json?.lookup !== undefined) {
-        setLookupResult(json.lookup);
-      }
-
-      fetchWalletMe();
-      fetchGrimoire();
-    } catch {
-      // ignora oscilação temporária de rede
-    }
-  }, [shopKey, trackRankChanges, fetchWalletMe, fetchGrimoire]);
+    },
+    [shopKey, trackRankChanges, fetchWalletMe, fetchGrimoire]
+  );
 
   useEffect(() => {
     fetchShop();
   }, [fetchShop]);
 
-  // Supabase Realtime + fallback de 6s para o Rank de Pontos atualizar ao vivo na página
+  // Supabase Realtime Broadcast + fallback de 20s para o Rank de Pontos atualizar ao vivo na página
   const realtimeOwnerId = data?.shop?.realtime_owner_id || '';
   useEffect(() => {
     if (!realtimeOwnerId) return;
 
-    const scheduleRefresh = () => {
+    const scheduleRefresh = (fresh = false) => {
       if (realtimeDebounceRef.current) {
         window.clearTimeout(realtimeDebounceRef.current);
       }
       realtimeDebounceRef.current = window.setTimeout(() => {
-        fetchLiveRank();
+        fetchLiveRank(fresh);
       }, 220);
     };
 
     // Fallback periódico a cada 20s (pausado quando a aba está oculta para economizar banda do Supabase)
     const interval = window.setInterval(() => {
-      if (!document.hidden) fetchLiveRank();
+      if (!document.hidden) fetchLiveRank(false);
     }, 20000);
     const onVisible = () => {
-      if (!document.hidden) fetchLiveRank();
+      if (!document.hidden) fetchLiveRank(true);
     };
     document.addEventListener('visibilitychange', onVisible);
 
@@ -598,27 +616,8 @@ export default function PointsShopPublicClient({ shopKey }: { shopKey: string })
     if (supabase) {
       try {
         channel = supabase
-          .channel(`points-shop-rank-${shopKey}-${realtimeOwnerId}`)
-          .on(
-            'postgres_changes',
-            {
-              event: '*',
-              schema: 'public',
-              table: 'supporter_points',
-              filter: `owner_id=eq.${realtimeOwnerId}`,
-            },
-            () => scheduleRefresh()
-          )
-          .on(
-            'postgres_changes',
-            {
-              event: '*',
-              schema: 'public',
-              table: 'points_config',
-              filter: `owner_id=eq.${realtimeOwnerId}`,
-            },
-            () => scheduleRefresh()
-          )
+          .channel(`points-events-${realtimeOwnerId}`)
+          .on('broadcast', { event: 'points-updated' }, () => scheduleRefresh(true))
           .on(
             'postgres_changes',
             {
@@ -627,7 +626,7 @@ export default function PointsShopPublicClient({ shopKey }: { shopKey: string })
               table: 'grimoire_events',
               filter: `owner_id=eq.${realtimeOwnerId}`,
             },
-            () => scheduleRefresh()
+            () => scheduleRefresh(true)
           )
           .on(
             'postgres_changes',
@@ -641,13 +640,13 @@ export default function PointsShopPublicClient({ shopKey }: { shopKey: string })
                 | { wheel_id?: string; prize_tier?: string | null }
                 | undefined;
               if (row?.wheel_id && ownerWheelIdsRef.current.has(row.wheel_id) && row.prize_tier) {
-                scheduleRefresh();
+                scheduleRefresh(true);
               }
             }
           )
           .subscribe();
       } catch {
-        // Fallback automático via polling HTTP de 6s caso WebSocket esteja bloqueado no dispositivo
+        // Fallback automático via polling HTTP caso WebSocket esteja bloqueado no dispositivo
         channel = null;
       }
     }

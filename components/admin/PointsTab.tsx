@@ -320,27 +320,8 @@ export default function PointsTab({
     if (supabase && ownerIdForRealtime) {
       try {
         channel = supabase
-          .channel(`admin-points-realtime-${ownerIdForRealtime}`)
-          .on(
-            'postgres_changes',
-            {
-              event: '*',
-              schema: 'public',
-              table: 'supporter_points',
-              filter: `owner_id=eq.${ownerIdForRealtime}`,
-            },
-            () => loadPoints(true)
-          )
-          .on(
-            'postgres_changes',
-            {
-              event: 'INSERT',
-              schema: 'public',
-              table: 'points_ledger',
-              filter: `owner_id=eq.${ownerIdForRealtime}`,
-            },
-            () => loadPoints(true)
-          )
+          .channel(`points-events-${ownerIdForRealtime}`)
+          .on('broadcast', { event: 'points-updated' }, () => loadPoints(true))
           .subscribe();
       } catch {
         channel = null;

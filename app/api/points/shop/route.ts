@@ -1,7 +1,12 @@
 import { NextResponse } from 'next/server';
 import { supabaseAdmin, isSupabaseConfigured } from '@/lib/supabase';
 import { resolveAdminSession, forbiddenMaster } from '@/lib/auth';
-import { adjustSupporterPoints, getOrCreatePointsConfig } from '@/lib/points';
+import {
+  adjustSupporterPoints,
+  getOrCreatePointsConfig,
+  invalidatePointsConfigCache,
+} from '@/lib/points';
+import { invalidateShopConfigCache } from '@/lib/supporterAuth';
 import {
   generateDraftShopKey,
   isDraftShopKey,
@@ -298,6 +303,7 @@ export async function POST(request: Request) {
     if (error) {
       return NextResponse.json({ error: error.message }, { status: 500 });
     }
+    invalidateShopConfigCache();
     return NextResponse.json({ ok: true, shopConfig: updated });
   }
 
@@ -364,6 +370,8 @@ export async function POST(request: Request) {
     if (error) {
       return NextResponse.json({ error: error.message }, { status: 500 });
     }
+    invalidatePointsConfigCache(ownerId);
+    invalidateShopConfigCache();
     return NextResponse.json({
       ok: true,
       shopConfig: updated,
@@ -393,6 +401,7 @@ export async function POST(request: Request) {
     if (error) {
       return NextResponse.json({ error: error.message }, { status: 500 });
     }
+    invalidateShopConfigCache();
     return NextResponse.json({ ok: true, shopConfig: updated });
   }
 
@@ -416,6 +425,7 @@ export async function POST(request: Request) {
     if (error) {
       return NextResponse.json({ error: error.message }, { status: 500 });
     }
+    invalidateShopConfigCache();
     return NextResponse.json({ ok: true, shopConfig: updated });
   }
 
@@ -1092,6 +1102,7 @@ export async function POST(request: Request) {
     if (error) {
       return NextResponse.json({ error: error.message }, { status: 500 });
     }
+    invalidateShopConfigCache();
     return NextResponse.json({ ok: true, shopConfig: updated });
   }
 

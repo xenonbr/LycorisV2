@@ -3,6 +3,7 @@ import { supabaseAdmin, isSupabaseConfigured } from '@/lib/supabase';
 import { INITIAL_HERO_STATS } from '@/lib/mockData';
 import { HeroStat } from '@/lib/types';
 import { canAccessAdminModule, forbiddenMaster } from '@/lib/auth';
+import { readStorageJsonCached, primeStorageJsonCache } from '@/lib/storageJsonCache';
 
 export const dynamic = 'force-dynamic';
 
@@ -35,23 +36,17 @@ async function ensureBucket() {
 }
 
 export async function GET() {
+  const cacheHeaders = {
+    'Cache-Control': 'public, s-maxage=30, stale-while-revalidate=120',
+  };
   if (isSupabaseConfigured && supabaseAdmin) {
-    try {
-      const { data, error } = await supabaseAdmin.storage
-        .from(BUCKET_NAME)
-        .download(SETTINGS_PATH);
-      if (!error && data) {
-        const text = await data.text();
-        const parsed = JSON.parse(text);
-        if (Array.isArray(parsed) && parsed.length > 0) {
-          return NextResponse.json(parsed);
-        }
-      }
-    } catch {
-      // Usa padrão caso ainda não tenha sido salvo
+    const parsed = await readStorageJsonCached<HeroStat[]>(BUCKET_NAME, SETTINGS_PATH);
+    if (Array.isArray(parsed) && parsed.length > 0) {
+      localStats = parsed;
+      return NextResponse.json(parsed, { headers: cacheHeaders });
     }
   }
-  return NextResponse.json(localStats);
+  return NextResponse.json(localStats, { headers: cacheHeaders });
 }
 
 export async function PUT(request: Request) {
@@ -88,6 +83,7 @@ export async function PUT(request: Request) {
       if (error) {
         return NextResponse.json({ error: error.message }, { status: 400 });
       }
+      primeStorageJsonCache(BUCKET_NAME, SETTINGS_PATH, sanitized);
     }
 
     return NextResponse.json(sanitized);

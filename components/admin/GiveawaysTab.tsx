@@ -131,26 +131,6 @@ export default function GiveawaysTab({
         channel = supabase
           .channel(`giveaway-events-${selectedId}`)
           .on('broadcast', { event: 'giveaway-updated' }, () => refreshGiveaways())
-          .on(
-            'postgres_changes',
-            {
-              event: '*',
-              schema: 'public',
-              table: 'giveaway_entries',
-              filter: `giveaway_id=eq.${selectedId}`,
-            },
-            () => refreshGiveaways()
-          )
-          .on(
-            'postgres_changes',
-            {
-              event: '*',
-              schema: 'public',
-              table: 'giveaways',
-              filter: `id=eq.${selectedId}`,
-            },
-            () => refreshGiveaways()
-          )
           .subscribe();
       } catch {
         channel = null;

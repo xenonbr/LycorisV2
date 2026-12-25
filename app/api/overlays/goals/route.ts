@@ -87,17 +87,18 @@ export async function GET(request: Request) {
 
   if (!goal) return NextResponse.json({ goal: null }, { status: 404 });
 
-  // Auto-sync LivePix (throttle 6s) + recálculo exato da barra de meta
+  // Auto-sync LivePix (throttle 6s). O recálculo de metas já ocorre dentro de syncLivePixForOwner quando imported > 0.
   let finalGoal = goal;
   if (goal.auto_sync_livepix && goal.status === 'active') {
-    await syncLivePixForOwner(goal.owner_id || 'master');
-    await recalculateActiveGoalsForOwner(goal.owner_id || 'master');
-    const { data: refreshed } = await supabaseAdmin
-      .from('pix_goals')
-      .select('*')
-      .eq('id', singleId)
-      .maybeSingle();
-    if (refreshed) finalGoal = refreshed;
+    const syncRes = await syncLivePixForOwner(goal.owner_id || 'master');
+    if (syncRes.imported > 0) {
+      const { data: refreshed } = await supabaseAdmin
+        .from('pix_goals')
+        .select('*')
+        .eq('id', singleId)
+        .maybeSingle();
+      if (refreshed) finalGoal = refreshed;
+    }
   }
 
   // Busca o último PIX recebido dentro da janela desta meta (para animação "+R$ X (Nick)")

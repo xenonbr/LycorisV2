@@ -1,6 +1,11 @@
 import { NextResponse } from 'next/server';
 import { supabaseAdmin, isSupabaseConfigured } from '@/lib/supabase';
-import { resolveAuthenticatedSupporter, resolveShopConfigByKey } from '@/lib/supporterAuth';
+import {
+  resolveAuthenticatedSupporter,
+  resolveShopConfigByKey,
+  readCookieFromRequest,
+  SUPPORTER_COOKIE_NAME,
+} from '@/lib/supporterAuth';
 import { getOrCreatePointsConfig } from '@/lib/points';
 import {
   AdminWalletNotification,
@@ -41,6 +46,18 @@ function shiftIsoDate(isoDate: string, deltaDays: number): string {
   return dt.toISOString().slice(0, 10);
 }
 
+const UNAUTHENTICATED_PAYLOAD = {
+  authenticated: false,
+  account: null,
+  wallet: null,
+  ledger: [],
+  redemptions: [],
+  prizes: [],
+  adminNotifications: [],
+  dailyTransferred: 0,
+  checkin: null,
+};
+
 export async function GET(request: Request) {
   if (!isSupabaseConfigured || !supabaseAdmin) {
     return NextResponse.json({ error: 'Supabase não configurado.' }, { status: 503 });
@@ -48,6 +65,17 @@ export async function GET(request: Request) {
 
   const url = new URL(request.url);
   const shopKey = (url.searchParams.get('key') || '').trim();
+  if (!shopKey) {
+    return NextResponse.json({ error: 'Loja não encontrada.' }, { status: 404 });
+  }
+
+  // Fast-path: visitante deslogado não precisa consultar o Supabase (0 queries, <5ms)
+  if (!readCookieFromRequest(request, SUPPORTER_COOKIE_NAME)) {
+    return NextResponse.json(UNAUTHENTICATED_PAYLOAD, {
+      headers: { 'Cache-Control': 'no-store' },
+    });
+  }
+
   const shop = await resolveShopConfigByKey(shopKey);
   if (!shop) {
     return NextResponse.json({ error: 'Loja não encontrada.' }, { status: 404 });
@@ -55,20 +83,9 @@ export async function GET(request: Request) {
 
   const account = await resolveAuthenticatedSupporter(request, shop.owner_id);
   if (!account) {
-    return NextResponse.json(
-      {
-        authenticated: false,
-        account: null,
-        wallet: null,
-        ledger: [],
-        redemptions: [],
-        prizes: [],
-        adminNotifications: [],
-        dailyTransferred: 0,
-        checkin: null,
-      },
-      { headers: { 'Cache-Control': 'no-store' } }
-    );
+    return NextResponse.json(UNAUTHENTICATED_PAYLOAD, {
+      headers: { 'Cache-Control': 'no-store' },
+    });
   }
 
   const ownerId = shop.owner_id;

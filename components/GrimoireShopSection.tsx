@@ -837,17 +837,6 @@ export default function GrimoireShopSection({
               return [ev, ...prev].slice(0, 35);
             });
           }
-        }
-      )
-      .on(
-        'postgres_changes',
-        {
-          event: '*',
-          schema: 'public',
-          table: 'grimoire_curses',
-          filter: `owner_id=eq.${ownerId}`,
-        },
-        () => {
           scheduleRefresh();
         }
       )

@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import { supabaseAdmin, isSupabaseConfigured } from '@/lib/supabase';
 import { safeEqual } from '@/lib/auth';
 import { TikTokCommandsConfig } from '@/lib/types';
+import { broadcastTikTokCommand } from '@/lib/pointsBroadcast';
 
 export const dynamic = 'force-dynamic';
 
@@ -181,5 +182,6 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: error.message }, { status: 500 });
   }
 
+  void broadcastTikTokCommand(ownerId, inserted as Record<string, unknown>);
   return NextResponse.json({ ok: true, event: inserted });
 }
