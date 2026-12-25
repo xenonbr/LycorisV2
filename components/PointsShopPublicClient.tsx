@@ -48,6 +48,8 @@ import GrimoireShopSection, {
 } from './GrimoireShopSection';
 import GrimoireSpellFxOverlay, { SpellFxTrigger } from './GrimoireSpellFxOverlay';
 import GrimoireEncounterModal, { ActiveEncounterPayload } from './GrimoireEncounterModal';
+import CloakedGlitchText from './CloakedGlitchText';
+import AdminBonusNotificationModal from './AdminBonusNotificationModal';
 import {
   LycorisCrownIcon,
   LycorisTrophyIcon,
@@ -220,6 +222,8 @@ export default function PointsShopPublicClient({ shopKey }: { shopKey: string })
   const [pendingEncounter, setPendingEncounter] = useState<ActiveEncounterPayload | null>(null);
   const [encounterModalOpen, setEncounterModalOpen] = useState(false);
   const initialEncounterCheckedRef = useRef(false);
+  const [dismissedNotifIds, setDismissedNotifIds] = useState<string[]>([]);
+  const [dismissingNotifs, setDismissingNotifs] = useState(false);
 
   const checkRandomEncounter = useCallback(
     async (trigger = true, autoOpen = true) => {
@@ -343,6 +347,34 @@ export default function PointsShopPublicClient({ shopKey }: { shopKey: string })
     fetchWalletMe();
     fetchGrimoire();
   }, [fetchWalletMe, fetchGrimoire]);
+
+  const unreadAdminNotifications = useMemo(() => {
+    const list = walletMe?.adminNotifications || [];
+    if (list.length === 0) return [];
+    const dismissed = new Set(dismissedNotifIds);
+    return list.filter((n) => !dismissed.has(n.id));
+  }, [walletMe?.adminNotifications, dismissedNotifIds]);
+
+  const handleDismissAdminNotifications = useCallback(async () => {
+    const ids = unreadAdminNotifications.map((n) => n.id);
+    if (ids.length === 0) return;
+    setDismissingNotifs(true);
+    try {
+      const res = await fetch('/api/points/wallet/notifications/read', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ ids }),
+      });
+      if (res.ok) {
+        setDismissedNotifIds((prev) => Array.from(new Set([...prev, ...ids])));
+        await Promise.all([fetchWalletMe(), fetchGrimoire()]);
+      }
+    } catch {
+      // mantém visível se falhar
+    } finally {
+      setDismissingNotifs(false);
+    }
+  }, [unreadAdminNotifications, fetchWalletMe, fetchGrimoire]);
 
   const prevBalancesRef = useRef<Map<string, number> | null>(null);
   const lookupQueryRef = useRef<string>('');
@@ -580,6 +612,16 @@ export default function PointsShopPublicClient({ shopKey }: { shopKey: string })
               event: '*',
               schema: 'public',
               table: 'points_config',
+              filter: `owner_id=eq.${realtimeOwnerId}`,
+            },
+            () => scheduleRefresh()
+          )
+          .on(
+            'postgres_changes',
+            {
+              event: 'INSERT',
+              schema: 'public',
+              table: 'grimoire_events',
               filter: `owner_id=eq.${realtimeOwnerId}`,
             },
             () => scheduleRefresh()
@@ -930,6 +972,17 @@ export default function PointsShopPublicClient({ shopKey }: { shopKey: string })
               </div>
 
               <div className="grid grid-cols-2 gap-2.5 w-full sm:w-auto sm:flex sm:items-center">
+                {walletMe?.authenticated && walletMe.wallet && (
+                  <div className="col-span-2 px-3.5 sm:px-4 py-2.5 rounded-2xl bg-gradient-to-br from-amber-950/60 via-zinc-950/90 to-lycoris-950/50 border border-gothic-gold/55 shadow-[0_0_24px_-8px_rgba(218,175,55,0.55)] text-center min-w-0 sm:min-w-[140px]">
+                    <span className="block text-[10px] uppercase tracking-wider text-gothic-gold/90 font-extrabold leading-tight">
+                      Seu Saldo
+                    </span>
+                    <span className="mt-0.5 inline-flex items-center justify-center gap-1.5 font-mono text-xl font-black text-gothic-gold whitespace-nowrap">
+                      {renderCurrencyIcon('w-4 h-4')}
+                      {walletMe.wallet.balance.toLocaleString('pt-BR')}
+                    </span>
+                  </div>
+                )}
                 <div className="px-3 sm:px-4 py-2.5 rounded-2xl bg-zinc-900/85 border border-zinc-800 text-center min-w-0">
                   <span className="block text-[10px] uppercase tracking-wider text-zinc-500 font-bold leading-tight">
                     Itens no Catálogo
@@ -951,41 +1004,54 @@ export default function PointsShopPublicClient({ shopKey }: { shopKey: string })
             <div className="rounded-2xl bg-gradient-to-r from-lycoris-950/65 via-zinc-900/85 to-zinc-900/85 border border-lycoris-500/35 px-3.5 sm:px-4 py-3 flex flex-col sm:flex-row sm:flex-wrap items-stretch sm:items-center justify-between gap-3 overflow-hidden">
               {walletMe?.authenticated && walletMe.account ? (
                 <>
-                  <div className="flex items-center gap-3 min-w-0">
-                    <div className="w-9 h-9 rounded-xl bg-lycoris-950 border border-lycoris-500/45 flex items-center justify-center shrink-0">
-                      <Wallet className="w-4 h-4 text-lycoris-300" />
+                  <div className="flex flex-wrap sm:flex-nowrap items-center gap-3 min-w-0 flex-1">
+                    <div className="flex items-center gap-3 min-w-0 flex-1">
+                      <div className="w-9 h-9 rounded-xl bg-lycoris-950 border border-lycoris-500/45 flex items-center justify-center shrink-0">
+                        <Wallet className="w-4 h-4 text-lycoris-300" />
+                      </div>
+                      <div className="min-w-0 flex-1">
+                        <p className="text-xs font-bold text-white flex flex-wrap items-center gap-x-2 gap-y-0.5">
+                          <span className="truncate max-w-full">@{walletMe.account.username}</span>
+                          {walletMe.wallet?.is_nitro_booster && (
+                            <span
+                              title="Apoiador Nitro — Check-in 2x ativo!"
+                              className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full bg-purple-950/90 border border-purple-400/60 text-purple-200 text-[10px] font-extrabold shrink-0"
+                            >
+                              <NitroBadgeIcon className="w-3 h-3" /> Nitro 2x
+                            </span>
+                          )}
+                          {!walletMe.wallet &&
+                            (walletMe.account.link_status === 'pending' ? (
+                              <span className="px-2 py-0.5 rounded-full bg-amber-950/80 border border-amber-500/40 text-amber-300 text-[10px]">
+                                Vínculo pendente
+                              </span>
+                            ) : (
+                              <span className="px-2 py-0.5 rounded-full bg-zinc-800 text-zinc-300 text-[10px]">
+                                Sem carteira vinculada
+                              </span>
+                            ))}
+                        </p>
+                        <p className="text-[11px] text-zinc-400 leading-snug">
+                          {walletMe.wallet
+                            ? `Carteira "${walletMe.wallet.display_nick}" conectada — envie pontos ou resgate prêmios abaixo!`
+                            : 'Clique em Minha Carteira para vincular seu nick de pontos.'}
+                        </p>
+                      </div>
                     </div>
-                    <div className="min-w-0 flex-1">
-                      <p className="text-xs font-bold text-white flex flex-wrap items-center gap-x-2 gap-y-0.5">
-                        <span className="truncate max-w-full">@{walletMe.account.username}</span>
-                        {walletMe.wallet?.is_nitro_booster && (
-                          <span
-                            title="Apoiador Nitro — Check-in 2x ativo!"
-                            className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full bg-purple-950/90 border border-purple-400/60 text-purple-200 text-[10px] font-extrabold shrink-0"
-                          >
-                            <NitroBadgeIcon className="w-3 h-3" /> Nitro 2x
+                    {walletMe.wallet && (
+                      <div className="w-full sm:w-auto rounded-xl bg-black/65 border border-gothic-gold/55 px-3.5 py-2 flex sm:flex-col items-center sm:items-end justify-between gap-1 shrink-0 shadow-[0_0_20px_-8px_rgba(218,175,55,0.5)]">
+                        <span className="text-[10px] font-black uppercase tracking-wider text-gothic-gold/85 leading-none">
+                          Saldo disponível
+                        </span>
+                        <span className="inline-flex items-center gap-1.5 font-mono text-base sm:text-lg font-black text-gothic-gold whitespace-nowrap leading-none">
+                          {renderCurrencyIcon('w-4 h-4')}
+                          <span>{walletMe.wallet.balance.toLocaleString('pt-BR')}</span>
+                          <span className="text-[11px] font-bold text-amber-200/85">
+                            {currency.currency_name}
                           </span>
-                        )}
-                        {walletMe.wallet ? (
-                          <span className="font-mono text-gothic-gold whitespace-nowrap">
-                            {walletMe.wallet.balance.toLocaleString('pt-BR')} {currency.currency_name}
-                          </span>
-                        ) : walletMe.account.link_status === 'pending' ? (
-                          <span className="px-2 py-0.5 rounded-full bg-amber-950/80 border border-amber-500/40 text-amber-300 text-[10px]">
-                            Vínculo pendente
-                          </span>
-                        ) : (
-                          <span className="px-2 py-0.5 rounded-full bg-zinc-800 text-zinc-300 text-[10px]">
-                            Sem carteira vinculada
-                          </span>
-                        )}
-                      </p>
-                      <p className="text-[11px] text-zinc-400 leading-snug">
-                        {walletMe.wallet
-                          ? `Carteira "${walletMe.wallet.display_nick}" conectada — envie pontos ou resgate prêmios abaixo!`
-                          : 'Clique em Minha Carteira para vincular seu nick de pontos.'}
-                      </p>
-                    </div>
+                        </span>
+                      </div>
+                    )}
                   </div>
                   <div className="w-full sm:w-auto flex flex-wrap items-center gap-2">
                     {walletMe.wallet && shop.livepix_url && (
@@ -1374,60 +1440,64 @@ export default function PointsShopPublicClient({ shopKey }: { shopKey: string })
                   <div className="space-y-2 max-h-[440px] overflow-y-auto pr-1">
                     {ranking.map((row) => {
                       const isTop3 = row.rank <= 3;
-                      const delta = rankDeltas[row.display_nick] || 0;
-                      const medalCls =
-                        row.rank === 1
-                          ? 'bg-amber-950/80 border-gothic-gold text-gothic-gold'
-                          : row.rank === 2
-                          ? 'bg-zinc-800/80 border-zinc-400 text-zinc-200'
-                          : row.rank === 3
-                          ? 'bg-orange-950/80 border-amber-600 text-amber-400'
-                          : 'bg-zinc-900 border-zinc-800 text-zinc-400';
+                      const isCloaked = Boolean(row.balance_hidden);
+                      const delta = isCloaked ? 0 : rankDeltas[row.display_nick] || 0;
+                      const medalCls = isCloaked
+                        ? 'bg-violet-950/90 border-rose-500/60 text-violet-100'
+                        : row.rank === 1
+                        ? 'bg-amber-950/80 border-gothic-gold text-gothic-gold'
+                        : row.rank === 2
+                        ? 'bg-zinc-800/80 border-zinc-400 text-zinc-200'
+                        : row.rank === 3
+                        ? 'bg-orange-950/80 border-amber-600 text-amber-400'
+                        : 'bg-zinc-900 border-zinc-800 text-zinc-400';
 
-                      const rowBgCls =
-                        delta > 0
-                          ? 'bg-emerald-950/35 border-emerald-400/70 shadow-[0_0_20px_-6px_rgba(16,185,129,0.55)]'
-                          : delta < 0
-                          ? 'bg-rose-950/35 border-rose-500/65 shadow-[0_0_20px_-6px_rgba(244,63,94,0.5)]'
-                          : row.rank === 1
-                          ? 'bg-amber-950/20 border-gothic-gold/50'
-                          : 'bg-zinc-900/60 border-zinc-800/80';
+                      const rowBgCls = isCloaked
+                        ? 'lycoris-glitch-row'
+                        : delta > 0
+                        ? 'bg-emerald-950/35 border-emerald-400/70 shadow-[0_0_20px_-6px_rgba(16,185,129,0.55)]'
+                        : delta < 0
+                        ? 'bg-rose-950/35 border-rose-500/65 shadow-[0_0_20px_-6px_rgba(244,63,94,0.5)]'
+                        : row.rank === 1
+                        ? 'bg-amber-950/20 border-gothic-gold/50'
+                        : 'bg-zinc-900/60 border-zinc-800/80';
 
                       return (
                         <div
-                          key={row.display_nick}
+                          key={isCloaked ? `cloaked-${row.rank}` : row.display_nick}
                           className={`rounded-xl border px-3.5 py-2.5 flex items-center justify-between gap-3 transition-all duration-500 ${rowBgCls}`}
                         >
-                          <div className="flex items-center gap-2.5 min-w-0">
+                          <div className="flex items-center gap-2.5 min-w-0 relative z-10">
                             <span
                               className={`w-7 h-7 rounded-lg border text-xs font-mono font-extrabold flex items-center justify-center shrink-0 ${medalCls}`}
                             >
                               {row.rank}
                             </span>
-                            <span
-                              className={`text-sm truncate ${
-                                isTop3 ? 'font-bold text-white' : 'font-medium text-zinc-200'
-                              }`}
-                            >
-                              {row.display_nick}
-                            </span>
-                            {row.is_nitro_booster && (
-                              <span
-                                title="Apoiador Nitro 2x"
-                                className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-purple-950/85 border border-purple-500/45 text-[9px] font-bold text-purple-200 shrink-0"
-                              >
-                                <NitroBadgeIcon className="w-2.5 h-2.5" /> Nitro
-                              </span>
+                            {isCloaked ? (
+                              <CloakedGlitchText kind="name" seed={row.rank} />
+                            ) : (
+                              <>
+                                <span
+                                  className={`text-sm truncate ${
+                                    isTop3 ? 'font-bold text-white' : 'font-medium text-zinc-200'
+                                  }`}
+                                >
+                                  {row.display_nick}
+                                </span>
+                                {row.is_nitro_booster && (
+                                  <span
+                                    title="Apoiador Nitro 2x"
+                                    className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-purple-950/85 border border-purple-500/45 text-[9px] font-bold text-purple-200 shrink-0"
+                                  >
+                                    <NitroBadgeIcon className="w-2.5 h-2.5" /> Nitro
+                                  </span>
+                                )}
+                              </>
                             )}
                           </div>
-                          <div className="inline-flex items-center gap-1.5 font-mono text-sm font-bold text-gothic-gold shrink-0">
-                            {row.balance_hidden ? (
-                              <span
-                                title="Saldo oculto pelo Manto da Invisibilidade Carmesim"
-                                className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-violet-950/85 border border-violet-400/55 text-violet-200 text-xs font-extrabold"
-                              >
-                                🧥 ??? Oculto
-                              </span>
+                          <div className="inline-flex items-center gap-1.5 font-mono text-sm font-bold text-gothic-gold shrink-0 relative z-10">
+                            {isCloaked ? (
+                              <CloakedGlitchText kind="balance" seed={row.rank} />
                             ) : (
                               <>
                                 {delta !== 0 && (
@@ -2612,6 +2682,21 @@ export default function PointsShopPublicClient({ shopKey }: { shopKey: string })
             document.body
           );
         })()}
+
+      {/* Pop-up agrupado de Bonificações, Ajustes e Presentes do Administrador */}
+      <AdminBonusNotificationModal
+        open={Boolean(
+          walletMe?.authenticated &&
+            walletMe.wallet &&
+            unreadAdminNotifications.length > 0 &&
+            !encounterModalOpen
+        )}
+        notifications={unreadAdminNotifications}
+        currencyName={currency.currency_name}
+        currentBalance={walletMe?.wallet ? walletMe.wallet.balance : null}
+        dismissing={dismissingNotifs}
+        onDismiss={handleDismissAdminNotifications}
+      />
 
       {/* Pop-up flutuante global para feedbacks de ações (aparece após animações do Grimório) */}
       <ShopActionToast

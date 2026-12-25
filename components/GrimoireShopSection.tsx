@@ -175,6 +175,120 @@ function formatCountdown(expiresAtIso: string, nowMs: number): string {
   return `${String(m).padStart(2, '0')}m ${String(s).padStart(2, '0')}s`;
 }
 
+function escapeRegExp(str: string): string {
+  return str.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+function parsePtBrNumber(raw: string): number {
+  const digits = raw.replace(/\./g, '').replace(/,/g, '.');
+  const n = Number(digits);
+  return Number.isFinite(n) ? n : 0;
+}
+
+function extractChroniclePointsBadge(
+  ev: GrimoireEventRecord,
+  currencyName: string
+): { label: string; positive: boolean } | null {
+  const combined = `${ev.headline || ''} ${ev.detail || ''}`;
+  const signedPattern = new RegExp(
+    `([+-])\\s*(\\d{1,3}(?:\\.\\d{3})*|\\d+)(?:\\s*(?:${escapeRegExp(currencyName)}|pts|pontos|moedas|pétalas|petalas|lírios|lirios))?`,
+    'i'
+  );
+  const signedMatch = combined.match(signedPattern);
+  if (signedMatch) {
+    const sign = signedMatch[1];
+    const value = parsePtBrNumber(signedMatch[2]);
+    if (value > 0) {
+      return {
+        label: `${sign}${value.toLocaleString('pt-BR')} ${currencyName}`,
+        positive: sign === '+',
+      };
+    }
+  }
+
+  const currencyEsc = escapeRegExp(currencyName);
+  const verbPatterns: Array<{ regex: RegExp; positive: boolean }> = [
+    {
+      regex: new RegExp(
+        `(?:ganhou|recebeu|rendeu|conquistou|resgatou|recuperou|devolveu|reembolsou)\\s+(\\d{1,3}(?:\\.\\d{3})*|\\d+)\\s*${currencyEsc}?`,
+        'i'
+      ),
+      positive: true,
+    },
+    {
+      regex: new RegExp(
+        `(?:perdeu|drenou|roubou|sugou|pagou|gastou|cedeu|tributou|cobrou)\\s+(?:até\\s+)?(\\d{1,3}(?:\\.\\d{3})*|\\d+)\\s*${currencyEsc}?`,
+        'i'
+      ),
+      positive: false,
+    },
+  ];
+  for (const vp of verbPatterns) {
+    const m = combined.match(vp.regex);
+    if (m) {
+      const value = parsePtBrNumber(m[1]);
+      if (value > 0) {
+        return {
+          label: `${vp.positive ? '+' : '-'}${value.toLocaleString('pt-BR')} ${currencyName}`,
+          positive: vp.positive,
+        };
+      }
+    }
+  }
+  return null;
+}
+
+function renderHighlightedChronicleText(
+  text: string,
+  highlightNames: Array<string | null | undefined>
+): React.ReactNode {
+  if (!text) return null;
+  const cleanNames = Array.from(
+    new Set(
+      highlightNames
+        .map((n) => (typeof n === 'string' ? n.trim() : ''))
+        .filter((n) => n.length >= 2 && n.toLowerCase() !== 'sombra anônima' && n.toLowerCase() !== 'sombra anonima')
+    )
+  ).sort((a, b) => b.length - a.length);
+
+  const parts: string[] = [];
+  if (cleanNames.length > 0) {
+    parts.push(...cleanNames.map(escapeRegExp));
+  }
+  parts.push('[+-]\\s*\\d{1,3}(?:\\.\\d{3})*|\\d{1,3}(?:\\.\\d{3})+');
+
+  const regex = new RegExp(`(${parts.join('|')})`, 'gi');
+  const tokens = text.split(regex);
+  if (tokens.length <= 1) return text;
+
+  const lowerNames = new Set(cleanNames.map((n) => n.toLowerCase()));
+  return tokens.map((tok, i) => {
+    if (!tok) return null;
+    if (lowerNames.has(tok.toLowerCase())) {
+      return (
+        <span key={i} className="text-gothic-gold font-extrabold">
+          {tok}
+        </span>
+      );
+    }
+    if (/^\+\s*\d/.test(tok)) {
+      return (
+        <span key={i} className="font-mono font-extrabold text-emerald-300">
+          {tok}
+        </span>
+      );
+    }
+    if (/^-\s*\d/.test(tok)) {
+      return (
+        <span key={i} className="font-mono font-extrabold text-rose-300">
+          {tok}
+        </span>
+      );
+    }
+    return <React.Fragment key={i}>{tok}</React.Fragment>;
+  });
+}
+
 function describeCurseEffect(relicKey: string, power: number, currencyName: string): string {
   if (relicKey === 'reaper_streak') return `Cortar -${power} dia(s) da sua ofensiva`;
   if (relicKey === 'crimson_leech') return `Drenar até ${power} ${currencyName} da sua carteira`;
@@ -2244,9 +2358,6 @@ export default function GrimoireShopSection({
                   ) : (
                     <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
                       {filteredPersonalEvents.slice(0, 24).map((ev) => {
-                        const relicMeta = isValidRelicKey(ev.relic_key)
-                          ? GRIMOIRE_RELIC_MAP[ev.relic_key]
-                          : null;
                         const pMeta = classifyPersonalEvent(ev, normMyNick);
                         const evTs = Date.parse(ev.created_at);
                         const isNewThisVisit =
@@ -2254,6 +2365,16 @@ export default function GrimoireShopSection({
                           visitHighlightMs !== null &&
                           Number.isFinite(evTs) &&
                           evTs > visitHighlightMs;
+                        const ptsBadge = extractChroniclePointsBadge(ev, currencyName);
+                        const showActorChip = Boolean(ev.actor_nick?.trim());
+                        const showTargetChip =
+                          Boolean(ev.target_nick?.trim()) &&
+                          ev.event_type !== 'encounter' &&
+                          normalizeNick(ev.target_nick) !== normalizeNick(ev.actor_nick);
+                        const hlNames = [
+                          ev.actor_nick,
+                          ev.event_type !== 'encounter' ? ev.target_nick : null,
+                        ];
 
                         return (
                           <div
@@ -2283,7 +2404,7 @@ export default function GrimoireShopSection({
                                 />
                               )}
                             </span>
-                            <div className="min-w-0 flex-1 space-y-1">
+                            <div className="min-w-0 flex-1 space-y-1.5">
                               <div className="flex flex-wrap items-center gap-1.5">
                                 <span
                                   className={`px-2 py-0.5 rounded-full border text-[10px] font-bold ${pMeta.badgeClass}`}
@@ -2295,13 +2416,41 @@ export default function GrimoireShopSection({
                                     NOVO
                                   </span>
                                 )}
+                                {ptsBadge && (
+                                  <span
+                                    className={`px-2 py-0.5 rounded-full border text-[10px] font-mono font-black ${
+                                      ptsBadge.positive
+                                        ? 'bg-emerald-950/90 border-emerald-400/60 text-emerald-300'
+                                        : 'bg-rose-950/90 border-rose-400/60 text-rose-300'
+                                    }`}
+                                  >
+                                    {ptsBadge.label}
+                                  </span>
+                                )}
                               </div>
+                              {(showActorChip || showTargetChip) && (
+                                <div className="flex flex-wrap items-center gap-1 text-[11px]">
+                                  {showActorChip && (
+                                    <span className="px-2 py-0.5 rounded-md bg-amber-950/75 border border-gothic-gold/50 text-gothic-gold font-extrabold max-w-[180px] truncate">
+                                      {ev.actor_nick}
+                                    </span>
+                                  )}
+                                  {showTargetChip && (
+                                    <>
+                                      <span className="text-zinc-500 font-bold">→</span>
+                                      <span className="px-2 py-0.5 rounded-md bg-rose-950/70 border border-rose-500/45 text-rose-200 font-extrabold max-w-[180px] truncate">
+                                        {ev.target_nick}
+                                      </span>
+                                    </>
+                                  )}
+                                </div>
+                              )}
                               <p className="text-xs font-bold text-white leading-snug">
-                                {ev.headline}
+                                {renderHighlightedChronicleText(ev.headline, hlNames)}
                               </p>
                               {ev.detail && (
-                                <p className="text-[11px] text-zinc-400 leading-snug">
-                                  {ev.detail}
+                                <p className="text-[11px] text-zinc-300 leading-snug">
+                                  {renderHighlightedChronicleText(ev.detail, hlNames)}
                                 </p>
                               )}
                               <div className="flex flex-wrap items-center justify-between gap-2 pt-0.5">
@@ -2352,6 +2501,17 @@ export default function GrimoireShopSection({
                       Boolean(normMyNick) &&
                       (normalizeNick(ev.actor_nick) === normMyNick ||
                         normalizeNick(ev.target_nick) === normMyNick);
+                    const ptsBadge = extractChroniclePointsBadge(ev, currencyName);
+                    const showActorChip = Boolean(ev.actor_nick?.trim());
+                    const showTargetChip =
+                      Boolean(ev.target_nick?.trim()) &&
+                      ev.event_type !== 'encounter' &&
+                      normalizeNick(ev.target_nick) !== normalizeNick(ev.actor_nick);
+                    const hlNames = [
+                      ev.actor_nick,
+                      ev.event_type !== 'encounter' ? ev.target_nick : null,
+                    ];
+
                     return (
                       <div
                         key={ev.id}
@@ -2373,23 +2533,49 @@ export default function GrimoireShopSection({
                             />
                           )}
                         </span>
-                        <div className="min-w-0 flex-1">
-                          <div className="flex items-start justify-between gap-1.5">
-                            <p className="text-xs font-bold text-white leading-snug">
-                              {ev.headline}
-                            </p>
-                            {involvesMe && (
-                              <span className="px-1.5 py-0.5 rounded-full bg-lycoris-600/30 border border-lycoris-500/50 text-lycoris-200 text-[9px] font-bold shrink-0">
-                                Você
+                        <div className="min-w-0 flex-1 space-y-1">
+                          <div className="flex flex-wrap items-center justify-between gap-1.5">
+                            <div className="flex flex-wrap items-center gap-1 min-w-0">
+                              {showActorChip && (
+                                <span className="px-2 py-0.5 rounded-md bg-amber-950/75 border border-gothic-gold/50 text-gothic-gold text-[11px] font-extrabold max-w-[160px] truncate">
+                                  {ev.actor_nick}
+                                </span>
+                              )}
+                              {showTargetChip && (
+                                <>
+                                  <span className="text-zinc-500 text-[11px] font-bold">→</span>
+                                  <span className="px-2 py-0.5 rounded-md bg-rose-950/70 border border-rose-500/45 text-rose-200 text-[11px] font-extrabold max-w-[160px] truncate">
+                                    {ev.target_nick}
+                                  </span>
+                                </>
+                              )}
+                              {involvesMe && (
+                                <span className="px-1.5 py-0.5 rounded-full bg-lycoris-600/30 border border-lycoris-500/50 text-lycoris-200 text-[9px] font-bold shrink-0">
+                                  Você
+                                </span>
+                              )}
+                            </div>
+                            {ptsBadge && (
+                              <span
+                                className={`px-2 py-0.5 rounded-full border text-[10px] font-mono font-black shrink-0 ${
+                                  ptsBadge.positive
+                                    ? 'bg-emerald-950/90 border-emerald-400/60 text-emerald-300'
+                                    : 'bg-rose-950/90 border-rose-400/60 text-rose-300'
+                                }`}
+                              >
+                                {ptsBadge.label}
                               </span>
                             )}
                           </div>
+                          <p className="text-xs font-bold text-white leading-snug">
+                            {renderHighlightedChronicleText(ev.headline, hlNames)}
+                          </p>
                           {ev.detail && (
-                            <p className="text-[11px] text-zinc-400 leading-snug mt-0.5">
-                              {ev.detail}
+                            <p className="text-[11px] text-zinc-300 leading-snug">
+                              {renderHighlightedChronicleText(ev.detail, hlNames)}
                             </p>
                           )}
-                          <p className="text-[10px] font-mono text-zinc-500 mt-1">
+                          <p className="text-[10px] font-mono text-zinc-500">
                             {new Date(ev.created_at).toLocaleString('pt-BR', {
                               day: '2-digit',
                               month: '2-digit',

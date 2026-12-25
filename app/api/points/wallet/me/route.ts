@@ -2,7 +2,12 @@ import { NextResponse } from 'next/server';
 import { supabaseAdmin, isSupabaseConfigured } from '@/lib/supabase';
 import { resolveAuthenticatedSupporter, resolveShopConfigByKey } from '@/lib/supporterAuth';
 import { getOrCreatePointsConfig } from '@/lib/points';
-import { WalletCheckinState, WalletPrizeDeliveryItem, WheelSlice } from '@/lib/types';
+import {
+  AdminWalletNotification,
+  WalletCheckinState,
+  WalletPrizeDeliveryItem,
+  WheelSlice,
+} from '@/lib/types';
 
 export const dynamic = 'force-dynamic';
 
@@ -58,6 +63,7 @@ export async function GET(request: Request) {
         ledger: [],
         redemptions: [],
         prizes: [],
+        adminNotifications: [],
         dailyTransferred: 0,
         checkin: null,
       },
@@ -141,6 +147,7 @@ export async function GET(request: Request) {
     created_at: string;
   }[] = [];
   let prizes: WalletPrizeDeliveryItem[] = [];
+  let adminNotifications: AdminWalletNotification[] = [];
   let dailyTransferred = 0;
 
   if (account.link_status === 'linked' && account.supporter_id) {
@@ -156,6 +163,7 @@ export async function GET(request: Request) {
       bonusEarnedRes,
       wheelsRes,
       secretUnlockRes,
+      adminNotifsRes,
     ] = await Promise.all([
       supabaseAdmin
         .from('supporter_points')
@@ -221,9 +229,30 @@ export async function GET(request: Request) {
             .eq('supporter_id', account.supporter_id)
             .maybeSingle()
         : Promise.resolve({ data: null }),
+      supabaseAdmin
+        .from('supporter_admin_notifications')
+        .select(
+          'id, kind, title, message, points_delta, relic_key, quantity, discount_percent, created_at'
+        )
+        .eq('owner_id', ownerId)
+        .eq('supporter_id', account.supporter_id)
+        .is('read_at', null)
+        .order('created_at', { ascending: false })
+        .limit(20),
     ]);
 
     checkin.secret_unlocked = Boolean(secretUnlockRes.data);
+    adminNotifications = (adminNotifsRes.data || []).map((n) => ({
+      id: String(n.id),
+      kind: n.kind as AdminWalletNotification['kind'],
+      title: String(n.title || ''),
+      message: String(n.message || ''),
+      points_delta: Number(n.points_delta || 0),
+      relic_key: n.relic_key ? String(n.relic_key) : null,
+      quantity: n.quantity != null ? Number(n.quantity) : 1,
+      discount_percent: n.discount_percent != null ? Number(n.discount_percent) : null,
+      created_at: String(n.created_at),
+    }));
 
     if (walletRes.data) {
       const rankIdx = (allRankRes.data || []).findIndex((r) => r.id === walletRes.data!.id);
@@ -441,6 +470,7 @@ export async function GET(request: Request) {
       ledger,
       redemptions,
       prizes,
+      adminNotifications,
       dailyTransferred,
       checkin,
     },

@@ -15,6 +15,7 @@ import {
   Sparkles,
   Swords,
   Trash2,
+  X,
 } from 'lucide-react';
 import { SupporterPointsRecord } from '@/lib/types';
 import {
@@ -60,6 +61,147 @@ interface AdminBackpackEntry {
     active_discount_percent: number;
   } | null;
   totalItems: number;
+}
+
+function normalizeSupporterQuery(text: string): string {
+  return text
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .trim();
+}
+
+interface SearchableSupporterSelectProps {
+  supporters: SupporterPointsRecord[];
+  value: string;
+  onChange: (nextId: string) => void;
+  currencyName: string;
+  placeholder?: string;
+  className?: string;
+}
+
+function SearchableSupporterSelect({
+  supporters,
+  value,
+  onChange,
+  currencyName,
+  placeholder = 'Buscar apoiador por nome...',
+  className = '',
+}: SearchableSupporterSelectProps) {
+  const [open, setOpen] = useState(false);
+  const [query, setQuery] = useState('');
+  const wrapperRef = useRef<HTMLDivElement | null>(null);
+
+  const selected = useMemo(
+    () => supporters.find((s) => s.id === value) || null,
+    [supporters, value]
+  );
+
+  const filtered = useMemo(() => {
+    const q = normalizeSupporterQuery(query);
+    if (!q) return supporters;
+    return supporters.filter((s) =>
+      normalizeSupporterQuery(s.display_nick || '').includes(q)
+    );
+  }, [supporters, query]);
+
+  useEffect(() => {
+    if (!open) return;
+    const onOutside = (e: MouseEvent) => {
+      if (wrapperRef.current && !wrapperRef.current.contains(e.target as Node)) {
+        setOpen(false);
+      }
+    };
+    document.addEventListener('mousedown', onOutside);
+    return () => document.removeEventListener('mousedown', onOutside);
+  }, [open]);
+
+  const inputValue = open
+    ? query
+    : selected
+    ? `${selected.display_nick} (${Number(selected.balance || 0).toLocaleString('pt-BR')} ${currencyName})`
+    : query;
+
+  return (
+    <div ref={wrapperRef} className={`relative ${className}`}>
+      <div className="relative flex items-center">
+        <Search className="w-3.5 h-3.5 text-zinc-500 absolute left-2.5 pointer-events-none" />
+        <input
+          type="text"
+          value={inputValue}
+          onFocus={() => {
+            setOpen(true);
+            setQuery('');
+          }}
+          onChange={(e) => {
+            setQuery(e.target.value);
+            if (!open) setOpen(true);
+          }}
+          placeholder={
+            selected
+              ? `${selected.display_nick} (${Number(selected.balance || 0).toLocaleString('pt-BR')} ${currencyName})`
+              : placeholder
+          }
+          aria-label={placeholder}
+          className="w-full pl-8 pr-8 py-2 rounded-lg bg-zinc-950 border border-zinc-700 text-xs text-white placeholder:text-zinc-500 focus:border-gothic-gold focus:outline-none truncate"
+        />
+        {(value || query) && (
+          <button
+            type="button"
+            onClick={() => {
+              onChange('');
+              setQuery('');
+              setOpen(true);
+            }}
+            aria-label="Limpar seleção"
+            className="absolute right-2 p-0.5 rounded text-zinc-400 hover:text-white transition-colors"
+          >
+            <X className="w-3.5 h-3.5" />
+          </button>
+        )}
+      </div>
+
+      {open && (
+        <div className="absolute left-0 right-0 top-full mt-1 z-50 max-h-56 overflow-y-auto rounded-xl bg-zinc-950 border border-zinc-700 shadow-2xl divide-y divide-zinc-800/80">
+          {filtered.length === 0 ? (
+            <div className="px-3 py-2.5 text-[11px] text-zinc-500 text-center">
+              Nenhum apoiador encontrado para &ldquo;{query}&rdquo;
+            </div>
+          ) : (
+            filtered.slice(0, 60).map((s) => {
+              const isSelected = s.id === value;
+              return (
+                <button
+                  key={s.id}
+                  type="button"
+                  onClick={() => {
+                    onChange(s.id);
+                    setQuery('');
+                    setOpen(false);
+                  }}
+                  className={`w-full px-3 py-2 text-left text-xs flex items-center justify-between gap-2 transition-colors ${
+                    isSelected
+                      ? 'bg-amber-950/55 text-gothic-gold font-bold'
+                      : 'text-zinc-200 hover:bg-zinc-900'
+                  }`}
+                >
+                  <span className="truncate">{s.display_nick}</span>
+                  <span className="font-mono text-[10px] text-zinc-400 shrink-0">
+                    {Number(s.balance || 0).toLocaleString('pt-BR')} {currencyName}
+                  </span>
+                </button>
+              );
+            })
+          )}
+          {filtered.length > 60 && (
+            <div className="px-3 py-1.5 text-[10px] text-zinc-500 text-center">
+              Mostrando 60 de {filtered.length} — refine o nome para filtrar mais
+            </div>
+          )}
+        </div>
+      )}
+    </div>
+  );
 }
 
 interface FreeNumberInputProps {
@@ -695,18 +837,14 @@ export default function GrimoireAdminPanel({
             </span>
           </div>
           <div className="grid grid-cols-1 sm:grid-cols-12 gap-2">
-            <select
+            <SearchableSupporterSelect
+              supporters={supporters}
               value={forceSupporterId}
-              onChange={(e) => setForceSupporterId(e.target.value)}
-              className="sm:col-span-5 px-3 py-2 rounded-lg bg-zinc-950 border border-zinc-700 text-xs text-white focus:border-gothic-gold focus:outline-none"
-            >
-              <option value="">Selecione o apoiador...</option>
-              {supporters.map((s) => (
-                <option key={s.id} value={s.id}>
-                  {s.display_nick} ({Number(s.balance || 0).toLocaleString('pt-BR')} {currencyName})
-                </option>
-              ))}
-            </select>
+              onChange={setForceSupporterId}
+              currencyName={currencyName}
+              placeholder="Buscar apoiador por nome..."
+              className="sm:col-span-5"
+            />
             <select
               value={forceEventKey}
               onChange={(e) => setForceEventKey(e.target.value)}
@@ -1175,18 +1313,13 @@ export default function GrimoireAdminPanel({
             Presentear Relíquia ou Selo do Mercador
           </h4>
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
-            <select
+            <SearchableSupporterSelect
+              supporters={supporters}
               value={giftSupporterId}
-              onChange={(e) => setGiftSupporterId(e.target.value)}
-              className="px-3 py-2 rounded-xl bg-black border border-zinc-700 text-xs text-white"
-            >
-              <option value="">Selecione o apoiador...</option>
-              {supporters.map((s) => (
-                <option key={s.id} value={s.id}>
-                  {s.display_nick} ({s.balance} {currencyName})
-                </option>
-              ))}
-            </select>
+              onChange={setGiftSupporterId}
+              currencyName={currencyName}
+              placeholder="Buscar apoiador por nome..."
+            />
             <select
               value={giftRelicKey}
               onChange={(e) => setGiftRelicKey(e.target.value as GrimoireRelicKey)}

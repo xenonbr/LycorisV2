@@ -11,6 +11,7 @@ import {
 } from '@/components/admin/OverlayThemeEditor';
 import { usePeriodicVisibility } from './usePeriodicVisibility';
 import { LycorisCrownIcon } from '@/components/GrimoireIcons';
+import CloakedGlitchText from '@/components/CloakedGlitchText';
 
 interface RankItem {
   id: string;
@@ -282,44 +283,64 @@ export default function PointsRankOverlayClient({ widgetId }: { widgetId: string
             {ranking.map((item, idx) => {
               const pts = Number(item[sortField] || 0);
               const isFirst = idx === 0;
+              const isCloaked = Boolean(item.balance_hidden);
               return (
                 <div
-                  key={item.id}
-                  style={{
-                    backgroundColor: isFirst
-                      ? `rgba(${secondaryRgb}, 0.18)`
-                      : 'rgba(0,0,0,0.28)',
-                    borderColor: isFirst
-                      ? `rgba(${secondaryRgb}, 0.6)`
-                      : 'rgba(255,255,255,0.08)',
-                  }}
-                  className="flex items-center justify-between gap-3 px-3 py-2 rounded-xl border transition-all duration-300"
+                  key={isCloaked ? `cloaked-${idx + 1}` : item.id}
+                  style={
+                    isCloaked
+                      ? undefined
+                      : {
+                          backgroundColor: isFirst
+                            ? `rgba(${secondaryRgb}, 0.18)`
+                            : 'rgba(0,0,0,0.28)',
+                          borderColor: isFirst
+                            ? `rgba(${secondaryRgb}, 0.6)`
+                            : 'rgba(255,255,255,0.08)',
+                        }
+                  }
+                  className={`flex items-center justify-between gap-3 px-3 py-2 rounded-xl border transition-all duration-300 ${
+                    isCloaked ? 'lycoris-glitch-row' : ''
+                  }`}
                 >
-                  <div className="flex items-center gap-2.5 min-w-0">
+                  <div className="flex items-center gap-2.5 min-w-0 relative z-10">
                     <span
                       style={{
-                        backgroundColor: isFirst
+                        backgroundColor: isCloaked
+                          ? 'rgba(168, 85, 247, 0.35)'
+                          : isFirst
                           ? theme.secondary_color
                           : `rgba(${primaryRgb}, 0.35)`,
-                        color: isFirst ? '#09090d' : theme.text_primary,
+                        color: isCloaked
+                          ? '#f5f3ff'
+                          : isFirst
+                          ? '#09090d'
+                          : theme.text_primary,
+                        borderColor: isCloaked ? 'rgba(244, 63, 94, 0.6)' : undefined,
                       }}
-                      className="w-6 h-6 rounded-full flex items-center justify-center text-[11px] font-black shrink-0"
+                      className={`w-6 h-6 rounded-full flex items-center justify-center text-[11px] font-black shrink-0 ${
+                        isCloaked ? 'border' : ''
+                      }`}
                     >
                       {idx + 1}
                     </span>
-                    <span
-                      className="font-bold text-sm truncate"
-                      style={{ color: theme.text_primary }}
-                    >
-                      {item.display_nick}
-                    </span>
+                    {isCloaked ? (
+                      <CloakedGlitchText kind="name" seed={idx + 1} />
+                    ) : (
+                      <span
+                        className="font-bold text-sm truncate"
+                        style={{ color: theme.text_primary }}
+                      >
+                        {item.display_nick}
+                      </span>
+                    )}
                   </div>
                   <span
-                    className="font-mono text-xs font-extrabold shrink-0 inline-flex items-center gap-1.5"
-                    style={{ color: item.balance_hidden ? '#C4B5FD' : theme.secondary_color }}
+                    className="font-mono text-xs font-extrabold shrink-0 inline-flex items-center gap-1.5 relative z-10"
+                    style={{ color: isCloaked ? '#f5f3ff' : theme.secondary_color }}
                   >
-                    {item.balance_hidden ? (
-                      <span>🧥 ??? Oculto</span>
+                    {isCloaked ? (
+                      <CloakedGlitchText kind="balance" seed={idx + 1} />
                     ) : (
                       <>
                         {renderCurrencyIcon('w-4 h-4')}

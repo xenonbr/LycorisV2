@@ -114,8 +114,10 @@ export async function GET(request: Request) {
     const hidden = cloakedSet.has(String(s.id));
     return {
       ...s,
+      display_nick: hidden ? '???' : s.display_nick,
       balance: hidden ? 0 : Number(s.balance || 0),
       total_earned: hidden ? 0 : Number(s.total_earned || 0),
+      pix_count: hidden ? 0 : Number(s.pix_count || 0),
       balance_hidden: hidden,
     };
   });

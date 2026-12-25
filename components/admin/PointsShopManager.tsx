@@ -460,9 +460,34 @@ export default function PointsShopManager({
   const handleUploadBanner = async (file: File) => {
     setUploadingBanner(true);
     try {
-      const url = await uploadCompressedImage(file, 1600, 0.82);
+      const isGif =
+        file.type === 'image/gif' || file.name.toLowerCase().endsWith('.gif');
+      let url = '';
+      if (isGif) {
+        if (file.size > 6 * 1024 * 1024) {
+          throw new Error(
+            'GIF muito grande! Envie um GIF otimizado com no máximo 6MB.'
+          );
+        }
+        const fd = new FormData();
+        fd.append('file', file);
+        fd.append('folder', 'points');
+        const res = await api('/api/upload', { method: 'POST', body: fd });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok || !data?.url) {
+          throw new Error(data?.error || 'Falha ao enviar GIF.');
+        }
+        url = String(data.url);
+      } else {
+        url = await uploadCompressedImage(file, 1600, 0.82);
+      }
       setShopConfig((prev) => (prev ? { ...prev, banner_url: url } : prev));
-      notify('success', 'Banner enviado! Clique em Salvar Personalização.');
+      notify(
+        'success',
+        isGif
+          ? 'Banner GIF animado enviado! Clique em Salvar Personalização.'
+          : 'Banner enviado! Clique em Salvar Personalização.'
+      );
     } catch (err) {
       notify('error', err instanceof Error ? err.message : 'Erro ao enviar banner.');
     } finally {
@@ -1894,17 +1919,17 @@ export default function PointsShopManager({
             <div className="flex items-center gap-2">
                 <input
                   type="url"
-                  placeholder="URL da imagem ou envie um arquivo"
+                  placeholder="URL da imagem/GIF ou envie um arquivo"
                   value={shopConfig.banner_url || ''}
                   onChange={(e) => setShopConfig({ ...shopConfig, banner_url: e.target.value })}
                   className="flex-1 min-w-0 px-3 py-2 rounded-xl bg-zinc-950 border border-zinc-800 text-xs text-white placeholder-zinc-600 focus:outline-none focus:border-lycoris-500"
                 />
                 <label className="px-3 py-2 rounded-xl bg-zinc-950 border border-zinc-700 hover:border-lycoris-500 text-xs text-zinc-200 cursor-pointer inline-flex items-center gap-1.5 shrink-0">
                   <Upload className="w-3.5 h-3.5 text-lycoris-400" />
-                  {uploadingBanner ? '...' : 'Foto'}
+                  {uploadingBanner ? '...' : 'Foto / GIF'}
                   <input
                     type="file"
-                    accept="image/*"
+                    accept="image/*,image/gif"
                     disabled={uploadingBanner}
                     className="hidden"
                     onChange={(e) => {
@@ -1915,6 +1940,9 @@ export default function PointsShopManager({
                   />
                 </label>
             </div>
+            <p className="text-[10px] text-zinc-500 mt-1">
+              Aceita PNG, JPG, WebP ou GIF animado otimizado (máx. 6MB).
+            </p>
           </div>
 
           {wheels.length > 0 && (

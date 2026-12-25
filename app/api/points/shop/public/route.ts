@@ -295,12 +295,12 @@ export async function GET(request: Request) {
           const hidden = liteCloakedSet.has(String(s.id));
           return {
             rank: idx + 1,
-            display_nick: s.display_nick,
+            display_nick: hidden ? '???' : s.display_nick,
             balance: hidden ? 0 : Number(s.balance || 0),
             balance_hidden: hidden,
             total_earned: hidden ? 0 : Number(s.total_earned || 0),
-            pix_count: Number(s.pix_count || 0),
-            is_nitro_booster: Boolean(s.is_nitro_booster),
+            pix_count: hidden ? 0 : Number(s.pix_count || 0),
+            is_nitro_booster: hidden ? false : Boolean(s.is_nitro_booster),
           };
         })
       : [];
@@ -474,12 +474,12 @@ export async function GET(request: Request) {
         const hidden = fullCloakedSet.has(String(s.id));
         return {
           rank: idx + 1,
-          display_nick: s.display_nick,
+          display_nick: hidden ? '???' : s.display_nick,
           balance: hidden ? 0 : Number(s.balance || 0),
           balance_hidden: hidden,
           total_earned: hidden ? 0 : Number(s.total_earned || 0),
-          pix_count: Number(s.pix_count || 0),
-          is_nitro_booster: Boolean(s.is_nitro_booster),
+          pix_count: hidden ? 0 : Number(s.pix_count || 0),
+          is_nitro_booster: hidden ? false : Boolean(s.is_nitro_booster),
         };
       })
     : [];

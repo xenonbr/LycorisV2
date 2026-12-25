@@ -379,6 +379,18 @@ export async function POST(request: Request) {
           accent_color: '#EAB308',
         });
 
+        await supabaseAdmin.from('supporter_admin_notifications').insert({
+          owner_id: ownerId,
+          supporter_id: supporterId,
+          kind: 'ticket_gift',
+          title: 'Presente do Streamer!',
+          message: 'Cupom Selo do Mercador entregue direto na sua mochila do Grimório.',
+          points_delta: 0,
+          relic_key: 'merchant_seal',
+          quantity: qty,
+          discount_percent: discountPercent,
+        });
+
         return NextResponse.json({ ok: true, quantity: qty, discount_percent: discountPercent });
       }
 
@@ -422,6 +434,17 @@ export async function POST(request: Request) {
         headline: `${supporter.display_nick} recebeu ${qty}x ${relicLabel}!`,
         detail: 'Presente entregue pelo streamer diretamente na mochila do Grimório.',
         accent_color: '#DAAF37',
+      });
+
+      await supabaseAdmin.from('supporter_admin_notifications').insert({
+        owner_id: ownerId,
+        supporter_id: supporterId,
+        kind: 'relic_gift',
+        title: 'Presente do Streamer!',
+        message: `${qty}x ${relicLabel} entregue na sua mochila do Grimório.`,
+        points_delta: 0,
+        relic_key: relicKey,
+        quantity: qty,
       });
 
       return NextResponse.json({ ok: true, quantity: nextQty });

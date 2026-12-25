@@ -346,6 +346,20 @@ export async function POST(request: Request) {
     if (result.error) {
       return NextResponse.json({ error: result.error }, { status: 400 });
     }
+    if (reason !== 'shop_redeem' && result.wallet?.id) {
+      await supabaseAdmin.from('supporter_admin_notifications').insert({
+        owner_id: ownerId,
+        supporter_id: result.wallet.id,
+        kind: delta > 0 ? 'points_bonus' : 'points_deduct',
+        title: delta > 0 ? 'Bonificação recebida!' : 'Ajuste na sua carteira',
+        message:
+          note ||
+          (delta > 0
+            ? 'Crédito enviado pelo administrador/streamer.'
+            : 'Desconto aplicado pelo administrador/streamer.'),
+        points_delta: delta,
+      });
+    }
     return NextResponse.json({ wallet: result.wallet });
   }
 
@@ -393,6 +407,15 @@ export async function POST(request: Request) {
 
     const nowIso = new Date().toISOString();
     let updatedCount = 0;
+    const notificationRows: Array<{
+      owner_id: string;
+      supporter_id: string;
+      kind: 'points_bonus' | 'points_deduct';
+      title: string;
+      message: string;
+      points_delta: number;
+      created_at: string;
+    }> = [];
 
     for (const w of targets || []) {
       const current = Number(w.balance || 0);
@@ -428,6 +451,16 @@ export async function POST(request: Request) {
 
       if (!updErr) {
         updatedCount++;
+        const resolvedNote =
+          note ||
+          (mode === 'add'
+            ? `Edição em massa (+${Math.trunc(rawValue)})`
+            : mode === 'remove'
+            ? `Edição em massa (-${Math.trunc(rawValue)})`
+            : mode === 'set'
+            ? `Edição em massa (saldo definido para ${nextBalance})`
+            : `Edição em massa (×${rawValue})`);
+
         await supabaseAdmin.from('points_ledger').insert({
           owner_id: ownerId,
           supporter_id: w.id,
@@ -439,18 +472,24 @@ export async function POST(request: Request) {
               : delta > 0
               ? 'manual_add'
               : 'manual_remove',
-          note:
-            note ||
-            (mode === 'add'
-              ? `Edição em massa (+${Math.trunc(rawValue)})`
-              : mode === 'remove'
-              ? `Edição em massa (-${Math.trunc(rawValue)})`
-              : mode === 'set'
-              ? `Edição em massa (saldo definido para ${nextBalance})`
-              : `Edição em massa (×${rawValue})`),
+          note: resolvedNote,
+          created_at: nowIso,
+        });
+
+        notificationRows.push({
+          owner_id: ownerId,
+          supporter_id: w.id,
+          kind: delta > 0 ? 'points_bonus' : 'points_deduct',
+          title: delta > 0 ? 'Bonificação recebida!' : 'Ajuste na sua carteira',
+          message: resolvedNote,
+          points_delta: delta,
           created_at: nowIso,
         });
       }
+    }
+
+    if (notificationRows.length > 0) {
+      await supabaseAdmin.from('supporter_admin_notifications').insert(notificationRows);
     }
 
     return NextResponse.json({ ok: true, updatedCount });

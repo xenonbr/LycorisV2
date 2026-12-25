@@ -343,6 +343,18 @@ export interface WalletCheckinState {
   bonus_dates: string[];
 }
 
+export interface AdminWalletNotification {
+  id: string;
+  kind: 'points_bonus' | 'points_deduct' | 'relic_gift' | 'ticket_gift';
+  title: string;
+  message: string;
+  points_delta: number;
+  relic_key?: string | null;
+  quantity?: number;
+  discount_percent?: number | null;
+  created_at: string;
+}
+
 export interface SupporterPointsRecord {
   id: string;
   owner_id: string;

@@ -78,6 +78,7 @@ export interface WalletMeResponse {
     created_at: string;
   }[];
   prizes?: import('@/lib/types').WalletPrizeDeliveryItem[];
+  adminNotifications?: import('@/lib/types').AdminWalletNotification[];
   dailyTransferred: number;
   checkin?: WalletCheckinState | null;
 }

@@ -623,7 +623,7 @@ export async function POST(request: Request) {
         relic_key: def.entityKey,
         actor_nick: wallet.display_nick,
         target_nick: def.entityName,
-        headline: `${def.title} (${def.entityName})`,
+        headline: `${wallet.display_nick} • ${def.title} (${def.entityName})`,
         detail: summaryText,
         accent_color: entityAccent,
       });
