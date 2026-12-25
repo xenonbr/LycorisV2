@@ -30,7 +30,9 @@ import {
   BookOpen,
 } from 'lucide-react';
 import {
+  EnigmaLockIcon,
   LycorisFlameIcon,
+  LycorisPetalIcon,
   LycorisTrophyIcon,
   NitroBadgeIcon,
 } from '@/components/GrimoireIcons';
@@ -62,7 +64,7 @@ function CurrencyBadgeIcon({
       />
     );
   }
-  return <span className="leading-none">{config.currency_symbol || '🌸'}</span>;
+  return <LycorisPetalIcon className={sizeClass} />;
 }
 
 interface PointsTabProps {
@@ -170,7 +172,7 @@ export default function PointsTab({
     initialConfig || {
       owner_id: 'master',
       currency_name: 'Pétalas',
-      currency_symbol: '🌸',
+      currency_symbol: '',
       points_per_brl: 10,
       min_pix_amount: 0,
       bonus_multiplier: 1,
@@ -621,7 +623,7 @@ export default function PointsTab({
         'success',
         json?.message ||
           (nextVal
-            ? `💜 Check-in 2x Nitro ativado para ${wallet.display_nick}!`
+            ? `Check-in 2x Nitro ativado para ${wallet.display_nick}!`
             : `Selo Nitro removido de ${wallet.display_nick}.`)
       );
       await loadPoints(true, true);
@@ -1119,8 +1121,9 @@ export default function PointsTab({
                       }
                       className="w-4 h-4 accent-amber-500 rounded"
                     />
-                    <span>
-                      🔥 Progressão Semanal da Ofensiva (+% por ciclo completo — Ceifador zera este
+                    <span className="inline-flex items-center gap-1.5">
+                      <LycorisFlameIcon className="w-3.5 h-3.5 shrink-0" />
+                      Progressão Semanal da Ofensiva (+% por ciclo completo — Ceifador zera este
                       buff)
                     </span>
                   </label>
@@ -1184,7 +1187,10 @@ export default function PointsTab({
                         }
                         className="w-4 h-4 accent-purple-500 rounded"
                       />
-                      <span>🔐 Enigma do Jardim (Check-in Selado por Palavra Secreta)</span>
+                      <span className="inline-flex items-center gap-1.5">
+                        <EnigmaLockIcon unlocked={false} className="w-4 h-4 shrink-0" />
+                        Enigma do Jardim (Check-in Selado por Palavra Secreta)
+                      </span>
                     </label>
                     {config.checkin_secret_enabled && (
                       <span className="px-2 py-0.5 rounded-full bg-purple-950/80 border border-purple-400/50 text-[10px] font-bold text-purple-200">
@@ -1358,7 +1364,7 @@ export default function PointsTab({
                     maxLength={8}
                     value={config.currency_symbol}
                     onChange={(e) => setConfig({ ...config, currency_symbol: e.target.value })}
-                    placeholder="🌸"
+                    placeholder="TXT"
                     className="w-16 px-2 py-2 rounded-xl bg-zinc-900 border border-zinc-700 text-xs text-white text-center focus:outline-none focus:border-lycoris-500"
                   />
                 )}

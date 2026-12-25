@@ -32,6 +32,7 @@ import {
   Check,
 } from 'lucide-react';
 import { PointsShopItemVariant, SupporterLinkStatus, WalletCheckinState } from '@/lib/types';
+import { stripEmojis } from '@/lib/grimoire';
 import { collectDeviceFingerprint } from '@/lib/deviceFingerprint';
 
 export interface WalletMeResponse {
@@ -836,7 +837,7 @@ export function PointsShopWalletModal({
                       {(
                         [
                           ...(allowSelfCreate
-                            ? ([{ id: 'new', label: '✨ Nova Carteira' }] as const)
+                            ? ([{ id: 'new', label: 'Nova Carteira' }] as const)
                             : []),
                           { id: 'nick', label: 'Por Nick' },
                           { id: 'code', label: 'Código' },
@@ -1112,7 +1113,7 @@ export function PointsShopWalletModal({
                 <div className="text-xs font-bold text-emerald-300 flex items-center gap-1.5">
                   <Wallet className="w-4 h-4 shrink-0" />
                   <span>
-                    ✨ Criar Nova Carteira{' '}
+                    Criar Nova Carteira{' '}
                     {rules.self_create_wallet_requires_approval
                       ? '(solicitar criação)'
                       : '(libera na hora)'}
@@ -1678,7 +1679,7 @@ export function PointsShopWalletModal({
                                 {meta.label}
                               </span>
                               <span className="text-[11px] text-zinc-200 truncate">
-                                {entry.note || meta.label}
+                                {stripEmojis(entry.note) || meta.label}
                               </span>
                             </div>
                             <p className="text-[10px] text-zinc-500 mt-0.5">

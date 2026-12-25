@@ -482,7 +482,7 @@ export default function GallerySection({
                         placeholder={
                           isIpBlocked
                             ? 'Seu acesso aos comentários foi suspenso pela moderação.'
-                            : 'Deixe uma mensagem com emojis 😊 (máx. 150 caracteres)...'
+                            : 'Deixe uma mensagem (máx. 150 caracteres)...'
                         }
                         value={newComment}
                         onChange={(e) => {
@@ -501,7 +501,7 @@ export default function GallerySection({
                       </button>
                     </div>
                     <div className="flex items-center justify-between text-[10px] text-zinc-500 px-0.5">
-                      <span>Emojis liberados ✨ • Sem links</span>
+                      <span>Mensagens liberadas • Sem links</span>
                       <span className={newComment.length >= MAX_COMMENT_LENGTH ? 'text-lycoris-400 font-semibold' : ''}>
                         {newComment.length}/{MAX_COMMENT_LENGTH}
                       </span>

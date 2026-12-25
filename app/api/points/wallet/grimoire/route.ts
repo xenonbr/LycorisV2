@@ -8,9 +8,72 @@ import {
   formatGrimoireRelicCopy,
   isValidRelicKey,
   resolveExpiredCursesForOwner,
+  stripEmojis,
 } from '@/lib/grimoire';
 
 export const dynamic = 'force-dynamic';
+
+function getBrazilDayWindow(nowMs = Date.now()): { todayBrt: string; startBrtUtc: string } {
+  const nowBrt = new Date(nowMs - 3 * 60 * 60 * 1000);
+  const y = nowBrt.getUTCFullYear();
+  const m = nowBrt.getUTCMonth();
+  const d = nowBrt.getUTCDate();
+  return {
+    todayBrt: `${y}-${String(m + 1).padStart(2, '0')}-${String(d).padStart(2, '0')}`,
+    startBrtUtc: new Date(Date.UTC(y, m, d, 3, 0, 0)).toISOString(),
+  };
+}
+
+async function getUnifiedActionsUsedToday(
+  ownerId: string,
+  supporterId: string,
+  stateRow: {
+    daily_actions_date?: string | null;
+    daily_actions_used?: number | null;
+    last_nullifier_at?: string | null;
+  } | null,
+  todayBrt: string,
+  startBrtUtc: string
+): Promise<number> {
+  if (stateRow?.daily_actions_date === todayBrt) {
+    return Math.max(0, Number(stateRow.daily_actions_used || 0));
+  }
+  if (!supabaseAdmin) return 0;
+  const { count } = await supabaseAdmin
+    .from('grimoire_curses')
+    .select('id', { count: 'exact', head: true })
+    .eq('owner_id', ownerId)
+    .eq('attacker_supporter_id', supporterId)
+    .eq('is_reflected', false)
+    .gte('created_at', startBrtUtc);
+
+  const nullifierToday =
+    stateRow?.last_nullifier_at && Date.parse(stateRow.last_nullifier_at) >= Date.parse(startBrtUtc)
+      ? 1
+      : 0;
+  return Number(count || 0) + nullifierToday;
+}
+
+async function recordUnifiedDailyAction(
+  ownerId: string,
+  supporterId: string,
+  todayBrt: string,
+  nextCount: number
+): Promise<void> {
+  if (!supabaseAdmin) return;
+  await supabaseAdmin
+    .from('supporter_grimoire_state')
+    .upsert(
+      {
+        owner_id: ownerId,
+        supporter_id: supporterId,
+        daily_actions_date: todayBrt,
+        daily_actions_used: Math.max(0, Math.round(nextCount)),
+        updated_at: new Date().toISOString(),
+      },
+      { onConflict: 'owner_id,supporter_id' }
+    );
+}
 
 export async function GET(request: Request) {
   if (!isSupabaseConfigured || !supabaseAdmin) {
@@ -302,23 +365,14 @@ export async function GET(request: Request) {
           : c
       );
 
-      const nowBrt = new Date(Date.now() - 3 * 60 * 60 * 1000);
-      const startBrtUtc = new Date(
-        Date.UTC(nowBrt.getUTCFullYear(), nowBrt.getUTCMonth(), nowBrt.getUTCDate(), 3, 0, 0)
-      ).toISOString();
-      const { count } = await supabaseAdmin
-        .from('grimoire_curses')
-        .select('id', { count: 'exact', head: true })
-        .eq('owner_id', ownerId)
-        .eq('attacker_supporter_id', sid)
-        .eq('is_reflected', false)
-        .gte('created_at', startBrtUtc);
-
-      const nullifierToday =
-        stateRow?.last_nullifier_at && Date.parse(stateRow.last_nullifier_at) >= Date.parse(startBrtUtc)
-          ? 1
-          : 0;
-      attacksUsedToday = Number(count || 0) + nullifierToday;
+      const { todayBrt, startBrtUtc } = getBrazilDayWindow();
+      attacksUsedToday = await getUnifiedActionsUsedToday(
+        ownerId,
+        sid,
+        stateRow,
+        todayBrt,
+        startBrtUtc
+      );
     }
 
     return NextResponse.json(
@@ -336,6 +390,7 @@ export async function GET(request: Request) {
         outgoingCurses,
         activeCursesBoard,
         recentResolvedAgainstMe,
+        actionsUsedToday: attacksUsedToday,
         attacksUsedToday,
         targets,
       },
@@ -493,9 +548,36 @@ export async function POST(request: Request) {
         );
       }
 
+      const sid = account.supporter_id;
+      const actionDay = getBrazilDayWindow();
+      const consumesAction = relicKey !== 'shadow_veil';
+      let currentUsedToday = 0;
+      if (consumesAction) {
+        const { data: actionState } = await supabaseAdmin
+          .from('supporter_grimoire_state')
+          .select('daily_actions_date, daily_actions_used, last_nullifier_at')
+          .eq('owner_id', ownerId)
+          .eq('supporter_id', sid)
+          .maybeSingle();
+        currentUsedToday = await getUnifiedActionsUsedToday(
+          ownerId,
+          sid,
+          actionState,
+          actionDay.todayBrt,
+          actionDay.startBrtUtc
+        );
+        if (currentUsedToday >= config.daily_attack_limit) {
+          return NextResponse.json(
+            {
+              error: `Você já atingiu o limite diário de ${config.daily_attack_limit} ações no Grimório hoje (renova à 00h).`,
+            },
+            { status: 400 }
+          );
+        }
+      }
+
       // 2a) Manto da Invisibilidade Carmesim
       if (relicKey === 'crimson_cloak') {
-        const sid = account.supporter_id;
         const nowMs = Date.now();
         const nowIso = new Date(nowMs).toISOString();
         const useInventory = body?.use_inventory !== false;
@@ -604,6 +686,8 @@ export async function POST(request: Request) {
           supporter_id: sid,
           cloak_until: cloakUntilIso,
           last_cloak_at: nowIso,
+          daily_actions_date: actionDay.todayBrt,
+          daily_actions_used: currentUsedToday + 1,
           updated_at: nowIso,
         };
         if (discountUsed > 0) statePatch.active_discount_percent = 0;
@@ -618,7 +702,7 @@ export async function POST(request: Request) {
             relic_key: 'crimson_cloak',
             actor_nick: wallet.display_nick,
             target_nick: null,
-            headline: `🧥 ${wallet.display_nick} vestiu o Manto da Invisibilidade Carmesim!`,
+            headline: `${wallet.display_nick} vestiu o Manto da Invisibilidade Carmesim!`,
             detail: `Ocultou seu saldo nos rankings e ficou invisível a ataques por ${durationHours}h.`,
             accent_color: '#8B5CF6',
           }),
@@ -627,7 +711,7 @@ export async function POST(request: Request) {
         return NextResponse.json(
           {
             ok: true,
-            message: `🧥 Manto da Invisibilidade Carmesim ativado por ${durationHours}h${
+            message: `Manto da Invisibilidade Carmesim ativado por ${durationHours}h${
               usedFromBag ? ' (usado da mochila)' : ''
             }! Seu saldo está oculto nos rankings e você está invisível para ataques.`,
             new_balance: newBalance,
@@ -638,7 +722,6 @@ export async function POST(request: Request) {
 
       // 2b) Bobo da Corte Carmesim (Coringa dinâmico: transforma em +1 de qualquer habilidade ativa)
       if (relicKey === 'crimson_jester') {
-        const sid = account.supporter_id;
         const targetRelicKey = String(body?.target_relic_key || '').trim();
         if (
           !isValidRelicKey(targetRelicKey) ||
@@ -752,6 +835,8 @@ export async function POST(request: Request) {
                 owner_id: ownerId,
                 supporter_id: sid,
                 last_jester_at: nowIso,
+                daily_actions_date: actionDay.todayBrt,
+                daily_actions_used: currentUsedToday + 1,
                 updated_at: nowIso,
               },
               { onConflict: 'owner_id,supporter_id' }
@@ -762,7 +847,7 @@ export async function POST(request: Request) {
             relic_key: 'crimson_jester',
             actor_nick: wallet.display_nick,
             target_nick: null,
-            headline: `🃏 ${wallet.display_nick} invocou o Bobo da Corte Carmesim!`,
+            headline: `${wallet.display_nick} invocou o Bobo da Corte Carmesim!`,
             detail: `O Coringa assumiu a forma de ${targetCopy.name} (+1 na mochila)!`,
             accent_color: '#F59E0B',
           }),
@@ -772,7 +857,7 @@ export async function POST(request: Request) {
           {
             ok: true,
             transformed_to: targetRelicKey,
-            message: `🃏 Metamorfose concluída! O Bobo da Corte Carmesim virou +1 ${targetCopy.name} na sua mochila!`,
+            message: `Metamorfose concluída! O Bobo da Corte Carmesim virou +1 ${targetCopy.name} na sua mochila!`,
             new_balance: Number(wallet.balance || 0),
           },
           { headers: { 'Cache-Control': 'no-store' } }
@@ -798,8 +883,15 @@ export async function POST(request: Request) {
       if (rpcErr) return NextResponse.json({ error: rpcErr.message }, { status: 500 });
       const res = rpcRes as { ok?: boolean; error?: string; message?: string; new_balance?: number };
       if (!res?.ok) {
-        return NextResponse.json({ error: res?.error || 'Não foi possível ativar.' }, { status: 400 });
+        return NextResponse.json(
+          { error: stripEmojis(res?.error) || 'Não foi possível ativar.' },
+          { status: 400 }
+        );
       }
+      if (consumesAction) {
+        await recordUnifiedDailyAction(ownerId, sid, actionDay.todayBrt, currentUsedToday + 1);
+      }
+      if (res.message) res.message = stripEmojis(res.message);
       return NextResponse.json(res, { headers: { 'Cache-Control': 'no-store' } });
     }
 
@@ -862,7 +954,9 @@ export async function POST(request: Request) {
           .maybeSingle(),
         supabaseAdmin
           .from('supporter_grimoire_state')
-          .select('cloak_until, last_nullifier_at, shadow_veil_armed, active_discount_percent')
+          .select(
+            'cloak_until, last_nullifier_at, shadow_veil_armed, active_discount_percent, daily_actions_date, daily_actions_used'
+          )
           .eq('owner_id', ownerId)
           .eq('supporter_id', sid)
           .maybeSingle(),
@@ -872,7 +966,24 @@ export async function POST(request: Request) {
         return NextResponse.json(
           {
             error:
-              '🧥 Este alvo está envolto pelo Manto da Invisibilidade Carmesim e não pode ser atacado no momento!',
+              'Este alvo está envolto pelo Manto da Invisibilidade Carmesim e não pode ser atacado no momento!',
+          },
+          { status: 400 }
+        );
+      }
+
+      const actionDay = getBrazilDayWindow(nowMs);
+      const currentUsedToday = await getUnifiedActionsUsedToday(
+        ownerId,
+        sid,
+        attackerState,
+        actionDay.todayBrt,
+        actionDay.startBrtUtc
+      );
+      if (currentUsedToday >= config.daily_attack_limit) {
+        return NextResponse.json(
+          {
+            error: `Você já atingiu o limite diário de ${config.daily_attack_limit} ações no Grimório hoje (renova à 00h).`,
           },
           { status: 400 }
         );
@@ -887,31 +998,6 @@ export async function POST(request: Request) {
         if (targetId === sid) {
           return NextResponse.json(
             { error: 'Você não pode lançar o Anulador Sanguinário em si mesmo.' },
-            { status: 400 }
-          );
-        }
-
-        // Verifica limite diário de ataques
-        const nowBrt = new Date(nowMs - 3 * 60 * 60 * 1000);
-        const startBrtUtc = new Date(
-          Date.UTC(nowBrt.getUTCFullYear(), nowBrt.getUTCMonth(), nowBrt.getUTCDate(), 3, 0, 0)
-        ).toISOString();
-        const { count: cursesToday } = await supabaseAdmin
-          .from('grimoire_curses')
-          .select('id', { count: 'exact', head: true })
-          .eq('owner_id', ownerId)
-          .eq('attacker_supporter_id', sid)
-          .eq('is_reflected', false)
-          .gte('created_at', startBrtUtc);
-
-        const nullifierToday =
-          attackerState?.last_nullifier_at &&
-          Date.parse(attackerState.last_nullifier_at) >= Date.parse(startBrtUtc)
-            ? 1
-            : 0;
-        if (Number(cursesToday || 0) + nullifierToday >= config.daily_attack_limit) {
-          return NextResponse.json(
-            { error: `Você já atingiu o limite diário de ${config.daily_attack_limit} ataques hoje.` },
             { status: 400 }
           );
         }
@@ -1038,6 +1124,8 @@ export async function POST(request: Request) {
           owner_id: ownerId,
           supporter_id: sid,
           last_nullifier_at: nowIso,
+          daily_actions_date: actionDay.todayBrt,
+          daily_actions_used: currentUsedToday + 1,
           updated_at: nowIso,
         };
         if (attackerHadCloak) attackerPatch.cloak_until = null;
@@ -1064,7 +1152,7 @@ export async function POST(request: Request) {
             relic_key: 'blood_nullifier',
             actor_nick: actorPublicNick,
             target_nick: targetWallet.display_nick,
-            headline: `💔 ${actorPublicNick} estilhaçou as defesas de ${targetWallet.display_nick}!`,
+            headline: `${actorPublicNick} estilhaçou as defesas de ${targetWallet.display_nick}!`,
             detail: `Anulador Sanguinário desfez: ${removedLabels.join(' + ')} (ignorando o Espelho)!`,
             accent_color: '#9F1239',
           }),
@@ -1076,7 +1164,7 @@ export async function POST(request: Request) {
             outcome: 'nullified',
             cloak_dissipated: attackerHadCloak,
             new_balance: newBalance,
-            message: `💔 ANULADOR SANGUINÁRIO! Defesas de ${targetWallet.display_nick} desfeitas (${removedLabels.join(
+            message: `ANULADOR SANGUINÁRIO! Defesas de ${targetWallet.display_nick} desfeitas (${removedLabels.join(
               ' + '
             )})! Você já pode lançar outra maldição em seguida.${
               attackerHadCloak ? ' (Seu Manto da Invisibilidade foi dissipado ao atacar!)' : ''
@@ -1095,7 +1183,7 @@ export async function POST(request: Request) {
         p_power: Math.round(Number(rule.power || 1)),
         p_relic_label: relicLabel,
         p_defense_window_hours: config.defense_window_hours,
-        p_daily_attack_limit: config.daily_attack_limit,
+        p_daily_attack_limit: 9999,
         p_target_cooldown_hours: config.target_cooldown_hours,
         p_use_inventory: body?.use_inventory !== false,
       });
@@ -1110,31 +1198,40 @@ export async function POST(request: Request) {
         stolen_item?: { relic_key?: string; label?: string; kind?: string; discount_percent?: number };
       };
       if (!res?.ok) {
-        return NextResponse.json({ error: res?.error || 'Não foi possível lançar a maldição.' }, { status: 400 });
+        return NextResponse.json(
+          { error: stripEmojis(res?.error) || 'Não foi possível lançar a maldição.' },
+          { status: 400 }
+        );
       }
 
-      // Se o atacante estava sob o Manto da Invisibilidade, dissipa imediatamente ao atacar!
+      // Contabiliza ação diária unificada (e dissipa Manto se estava ativo!)
+      const postAttackPatch: Record<string, unknown> = {
+        owner_id: ownerId,
+        supporter_id: sid,
+        daily_actions_date: actionDay.todayBrt,
+        daily_actions_used: currentUsedToday + 1,
+        updated_at: nowIso,
+      };
       if (attackerHadCloak) {
-        await supabaseAdmin
-          .from('supporter_grimoire_state')
-          .update({ cloak_until: null, updated_at: nowIso })
-          .eq('owner_id', ownerId)
-          .eq('supporter_id', sid);
+        postAttackPatch.cloak_until = null;
         res.cloak_dissipated = true;
       }
+      await supabaseAdmin
+        .from('supporter_grimoire_state')
+        .upsert(postAttackPatch, { onConflict: 'owner_id,supporter_id' });
 
       // Enriquece mensagem de Mãos Leves com o nome amigável do item furtado
       if (res.outcome === 'stolen' && res.stolen_item?.relic_key) {
         const stolenKey = res.stolen_item.relic_key;
         const friendly =
           res.stolen_item.kind === 'ticket'
-            ? `🎟️ ${res.stolen_item.label || 'Selo do Mercador'}`
+            ? res.stolen_item.label || 'Selo do Mercador'
             : isValidRelicKey(stolenKey)
-            ? `${GRIMOIRE_RELIC_MAP[stolenKey].emoji} ${
-                formatGrimoireRelicCopy(stolenKey, config.relics_settings[stolenKey]?.power).name
-              }`
+            ? formatGrimoireRelicCopy(stolenKey, config.relics_settings[stolenKey]?.power).name
             : stolenKey;
-        res.message = `🧤 FURTO BEM-SUCEDIDO! Você roubou ${friendly} direto para a sua mochila!`;
+        res.message = `FURTO BEM-SUCEDIDO! Você roubou ${friendly} direto para a sua mochila!`;
+      } else if (res.message) {
+        res.message = stripEmojis(res.message);
       }
 
       if (attackerHadCloak && res.message) {
@@ -1144,7 +1241,7 @@ export async function POST(request: Request) {
       return NextResponse.json(res, { headers: { 'Cache-Control': 'no-store' } });
     }
 
-    // 5) Responder a uma maldição pairando (Revidar com Espelho / Purificar / Quebrar Selo)
+    // 5) Responder a uma maldição pairando (Revidar com Espelho / Purificar / Quebrar Selo) — SEMPRE LIVRE
     if (action === 'respond_curse') {
       const responseAction = String(body?.response_action || '').trim();
       const curseId = body?.curse_id ? String(body.curse_id).trim() : null;
@@ -1178,14 +1275,15 @@ export async function POST(request: Request) {
       const res = rpcRes as { ok?: boolean; error?: string; message?: string };
       if (!res?.ok) {
         return NextResponse.json(
-          { error: res?.error || 'Não foi possível concluir a defesa.' },
+          { error: stripEmojis(res?.error) || 'Não foi possível concluir a defesa.' },
           { status: 400 }
         );
       }
+      if (res.message) res.message = stripEmojis(res.message);
       return NextResponse.json(res, { headers: { 'Cache-Control': 'no-store' } });
     }
 
-    // 6) Salvar Aliado sob ataque usando a própria Barreira de Pétalas
+    // 6) Salvar Aliado sob ataque usando a própria Barreira de Pétalas (consome 1 ação diária)
     if (action === 'save_ally') {
       const curseId = String(body?.curse_id || '').trim();
       if (!curseId) {
@@ -1197,6 +1295,30 @@ export async function POST(request: Request) {
         return NextResponse.json(
           { error: 'A Barreira de Pétalas está desativada nesta loja.' },
           { status: 403 }
+        );
+      }
+
+      const sid = account.supporter_id;
+      const actionDay = getBrazilDayWindow();
+      const { data: saviorState } = await supabaseAdmin
+        .from('supporter_grimoire_state')
+        .select('daily_actions_date, daily_actions_used, last_nullifier_at')
+        .eq('owner_id', ownerId)
+        .eq('supporter_id', sid)
+        .maybeSingle();
+      const currentUsedToday = await getUnifiedActionsUsedToday(
+        ownerId,
+        sid,
+        saviorState,
+        actionDay.todayBrt,
+        actionDay.startBrtUtc
+      );
+      if (currentUsedToday >= config.daily_attack_limit) {
+        return NextResponse.json(
+          {
+            error: `Você já atingiu o limite diário de ${config.daily_attack_limit} ações no Grimório hoje (renova à 00h).`,
+          },
+          { status: 400 }
         );
       }
 
@@ -1212,10 +1334,12 @@ export async function POST(request: Request) {
       const res = rpcRes as { ok?: boolean; error?: string; message?: string };
       if (!res?.ok) {
         return NextResponse.json(
-          { error: res?.error || 'Não foi possível salvar o aliado.' },
+          { error: stripEmojis(res?.error) || 'Não foi possível salvar o aliado.' },
           { status: 400 }
         );
       }
+      await recordUnifiedDailyAction(ownerId, sid, actionDay.todayBrt, currentUsedToday + 1);
+      if (res.message) res.message = stripEmojis(res.message);
       return NextResponse.json(res, { headers: { 'Cache-Control': 'no-store' } });
     }
 

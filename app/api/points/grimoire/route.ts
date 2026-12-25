@@ -97,12 +97,23 @@ export async function GET(request: Request) {
   }
 
   const nowMs = Date.now();
+  const nowBrt = new Date(nowMs - 3 * 60 * 60 * 1000);
+  const todayBrt = `${nowBrt.getUTCFullYear()}-${String(nowBrt.getUTCMonth() + 1).padStart(2, '0')}-${String(nowBrt.getUTCDate()).padStart(2, '0')}`;
+  const startBrtUtcMs = Date.UTC(
+    nowBrt.getUTCFullYear(),
+    nowBrt.getUTCMonth(),
+    nowBrt.getUTCDate(),
+    3,
+    0,
+    0
+  );
   const stateBySupporter = new Map<
     string,
     {
       barrier_until: string | null;
       mirror_armed: boolean;
       mirror_until: string | null;
+      cloak_until: string | null;
       elixir_2x_active: boolean;
       fog_active: boolean;
       blood_seal_active: boolean;
@@ -112,16 +123,19 @@ export async function GET(request: Request) {
       active_discount_percent: number;
     }
   >();
+  const actionsBySupporter = new Map<string, number>();
   for (const s of stateRows || []) {
     const mirrorValid = Boolean(
       s.mirror_armed && (!s.mirror_until || Date.parse(s.mirror_until) > nowMs)
     );
     const pixValid = Boolean(s.pix_boost_until && Date.parse(s.pix_boost_until) > nowMs);
     const barrierValid = Boolean(s.barrier_until && Date.parse(s.barrier_until) > nowMs);
+    const cloakValid = Boolean(s.cloak_until && Date.parse(s.cloak_until) > nowMs);
     stateBySupporter.set(s.supporter_id, {
       barrier_until: barrierValid ? s.barrier_until : null,
       mirror_armed: mirrorValid,
       mirror_until: mirrorValid ? s.mirror_until || null : null,
+      cloak_until: cloakValid ? s.cloak_until : null,
       elixir_2x_active: Boolean(s.elixir_2x_active),
       fog_active: Boolean(s.fog_active),
       blood_seal_active: Boolean(s.blood_seal_active),
@@ -130,6 +144,11 @@ export async function GET(request: Request) {
       shadow_veil_armed: Boolean(s.shadow_veil_armed),
       active_discount_percent: Number(s.active_discount_percent || 0),
     });
+    if (s.daily_actions_date === todayBrt) {
+      actionsBySupporter.set(s.supporter_id, Math.max(0, Number(s.daily_actions_used || 0)));
+    } else if (s.last_nullifier_at && Date.parse(s.last_nullifier_at) >= startBrtUtcMs) {
+      actionsBySupporter.set(s.supporter_id, 1);
+    }
   }
 
   const backpacks = (supportersRows || []).map((sp) => {
@@ -145,6 +164,7 @@ export async function GET(request: Request) {
       inventory,
       discountTickets,
       state: stateBySupporter.get(sp.id) || null,
+      actionsUsedToday: actionsBySupporter.get(sp.id) || 0,
       totalItems,
     };
   });
@@ -605,6 +625,44 @@ export async function POST(request: Request) {
         entity_name: chosenDef.entityName,
         supporter_nick: wallet.display_nick,
         message: `Chamado "${chosenDef.title}" enviado para ${wallet.display_nick}! Aparecerá assim que abrir ou recarregar a loja.`,
+      });
+    }
+
+    if (action === 'reset_daily_actions') {
+      const supporterId = String(body?.supporter_id || '').trim();
+      if (!supporterId) {
+        return NextResponse.json({ error: 'Apoiador inválido.' }, { status: 400 });
+      }
+      const { data: wallet } = await supabaseAdmin
+        .from('supporter_points')
+        .select('id, display_nick')
+        .eq('owner_id', ownerId)
+        .eq('id', supporterId)
+        .maybeSingle();
+      if (!wallet) {
+        return NextResponse.json({ error: 'Carteira não encontrada.' }, { status: 404 });
+      }
+      const nowMs = Date.now();
+      const nowBrt = new Date(nowMs - 3 * 60 * 60 * 1000);
+      const todayBrt = `${nowBrt.getUTCFullYear()}-${String(nowBrt.getUTCMonth() + 1).padStart(2, '0')}-${String(nowBrt.getUTCDate()).padStart(2, '0')}`;
+      const { error: resetErr } = await supabaseAdmin
+        .from('supporter_grimoire_state')
+        .upsert(
+          {
+            owner_id: ownerId,
+            supporter_id: supporterId,
+            daily_actions_date: todayBrt,
+            daily_actions_used: 0,
+            updated_at: new Date(nowMs).toISOString(),
+          },
+          { onConflict: 'owner_id,supporter_id' }
+        );
+      if (resetErr) {
+        return NextResponse.json({ error: resetErr.message }, { status: 500 });
+      }
+      return NextResponse.json({
+        ok: true,
+        message: `Ações diárias de ${wallet.display_nick} zeradas para hoje!`,
       });
     }
 

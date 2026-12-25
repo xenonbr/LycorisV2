@@ -32,6 +32,7 @@ import {
   RefreshCw,
   KeyRound,
 } from 'lucide-react';
+import { LycorisPetalIcon } from '@/components/GrimoireIcons';
 import {
   AdminModuleKey,
   CommentItem,
@@ -761,7 +762,7 @@ export default function DashboardTab({
                           className="w-5 h-5 object-contain shrink-0"
                         />
                       ) : (
-                        <span>{pointsConfig?.currency_symbol || '🌸'}</span>
+                        <LycorisPetalIcon className="w-4 h-4" />
                       )}
                       <span className="truncate">
                         {totalPointsInCirculation.toLocaleString('pt-BR')} {currencyName}

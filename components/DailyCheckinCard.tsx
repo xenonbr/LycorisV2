@@ -2,6 +2,7 @@
 
 import React, { useEffect, useMemo, useState } from 'react';
 import {
+  AlertTriangle,
   CalendarCheck2,
   CheckCircle2,
   ChevronLeft,
@@ -18,10 +19,13 @@ import {
 import { WalletCheckinState } from '@/lib/types';
 import { collectDeviceFingerprint } from '@/lib/deviceFingerprint';
 import { SpellFxTrigger } from './GrimoireSpellFxOverlay';
-import { GRIMOIRE_RELIC_MAP, isValidRelicKey } from '@/lib/grimoire';
+import { GRIMOIRE_RELIC_MAP, isValidRelicKey, stripEmojis } from '@/lib/grimoire';
 import {
+  EnigmaLockIcon,
   GrimoireRelicIcon,
   LycorisFlameIcon,
+  LycorisMedalIcon,
+  LycorisPetalIcon,
   LycorisTrophyIcon,
   NitroBadgeIcon,
 } from './GrimoireIcons';
@@ -230,7 +234,7 @@ export default function DailyCheckinCard({
         className={`${cls} object-contain inline-block shrink-0`}
       />
     ) : (
-      <span className="leading-none">{currency.currency_symbol || '🌸'}</span>
+      <LycorisPetalIcon className={cls} />
     );
 
   const handleClaim = async () => {
@@ -246,40 +250,38 @@ export default function DailyCheckinCard({
       });
       const json = await res.json().catch(() => ({}));
       if (!res.ok) {
-        const errText = json?.error || 'Não foi possível concluir o check-in diário.';
+        const errText = stripEmojis(json?.error) || 'Não foi possível concluir o check-in diário.';
         if (onNotify) onNotify('error', errText);
         else setFeedback({ type: 'error', text: errText });
         return;
       }
       const extras: string[] = [];
-      if (json.freeze_used) extras.push('❄️ Pétala Congelada salvou sua ofensiva!');
+      if (json.freeze_used) extras.push('Pétala Congelada salvou sua ofensiva!');
       if (Number(json.progression_bonus_percent || 0) > 0) {
-        extras.push(`🔥 Buff Semanal +${Number(json.progression_bonus_percent)}% aplicado!`);
+        extras.push(`Buff Semanal +${Number(json.progression_bonus_percent)}% aplicado!`);
       }
       if (json.nitro_used && json.elixir_used) {
-        extras.push('💜 Nitro 2x + 🧪 Elixir 2x acumulados = 4x nos pontos base!');
+        extras.push('Nitro 2x + Elixir 2x acumulados = 4x nos pontos base!');
       } else if (json.nitro_used) {
-        extras.push('💜 Bônus Apoiador Nitro 2x aplicado!');
+        extras.push('Bônus Apoiador Nitro 2x aplicado!');
       } else if (json.elixir_used) {
-        extras.push('🧪 Elixir 2x dobrou seus pontos base!');
+        extras.push('Elixir 2x dobrou seus pontos base!');
       }
-      if (json.fog_applied) extras.push('🕸️ Névoa reduziu seus pontos base (-50%).');
+      if (json.fog_applied) extras.push('Névoa reduziu seus pontos base (-50%).');
       if (json.dropped_jester) {
-        extras.push('🃏 DROP RARO! Você recebeu o Bobo da Corte Carmesim na mochila!');
+        extras.push('DROP RARO! Você recebeu o Bobo da Corte Carmesim na mochila!');
       } else if (json.dropped_relic === 'merchant_seal') {
         const pct = Number(json.dropped_discount_percent || 25);
-        extras.push(`🎟️ Você ganhou um Selo do Mercador (-${pct}% OFF) na mochila!`);
+        extras.push(`Você ganhou um Selo do Mercador (-${pct}% OFF) na mochila!`);
       } else if (json.dropped_relic) {
         const droppedKey = String(json.dropped_relic);
         const meta = isValidRelicKey(droppedKey) ? GRIMOIRE_RELIC_MAP[droppedKey] : null;
-        extras.push(
-          `🎁 Você ganhou +1 ${meta ? `${meta.emoji} ${meta.name}` : 'Relíquia'} grátis na mochila!`
-        );
+        extras.push(`Você ganhou +1 ${meta ? meta.name : 'Relíquia'} grátis na mochila!`);
       }
 
       const baseMsg = json.hit_bonus
-        ? `🎉 Ofensiva Dia ${json.streak_day}! Você ganhou +${Number(json.base_points).toLocaleString('pt-BR')} + ${Number(json.bonus_points).toLocaleString('pt-BR')} de BÔNUS (+${Number(json.total_points).toLocaleString('pt-BR')} ${currency.currency_name})!`
-        : `🔥 Check-in concluído (Ofensiva Dia ${json.streak_day})! +${Number(json.total_points).toLocaleString('pt-BR')} ${currency.currency_name} adicionados à sua carteira.`;
+        ? `Ofensiva Dia ${json.streak_day}! Você ganhou +${Number(json.base_points).toLocaleString('pt-BR')} + ${Number(json.bonus_points).toLocaleString('pt-BR')} de BÔNUS (+${Number(json.total_points).toLocaleString('pt-BR')} ${currency.currency_name})!`
+        : `Check-in concluído (Ofensiva Dia ${json.streak_day})! +${Number(json.total_points).toLocaleString('pt-BR')} ${currency.currency_name} adicionados à sua carteira.`;
       const msg = extras.length > 0 ? `${baseMsg} ${extras.join(' ')}` : baseMsg;
       if (!onNotify) {
         setFeedback({ type: 'success', text: msg });
@@ -289,7 +291,7 @@ export default function DailyCheckinCard({
         if (json.dropped_jester) {
           onTriggerSpellFx({
             relicKey: 'crimson_jester',
-            title: '🃏 Bobo da Corte Carmesim!',
+            title: 'Bobo da Corte Carmesim!',
             subtitle: 'Drop raro de Check-in! Transforme em qualquer habilidade na mochila!',
           });
         } else if (json.freeze_used) {
@@ -356,7 +358,7 @@ export default function DailyCheckinCard({
         return;
       }
       setSecretGuess('');
-      const msg = String(json?.message || '🔓 Enigma do Jardim decifrado! Check-in liberado!');
+      const msg = stripEmojis(json?.message) || 'Enigma do Jardim decifrado! Check-in liberado!';
       if (!onNotify) setFeedback({ type: 'success', text: msg });
       await onClaimed(msg);
     } catch {
@@ -514,9 +516,9 @@ export default function DailyCheckinCard({
               {isAuthenticated && isLinked && (
                 <p className="text-[11px] text-zinc-400">
                   {todayWillHitBonus
-                    ? `🎁 Hoje você completa ${nextStreakIfClaimedToday} dias seguidos e ganha o bônus extra de +${effectiveStreakBonus.toLocaleString('pt-BR')} ${currency.currency_name}${isNitro ? ' (2x Nitro!)' : ''}!`
+                    ? `Hoje você completa ${nextStreakIfClaimedToday} dias seguidos e ganha o bônus extra de +${effectiveStreakBonus.toLocaleString('pt-BR')} ${currency.currency_name}${isNitro ? ' (2x Nitro!)' : ''}!`
                     : hasEarnedOneTimeBonus || (!repeatBonus && currentStreak >= streakTarget)
-                    ? '🏆 Você já conquistou o bônus desta ofensiva! Continue fazendo check-in todo dia.'
+                    ? 'Você já conquistou o bônus desta ofensiva! Continue fazendo check-in todo dia.'
                     : `Faltam ${checkinState?.days_until_bonus ?? streakTarget} ${
                         (checkinState?.days_until_bonus ?? streakTarget) === 1 ? 'dia' : 'dias'
                       } de check-in consecutivo para o próximo bônus.`}
@@ -536,7 +538,8 @@ export default function DailyCheckinCard({
               >
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <span className="text-xs font-black uppercase tracking-wider text-purple-200 flex items-center gap-1.5">
-                    🔐 Enigma do Jardim — Check-in Selado
+                    <EnigmaLockIcon unlocked={false} className="w-5 h-5" />
+                    Enigma do Jardim — Check-in Selado
                   </span>
                   {Number(checkinState.secret_bonus || 0) > 0 && (
                     <span className="px-2 py-0.5 rounded-full bg-amber-950/90 border border-gothic-gold/60 text-gothic-gold text-[10px] font-mono font-extrabold">
@@ -569,19 +572,27 @@ export default function DailyCheckinCard({
                   <button
                     type="submit"
                     disabled={unlockingSecret || secretCooldownSec > 0 || !secretGuess.trim()}
-                    className="px-4 py-2 rounded-xl bg-gradient-to-r from-purple-600 to-lycoris-600 hover:brightness-110 disabled:opacity-45 text-white text-xs font-extrabold shrink-0 shadow"
+                    className="px-4 py-2 rounded-xl bg-gradient-to-r from-purple-600 to-lycoris-600 hover:brightness-110 disabled:opacity-45 text-white text-xs font-extrabold shrink-0 shadow inline-flex items-center justify-center gap-1.5"
                   >
-                    {unlockingSecret
-                      ? 'Validando...'
-                      : secretCooldownSec > 0
-                      ? `Aguarde ${secretCooldownSec}s`
-                      : '🔓 Destravar'}
+                    {unlockingSecret ? (
+                      'Validando...'
+                    ) : secretCooldownSec > 0 ? (
+                      `Aguarde ${secretCooldownSec}s`
+                    ) : (
+                      <>
+                        <EnigmaLockIcon unlocked className="w-4 h-4" />
+                        Destravar
+                      </>
+                    )}
                   </button>
                 </div>
 
-                <p className="text-[10px] text-rose-200/90">
-                  ⚠️ Se não decifrar até virar o dia (Brasília), sua ofensiva é zerada (Pétala
-                  Congelada não protege contra o Enigma).
+                <p className="text-[10px] text-rose-200/90 flex items-start gap-1.5">
+                  <AlertTriangle className="w-3.5 h-3.5 text-rose-300 shrink-0 mt-0.5" />
+                  <span>
+                    Se não decifrar até virar o dia (Brasília), sua ofensiva é zerada (Pétala
+                    Congelada não protege contra o Enigma).
+                  </span>
                 </p>
               </form>
             )}
@@ -635,7 +646,8 @@ export default function DailyCheckinCard({
                 disabled
                 className="w-full sm:w-auto px-5 py-3 rounded-2xl bg-purple-950/60 border border-purple-500/45 text-purple-200 text-xs sm:text-sm font-extrabold inline-flex items-center justify-center gap-2 cursor-not-allowed opacity-85"
               >
-                🔐 Check-in Selado — Responda ao Enigma acima para liberar
+                <EnigmaLockIcon unlocked={false} className="w-5 h-5" />
+                <span>Check-in Selado — Responda ao Enigma acima para liberar</span>
               </button>
             ) : (
               <button
@@ -700,14 +712,6 @@ export default function DailyCheckinCard({
                     const isMe = Boolean(
                       normMyNick && normalizeNick(item.display_nick) === normMyNick
                     );
-                    const medal =
-                      item.rank === 1
-                        ? '🥇'
-                        : item.rank === 2
-                        ? '🥈'
-                        : item.rank === 3
-                        ? '🥉'
-                        : `#${item.rank}`;
 
                     return (
                       <div
@@ -722,7 +726,7 @@ export default function DailyCheckinCard({
                       >
                         <div className="flex items-center gap-1.5 min-w-0">
                           <span
-                            className={`w-5 text-center font-mono text-[11px] font-black shrink-0 ${
+                            className={`w-6 flex items-center justify-center font-mono text-[11px] font-black shrink-0 ${
                               item.rank === 1
                                 ? 'text-gothic-gold'
                                 : item.rank <= 3
@@ -730,7 +734,14 @@ export default function DailyCheckinCard({
                                 : 'text-zinc-500'
                             }`}
                           >
-                            {medal}
+                            {item.rank <= 3 ? (
+                              <LycorisMedalIcon
+                                rank={item.rank as 1 | 2 | 3}
+                                className="w-5 h-5"
+                              />
+                            ) : (
+                              `#${item.rank}`
+                            )}
                           </span>
                           <span
                             className={`truncate font-semibold text-[11px] ${

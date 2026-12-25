@@ -23,6 +23,7 @@ import {
 } from '@/lib/gachaBatch';
 import {
   LycorisCrownIcon,
+  LycorisPetalIcon,
   LycorisTrophyIcon,
   LycorisWheelIcon,
 } from './GrimoireIcons';
@@ -707,7 +708,7 @@ export default function PointsShopWheelBlock({
         className={`${sizeClass} object-contain inline-block shrink-0`}
       />
     ) : (
-      <span className="leading-none">{currency.currency_symbol || '🌸'}</span>
+      <LycorisPetalIcon className={sizeClass} />
     );
 
   const isLiveMode = Boolean(activeSpin || revealedSpin || activeBatch || revealedBatch);

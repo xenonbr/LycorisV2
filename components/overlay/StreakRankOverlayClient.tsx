@@ -10,7 +10,7 @@ import {
   mergeOverlayTheme,
 } from '@/components/admin/OverlayThemeEditor';
 import { usePeriodicVisibility } from './usePeriodicVisibility';
-import { LycorisFlameIcon, LycorisTrophyIcon } from '@/components/GrimoireIcons';
+import { LycorisFlameIcon, LycorisMedalIcon, LycorisTrophyIcon } from '@/components/GrimoireIcons';
 
 export default function StreakRankOverlayClient({ widgetId }: { widgetId: string }) {
   const [widget, setWidget] = useState<StreakRankWidget | null>(null);
@@ -175,7 +175,6 @@ export default function StreakRankOverlayClient({ widgetId }: { widgetId: string
               const isTop1 = pos === 1;
               const isTop2 = pos === 2;
               const isTop3 = pos === 3;
-              const medal = isTop1 ? '🥇' : isTop2 ? '🥈' : isTop3 ? '🥉' : `#${pos}`;
 
               return (
                 <div
@@ -192,12 +191,16 @@ export default function StreakRankOverlayClient({ widgetId }: { widgetId: string
                 >
                   <div className="flex items-center gap-2.5 min-w-0">
                     <span
-                      className="w-7 text-center font-mono text-xs font-black shrink-0"
+                      className="w-7 flex items-center justify-center font-mono text-xs font-black shrink-0"
                       style={{
                         color: isTop1 ? theme.secondary_color : theme.text_secondary,
                       }}
                     >
-                      {medal}
+                      {isTop1 || isTop2 || isTop3 ? (
+                        <LycorisMedalIcon rank={pos as 1 | 2 | 3} className="w-6 h-6" />
+                      ) : (
+                        `#${pos}`
+                      )}
                     </span>
                     <div className="min-w-0">
                       <div className="flex items-center gap-1.5 min-w-0">

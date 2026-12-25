@@ -1511,7 +1511,7 @@ export default function OverlayGalleryTab({
                       className="rounded-xl border p-3 text-center"
                     >
                       <p style={{ color: t.text_primary }} className="font-serif text-sm font-bold">
-                        🩸 {gw.title}
+                        {gw.title}
                       </p>
                       <p style={{ color: t.secondary_color }} className="text-[10px] mt-0.5">
                         Maldições, Espelhos &amp; Relíquias ao vivo • {gw.duration_seconds}s
@@ -3255,7 +3255,7 @@ export default function OverlayGalleryTab({
                     onChange={(e) => setGrShowCurses(e.target.checked)}
                     className="w-4 h-4 accent-lycoris-600"
                   />
-                  🩸 Maldições lançadas &amp; executadas
+                  Maldições lançadas &amp; executadas
                 </label>
                 <label className="inline-flex items-center gap-2 cursor-pointer">
                   <input
@@ -3264,7 +3264,7 @@ export default function OverlayGalleryTab({
                     onChange={(e) => setGrShowDefenses(e.target.checked)}
                     className="w-4 h-4 accent-sky-500"
                   />
-                  🪞 Espelhos, Barreiras &amp; Pétala Congelada
+                  Espelhos, Barreiras &amp; Pétala Congelada
                 </label>
                 <label className="inline-flex items-center gap-2 cursor-pointer">
                   <input
@@ -3273,7 +3273,7 @@ export default function OverlayGalleryTab({
                     onChange={(e) => setGrShowBuffs(e.target.checked)}
                     className="w-4 h-4 accent-amber-500"
                   />
-                  ✨ Elixires, Flor do Eclipse &amp; Drops
+                  Elixires, Flor do Eclipse &amp; Drops
                 </label>
                 <label className="inline-flex items-center gap-2 cursor-pointer">
                   <input
@@ -3282,7 +3282,7 @@ export default function OverlayGalleryTab({
                     onChange={(e) => setGrEnableSound(e.target.checked)}
                     className="w-4 h-4 accent-emerald-500"
                   />
-                  🔊 Som gótico ao disparar alerta
+                  Som gótico ao disparar alerta
                 </label>
               </div>
             </div>

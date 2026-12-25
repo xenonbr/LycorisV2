@@ -6,14 +6,12 @@ import { GRIMOIRE_RELIC_MAP, isValidRelicKey } from '@/lib/grimoire';
 interface GrimoireRelicIconProps {
   relicKey: string;
   className?: string;
-  fallbackEmoji?: string;
   alt?: string;
 }
 
 export function GrimoireRelicIcon({
   relicKey,
   className = 'w-full h-full object-cover rounded-lg',
-  fallbackEmoji = '🌹',
   alt,
 }: GrimoireRelicIconProps) {
   if (isValidRelicKey(relicKey)) {
@@ -28,7 +26,7 @@ export function GrimoireRelicIcon({
       />
     );
   }
-  return <span aria-hidden="true">{fallbackEmoji}</span>;
+  return <GrimoireBookIcon className={className} />;
 }
 
 export function GrimoireBookIcon({
@@ -112,6 +110,131 @@ export function SalvadorCarmesimIcon({ className = 'w-5 h-5' }: { className?: st
     <img
       src="/icons/grimoire/salvador-carmesim.webp"
       alt="Salvador Carmesim"
+      loading="lazy"
+      decoding="async"
+      className={`${className} object-contain inline-block shrink-0`}
+    />
+  );
+}
+
+export function LycorisPetalIcon({ className = 'w-4 h-4' }: { className?: string }) {
+  return (
+    <img
+      src="/icons/lycoris-petal.webp"
+      alt="Lycoris"
+      loading="lazy"
+      decoding="async"
+      className={`${className} object-contain inline-block shrink-0`}
+    />
+  );
+}
+
+export function LycorisDiamondIcon({ className = 'w-4 h-4' }: { className?: string }) {
+  return (
+    <img
+      src="/icons/tier-diamond.webp"
+      alt="Diamond"
+      loading="lazy"
+      decoding="async"
+      className={`${className} object-contain inline-block shrink-0`}
+    />
+  );
+}
+
+export function LycorisMedalIcon({
+  rank,
+  className = 'w-4 h-4',
+}: {
+  rank: 1 | 2 | 3;
+  className?: string;
+}) {
+  const map = {
+    1: { src: '/icons/medal-gold.webp', alt: 'Ouro (1º)' },
+    2: { src: '/icons/medal-silver.webp', alt: 'Prata (2º)' },
+    3: { src: '/icons/medal-bronze.webp', alt: 'Bronze (3º)' },
+  }[rank];
+  return (
+    <img
+      src={map.src}
+      alt={map.alt}
+      loading="lazy"
+      decoding="async"
+      className={`${className} object-contain inline-block shrink-0`}
+    />
+  );
+}
+
+export function GrimoireActionIcon({ className = 'w-4 h-4' }: { className?: string }) {
+  return (
+    <img
+      src="/icons/grimoire-action.webp"
+      alt="Ações do Grimório"
+      loading="lazy"
+      decoding="async"
+      className={`${className} object-contain inline-block shrink-0`}
+    />
+  );
+}
+
+export function EnigmaLockIcon({
+  unlocked = false,
+  className = 'w-5 h-5',
+}: {
+  unlocked?: boolean;
+  className?: string;
+}) {
+  return (
+    <img
+      src={unlocked ? '/icons/enigma-unlock.webp' : '/icons/enigma-lock.webp'}
+      alt={unlocked ? 'Enigma desbloqueado' : 'Enigma selado'}
+      loading="lazy"
+      decoding="async"
+      className={`${className} object-contain inline-block shrink-0`}
+    />
+  );
+}
+
+export function LycorisGiftIcon({ className = 'w-4 h-4' }: { className?: string }) {
+  return (
+    <img
+      src="/icons/lycoris-gift.webp"
+      alt="Presente"
+      loading="lazy"
+      decoding="async"
+      className={`${className} object-contain inline-block shrink-0`}
+    />
+  );
+}
+
+export function GrimoireSwordsIcon({ className = 'w-4 h-4' }: { className?: string }) {
+  return (
+    <img
+      src="/icons/grimoire-swords.webp"
+      alt="Maldições"
+      loading="lazy"
+      decoding="async"
+      className={`${className} object-contain inline-block shrink-0`}
+    />
+  );
+}
+
+export function GrimoireShieldIcon({ className = 'w-4 h-4' }: { className?: string }) {
+  return (
+    <img
+      src="/icons/grimoire-shield.webp"
+      alt="Defesas"
+      loading="lazy"
+      decoding="async"
+      className={`${className} object-contain inline-block shrink-0`}
+    />
+  );
+}
+
+export function GrimoireDiceIcon({ className = 'w-4 h-4' }: { className?: string }) {
+  return (
+    <img
+      src="/icons/grimoire-dice.webp"
+      alt="Evento Aleatório"
       loading="lazy"
       decoding="async"
       className={`${className} object-contain inline-block shrink-0`}

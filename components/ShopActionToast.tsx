@@ -3,6 +3,7 @@
 import React, { useEffect } from 'react';
 import { createPortal } from 'react-dom';
 import { AlertCircle, CheckCircle2, Sparkles, X } from 'lucide-react';
+import { stripEmojis } from '@/lib/grimoire';
 
 export interface ShopToastMessage {
   id: number;
@@ -17,11 +18,12 @@ interface ShopActionToastProps {
 }
 
 function formatCurrencyInMessage(text: string, currencyName?: string): string {
-  if (!currencyName || !text) return text;
+  const clean = stripEmojis(text);
+  if (!currencyName || !clean) return clean;
   const trimmed = currencyName.trim();
-  if (!trimmed || trimmed.toLowerCase() === 'pontos') return text;
+  if (!trimmed || trimmed.toLowerCase() === 'pontos') return clean;
   // Substitui "X pontos" ou "de pontos" em mensagens genéricas de RPC pelo nome da moeda da loja
-  return text.replace(/(\d[\d.,]*\s+)pontos\b/gi, `$1${trimmed}`);
+  return clean.replace(/(\d[\d.,]*\s+)pontos\b/gi, `$1${trimmed}`);
 }
 
 export default function ShopActionToast({

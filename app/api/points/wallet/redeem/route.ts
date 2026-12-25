@@ -134,7 +134,7 @@ export async function POST(request: Request) {
           wheelTitle: spinRes.wheelTitle || 'Roleta',
           spinCount: spinRes.inserted.length,
         },
-        message: `🎡 ${countLabel} na roleta "${spinRes.wheelTitle}" disparado ao vivo! Confira o resultado na roleta acima.`,
+        message: `${countLabel} na roleta "${spinRes.wheelTitle}" disparado ao vivo! Confira o resultado na roleta acima.`,
       });
     }
 

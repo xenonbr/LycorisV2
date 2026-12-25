@@ -26,11 +26,11 @@ interface PointsFeedbacksSectionProps {
 }
 
 const TIER_OPTIONS = [
-  { id: 'legendary', label: '👑 Legendary', badgeCls: 'lycoris-legendary-badge border-white/50', Icon: Gem },
-  { id: 'diamond', label: '💎 Diamond', badgeCls: 'bg-cyan-950/80 border-cyan-400/60 text-cyan-200', Icon: Gem },
-  { id: 'gold', label: '🏆 Ouro', badgeCls: 'bg-amber-950/80 border-gothic-gold/70 text-gothic-gold', Icon: Trophy },
-  { id: 'bronze', label: '🥉 Bronze', badgeCls: 'bg-orange-950/80 border-amber-600/70 text-amber-300', Icon: Award },
-  { id: 'shop', label: '🎁 Loja', badgeCls: 'bg-lycoris-950/80 border-lycoris-500/50 text-lycoris-200', Icon: ShoppingBag },
+  { id: 'legendary', label: 'Legendary', badgeCls: 'lycoris-legendary-badge border-white/50', Icon: Gem },
+  { id: 'diamond', label: 'Diamond', badgeCls: 'bg-cyan-950/80 border-cyan-400/60 text-cyan-200', Icon: Gem },
+  { id: 'gold', label: 'Ouro', badgeCls: 'bg-amber-950/80 border-gothic-gold/70 text-gothic-gold', Icon: Trophy },
+  { id: 'bronze', label: 'Bronze', badgeCls: 'bg-orange-950/80 border-amber-600/70 text-amber-300', Icon: Award },
+  { id: 'shop', label: 'Loja', badgeCls: 'bg-lycoris-950/80 border-lycoris-500/50 text-lycoris-200', Icon: ShoppingBag },
 ] as const;
 
 export default function PointsFeedbacksSection({

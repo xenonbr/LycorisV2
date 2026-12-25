@@ -52,7 +52,7 @@ export const GRIMOIRE_RELIC_CATALOG: GrimoireRelicCatalogItem[] = [
     name: 'Ceifador de Ofensiva',
     shortName: 'Ceifador',
     category: 'curse',
-    emoji: '🩸',
+    emoji: '',
     tagline: 'Corta dias da ofensiva do alvo',
     description:
       'Paira sobre o rival e, se não for purificada ou refletida a tempo, ceifa dias da ofensiva ativa dele!',
@@ -68,7 +68,7 @@ export const GRIMOIRE_RELIC_CATALOG: GrimoireRelicCatalogItem[] = [
     name: 'Sanguessuga Carmesim',
     shortName: 'Sanguessuga',
     category: 'curse',
-    emoji: '🦇',
+    emoji: '',
     tagline: 'Drena pontos da carteira rival',
     description:
       'Paira sobre o rival e, ao cair, drena pontos direto da carteira dele para a sua!',
@@ -84,7 +84,7 @@ export const GRIMOIRE_RELIC_CATALOG: GrimoireRelicCatalogItem[] = [
     name: 'Névoa do Esquecimento',
     shortName: 'Névoa',
     category: 'curse',
-    emoji: '🕸️',
+    emoji: '',
     tagline: 'Corta pela metade o próximo check-in',
     description:
       'Paira sobre o rival e, ao cair, faz o próximo check-in diário dele render metade dos pontos (-50%).',
@@ -100,7 +100,7 @@ export const GRIMOIRE_RELIC_CATALOG: GrimoireRelicCatalogItem[] = [
     name: 'Selo de Sangue',
     shortName: 'Selo de Sangue',
     category: 'curse',
-    emoji: '⛓️',
+    emoji: '',
     tagline: 'Tranca o check-in até pagar pedágio',
     description:
       'Paira sobre o rival e, ao cair, tranca o botão de check-in dele até pagar o pedágio para você ou usar Purificação.',
@@ -116,7 +116,7 @@ export const GRIMOIRE_RELIC_CATALOG: GrimoireRelicCatalogItem[] = [
     name: 'Mãos Leves',
     shortName: 'Mãos Leves',
     category: 'curse',
-    emoji: '🧤',
+    emoji: '',
     tagline: 'Rouba 1 item aleatório da mochila rival',
     description:
       'Uso instantâneo! Furtar 1 item aleatório da mochila do alvo (respeitando Barreira e Espelho ativos). Se a mochila dele estiver vazia, você perde o uso!',
@@ -133,7 +133,7 @@ export const GRIMOIRE_RELIC_CATALOG: GrimoireRelicCatalogItem[] = [
     name: 'Anulador Sanguinário',
     shortName: 'Anulador',
     category: 'curse',
-    emoji: '💔',
+    emoji: '',
     tagline: 'Desfaz Barreira e Espelho ativos do rival',
     description:
       'Uso instantâneo! Estilhaça todas as defesas ativas do oponente (Barreira de Pétalas e Espelho de Lycoris), ignorando inclusive o reflexo do Espelho, sem ativar cooldown de alvo.',
@@ -150,7 +150,7 @@ export const GRIMOIRE_RELIC_CATALOG: GrimoireRelicCatalogItem[] = [
     name: 'Espelho de Lycoris',
     shortName: 'Espelho',
     category: 'defense',
-    emoji: '🪞',
+    emoji: '',
     tagline: 'Reflete e REVIDA 1 ataque (24h)',
     description:
       'Equipe preventivamente para rebater o próximo ataque em até 24h (uso único — também rasga o Véu das Sombras!), OU use durante uma maldição pairando para devolver o golpe na hora!',
@@ -167,7 +167,7 @@ export const GRIMOIRE_RELIC_CATALOG: GrimoireRelicCatalogItem[] = [
     name: 'Barreira de Pétalas',
     shortName: 'Barreira',
     category: 'defense',
-    emoji: '🛡️',
+    emoji: '',
     tagline: 'Purifica + imunidade (para si ou aliado)',
     description:
       'Anula maldições pairando ou Selos de Sangue e cria imunidade temporária em você — ou use no mural "Sob Ataque Agora" para salvar um aliado!',
@@ -184,7 +184,7 @@ export const GRIMOIRE_RELIC_CATALOG: GrimoireRelicCatalogItem[] = [
     name: 'Pétala Congelada',
     shortName: 'Pétala Congelada',
     category: 'defense',
-    emoji: '❄️',
+    emoji: '',
     tagline: 'Salva sua ofensiva se esquecer 1 dia',
     description:
       'Fica guardada passivamente na sua mochila. Se você esquecer de fazer check-in por 1 dia, ela é usada automaticamente para não zerar sua sequência!',
@@ -201,7 +201,7 @@ export const GRIMOIRE_RELIC_CATALOG: GrimoireRelicCatalogItem[] = [
     name: 'Véu das Sombras',
     shortName: 'Véu',
     category: 'defense',
-    emoji: '👻',
+    emoji: '',
     tagline: 'Seu próximo ataque sai como Sombra Anônima',
     description:
       'Oculta sua identidade na próxima maldição ou Mãos Leves (aparece como Sombra Anônima). Atenção: se a vítima revidar com Espelho de Lycoris, o Véu é rasgado!',
@@ -218,7 +218,7 @@ export const GRIMOIRE_RELIC_CATALOG: GrimoireRelicCatalogItem[] = [
     name: 'Manto da Invisibilidade Carmesim',
     shortName: 'Manto Invisível',
     category: 'defense',
-    emoji: '🧥',
+    emoji: '',
     tagline: 'Oculta seu saldo e te deixa invisível a ataques (24h)',
     description:
       'Envolve você em névoa carmesim: oculta seu saldo nos rankings (??? Oculto) e impede que rivais te ataquem. Atenção: atacar alguém dissipa o Manto imediatamente!',
@@ -235,7 +235,7 @@ export const GRIMOIRE_RELIC_CATALOG: GrimoireRelicCatalogItem[] = [
     name: 'Elixir Carmesim (2x)',
     shortName: 'Elixir 2x',
     category: 'buff',
-    emoji: '🧪',
+    emoji: '',
     tagline: 'Dobra os pontos do próximo check-in',
     description:
       'Ative antes de fazer seu próximo check-in diário para receber o DOBRO dos pontos base (acumula com Nitro 2x para 4x)!',
@@ -252,7 +252,7 @@ export const GRIMOIRE_RELIC_CATALOG: GrimoireRelicCatalogItem[] = [
     name: 'Flor do Eclipse (+1 Dia)',
     shortName: 'Flor do Eclipse',
     category: 'buff',
-    emoji: '✨',
+    emoji: '',
     tagline: 'Avança sua ofensiva ativa em +1 dia',
     description:
       'Impulsiona imediatamente sua ofensiva ativa em +1 dia (limite de 1 uso a cada 7 dias).',
@@ -269,7 +269,7 @@ export const GRIMOIRE_RELIC_CATALOG: GrimoireRelicCatalogItem[] = [
     name: 'Bênção Carmesim (PIX 2x)',
     shortName: 'Bênção PIX',
     category: 'buff',
-    emoji: '🌺',
+    emoji: '',
     tagline: 'Multiplica pontos dos seus PIX por 30 min',
     description:
       'Ativa um bônus individual temporário: todos os PIX enviados por você durante o tempo ativo rendem pontos multiplicados (prevalece o maior multiplicador ativo).',
@@ -287,7 +287,7 @@ export const GRIMOIRE_RELIC_CATALOG: GrimoireRelicCatalogItem[] = [
     name: 'Selo do Mercador',
     shortName: 'Selo Mercador',
     category: 'buff',
-    emoji: '🎟️',
+    emoji: '',
     tagline: 'Cupom de desconto no Grimório (Drop / ADM)',
     description:
       'Exclusivo de recompensas aleatórias do Check-in Diário ou presente do streamer! Ative na mochila para ganhar desconto na próxima compra ou lançamento pago no Grimório.',
@@ -304,7 +304,7 @@ export const GRIMOIRE_RELIC_CATALOG: GrimoireRelicCatalogItem[] = [
     name: 'Bobo da Corte Carmesim',
     shortName: 'Bobo da Corte',
     category: 'buff',
-    emoji: '🃏',
+    emoji: '',
     tagline: 'Item Coringa: assume o lugar de qualquer habilidade!',
     description:
       'Drop raro exclusivo do Check-in Diário (ou presente do streamer)! Uso único: escolha qualquer habilidade ativa do Grimório para transformar o Bobo nela na sua mochila.',
@@ -810,4 +810,40 @@ export async function resolveExpiredCursesForOwner(ownerId: string): Promise<num
 
   inFlightCurseResolveByOwner.set(cleanOwner, promise);
   return promise;
+}
+
+/**
+ * Formata um cronômetro regressivo unificado até expiresAtIso:
+ * - >= 24h: "1d 23h 12m 05s"
+ * - >= 1h:  "18h 49m 07s"
+ * - < 1h:   "29m 14s"
+ */
+export function formatGrimoireCountdown(expiresAtIso: string, nowMs: number): string {
+  const targetMs = Date.parse(expiresAtIso);
+  if (!Number.isFinite(targetMs)) return '00m 00s';
+  const diff = Math.max(0, targetMs - nowMs);
+  const totalSec = Math.floor(diff / 1000);
+  const d = Math.floor(totalSec / 86400);
+  const h = Math.floor((totalSec % 86400) / 3600);
+  const m = Math.floor((totalSec % 3600) / 60);
+  const s = totalSec % 60;
+  if (d > 0) {
+    return `${d}d ${String(h).padStart(2, '0')}h ${String(m).padStart(2, '0')}m ${String(s).padStart(2, '0')}s`;
+  }
+  if (h > 0) {
+    return `${h}h ${String(m).padStart(2, '0')}m ${String(s).padStart(2, '0')}s`;
+  }
+  return `${String(m).padStart(2, '0')}m ${String(s).padStart(2, '0')}s`;
+}
+
+const EMOJI_STRIP_REGEX = /\p{Extended_Pictographic}(?:\uFE0F|\u200D\p{Extended_Pictographic})*/gu;
+
+/** Remove emojis Unicode legados de strings exibidas na interface, normalizando espaços */
+export function stripEmojis(text?: string | null): string {
+  if (!text) return '';
+  return String(text)
+    .replace(EMOJI_STRIP_REGEX, '')
+    .replace(/[ \t]{2,}/g, ' ')
+    .replace(/^\s+/, '')
+    .trim();
 }

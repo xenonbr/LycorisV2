@@ -4,8 +4,8 @@ import React, { useEffect } from 'react';
 import { createPortal } from 'react-dom';
 import { AlertTriangle, Coins, Gift, Sparkles, Tag, X } from 'lucide-react';
 import { AdminWalletNotification } from '@/lib/types';
-import { GRIMOIRE_RELIC_MAP, isValidRelicKey } from '@/lib/grimoire';
-import { GrimoireRelicIcon } from './GrimoireIcons';
+import { GRIMOIRE_RELIC_MAP, isValidRelicKey, stripEmojis } from '@/lib/grimoire';
+import { GrimoireRelicIcon, LycorisGiftIcon } from './GrimoireIcons';
 
 interface AdminBonusNotificationModalProps {
   open: boolean;
@@ -124,7 +124,7 @@ export default function AdminBonusNotificationModal({
               {hasNegative && !hasPositive ? (
                 <AlertTriangle className="w-5 h-5" />
               ) : (
-                <Gift className="w-5 h-5" />
+                <LycorisGiftIcon className="w-7 h-7" />
               )}
             </span>
             <div className="min-w-0">
@@ -195,7 +195,7 @@ export default function AdminBonusNotificationModal({
 
                 <div className="min-w-0 flex-1 space-y-1">
                   <div className="flex flex-wrap items-center justify-between gap-1.5">
-                    <span className="text-xs font-extrabold text-white">{n.title}</span>
+                    <span className="text-xs font-extrabold text-white">{stripEmojis(n.title)}</span>
                     {n.points_delta !== 0 ? (
                       <span
                         className={`px-2 py-0.5 rounded-full text-[11px] font-mono font-black border ${
@@ -218,7 +218,7 @@ export default function AdminBonusNotificationModal({
                     ) : null}
                   </div>
                   {n.message && (
-                    <p className="text-xs text-zinc-200 leading-snug">{n.message}</p>
+                    <p className="text-xs text-zinc-200 leading-snug">{stripEmojis(n.message)}</p>
                   )}
                   <p className="text-[10px] font-mono text-zinc-500">
                     {new Date(n.created_at).toLocaleString('pt-BR', {

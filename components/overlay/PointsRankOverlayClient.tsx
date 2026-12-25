@@ -10,7 +10,7 @@ import {
   mergeOverlayTheme,
 } from '@/components/admin/OverlayThemeEditor';
 import { usePeriodicVisibility } from './usePeriodicVisibility';
-import { LycorisCrownIcon } from '@/components/GrimoireIcons';
+import { LycorisCrownIcon, LycorisPetalIcon } from '@/components/GrimoireIcons';
 import CloakedGlitchText from '@/components/CloakedGlitchText';
 
 interface RankItem {
@@ -32,7 +32,7 @@ export default function PointsRankOverlayClient({ widgetId }: { widgetId: string
   const [widget, setWidget] = useState<PointsRankWidget | null>(null);
   const [currency, setCurrency] = useState<PointsCurrencyInfo>({
     currency_name: 'Pétalas',
-    currency_symbol: '🌸',
+    currency_symbol: '',
     currency_icon_url: null,
   });
   const [ranking, setRanking] = useState<RankItem[]>([]);
@@ -175,7 +175,7 @@ export default function PointsRankOverlayClient({ widgetId }: { widgetId: string
         className={`${sizeClass} object-contain shrink-0`}
       />
     ) : (
-      <span className="leading-none">{currency.currency_symbol || '🌸'}</span>
+      <LycorisPetalIcon className={sizeClass} />
     );
 
   return (

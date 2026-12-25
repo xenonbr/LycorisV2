@@ -685,7 +685,7 @@ export default function PointsAccountsSection({
                           IP {acc.ip_tag}
                           {(acc.same_ip_count || 0) > 1 && (
                             <span className="text-rose-300 font-sans">
-                              · ⚠️ {acc.same_ip_count}x
+                              · {acc.same_ip_count}x
                             </span>
                           )}
                         </span>
@@ -1012,7 +1012,7 @@ export default function PointsAccountsSection({
                                           'success',
                                           json?.message ||
                                             (nextVal
-                                              ? `💜 Nitro 2x ativado para ${acc.linked_nick}!`
+                                              ? `Nitro 2x ativado para ${acc.linked_nick}!`
                                               : `Selo Nitro removido de ${acc.linked_nick}.`)
                                         );
                                         await loadAccountsData();
@@ -1057,7 +1057,7 @@ export default function PointsAccountsSection({
                             IP {acc.ip_tag}
                             {isMultiIp && (
                               <span className="ml-0.5 text-rose-300 font-sans">
-                                · ⚠️ {acc.same_ip_count}x contas
+                                · {acc.same_ip_count}x contas
                               </span>
                             )}
                           </button>

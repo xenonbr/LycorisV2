@@ -173,7 +173,7 @@ export async function GET(request: Request) {
         },
         currency: {
           currency_name: 'Pontos',
-          currency_symbol: '🌸',
+          currency_symbol: '',
           currency_icon_url: null,
           points_per_brl: 10,
         },

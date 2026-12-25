@@ -3,7 +3,7 @@ import { PointsConfig, SupporterPointsRecord } from '@/lib/types';
 
 export const DEFAULT_POINTS_CONFIG: Omit<PointsConfig, 'owner_id'> = {
   currency_name: 'Pétalas',
-  currency_symbol: '🌸',
+  currency_symbol: '',
   currency_icon_url: null,
   points_per_brl: 10,
   min_pix_amount: 0,
@@ -258,7 +258,7 @@ export async function awardPointsForPix(params: {
       params.note ||
       `PIX de R$ ${amount.toFixed(2).replace('.', ',')}${
         usedPixBlessingMult > 1
-          ? ` (🌺 Bênção Carmesim ${usedPixBlessingMult}x)`
+          ? ` (Bênção Carmesim ${usedPixBlessingMult}x)`
           : config.bonus_multiplier > 1
           ? ` (${config.bonus_multiplier}x bônus)`
           : ''

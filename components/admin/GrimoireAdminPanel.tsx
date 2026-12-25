@@ -4,16 +4,22 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   Backpack,
   BookOpen,
+  Calendar,
   Clock,
+  Ghost,
   Gift,
+  Hourglass,
   Minus,
   Plus,
   RefreshCw,
+  RotateCcw,
   Save,
+  Scale,
   Search,
   Shield,
   Sparkles,
   Swords,
+  Timer,
   Trash2,
   X,
 } from 'lucide-react';
@@ -25,14 +31,21 @@ import {
   GrimoireCurseRecord,
   GrimoireEventRecord,
   GrimoireRelicKey,
+  formatGrimoireCountdown,
   formatGrimoireRelicCopy,
   isValidRelicKey,
   normalizeGrimoireConfig,
+  stripEmojis,
 } from '@/lib/grimoire';
 import {
+  GrimoireActionIcon,
   GrimoireBookIcon,
+  GrimoireDiceIcon,
   GrimoireEntityPortrait,
   GrimoireRelicIcon,
+  GrimoireShieldIcon,
+  GrimoireSwordsIcon,
+  LycorisGiftIcon,
 } from '@/components/GrimoireIcons';
 import { GRIMOIRE_ENCOUNTER_CATALOG, scaleEncounterPoints } from '@/lib/grimoireEvents';
 import { api } from './adminApi';
@@ -52,6 +65,7 @@ interface AdminBackpackEntry {
     barrier_until: string | null;
     mirror_armed: boolean;
     mirror_until: string | null;
+    cloak_until?: string | null;
     elixir_2x_active: boolean;
     fog_active: boolean;
     blood_seal_active: boolean;
@@ -60,6 +74,7 @@ interface AdminBackpackEntry {
     shadow_veil_armed: boolean;
     active_discount_percent: number;
   } | null;
+  actionsUsedToday?: number;
   totalItems: number;
 }
 
@@ -322,6 +337,25 @@ export default function GrimoireAdminPanel({
   const [giftQty, setGiftQty] = useState('1');
   const [giftDiscountPct, setGiftDiscountPct] = useState('25');
   const [gifting, setGifting] = useState(false);
+  const [nowMs, setNowMs] = useState(() => Date.now());
+
+  useEffect(() => {
+    const tick = () => {
+      if (typeof document !== 'undefined' && document.hidden) return;
+      setNowMs(Date.now());
+    };
+    const id = window.setInterval(tick, 1000);
+    const onVis = () => {
+      if (typeof document !== 'undefined' && !document.hidden) {
+        setNowMs(Date.now());
+      }
+    };
+    document.addEventListener('visibilitychange', onVis);
+    return () => {
+      window.clearInterval(id);
+      document.removeEventListener('visibilitychange', onVis);
+    };
+  }, []);
 
   const loadGrimoire = useCallback(async (isInitial = false) => {
     if (isInitial) {
@@ -407,6 +441,28 @@ export default function GrimoireAdminPanel({
     }
   };
 
+  const handleResetDailyActions = async (supporterId: string, displayNick: string) => {
+    setBusyBagKey(`reset_actions:${supporterId}`);
+    try {
+      const res = await api('/api/points/grimoire', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          action: 'reset_daily_actions',
+          supporter_id: supporterId,
+        }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data?.error || 'Erro ao zerar ações diárias.');
+      onNotify('success', data?.message || `Ações diárias de ${displayNick} zeradas!`);
+      await loadGrimoire();
+    } catch (e) {
+      onNotify('error', e instanceof Error ? e.message : 'Erro ao zerar ações diárias.');
+    } finally {
+      setBusyBagKey(null);
+    }
+  };
+
   const filteredBackpacks = useMemo(() => {
     const q = backpackSearch.trim().toLowerCase();
     return backpacks.filter((bp) => {
@@ -415,6 +471,7 @@ export default function GrimoireAdminPanel({
           bp.state &&
             (bp.state.barrier_until ||
               bp.state.mirror_armed ||
+              bp.state.cloak_until ||
               bp.state.elixir_2x_active ||
               bp.state.pix_boost_until ||
               bp.state.shadow_veil_armed ||
@@ -536,7 +593,7 @@ export default function GrimoireAdminPanel({
       onNotify(
         'success',
         giftRelicKey === 'merchant_seal'
-          ? `🎟️ Selo do Mercador (-${data.discount_percent || giftDiscountPct}% OFF) entregue na mochila!`
+          ? `Selo do Mercador (-${data.discount_percent || giftDiscountPct}% OFF) entregue na mochila!`
           : 'Relíquia entregue na mochila do apoiador!'
       );
       loadGrimoire();
@@ -631,8 +688,9 @@ export default function GrimoireAdminPanel({
           </label>
 
           <div className="rounded-xl bg-black/50 border border-zinc-800 p-3 space-y-1">
-            <label className="block text-[11px] font-bold text-zinc-300">
-              ⏳ Janela Pairando (horas p/ revide)
+            <label className="inline-flex items-center gap-1.5 text-[11px] font-bold text-zinc-300">
+              <Hourglass className="w-3.5 h-3.5 text-amber-300 shrink-0" />
+              Janela Pairando (horas p/ revide)
             </label>
             <FreeNumberInput
               min={1}
@@ -645,8 +703,9 @@ export default function GrimoireAdminPanel({
           </div>
 
           <div className="rounded-xl bg-black/50 border border-zinc-800 p-3 space-y-1">
-            <label className="block text-[11px] font-bold text-zinc-300">
-              ⚔️ Máx. ataques/dia por pessoa
+            <label className="inline-flex items-center gap-1.5 text-[11px] font-bold text-zinc-300">
+              <GrimoireActionIcon className="w-3.5 h-3.5 shrink-0" />
+              Limite de ações diárias no Grimório
             </label>
             <FreeNumberInput
               min={1}
@@ -656,11 +715,15 @@ export default function GrimoireAdminPanel({
               onChangeValue={(v) => setConfig((p) => ({ ...p, daily_attack_limit: v }))}
               className="w-full px-3 py-1.5 rounded-lg bg-zinc-950 border border-zinc-700 text-sm font-mono text-white focus:border-lycoris-500 focus:outline-none"
             />
+            <span className="block text-[10px] text-zinc-500 leading-snug">
+              Conta ataques, defesas proativas, buffs e salvar aliado (reseta 00h BRT).
+            </span>
           </div>
 
           <div className="rounded-xl bg-black/50 border border-zinc-800 p-3 space-y-1">
-            <label className="block text-[11px] font-bold text-zinc-300">
-              🛡️ Descanso da vítima (horas)
+            <label className="inline-flex items-center gap-1.5 text-[11px] font-bold text-zinc-300">
+              <GrimoireShieldIcon className="w-3.5 h-3.5 shrink-0" />
+              Descanso da vítima (horas)
             </label>
             <FreeNumberInput
               min={0}
@@ -763,8 +826,9 @@ export default function GrimoireAdminPanel({
 
         <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-3">
           <div className="rounded-xl bg-black/50 border border-zinc-800 p-3 space-y-1">
-            <label className="block text-[11px] font-bold text-zinc-300">
-              🎲 Chance por interação (%)
+            <label className="inline-flex items-center gap-1.5 text-[11px] font-bold text-zinc-300">
+              <GrimoireDiceIcon className="w-3.5 h-3.5 shrink-0" />
+              Chance por interação (%)
             </label>
             <FreeNumberInput
               min={0}
@@ -777,8 +841,9 @@ export default function GrimoireAdminPanel({
           </div>
 
           <div className="rounded-xl bg-black/50 border border-zinc-800 p-3 space-y-1">
-            <label className="block text-[11px] font-bold text-zinc-300">
-              📅 Máx. eventos/dia por pessoa
+            <label className="inline-flex items-center gap-1.5 text-[11px] font-bold text-zinc-300">
+              <Calendar className="w-3.5 h-3.5 text-amber-300 shrink-0" />
+              Máx. eventos/dia por pessoa
             </label>
             <FreeNumberInput
               min={1}
@@ -791,8 +856,9 @@ export default function GrimoireAdminPanel({
           </div>
 
           <div className="rounded-xl bg-black/50 border border-zinc-800 p-3 space-y-1">
-            <label className="block text-[11px] font-bold text-zinc-300">
-              ⏱️ Intervalo mínimo (horas)
+            <label className="inline-flex items-center gap-1.5 text-[11px] font-bold text-zinc-300">
+              <Timer className="w-3.5 h-3.5 text-sky-300 shrink-0" />
+              Intervalo mínimo (horas)
             </label>
             <FreeNumberInput
               min={0}
@@ -805,8 +871,9 @@ export default function GrimoireAdminPanel({
           </div>
 
           <div className="rounded-xl bg-black/50 border border-zinc-800 p-3 space-y-1">
-            <label className="block text-[11px] font-bold text-zinc-300">
-              ⚖️ Escala de {currencyName} (ex: 1 = padrão, 2 = 2x)
+            <label className="inline-flex items-center gap-1.5 text-[11px] font-bold text-zinc-300">
+              <Scale className="w-3.5 h-3.5 text-gothic-gold shrink-0" />
+              Escala de {currencyName} (ex: 1 = padrão, 2 = 2x)
             </label>
             <input
               type="number"
@@ -850,7 +917,7 @@ export default function GrimoireAdminPanel({
               onChange={(e) => setForceEventKey(e.target.value)}
               className="sm:col-span-4 px-3 py-2 rounded-lg bg-zinc-950 border border-zinc-700 text-xs text-white focus:border-gothic-gold focus:outline-none"
             >
-              <option value="random">🎲 Evento Aleatório</option>
+              <option value="random">Evento Aleatório</option>
               {GRIMOIRE_ENCOUNTER_CATALOG.map((ev) => (
                 <option key={ev.key} value={ev.key}>
                   {ev.title} ({ev.entityName})
@@ -861,9 +928,16 @@ export default function GrimoireAdminPanel({
               type="button"
               disabled={forcingEncounter || !forceSupporterId}
               onClick={() => handleForceEncounter()}
-              className="sm:col-span-3 px-3 py-2 rounded-lg bg-gradient-to-r from-amber-500 to-lycoris-600 hover:brightness-110 disabled:opacity-45 text-white text-xs font-extrabold shadow"
+              className="sm:col-span-3 px-3 py-2 rounded-lg bg-gradient-to-r from-amber-500 to-lycoris-600 hover:brightness-110 disabled:opacity-45 text-white text-xs font-extrabold shadow inline-flex items-center justify-center gap-1.5"
             >
-              {forcingEncounter ? 'Enviando...' : '✨ Forçar Chamado'}
+              {forcingEncounter ? (
+                'Enviando...'
+              ) : (
+                <>
+                  <Sparkles className="w-3.5 h-3.5 shrink-0" />
+                  <span>Forçar Chamado</span>
+                </>
+              )}
             </button>
           </div>
         </div>
@@ -992,9 +1066,10 @@ export default function GrimoireAdminPanel({
                             disabled={forcingEncounter}
                             onClick={() => handleForceEncounter(ev.key)}
                             title="Forçar este evento para o apoiador selecionado acima"
-                            className="px-2 py-0.5 rounded-md bg-amber-950/80 hover:bg-amber-900 border border-gothic-gold/50 text-[10px] font-bold text-gothic-gold"
+                            className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-amber-950/80 hover:bg-amber-900 border border-gothic-gold/50 text-[10px] font-bold text-gothic-gold"
                           >
-                            ⚡ Testar
+                            <GrimoireActionIcon className="w-3 h-3 shrink-0" />
+                            <span>Testar</span>
                           </button>
                         )}
                       </div>
@@ -1369,8 +1444,9 @@ export default function GrimoireAdminPanel({
 
           {giftRelicKey === 'merchant_seal' && (
             <div className="rounded-xl bg-amber-950/35 border border-gothic-gold/40 px-3 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs">
-              <span className="text-amber-200 font-semibold">
-                🎟️ Desconto personalizado deste ticket (% OFF):
+              <span className="text-amber-200 font-semibold inline-flex items-center gap-1.5">
+                <GrimoireRelicIcon relicKey="merchant_seal" className="w-4 h-4 rounded object-cover shrink-0" />
+                Desconto personalizado deste ticket (% OFF):
               </span>
               <div className="flex items-center gap-1.5">
                 <input
@@ -1405,15 +1481,16 @@ export default function GrimoireAdminPanel({
                     <span className="text-zinc-200 truncate inline-flex items-center gap-1.5 flex-wrap">
                       <strong>{c.attacker_nick}</strong>
                       {c.is_anonymous && (
-                        <span className="px-1.5 py-0.5 rounded bg-indigo-950/90 border border-indigo-400/50 text-indigo-200 text-[9px] font-bold">
-                          👻 Anônimo p/ público
+                        <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-indigo-950/90 border border-indigo-400/50 text-indigo-200 text-[9px] font-bold">
+                          <Ghost className="w-3 h-3 shrink-0" />
+                          Anônimo p/ público
                         </span>
                       )}
                       <span>→</span>
                       <strong>{c.target_nick}</strong> ({c.relic_key})
                     </span>
                     <span className="text-rose-300 font-mono shrink-0">
-                      cai {new Date(c.expires_at).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })}
+                      cai em {formatGrimoireCountdown(c.expires_at, nowMs)}
                     </span>
                   </div>
                 ))}
@@ -1439,8 +1516,8 @@ export default function GrimoireAdminPanel({
                   key={ev.id}
                   className="rounded-xl bg-black/50 border border-zinc-800/90 px-3 py-2 text-[11px]"
                 >
-                  <p className="font-bold text-white">{ev.headline}</p>
-                  {ev.detail && <p className="text-zinc-400">{ev.detail}</p>}
+                  <p className="font-bold text-white">{stripEmojis(ev.headline)}</p>
+                  {ev.detail && <p className="text-zinc-400">{stripEmojis(ev.detail)}</p>}
                 </div>
               ))}
             </div>
@@ -1499,17 +1576,31 @@ export default function GrimoireAdminPanel({
 
               const st = bp.state;
               const activePills: Array<{ relicKey: GrimoireRelicKey; label: string }> = [];
-              if (st?.pix_boost_until) {
+              if (st?.pix_boost_until && new Date(st.pix_boost_until).getTime() > nowMs) {
                 activePills.push({
                   relicKey: 'pix_blessing',
-                  label: `PIX ${st.pix_boost_multiplier}x`,
+                  label: `PIX ${st.pix_boost_multiplier}x • ${formatGrimoireCountdown(st.pix_boost_until, nowMs)}`,
                 });
               }
-              if (st?.barrier_until) {
-                activePills.push({ relicKey: 'petal_barrier', label: 'Barreira' });
+              if (st?.barrier_until && new Date(st.barrier_until).getTime() > nowMs) {
+                activePills.push({
+                  relicKey: 'petal_barrier',
+                  label: `Barreira • ${formatGrimoireCountdown(st.barrier_until, nowMs)}`,
+                });
               }
-              if (st?.mirror_armed) {
-                activePills.push({ relicKey: 'lycoris_mirror', label: 'Espelho' });
+              if (st?.mirror_armed && (!st.mirror_until || new Date(st.mirror_until).getTime() > nowMs)) {
+                activePills.push({
+                  relicKey: 'lycoris_mirror',
+                  label: st.mirror_until
+                    ? `Espelho • ${formatGrimoireCountdown(st.mirror_until, nowMs)}`
+                    : 'Espelho',
+                });
+              }
+              if (st?.cloak_until && new Date(st.cloak_until).getTime() > nowMs) {
+                activePills.push({
+                  relicKey: 'crimson_cloak',
+                  label: `Manto • ${formatGrimoireCountdown(st.cloak_until, nowMs)}`,
+                });
               }
               if (st?.elixir_2x_active) {
                 activePills.push({ relicKey: 'crimson_elixir', label: 'Elixir 2x' });
@@ -1529,6 +1620,8 @@ export default function GrimoireAdminPanel({
               if (st?.blood_seal_active) {
                 activePills.push({ relicKey: 'blood_seal', label: 'Selo de Sangue' });
               }
+              const actionsUsed = Number(bp.actionsUsedToday || 0);
+              const resettingActions = busyBagKey === `reset_actions:${bp.supporter_id}`;
 
               return (
                 <div
@@ -1540,19 +1633,48 @@ export default function GrimoireAdminPanel({
                       <p className="text-xs font-extrabold text-white truncate">
                         {bp.display_nick}
                       </p>
-                      <p className="text-[10px] font-mono text-zinc-400">
-                        Saldo: {bp.balance.toLocaleString('pt-BR')} {currencyName} •{' '}
-                        <span className="text-gothic-gold font-bold">{bp.totalItems}</span>{' '}
-                        {bp.totalItems === 1 ? 'item' : 'itens'}
+                      <p className="text-[10px] font-mono text-zinc-400 flex flex-wrap items-center gap-x-2 gap-y-0.5">
+                        <span>
+                          Saldo: {bp.balance.toLocaleString('pt-BR')} {currencyName}
+                        </span>
+                        <span>•</span>
+                        <span>
+                          <span className="text-gothic-gold font-bold">{bp.totalItems}</span>{' '}
+                          {bp.totalItems === 1 ? 'item' : 'itens'}
+                        </span>
+                        <span>•</span>
+                        <span
+                          className={`inline-flex items-center gap-1 ${
+                            actionsUsed >= config.daily_attack_limit
+                              ? 'text-rose-300 font-bold'
+                              : 'text-zinc-300'
+                          }`}
+                        >
+                          <GrimoireActionIcon className="w-3 h-3 shrink-0" />
+                          {actionsUsed}/{config.daily_attack_limit} ações hoje
+                        </span>
                       </p>
                     </div>
-                    <button
-                      type="button"
-                      onClick={() => setGiftSupporterId(bp.supporter_id)}
-                      className="px-2.5 py-1 rounded-lg bg-amber-950/70 hover:bg-amber-900/70 border border-gothic-gold/45 text-gothic-gold text-[10px] font-bold shrink-0"
-                    >
-                      + Presentear
-                    </button>
+                    <div className="flex items-center gap-1.5 shrink-0">
+                      <button
+                        type="button"
+                        disabled={resettingActions || actionsUsed === 0}
+                        onClick={() => handleResetDailyActions(bp.supporter_id, bp.display_nick)}
+                        title="Zerar contador de ações diárias deste apoiador"
+                        className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-zinc-900 hover:bg-zinc-800 disabled:opacity-40 border border-zinc-700 text-zinc-200 text-[10px] font-bold"
+                      >
+                        <RotateCcw className={`w-3 h-3 ${resettingActions ? 'animate-spin' : ''}`} />
+                        Zerar ações
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setGiftSupporterId(bp.supporter_id)}
+                        className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-amber-950/70 hover:bg-amber-900/70 border border-gothic-gold/45 text-gothic-gold text-[10px] font-bold"
+                      >
+                        <LycorisGiftIcon className="w-3 h-3 shrink-0" />
+                        Presentear
+                      </button>
+                    </div>
                   </div>
 
                   {activePills.length > 0 && (

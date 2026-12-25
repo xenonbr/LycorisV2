@@ -953,7 +953,7 @@ export async function POST(request: Request) {
           wheelTitle: spinRes.wheelTitle,
           spinCount: spinRes.inserted.length,
         },
-        message: `🎡 ${spinRes.inserted.length > 1 ? `${spinRes.inserted.length} giros` : '1 giro'} na roleta "${spinRes.wheelTitle}" disparado para ${supporterNick}!`,
+        message: `${spinRes.inserted.length > 1 ? `${spinRes.inserted.length} giros` : '1 giro'} na roleta "${spinRes.wheelTitle}" disparado para ${supporterNick}!`,
       });
     }
 

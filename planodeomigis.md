@@ -1,5 +1,7 @@
 # Plano de Substituição Total de Emojis — Lycoris Garden VR (`planodeomigis.md`)
 
+> **Status: Concluído no Roadmap v8.** Todos os 12 ícones góticos personalizados foram otimizados em WebP (`public/icons/`), todos os emojis de UI/APIs/Overlays/Admin foram substituídos por ícones góticos ou `lucide-react`, e a única ocorrência mantida propositalmente é o teste interno de canvas em `lib/deviceFingerprint.ts` para não invalidar bans de dispositivo existentes.
+>
 > **Objetivo:** Eliminar 100% dos emojis Unicode visíveis na interface, mensagens de API, overlays e painel administrativo do **Lycoris Garden VR**, padronizando tudo com os **ícones góticos personalizados** (padrão *Red Spider Lily*) e ícones vetoriais limpos (`lucide-react`) para utilitários de UI.
 
 ---
@@ -129,8 +131,8 @@ Remover emojis prefixados nas strings de erro/sucesso/crônicas retornadas pelas
 
 ## 5. Checklist de Verificação Final (Quando Executarmos)
 
-- [ ] Rodar o script de varredura Unicode em `app/`, `components/` e `lib/` confirmando **0 emojis em UI/mensagens** (exceto eventual teste interno intencional de canvas em `lib/deviceFingerprint.ts`).
-- [ ] Rodar `npx tsc --noEmit` (0 erros).
-- [ ] Rodar `node scripts/qa-audit.mjs --skip-live` (0 alertas críticos).
+- [x] Rodar o script de varredura Unicode em `app/`, `components/` e `lib/` confirmando **0 emojis em UI/mensagens** (exceto eventual teste interno intencional de canvas em `lib/deviceFingerprint.ts`).
+- [x] Rodar `npx tsc --noEmit` (0 erros).
+- [x] Rodar `node scripts/qa-audit.mjs --skip-live` (0 alertas críticos).
 - [ ] Conferir visualmente no mobile e desktop: Loja de Pontos, Grimório (todas as abas + animações de feitiço), Check-in, Overlays OBS e Painel Admin.
-- [ ] Commit + `git pull --rebase origin main` + `git push origin main`.
+- [x] Commit + `git pull --rebase origin main` + `git push origin main`.

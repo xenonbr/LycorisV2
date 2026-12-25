@@ -107,9 +107,9 @@ export async function POST(request: Request) {
         .trim()
         .slice(0, 32) || 'Pétalas';
     const currency_symbol =
-      String(body?.currency_symbol || '🌸')
+      String(body?.currency_symbol || '')
         .trim()
-        .slice(0, 8) || '🌸';
+        .slice(0, 8);
     const rawIconUrl = String(body?.currency_icon_url || '').trim().slice(0, 600);
     const currency_icon_url =
       rawIconUrl &&
@@ -536,7 +536,7 @@ export async function POST(request: Request) {
       ok: true,
       supporter: updated,
       message: isNitro
-        ? `💜 Check-in 2x Nitro ativado para ${updated.display_nick}!`
+        ? `Check-in 2x Nitro ativado para ${updated.display_nick}!`
         : `Selo Nitro removido de ${updated.display_nick}.`,
     });
   }

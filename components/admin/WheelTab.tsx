@@ -51,6 +51,12 @@ import {
   WheelSlice,
   WheelSpinRecord,
 } from '@/lib/types';
+import {
+  LycorisCrownIcon,
+  LycorisDiamondIcon,
+  LycorisMedalIcon,
+  LycorisTrophyIcon,
+} from '@/components/GrimoireIcons';
 import { supabase } from '@/lib/supabase';
 import { drawSliceImageInWedge, pickWeightedSliceIndex } from '@/lib/wheelMath';
 import { formatSuperWinTimeWindow, groupSuperWinsByWindow } from '@/lib/superWinGroups';
@@ -1555,7 +1561,10 @@ export default function WheelTab({
                         }
                         className="w-3.5 h-3.5 accent-fuchsia-400 rounded cursor-pointer"
                       />
-                      <span>👑 Legendary</span>
+                      <span className="inline-flex items-center gap-1">
+                        <LycorisCrownIcon className="w-3.5 h-3.5 shrink-0" />
+                        Legendary
+                      </span>
                     </label>
 
                     <label
@@ -2010,14 +2019,14 @@ export default function WheelTab({
                       </span>
                     </div>
                     <div className="flex flex-wrap items-center gap-1.5 font-mono text-[10px]">
-                      <span className="px-1.5 py-0.5 rounded bg-cyan-950/80 border border-cyan-500/40 text-cyan-200">
-                        💎 {diamondHits}
+                      <span className="px-1.5 py-0.5 rounded bg-cyan-950/80 border border-cyan-500/40 text-cyan-200 inline-flex items-center gap-1">
+                        <LycorisDiamondIcon className="w-3 h-3" /> {diamondHits}
                       </span>
-                      <span className="px-1.5 py-0.5 rounded bg-amber-950/80 border border-gothic-gold/40 text-gothic-gold">
-                        🏆 {goldHits}
+                      <span className="px-1.5 py-0.5 rounded bg-amber-950/80 border border-gothic-gold/40 text-gothic-gold inline-flex items-center gap-1">
+                        <LycorisTrophyIcon className="w-3 h-3" /> {goldHits}
                       </span>
-                      <span className="px-1.5 py-0.5 rounded bg-orange-950/80 border border-amber-600/40 text-amber-400">
-                        🥉 {bronzeHits}
+                      <span className="px-1.5 py-0.5 rounded bg-orange-950/80 border border-amber-600/40 text-amber-400 inline-flex items-center gap-1">
+                        <LycorisMedalIcon rank={3} className="w-3 h-3" /> {bronzeHits}
                       </span>
                     </div>
                   </div>
@@ -2046,18 +2055,18 @@ export default function WheelTab({
                                 {row.label}
                               </span>
                               {row.tier === 'diamond' && (
-                                <span className="text-[9px] px-1.5 py-0.5 rounded bg-cyan-950 text-cyan-200 border border-cyan-500/40 shrink-0">
-                                  💎
+                                <span className="text-[9px] px-1 py-0.5 rounded bg-cyan-950 text-cyan-200 border border-cyan-500/40 shrink-0 inline-flex items-center">
+                                  <LycorisDiamondIcon className="w-3 h-3" />
                                 </span>
                               )}
                               {row.tier === 'gold' && (
-                                <span className="text-[9px] px-1.5 py-0.5 rounded bg-amber-950 text-gothic-gold border border-gothic-gold/40 shrink-0">
-                                  🏆
+                                <span className="text-[9px] px-1 py-0.5 rounded bg-amber-950 text-gothic-gold border border-gothic-gold/40 shrink-0 inline-flex items-center">
+                                  <LycorisTrophyIcon className="w-3 h-3" />
                                 </span>
                               )}
                               {row.tier === 'bronze' && (
-                                <span className="text-[9px] px-1.5 py-0.5 rounded bg-orange-950 text-amber-400 border border-amber-600/40 shrink-0">
-                                  🥉
+                                <span className="text-[9px] px-1 py-0.5 rounded bg-orange-950 text-amber-400 border border-amber-600/40 shrink-0 inline-flex items-center">
+                                  <LycorisMedalIcon rank={3} className="w-3 h-3" />
                                 </span>
                               )}
                             </div>
@@ -2288,24 +2297,25 @@ export default function WheelTab({
                     <div className="flex flex-wrap items-center gap-1">
                       {(
                         [
-                          { id: 'all', label: 'Todos' },
-                          { id: 'legendary', label: '👑 Legendary' },
-                          { id: 'diamond', label: '💎 Diamond' },
-                          { id: 'gold', label: '🏆 Ouro' },
-                          { id: 'bronze', label: '🥉 Bronze' },
+                          { id: 'all', label: 'Todos', icon: null },
+                          { id: 'legendary', label: 'Legendary', icon: <LycorisCrownIcon className="w-3.5 h-3.5 shrink-0" /> },
+                          { id: 'diamond', label: 'Diamond', icon: <LycorisDiamondIcon className="w-3.5 h-3.5 shrink-0" /> },
+                          { id: 'gold', label: 'Ouro', icon: <LycorisTrophyIcon className="w-3.5 h-3.5 shrink-0" /> },
+                          { id: 'bronze', label: 'Bronze', icon: <LycorisMedalIcon rank={3} className="w-3.5 h-3.5 shrink-0" /> },
                         ] as const
                       ).map((f) => (
                         <button
                           key={f.id}
                           type="button"
                           onClick={() => setSuperWinFilter(f.id)}
-                          className={`px-2 py-0.5 rounded-lg border text-[10px] font-bold transition-colors ${
+                          className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-lg border text-[10px] font-bold transition-colors ${
                             superWinFilter === f.id
                               ? 'bg-lycoris-600 border-lycoris-500 text-white'
                               : 'bg-zinc-900 border-zinc-800 text-zinc-400 hover:text-white'
                           }`}
                         >
-                          {f.label}
+                          {f.icon}
+                          <span>{f.label}</span>
                         </button>
                       ))}
                     </div>

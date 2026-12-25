@@ -2,8 +2,9 @@
 
 import React, { useEffect } from 'react';
 import { createPortal } from 'react-dom';
+import { Link2, Sparkles } from 'lucide-react';
 import { GRIMOIRE_RELIC_MAP, GrimoireRelicKey } from '@/lib/grimoire';
-import { GrimoireRelicIcon, LycorisFlameIcon } from './GrimoireIcons';
+import { GrimoireRelicIcon, LycorisFlameIcon, LycorisPetalIcon } from './GrimoireIcons';
 
 export interface SpellFxTrigger {
   id: number;
@@ -185,7 +186,7 @@ export default function GrimoireSpellFxOverlay({ fx, onDone }: GrimoireSpellFxOv
         </div>
       )}
 
-      {/* 2) SANGUESSUGA CARMESIM: sucção carmesim + morcegos convergindo */}
+      {/* 2) SANGUESSUGA CARMESIM: sucção carmesim + partículas de drenagem convergindo */}
       {key === 'crimson_leech' && (
         <div
           className="absolute inset-0 lyc-fx-anim"
@@ -198,7 +199,7 @@ export default function GrimoireSpellFxOverlay({ fx, onDone }: GrimoireSpellFxOv
           {DRAIN_RAYS.map((deg, idx) => (
             <div
               key={deg}
-              className="absolute left-1/2 top-1/2 flex items-center gap-1"
+              className="absolute left-1/2 top-1/2 flex items-center gap-1.5"
               style={
                 {
                   '--a': `${deg}deg`,
@@ -207,7 +208,14 @@ export default function GrimoireSpellFxOverlay({ fx, onDone }: GrimoireSpellFxOv
               }
             >
               <span className="w-8 h-1.5 rounded-full bg-gradient-to-r from-transparent via-rose-500 to-red-300 shadow-[0_0_16px_rgba(244,63,94,0.95)]" />
-              <span className="text-base">{idx % 2 === 0 ? '🦇' : '🩸'}</span>
+              {idx % 2 === 0 ? (
+                <GrimoireRelicIcon
+                  relicKey="crimson_leech"
+                  className="w-6 h-6 rounded-full object-cover ring-1 ring-rose-400/70"
+                />
+              ) : (
+                <span className="w-3 h-4 rounded-b-full rounded-t-[2px] bg-gradient-to-b from-rose-400 to-red-700 shadow-[0_0_14px_rgba(225,29,72,0.95)] rotate-12" />
+              )}
             </div>
           ))}
         </div>
@@ -224,15 +232,21 @@ export default function GrimoireSpellFxOverlay({ fx, onDone }: GrimoireSpellFxOv
             animation: 'lyc-fog-in 2.35s ease-in-out forwards',
           }}
         >
-          <div className="absolute inset-0 opacity-35 flex items-center justify-around text-7xl">
-            <span className="animate-pulse">🕸️</span>
-            <span className="animate-pulse">🌫️</span>
-            <span className="animate-pulse">🕸️</span>
+          <div className="absolute inset-0 opacity-45 flex items-center justify-around px-6">
+            <GrimoireRelicIcon
+              relicKey="fog_curse"
+              className="w-20 h-20 sm:w-28 sm:h-28 rounded-full object-cover opacity-55 blur-[1px] animate-pulse"
+            />
+            <div className="w-40 h-40 sm:w-64 sm:h-64 rounded-full bg-purple-600/25 blur-3xl animate-pulse" />
+            <GrimoireRelicIcon
+              relicKey="fog_curse"
+              className="w-20 h-20 sm:w-28 sm:h-28 rounded-full object-cover opacity-55 blur-[1px] animate-pulse"
+            />
           </div>
         </div>
       )}
 
-      {/* 4) SELO DE SANGUE: correntes cruzando a tela + selo rúnico */}
+      {/* 4) SELO DE SANGUE: correntes SVG cruzando a tela + selo rúnico */}
       {key === 'blood_seal' && (
         <div
           className="absolute inset-0 lyc-fx-anim"
@@ -243,16 +257,20 @@ export default function GrimoireSpellFxOverlay({ fx, onDone }: GrimoireSpellFxOv
           }}
         >
           <div
-            className="absolute left-0 right-0 top-1/2 -mt-3 h-6 flex items-center justify-center gap-3 text-xl tracking-[0.5em] text-red-400/90 border-y border-red-500/50 bg-black/50"
+            className="absolute left-0 right-0 top-1/2 -mt-4 h-8 flex items-center justify-center gap-4 text-red-400/90 border-y border-red-500/55 bg-black/55"
             style={{ animation: 'lyc-chain-left 1.9s ease-out forwards' }}
           >
-            ⛓️ ⛓️ ⛓️ ⛓️ ⛓️ ⛓️ ⛓️
+            {Array.from({ length: 8 }).map((_, i) => (
+              <Link2 key={i} className="w-5 h-5 drop-shadow-[0_0_8px_rgba(248,113,113,0.9)]" />
+            ))}
           </div>
           <div
-            className="absolute left-0 right-0 top-1/2 -mt-3 h-6 flex items-center justify-center gap-3 text-xl tracking-[0.5em] text-red-400/90 border-y border-red-500/50 bg-black/50"
+            className="absolute left-0 right-0 top-1/2 -mt-4 h-8 flex items-center justify-center gap-4 text-red-400/90 border-y border-red-500/55 bg-black/55"
             style={{ animation: 'lyc-chain-right 1.9s ease-out forwards' }}
           >
-            ⛓️ ⛓️ ⛓️ ⛓️ ⛓️ ⛓️ ⛓️
+            {Array.from({ length: 8 }).map((_, i) => (
+              <Link2 key={i} className="w-5 h-5 drop-shadow-[0_0_8px_rgba(248,113,113,0.9)]" />
+            ))}
           </div>
         </div>
       )}
@@ -270,11 +288,18 @@ export default function GrimoireSpellFxOverlay({ fx, onDone }: GrimoireSpellFxOv
           }}
         >
           <div
-            className="absolute top-1/2 -mt-12 left-1/2 -ml-16 flex items-center gap-3 text-5xl drop-shadow-[0_0_24px_rgba(168,85,247,0.9)]"
+            className="absolute top-1/2 -mt-12 left-1/2 -ml-16 flex items-center gap-3 drop-shadow-[0_0_24px_rgba(168,85,247,0.9)]"
             style={{ animation: 'lyc-swipe-steal 1.75s cubic-bezier(0.22,1,0.36,1) forwards' }}
           >
-            <span>🧤</span>
-            <span className="text-3xl">{fx.variant === 'empty_bag' ? '💨' : '✨'}</span>
+            <GrimoireRelicIcon
+              relicKey="sleight_of_hand"
+              className="w-16 h-16 rounded-2xl object-cover ring-2 ring-purple-400/80"
+            />
+            {fx.variant === 'empty_bag' ? (
+              <span className="w-10 h-2 rounded-full bg-zinc-400/50 blur-[2px]" />
+            ) : (
+              <Sparkles className="w-8 h-8 text-gothic-gold" />
+            )}
           </div>
         </div>
       )}
@@ -325,12 +350,16 @@ export default function GrimoireSpellFxOverlay({ fx, onDone }: GrimoireSpellFxOv
             {ORBIT_ANGLES.map((deg, idx) => (
               <span
                 key={deg}
-                className="absolute left-1/2 top-1/2 text-2xl"
+                className="absolute left-1/2 top-1/2"
                 style={{
                   transform: `translate(-50%, -50%) rotate(${deg}deg) translateY(calc(-1 * min(42vw, 226px)))`,
                 }}
               >
-                {fx.variant === 'ally_save' && idx % 3 === 0 ? '✨' : idx % 2 === 0 ? '🌺' : '🌸'}
+                {fx.variant === 'ally_save' && idx % 3 === 0 ? (
+                  <Sparkles className="w-6 h-6 text-gothic-gold drop-shadow-[0_0_10px_rgba(218,175,55,0.9)]" />
+                ) : (
+                  <LycorisPetalIcon className="w-7 h-7 drop-shadow-[0_0_10px_rgba(16,185,129,0.8)]" />
+                )}
               </span>
             ))}
           </div>
@@ -353,11 +382,17 @@ export default function GrimoireSpellFxOverlay({ fx, onDone }: GrimoireSpellFxOv
               className="absolute -top-6 drop-shadow-[0_0_12px_rgba(147,197,253,0.9)]"
               style={{
                 left: p.left,
-                fontSize: `${p.size}px`,
                 animation: `lyc-snow-fall ${p.dur} linear ${p.delay} forwards`,
               }}
             >
-              {idx % 3 === 0 ? '🌸' : '❄️'}
+              {idx % 3 === 0 ? (
+                <LycorisPetalIcon className="w-6 h-6 opacity-90" />
+              ) : (
+                <GrimoireRelicIcon
+                  relicKey="frozen_petal"
+                  className="w-6 h-6 rounded-full object-cover opacity-90"
+                />
+              )}
             </span>
           ))}
         </div>
@@ -420,13 +455,17 @@ export default function GrimoireSpellFxOverlay({ fx, onDone }: GrimoireSpellFxOv
           {RISE_BUBBLES.map((b, idx) => (
             <span
               key={idx}
-              className="absolute bottom-0 text-xl drop-shadow-[0_0_12px_rgba(251,191,36,0.9)]"
+              className="absolute bottom-0 drop-shadow-[0_0_12px_rgba(251,191,36,0.9)]"
               style={{
                 left: b.left,
                 animation: `lyc-mana-rise ${b.dur} ease-out ${b.delay} forwards`,
               }}
             >
-              {idx % 2 === 0 ? '🌺' : '✨'}
+              {idx % 2 === 0 ? (
+                <LycorisPetalIcon className="w-6 h-6" />
+              ) : (
+                <Sparkles className="w-5 h-5 text-gothic-gold" />
+              )}
             </span>
           ))}
         </div>
@@ -518,13 +557,20 @@ export default function GrimoireSpellFxOverlay({ fx, onDone }: GrimoireSpellFxOv
           {ORBIT_ANGLES.map((deg, idx) => (
             <span
               key={deg}
-              className="absolute left-1/2 top-1/2 text-lg"
+              className="absolute left-1/2 top-1/2"
               style={{
                 transform: `rotate(${deg}deg) translateX(135px)`,
                 animation: `lyc-orbit-spin 2.0s ease-out ${(idx % 4) * 0.06}s forwards`,
               }}
             >
-              {idx % 2 === 0 ? '🃏' : '✨'}
+              {idx % 2 === 0 ? (
+                <GrimoireRelicIcon
+                  relicKey="crimson_jester"
+                  className="w-7 h-7 rounded-lg object-cover ring-1 ring-amber-400/70"
+                />
+              ) : (
+                <Sparkles className="w-5 h-5 text-gothic-gold" />
+              )}
             </span>
           ))}
         </div>

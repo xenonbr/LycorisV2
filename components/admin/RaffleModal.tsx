@@ -163,9 +163,9 @@ export default function RaffleModal({
 
   const handleCopyResult = () => {
     if (winners.length === 0) return;
-    const medals = ['🥇 1º Lugar', '🥈 2º Lugar', '🥉 3º Lugar'];
+    const medals = ['1º Lugar', '2º Lugar', '3º Lugar'];
     const lines = [
-      `🏆 Resultado do Sorteio — ${event.title}`,
+      `Resultado do Sorteio — ${event.title}`,
       ...winners.map(
         (w, i) => `${medals[i] || `#${i + 1}`}: ${w.name} (${w.username})`
       ),

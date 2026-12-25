@@ -184,8 +184,8 @@ export async function POST(request: Request) {
         new_balance: nextBalance,
         message:
           bonus > 0
-            ? `🔓 Enigma do Jardim decifrado! Você ganhou +${bonus.toLocaleString('pt-BR')} ${cfg.currency_name} e seu Check-in está liberado!`
-            : '🔓 Enigma do Jardim decifrado! Seu Check-in Diário foi liberado!',
+            ? `Enigma do Jardim decifrado! Você ganhou +${bonus.toLocaleString('pt-BR')} ${cfg.currency_name} e seu Check-in está liberado!`
+            : 'Enigma do Jardim decifrado! Seu Check-in Diário foi liberado!',
       },
       { headers: { 'Cache-Control': 'no-store' } }
     );

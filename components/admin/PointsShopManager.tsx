@@ -35,6 +35,7 @@ import {
   Rocket,
   Power,
 } from 'lucide-react';
+import { LycorisPetalIcon } from '@/components/GrimoireIcons';
 import {
   PointsConfig,
   PointsShopConfig,
@@ -1118,7 +1119,7 @@ export default function PointsShopManager({
         className={`${size} object-contain inline-block shrink-0`}
       />
     ) : (
-      <span className="leading-none">{pointsConfig.currency_symbol || '🌸'}</span>
+      <LycorisPetalIcon className={size} />
     );
 
   if (loading) {
@@ -1861,7 +1862,7 @@ export default function PointsShopManager({
           <div className="grid grid-cols-1 md:grid-cols-2 gap-3 pt-1">
             <div>
               <label className="block text-[11px] text-emerald-300 font-semibold mb-1">
-                💰 Link do LivePix (botão &ldquo;Depositar {pointsConfig.currency_name}&rdquo;)
+                Link do LivePix (botão &ldquo;Depositar {pointsConfig.currency_name}&rdquo;)
               </label>
               <input
                 type="url"
@@ -1878,7 +1879,7 @@ export default function PointsShopManager({
 
             <div>
               <label className="block text-[11px] text-indigo-300 font-semibold mb-1">
-                💬 Link de Convite do Discord (botão público)
+                Link de Convite do Discord (botão público)
               </label>
               <input
                 type="url"

@@ -6,12 +6,15 @@ import {
   AlertTriangle,
   Backpack,
   BookOpen,
+  CheckCircle2,
   ChevronDown,
   ChevronUp,
   Clock,
   Flame,
+  Gift,
   Globe,
   HeartHandshake,
+  Hourglass,
   ScrollText,
   Search,
   Shield,
@@ -20,6 +23,7 @@ import {
   Ticket,
   User,
   X,
+  Zap,
 } from 'lucide-react';
 import { supabase } from '@/lib/supabase';
 import {
@@ -33,15 +37,21 @@ import {
   SupporterDiscountTicket,
   SupporterGrimoireStateRecord,
   applyMerchantDiscount,
+  formatGrimoireCountdown,
   formatGrimoireRelicCopy,
   isValidRelicKey,
+  stripEmojis,
 } from '@/lib/grimoire';
 import GrimoireSpellFxOverlay, { SpellFxTrigger } from './GrimoireSpellFxOverlay';
 import {
+  GrimoireActionIcon,
   GrimoireBookIcon,
   GrimoireEntityPortrait,
   GrimoireRelicIcon,
+  GrimoireShieldIcon,
+  GrimoireSwordsIcon,
   LycorisFlameIcon,
+  LycorisGiftIcon,
   NitroBadgeIcon,
   SalvadorCarmesimIcon,
 } from './GrimoireIcons';
@@ -67,6 +77,7 @@ export interface GrimoirePayload {
   outgoingCurses: GrimoireCurseRecord[];
   activeCursesBoard?: ActiveCurseBoardItem[];
   recentResolvedAgainstMe: GrimoireCurseRecord[];
+  actionsUsedToday?: number;
   attacksUsedToday?: number;
   targets: GrimoireTargetItem[];
 }
@@ -101,7 +112,7 @@ function classifyPersonalEvent(
   if (isTarget && !isActor && ['cast', 'applied', 'reflected'].includes(ev.event_type)) {
     return {
       role: 'targeted',
-      badge: ev.event_type === 'reflected' ? '🪞 Revide em você' : '🎯 Contra você',
+      badge: ev.event_type === 'reflected' ? 'Revide em você' : 'Contra você',
       badgeClass: 'bg-rose-950/90 border-rose-500/60 text-rose-200',
       canCounterattack: Boolean(ev.actor_nick) && !isAnonymousShadow,
       rivalNick: isAnonymousShadow ? null : ev.actor_nick || null,
@@ -111,7 +122,7 @@ function classifyPersonalEvent(
   if (isActor && ['cast', 'applied'].includes(ev.event_type)) {
     return {
       role: 'attack',
-      badge: ev.event_type === 'applied' ? '💥 Seu golpe caiu' : '⚔️ Seu ataque',
+      badge: ev.event_type === 'applied' ? 'Seu golpe caiu' : 'Seu ataque',
       badgeClass: 'bg-amber-950/80 border-amber-500/50 text-amber-200',
       canCounterattack: false,
       rivalNick: ev.target_nick || null,
@@ -121,7 +132,7 @@ function classifyPersonalEvent(
   if (isActor && ev.event_type === 'blocked') {
     return {
       role: 'attack',
-      badge: '🛡️ Bloqueado',
+      badge: 'Bloqueado',
       badgeClass: 'bg-zinc-900 border-zinc-700 text-zinc-300',
       canCounterattack: false,
       rivalNick: ev.target_nick || null,
@@ -139,12 +150,12 @@ function classifyPersonalEvent(
       role: 'defense',
       badge:
         ev.event_type === 'reflected'
-          ? '🪞 Seu revide'
+          ? 'Seu revide'
           : ev.event_type === 'purified'
           ? isTarget
-            ? '🌹 Salvo por aliado'
-            : '🌿 Purificado'
-          : '🛡️ Defesa',
+            ? 'Salvo por aliado'
+            : 'Purificado'
+          : 'Defesa',
       badgeClass: 'bg-sky-950/85 border-sky-500/50 text-sky-200',
       canCounterattack: false,
       rivalNick: isActor ? ev.target_nick || null : ev.actor_nick || null,
@@ -155,10 +166,10 @@ function classifyPersonalEvent(
     role: 'buff',
     badge:
       ev.event_type === 'encounter'
-        ? '✨ Chamado do Jardim'
+        ? 'Chamado do Jardim'
         : ev.event_type === 'drop'
-        ? '🎁 Relíquia ganha'
-        : '✨ Buff / Efeito',
+        ? 'Relíquia ganha'
+        : 'Buff / Efeito',
     badgeClass: 'bg-amber-950/75 border-gothic-gold/50 text-gothic-gold',
     canCounterattack: false,
     rivalNick: null,
@@ -166,13 +177,7 @@ function classifyPersonalEvent(
 }
 
 function formatCountdown(expiresAtIso: string, nowMs: number): string {
-  const diff = Math.max(0, Date.parse(expiresAtIso) - nowMs);
-  const totalSec = Math.floor(diff / 1000);
-  const h = Math.floor(totalSec / 3600);
-  const m = Math.floor((totalSec % 3600) / 60);
-  const s = totalSec % 60;
-  if (h > 0) return `${h}h ${String(m).padStart(2, '0')}m ${String(s).padStart(2, '0')}s`;
-  return `${String(m).padStart(2, '0')}m ${String(s).padStart(2, '0')}s`;
+  return formatGrimoireCountdown(expiresAtIso, nowMs);
 }
 
 function escapeRegExp(str: string): string {
@@ -242,7 +247,8 @@ function renderHighlightedChronicleText(
   text: string,
   highlightNames: Array<string | null | undefined>
 ): React.ReactNode {
-  if (!text) return null;
+  const cleanText = stripEmojis(text);
+  if (!cleanText) return null;
   const cleanNames = Array.from(
     new Set(
       highlightNames
@@ -258,8 +264,8 @@ function renderHighlightedChronicleText(
   parts.push('[+-]\\s*\\d{1,3}(?:\\.\\d{3})*|\\d{1,3}(?:\\.\\d{3})+');
 
   const regex = new RegExp(`(${parts.join('|')})`, 'gi');
-  const tokens = text.split(regex);
-  if (tokens.length <= 1) return text;
+  const tokens = cleanText.split(regex);
+  if (tokens.length <= 1) return cleanText;
 
   const lowerNames = new Set(cleanNames.map((n) => n.toLowerCase()));
   return tokens.map((tok, i) => {
@@ -377,7 +383,11 @@ export function PendingCurseAlertBanner({
                     </span>
                     {isAnon && (
                       <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-purple-950/90 border border-purple-400/60 text-purple-200 text-[10px] font-black uppercase tracking-wider">
-                        👻 Véu das Sombras
+                        <GrimoireRelicIcon
+                          relicKey="shadow_veil"
+                          className="w-3.5 h-3.5 rounded-full object-cover"
+                        />
+                        Véu das Sombras
                       </span>
                     )}
                     <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-black/70 border border-rose-500/45 text-amber-300 text-[11px] font-mono font-bold">
@@ -387,7 +397,7 @@ export function PendingCurseAlertBanner({
                   </div>
                   <h3 className="font-serif text-base sm:text-lg font-black text-white leading-tight">
                     <span className={isAnon ? 'text-purple-300' : 'text-rose-300'}>
-                      {isAnon ? '👻 Sombra Anônima' : curse.attacker_nick}
+                      {isAnon ? 'Sombra Anônima' : curse.attacker_nick}
                     </span>{' '}
                     lançou{' '}
                     <span className="text-gothic-gold">{meta?.name || curse.relic_key}</span> em
@@ -541,14 +551,17 @@ export function PendingCurseAlertBanner({
       {/* Aviso rápido de vingança se sofreu golpe recente (sem maldição pairando agora) */}
       {!hasPending && lastHit && (
         <div className="rounded-2xl bg-zinc-950/85 border border-rose-500/30 px-4 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs">
-          <span className="text-zinc-300">
-            ⚔️ Último golpe sofrido:{' '}
-            <strong className="text-rose-300">
-              {lastHit.is_anonymous && lastHit.status !== 'reflected'
-                ? '👻 Sombra Anônima'
-                : lastHit.attacker_nick}
-            </strong>{' '}
-            — {lastHit.outcome_summary}
+          <span className="text-zinc-300 inline-flex items-center gap-1.5 flex-wrap">
+            <GrimoireSwordsIcon className="w-4 h-4 shrink-0" />
+            <span>
+              Último golpe sofrido:{' '}
+              <strong className="text-rose-300">
+                {lastHit.is_anonymous && lastHit.status !== 'reflected'
+                  ? 'Sombra Anônima'
+                  : lastHit.attacker_nick}
+              </strong>{' '}
+              — {stripEmojis(lastHit.outcome_summary)}
+            </span>
           </span>
           {canVengeanceLastHit && (
             <button
@@ -691,6 +704,7 @@ export default function GrimoireShopSection({
 
   const needsLiveTicker = Boolean(
     (grimoire?.activeCursesBoard && grimoire.activeCursesBoard.length > 0) ||
+      (grimoire?.outgoingCurses && grimoire.outgoingCurses.length > 0) ||
       (grimoire?.state?.barrier_until && Date.parse(grimoire.state.barrier_until) > nowMs) ||
       (grimoire?.state?.cloak_until && Date.parse(grimoire.state.cloak_until) > nowMs) ||
       (grimoire?.state?.pix_boost_until && Date.parse(grimoire.state.pix_boost_until) > nowMs) ||
@@ -709,6 +723,49 @@ export default function GrimoireShopSection({
     const t = window.setInterval(() => setNowMs(Date.now()), 1000);
     return () => window.clearInterval(t);
   }, [needsLiveTicker]);
+
+  // Atualização automática silenciosa assim que qualquer cronômetro ativo/recarga/maldição zerar
+  const prevNowRef = useRef<number>(nowMs);
+  const lastAutoRefreshRef = useRef<number>(0);
+  useEffect(() => {
+    const prevNow = prevNowRef.current;
+    prevNowRef.current = nowMs;
+    if (!grimoire || nowMs <= prevNow) return;
+
+    const st = grimoire.state;
+    const c = grimoire.config;
+    const deadlines: number[] = [];
+    const pushIso = (iso?: string | null) => {
+      if (!iso) return;
+      const ms = Date.parse(iso);
+      if (Number.isFinite(ms)) deadlines.push(ms);
+    };
+    const pushCooldown = (iso: string | null | undefined, hours: number) => {
+      if (!iso || hours <= 0) return;
+      const ms = Date.parse(iso);
+      if (Number.isFinite(ms)) deadlines.push(ms + hours * 3600_000);
+    };
+
+    if (st) {
+      pushIso(st.barrier_until);
+      pushIso(st.cloak_until);
+      pushIso(st.pix_boost_until);
+      if (st.mirror_armed) pushIso(st.mirror_until);
+      pushCooldown(st.last_pix_blessing_at, c.pix_blessing_cooldown_hours);
+      pushCooldown(st.last_cloak_at, c.crimson_cloak_cooldown_hours);
+      pushCooldown(st.last_nullifier_at, c.blood_nullifier_cooldown_hours);
+      pushCooldown(st.last_jester_at, c.crimson_jester_cooldown_hours);
+      pushCooldown(st.last_eclipse_at, 7 * 24);
+    }
+    for (const cur of grimoire.outgoingCurses || []) pushIso(cur.expires_at);
+    for (const cur of grimoire.activeCursesBoard || []) pushIso(cur.expires_at);
+
+    const justExpired = deadlines.some((d) => d > prevNow && d <= nowMs);
+    if (justExpired && nowMs - lastAutoRefreshRef.current > 3000) {
+      lastAutoRefreshRef.current = nowMs;
+      onRefreshAll().catch(() => {});
+    }
+  }, [nowMs, grimoire, onRefreshAll]);
 
   useEffect(() => {
     if (!seenStorageKey || typeof window === 'undefined') {
@@ -1004,6 +1061,8 @@ export default function GrimoireShopSection({
   const barrierRule = cfg.relics_settings.petal_barrier;
   const barrierOwned = Number(inv.petal_barrier || 0);
   const barrierDiscountedCost = applyMerchantDiscount(barrierRule?.cost ?? 0, activeDiscountPct);
+  const actionsUsedToday = Number(grimoire.actionsUsedToday ?? grimoire.attacksUsedToday ?? 0);
+  const actionsLimitReached = isLinked && actionsUsedToday >= cfg.daily_attack_limit;
 
   const getRelicLiveStatus = (
     key: GrimoireRelicKey
@@ -1290,8 +1349,9 @@ export default function GrimoireShopSection({
                   <ChevronDown className="w-4 h-4 text-gothic-gold" />
                   <span>Expandir</span>
                   {activeBoard.length > 0 && (
-                    <span className="px-1.5 py-0.5 rounded-full bg-rose-600 text-white text-[10px] font-black leading-none animate-pulse">
-                      🚨 {activeBoard.length}
+                    <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full bg-rose-600 text-white text-[10px] font-black leading-none animate-pulse">
+                      <AlertTriangle className="w-3 h-3 shrink-0" />
+                      {activeBoard.length}
                     </span>
                   )}
                 </>
@@ -1321,18 +1381,12 @@ export default function GrimoireShopSection({
               </span>
             )}
             {barrierActive && state?.barrier_until && (
-              <span className="pl-1.5 pr-2.5 py-1 rounded-full bg-emerald-950/80 border border-emerald-500/50 text-emerald-200 font-bold inline-flex items-center gap-1.5">
+              <span className="pl-1.5 pr-2.5 py-1 rounded-full bg-emerald-950/80 border border-emerald-500/50 text-emerald-200 font-bold font-mono inline-flex items-center gap-1.5">
                 <GrimoireRelicIcon
                   relicKey="petal_barrier"
                   className="w-5 h-5 rounded-full object-cover shrink-0 ring-1 ring-emerald-400/55"
                 />
-                <span>
-                  Imune até{' '}
-                  {new Date(state.barrier_until).toLocaleTimeString('pt-BR', {
-                    hour: '2-digit',
-                    minute: '2-digit',
-                  })}
-                </span>
+                <span>Imune • {formatGrimoireCountdown(state.barrier_until, nowMs)}</span>
               </span>
             )}
             {mirrorActive && (
@@ -1344,24 +1398,18 @@ export default function GrimoireShopSection({
                 <span>
                   Espelho
                   {state?.mirror_until
-                    ? ` • ${formatCountdown(state.mirror_until, nowMs)}`
+                    ? ` • ${formatGrimoireCountdown(state.mirror_until, nowMs)}`
                     : ' Armado'}
                 </span>
               </span>
             )}
             {cloakActive && state?.cloak_until && (
-              <span className="pl-1.5 pr-2.5 py-1 rounded-full bg-violet-950/90 border border-violet-400/65 text-violet-100 font-bold inline-flex items-center gap-1.5">
+              <span className="pl-1.5 pr-2.5 py-1 rounded-full bg-violet-950/90 border border-violet-400/65 text-violet-100 font-bold font-mono inline-flex items-center gap-1.5">
                 <GrimoireRelicIcon
                   relicKey="crimson_cloak"
                   className="w-5 h-5 rounded-full object-cover shrink-0 ring-1 ring-violet-400/60"
                 />
-                <span>
-                  Invisível até{' '}
-                  {new Date(state.cloak_until).toLocaleTimeString('pt-BR', {
-                    hour: '2-digit',
-                    minute: '2-digit',
-                  })}
-                </span>
+                <span>Invisível • {formatGrimoireCountdown(state.cloak_until, nowMs)}</span>
               </span>
             )}
             {state?.shadow_veil_armed && (
@@ -1408,11 +1456,31 @@ export default function GrimoireShopSection({
                 <span>{inv.frozen_petal} Pétala(s) Congelada(s)</span>
               </span>
             )}
-            <span className="px-2.5 py-1.5 rounded-full bg-zinc-900 border border-zinc-700 text-zinc-300 font-mono inline-flex items-center gap-1.5">
-              <Swords className="w-3.5 h-3.5 text-rose-400 shrink-0" />
+            <span
+              title="Ataques, ativações proativas de defesas/buffs, Salvar Aliado e Bobo da Corte compartilham este limite diário (renova à 00h BRT)."
+              className={`px-2.5 py-1 rounded-full border font-mono font-bold inline-flex items-center gap-1.5 ${
+                actionsLimitReached
+                  ? 'bg-rose-950/85 border-rose-500/60 text-rose-200'
+                  : 'bg-zinc-900 border-zinc-700 text-zinc-200'
+              }`}
+            >
+              <GrimoireActionIcon className="w-4 h-4 shrink-0" />
               <span>
-                {grimoire.attacksUsedToday || 0}/{cfg.daily_attack_limit} hoje
+                {actionsUsedToday}/{cfg.daily_attack_limit} ações hoje
               </span>
+            </span>
+          </div>
+        )}
+
+        {/* Aviso de Limite Diário Atingido */}
+        {actionsLimitReached && (
+          <div className="rounded-2xl bg-rose-950/45 border border-rose-500/45 px-3.5 py-2.5 text-xs text-rose-100 flex items-start gap-2">
+            <AlertTriangle className="w-4 h-4 text-rose-400 shrink-0 mt-0.5" />
+            <span>
+              <strong>Limite diário de ações atingido ({actionsUsedToday}/{cfg.daily_attack_limit})</strong>{' '}
+              — renova automaticamente à 00h (Brasília). <strong>Comprar para a mochila</strong>,{' '}
+              <strong>Véu das Sombras</strong> e <strong>reagir sob ataque</strong> continuam
+              liberados!
             </span>
           </div>
         )}
@@ -1429,8 +1497,9 @@ export default function GrimoireShopSection({
                 />
               </span>
               <div className="min-w-0">
-                <p className="text-xs font-extrabold text-gothic-gold truncate">
-                  ✨ Chamado do Grimório Pendente
+                <p className="text-xs font-extrabold text-gothic-gold truncate flex items-center gap-1">
+                  <Sparkles className="w-3.5 h-3.5 shrink-0" />
+                  <span>Chamado do Grimório Pendente</span>
                 </p>
                 <p className="text-[11px] text-zinc-200 truncate">
                   {pendingEncounter.entity_name}: {pendingEncounter.title}
@@ -1552,7 +1621,7 @@ export default function GrimoireShopSection({
               Crônicas ({liveEvents.length})
               {unreadTargetedCount > 0 && (
                 <span className="px-1.5 py-0.5 rounded-full bg-rose-600 text-white text-[10px] font-black leading-none animate-pulse">
-                  🎯 {unreadTargetedCount}
+                  {unreadTargetedCount}
                 </span>
               )}
             </button>
@@ -1607,8 +1676,9 @@ export default function GrimoireShopSection({
                         <div className="flex flex-wrap items-center gap-1.5">
                           <h3 className="font-serif text-sm font-bold text-white">{copy.name}</h3>
                           {item.instantCurse && (
-                            <span className="px-1.5 py-0.5 rounded bg-amber-950/85 border border-amber-500/50 text-amber-200 text-[9px] font-extrabold uppercase">
-                              ⚡ Instantâneo
+                            <span className="px-1.5 py-0.5 rounded bg-amber-950/85 border border-amber-500/50 text-amber-200 text-[9px] font-extrabold uppercase inline-flex items-center gap-0.5">
+                              <Zap className="w-2.5 h-2.5 shrink-0" />
+                              Instantâneo
                             </span>
                           )}
                         </div>
@@ -1628,8 +1698,18 @@ export default function GrimoireShopSection({
                           disabled
                           className="w-full py-2 px-3 rounded-xl text-xs font-extrabold inline-flex items-center justify-center gap-1.5 border cursor-not-allowed bg-zinc-900/90 border-amber-500/45 text-amber-200"
                         >
-                          <span>⏳</span>
+                          <Hourglass className="w-3.5 h-3.5 shrink-0" />
                           <span className="font-mono">{liveStatus.label}</span>
+                        </button>
+                      ) : actionsLimitReached ? (
+                        <button
+                          type="button"
+                          disabled
+                          title="Limite diário de ações atingido (renova à 00h BRT)."
+                          className="w-full py-2 px-3 rounded-xl text-xs font-extrabold inline-flex items-center justify-center gap-1.5 border cursor-not-allowed bg-rose-950/50 border-rose-500/40 text-rose-200/80"
+                        >
+                          <Clock className="w-3.5 h-3.5 shrink-0" />
+                          <span>Limite diário (00h)</span>
                         </button>
                       ) : (
                         <button
@@ -1646,7 +1726,7 @@ export default function GrimoireShopSection({
                           }}
                           className="w-full py-2 px-3 rounded-xl bg-gradient-to-r from-lycoris-600 to-rose-700 hover:brightness-110 disabled:opacity-50 text-white text-xs font-extrabold inline-flex items-center justify-center gap-1.5 shadow"
                         >
-                          <Swords className="w-3.5 h-3.5" />
+                          <GrimoireSwordsIcon className="w-4 h-4 shrink-0" />
                           {owned > 0
                             ? 'Escolher Alvo (Usar da Mochila)'
                             : item.key === 'blood_nullifier'
@@ -1768,8 +1848,18 @@ export default function GrimoireShopSection({
                             disabled
                             className="w-full py-2 px-3 rounded-xl text-xs font-extrabold inline-flex items-center justify-center gap-1.5 border cursor-not-allowed bg-zinc-900/90 border-amber-500/45 text-amber-200"
                           >
-                            <span>⏳</span>
+                            <Hourglass className="w-3.5 h-3.5 shrink-0" />
                             <span className="font-mono">{liveStatus.label}</span>
+                          </button>
+                        ) : owned > 0 && actionsLimitReached ? (
+                          <button
+                            type="button"
+                            disabled
+                            title="Limite diário de ações atingido (renova à 00h BRT)."
+                            className="w-full py-2 px-3 rounded-xl text-xs font-extrabold inline-flex items-center justify-center gap-1.5 border cursor-not-allowed bg-rose-950/50 border-rose-500/40 text-rose-200/80"
+                          >
+                            <Clock className="w-3.5 h-3.5 shrink-0" />
+                            <span>Limite diário (00h)</span>
                           </button>
                         ) : owned > 0 ? (
                           <button
@@ -1783,14 +1873,14 @@ export default function GrimoireShopSection({
                           </button>
                         ) : (
                           <div className="w-full py-2 px-3 rounded-xl bg-amber-950/45 border border-gothic-gold/40 text-gothic-gold text-[11px] font-bold text-center">
-                            🃏 Drop raro no Check-in ({cfg.crimson_jester_drop_chance_percent}%) ou presente do Streamer
+                            Drop raro no Check-in ({cfg.crimson_jester_drop_chance_percent}%) ou presente do Streamer
                           </div>
                         )
                       ) : isExclusiveDrop ? (
                         <div className="w-full py-2 px-3 rounded-xl bg-amber-950/45 border border-gothic-gold/40 text-gothic-gold text-[11px] font-bold text-center">
                           {activeDiscountPct > 0
-                            ? `✅ Ativo — -${activeDiscountPct}% OFF na próxima ação`
-                            : '🎟️ Drop aleatório no Check-in ou presente do Streamer'}
+                            ? `Ativo — -${activeDiscountPct}% OFF na próxima ação`
+                            : 'Drop aleatório no Check-in ou presente do Streamer'}
                         </div>
                       ) : item.passiveInventory ? (
                         <button
@@ -1805,7 +1895,7 @@ export default function GrimoireShopSection({
                           }}
                           className="w-full py-2 px-3 rounded-xl bg-sky-600 hover:bg-sky-500 disabled:opacity-50 text-white text-xs font-extrabold inline-flex items-center justify-center gap-1.5"
                         >
-                          <Shield className="w-3.5 h-3.5" />
+                          <GrimoireShieldIcon className="w-4 h-4 shrink-0" />
                           {busyKey === `buy:${item.key}`
                             ? 'Comprando...'
                             : `Comprar Escudo (${finalCost} ${currencyName})`}
@@ -1822,8 +1912,22 @@ export default function GrimoireShopSection({
                                   : 'bg-zinc-900/90 border-amber-500/45 text-amber-200'
                               }`}
                             >
-                              <span>{liveStatus.status === 'active' ? '✅' : '⏳'}</span>
+                              {liveStatus.status === 'active' ? (
+                                <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
+                              ) : (
+                                <Hourglass className="w-3.5 h-3.5 shrink-0" />
+                              )}
                               <span className="font-mono">{liveStatus.label}</span>
+                            </button>
+                          ) : actionsLimitReached && item.key !== 'shadow_veil' ? (
+                            <button
+                              type="button"
+                              disabled
+                              title="Limite diário de ações atingido (renova à 00h BRT)."
+                              className="w-full py-2 px-3 rounded-xl text-xs font-extrabold inline-flex items-center justify-center gap-1.5 border cursor-not-allowed bg-rose-950/50 border-rose-500/40 text-rose-200/80"
+                            >
+                              <Clock className="w-3.5 h-3.5 shrink-0" />
+                              <span>Limite diário (00h)</span>
                             </button>
                           ) : (
                             <button
@@ -1952,14 +2056,28 @@ export default function GrimoireShopSection({
                       </span>
                     ) : liveStatus ? (
                       <span
-                        className={`px-2.5 py-1 rounded-xl border text-[10px] font-extrabold shrink-0 ${
+                        className={`px-2.5 py-1 rounded-xl border text-[10px] font-extrabold font-mono inline-flex items-center gap-1 shrink-0 ${
                           liveStatus.status === 'active'
                             ? 'bg-emerald-950/85 border-emerald-400/60 text-emerald-200'
                             : 'bg-zinc-900 border-amber-500/45 text-amber-200'
                         }`}
                       >
-                        {liveStatus.status === 'active' ? '✅ Ativa' : '⏳ Recarga'}
+                        {liveStatus.status === 'active' ? (
+                          <CheckCircle2 className="w-3 h-3 shrink-0" />
+                        ) : (
+                          <Hourglass className="w-3 h-3 shrink-0" />
+                        )}
+                        <span>{liveStatus.label}</span>
                       </span>
+                    ) : actionsLimitReached && item.key !== 'shadow_veil' ? (
+                      <button
+                        type="button"
+                        disabled
+                        title="Limite diário de ações atingido (renova à 00h BRT)."
+                        className="px-2.5 py-1.5 rounded-xl bg-rose-950/50 border border-rose-500/40 text-rose-200/80 text-[10px] font-bold shrink-0 cursor-not-allowed"
+                      >
+                        Limite (00h)
+                      </button>
                     ) : isCurse ? (
                       <button
                         type="button"
@@ -2023,12 +2141,26 @@ export default function GrimoireShopSection({
                                 <p className="text-xs font-extrabold text-gothic-gold">
                                   -{ticket.discount_percent}% OFF
                                 </p>
-                                <p className="text-[10px] text-zinc-400 truncate">
-                                  {ticket.source === 'admin_gift'
-                                    ? '🎁 Presente do Streamer'
-                                    : ticket.source === 'stolen'
-                                    ? '🧤 Furtado com Mãos Leves'
-                                    : '🔥 Drop do Check-in Diário'}
+                                <p className="text-[10px] text-zinc-400 truncate inline-flex items-center gap-1">
+                                  {ticket.source === 'admin_gift' ? (
+                                    <>
+                                      <LycorisGiftIcon className="w-3 h-3 shrink-0" />
+                                      <span>Presente do Streamer</span>
+                                    </>
+                                  ) : ticket.source === 'stolen' ? (
+                                    <>
+                                      <GrimoireRelicIcon
+                                        relicKey="sleight_of_hand"
+                                        className="w-3 h-3 rounded-sm object-cover shrink-0"
+                                      />
+                                      <span>Furtado com Mãos Leves</span>
+                                    </>
+                                  ) : (
+                                    <>
+                                      <LycorisFlameIcon className="w-3 h-3 shrink-0" />
+                                      <span>Drop do Check-in Diário</span>
+                                    </>
+                                  )}
                                 </p>
                               </div>
                             </div>
@@ -2125,17 +2257,13 @@ export default function GrimoireShopSection({
                           <strong className="text-gothic-gold">{c.target_nick}</strong>
                           {c.is_anonymous && (
                             <span className="ml-1.5 px-1.5 py-0.5 rounded bg-purple-950/90 border border-purple-500/50 text-purple-200 text-[9px] font-bold">
-                              👻 Anônimo
+                              Anônimo
                             </span>
                           )}
                         </span>
                       </span>
                       <span className="font-mono text-rose-300 shrink-0">
-                        cai{' '}
-                        {new Date(c.expires_at).toLocaleTimeString('pt-BR', {
-                          hour: '2-digit',
-                          minute: '2-digit',
-                        })}
+                        cai em {formatGrimoireCountdown(c.expires_at, nowMs)}
                       </span>
                     </div>
                   );
@@ -2194,7 +2322,7 @@ export default function GrimoireShopSection({
                           <span className="text-[11px] text-zinc-400">
                             por{' '}
                             <strong className={c.is_anonymous ? 'text-purple-300' : 'text-rose-300'}>
-                              {c.is_anonymous ? '👻 Sombra Anônima' : c.attacker_nick}
+                              {c.is_anonymous ? 'Sombra Anônima' : c.attacker_nick}
                             </strong>
                           </span>
                         </div>
@@ -2211,6 +2339,16 @@ export default function GrimoireShopSection({
                       <span className="w-full sm:w-auto text-center px-3 py-1.5 rounded-xl bg-rose-950/90 border border-rose-400/50 text-rose-200 text-[11px] font-bold shrink-0">
                         Responda no topo!
                       </span>
+                    ) : barrierRule?.enabled && actionsLimitReached ? (
+                      <button
+                        type="button"
+                        disabled
+                        title="Limite diário de ações atingido (renova à 00h BRT)."
+                        className="w-full sm:w-auto px-3.5 py-2 rounded-xl bg-rose-950/50 border border-rose-500/40 text-rose-200/80 text-xs font-extrabold inline-flex items-center justify-center gap-1.5 shrink-0 cursor-not-allowed"
+                      >
+                        <Clock className="w-3.5 h-3.5 shrink-0" />
+                        <span>Limite diário (00h)</span>
+                      </button>
                     ) : barrierRule?.enabled ? (
                       <button
                         type="button"
@@ -2280,10 +2418,10 @@ export default function GrimoireShopSection({
                 {(
                   [
                     { key: 'all', label: `Tudo (${liveMyEvents.length})` },
-                    { key: 'targeted', label: `🎯 Contra mim (${personalStats.targeted})` },
+                    { key: 'targeted', label: `Contra mim (${personalStats.targeted})` },
                     {
                       key: 'mine',
-                      label: `⚔️ Meus atos (${liveMyEvents.length - personalStats.targeted})`,
+                      label: `Meus atos (${liveMyEvents.length - personalStats.targeted})`,
                     },
                   ] as const
                 ).map((opt) => (
@@ -2328,19 +2466,28 @@ export default function GrimoireShopSection({
                   {/* Mini-placar pessoal */}
                   <div className="grid grid-cols-3 gap-2 text-center">
                     <div className="rounded-xl bg-rose-950/35 border border-rose-500/35 px-2.5 py-2">
-                      <p className="text-[10px] text-rose-300/90 font-semibold">🎯 Contra você</p>
+                      <p className="text-[10px] text-rose-300/90 font-semibold inline-flex items-center justify-center gap-1">
+                        <AlertTriangle className="w-3 h-3 shrink-0" />
+                        Contra você
+                      </p>
                       <p className="text-base font-black font-mono text-white">
                         {personalStats.targeted}
                       </p>
                     </div>
                     <div className="rounded-xl bg-amber-950/30 border border-amber-500/30 px-2.5 py-2">
-                      <p className="text-[10px] text-amber-200/90 font-semibold">⚔️ Lançados</p>
+                      <p className="text-[10px] text-amber-200/90 font-semibold inline-flex items-center justify-center gap-1">
+                        <GrimoireSwordsIcon className="w-3.5 h-3.5 shrink-0" />
+                        Lançados
+                      </p>
                       <p className="text-base font-black font-mono text-white">
                         {personalStats.attacks}
                       </p>
                     </div>
                     <div className="rounded-xl bg-sky-950/30 border border-sky-500/30 px-2.5 py-2">
-                      <p className="text-[10px] text-sky-200/90 font-semibold">🛡️ Defesas/Revides</p>
+                      <p className="text-[10px] text-sky-200/90 font-semibold inline-flex items-center justify-center gap-1">
+                        <GrimoireShieldIcon className="w-3.5 h-3.5 shrink-0" />
+                        Defesas/Revides
+                      </p>
                       <p className="text-base font-black font-mono text-white">
                         {personalStats.defenses}
                       </p>
@@ -2673,43 +2820,69 @@ export default function GrimoireShopSection({
                 )}
 
                 {cloakActive && (
-                  <div className="text-xs text-violet-100 bg-violet-950/70 border border-violet-400/60 rounded-xl p-2.5 font-semibold">
-                    🧥 <strong>Atenção — Manto da Invisibilidade ativo!</strong> Se você lançar este
-                    ataque, seu Manto será <strong>dissipado imediatamente</strong> e seu saldo/alvo
-                    voltarão a ficar visíveis.
+                  <div className="text-xs text-violet-100 bg-violet-950/70 border border-violet-400/60 rounded-xl p-2.5 font-semibold flex items-start gap-2">
+                    <GrimoireRelicIcon
+                      relicKey="crimson_cloak"
+                      className="w-4 h-4 rounded-sm object-cover shrink-0 mt-0.5"
+                    />
+                    <span>
+                      <strong>Atenção — Manto da Invisibilidade ativo!</strong> Se você lançar este
+                      ataque, seu Manto será <strong>dissipado imediatamente</strong> e seu
+                      saldo/alvo voltarão a ficar visíveis.
+                    </span>
                   </div>
                 )}
 
                 {state?.shadow_veil_armed && (
-                  <div className="text-xs text-purple-200 bg-purple-950/60 border border-purple-400/50 rounded-xl p-2.5 font-semibold">
-                    👻 <strong>Véu das Sombras ativo!</strong> Este ataque sairá como{' '}
-                    <span className="text-white">Sombra Anônima</span>. (Atenção: se o alvo refletir
-                    com Espelho de Lycoris, o Véu é rasgado!)
+                  <div className="text-xs text-purple-200 bg-purple-950/60 border border-purple-400/50 rounded-xl p-2.5 font-semibold flex items-start gap-2">
+                    <GrimoireRelicIcon
+                      relicKey="shadow_veil"
+                      className="w-4 h-4 rounded-sm object-cover shrink-0 mt-0.5"
+                    />
+                    <span>
+                      <strong>Véu das Sombras ativo!</strong> Este ataque sairá como{' '}
+                      <span className="text-white">Sombra Anônima</span>. (Atenção: se o alvo
+                      refletir com Espelho de Lycoris, o Véu é rasgado!)
+                    </span>
                   </div>
                 )}
 
                 {castingRelic === 'blood_nullifier' ? (
-                  <p className="text-xs text-rose-100 bg-rose-950/55 border border-rose-500/50 rounded-xl p-3">
-                    💔 <strong>Uso Instantâneo — Anulador Sanguinário!</strong> Estilhaça na hora{' '}
-                    <strong>Barreira de Pétalas</strong> e <strong>Espelho de Lycoris</strong> ativos
-                    do alvo (ignorando inclusive o reflexo do Espelho!) sem ativar cooldown de alvo.
-                    Se o alvo não tiver defesas ativas, o lançamento é cancelado sem gastar pontos!
+                  <p className="text-xs text-rose-100 bg-rose-950/55 border border-rose-500/50 rounded-xl p-3 flex items-start gap-2">
+                    <GrimoireRelicIcon
+                      relicKey="blood_nullifier"
+                      className="w-4 h-4 rounded-sm object-cover shrink-0 mt-0.5"
+                    />
+                    <span>
+                      <strong>Uso Instantâneo — Anulador Sanguinário!</strong> Estilhaça na hora{' '}
+                      <strong>Barreira de Pétalas</strong> e <strong>Espelho de Lycoris</strong>{' '}
+                      ativos do alvo (ignorando inclusive o reflexo do Espelho!) sem ativar cooldown
+                      de alvo. Se o alvo não tiver defesas ativas, o lançamento é cancelado sem
+                      gastar pontos!
+                    </span>
                   </p>
                 ) : GRIMOIRE_RELIC_MAP[castingRelic].instantCurse ? (
-                  <p className="text-xs text-amber-100 bg-amber-950/45 border border-amber-500/40 rounded-xl p-3">
-                    ⚡ <strong>Uso Instantâneo!</strong> Rouba 1 item aleatório (relíquia ou Selo do
-                    Mercador) da mochila do alvo na hora. Se o alvo estiver com{' '}
-                    <strong>Barreira</strong> ou <strong>Espelho</strong>, a defesa age
-                    imediatamente — e se a mochila dele estiver vazia, você perde o uso/pontos!
+                  <p className="text-xs text-amber-100 bg-amber-950/45 border border-amber-500/40 rounded-xl p-3 flex items-start gap-2">
+                    <Zap className="w-4 h-4 text-amber-300 shrink-0 mt-0.5" />
+                    <span>
+                      <strong>Uso Instantâneo!</strong> Rouba 1 item aleatório (relíquia ou Selo do
+                      Mercador) da mochila do alvo na hora. Se o alvo estiver com{' '}
+                      <strong>Barreira</strong> ou <strong>Espelho</strong>, a defesa age
+                      imediatamente — e se a mochila dele estiver vazia, você perde o uso/pontos!
+                    </span>
                   </p>
                 ) : (
-                  <p className="text-xs text-zinc-300 bg-rose-950/40 border border-rose-500/30 rounded-xl p-3">
-                    ⏳ A maldição ficará <strong>pairando por {cfg.defense_window_hours}h</strong>{' '}
-                    sobre o alvo{' '}
-                    {state?.shadow_veil_armed
-                      ? '(oculto pelo Véu das Sombras!).'
-                      : '(seu nick ficará visível!).'}{' '}
-                    Se o rival tiver um <strong>Espelho de Lycoris</strong>, o golpe volta em você!
+                  <p className="text-xs text-zinc-300 bg-rose-950/40 border border-rose-500/30 rounded-xl p-3 flex items-start gap-2">
+                    <Hourglass className="w-4 h-4 text-rose-300 shrink-0 mt-0.5" />
+                    <span>
+                      A maldição ficará <strong>pairando por {cfg.defense_window_hours}h</strong>{' '}
+                      sobre o alvo{' '}
+                      {state?.shadow_veil_armed
+                        ? '(oculto pelo Véu das Sombras!).'
+                        : '(seu nick ficará visível!).'}{' '}
+                      Se o rival tiver um <strong>Espelho de Lycoris</strong>, o golpe volta em
+                      você!
+                    </span>
                   </p>
                 )}
 
@@ -2799,7 +2972,7 @@ export default function GrimoireShopSection({
                   </span>
                   <div className="min-w-0">
                     <h3 className="font-serif text-base font-bold text-white truncate">
-                      🃏 Bobo da Corte Carmesim
+                      Bobo da Corte Carmesim
                     </h3>
                     <p className="text-[11px] text-amber-200">
                       Escolha qualquer habilidade ativa para transformar (+1 na sua mochila)
