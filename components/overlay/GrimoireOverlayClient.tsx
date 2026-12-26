@@ -68,6 +68,7 @@ export default function GrimoireOverlayClient({ widgetId }: { widgetId: string }
   const shouldDisplayEvent = useCallback(
     (ev: GrimoireEventRecord, w: GrimoireOverlayWidget | null): boolean => {
       if (!w || w.is_enabled === false) return false;
+      if (ev.event_type === 'lens_recon') return false;
       if (ev.event_type === 'test') return true;
       if (['cast', 'applied', 'seal_broken'].includes(ev.event_type)) {
         return w.show_curses !== false;

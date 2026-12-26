@@ -255,7 +255,7 @@ export interface WheelSpinRecord {
   slice_index: number;
   slice_label: string;
   slice_color: string;
-  trigger_source: 'manual' | 'livepix' | 'test' | 'shop_redeem';
+  trigger_source: 'manual' | 'livepix' | 'test' | 'shop_redeem' | 'admin_gift';
   donor_name?: string | null;
   amount_brl?: number | null;
   external_event_id?: string | null;
@@ -341,6 +341,7 @@ export interface WalletCheckinState {
   has_earned_bonus?: boolean;
   history_dates: string[];
   bonus_dates: string[];
+  drop_dates?: string[];
 }
 
 export interface AdminWalletNotification {
@@ -564,6 +565,7 @@ export interface WalletPrizeDeliveryItem {
   delivery_code?: string | null;
   note?: string | null;
   quantity?: number;
+  archived?: boolean;
   created_at: string;
 }
 

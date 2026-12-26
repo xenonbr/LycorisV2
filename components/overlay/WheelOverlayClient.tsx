@@ -12,7 +12,7 @@ import {
   GachaBatchSummary,
   takeNextRunFromQueue,
 } from '@/lib/gachaBatch';
-import { LycorisCrownIcon, LycorisTrophyIcon } from '@/components/GrimoireIcons';
+import { LycorisCrownIcon, LycorisGiftIcon, LycorisTrophyIcon } from '@/components/GrimoireIcons';
 
 const PRE_SPIN_HOLD_MS = 350;
 const WINDUP_DURATION_MS = 750;
@@ -1010,8 +1010,22 @@ export default function WheelOverlayClient({ wheelId }: { wheelId: string }) {
         )}
 
         {activeSpin?.donor_name && (
-          <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-emerald-950/85 border border-emerald-500/50 text-emerald-300 text-[11px] font-bold shrink-0">
-            <Zap className="w-3 h-3" />
+          <span
+            className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full border text-[11px] font-bold shrink-0 ${
+              activeSpin.trigger_source === 'admin_gift'
+                ? 'bg-amber-950/90 border-gothic-gold/75 text-amber-200'
+                : 'bg-emerald-950/85 border-emerald-500/50 text-emerald-300'
+            }`}
+          >
+            {activeSpin.trigger_source === 'admin_gift' ? (
+              <>
+                <LycorisGiftIcon className="w-3.5 h-3.5" />
+                <span className="uppercase tracking-wider text-[10px] text-gothic-gold">Presente</span>
+                <span className="opacity-60">•</span>
+              </>
+            ) : (
+              <Zap className="w-3 h-3" />
+            )}
             {activeSpin.donor_name}
             {activeSpin.amount_brl ? ` • R$ ${Number(activeSpin.amount_brl).toFixed(2).replace('.', ',')}` : ''}
           </span>

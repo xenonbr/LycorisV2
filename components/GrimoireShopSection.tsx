@@ -8,13 +8,17 @@ import {
   BookOpen,
   CheckCircle2,
   ChevronDown,
+  ChevronLeft,
+  ChevronRight,
   ChevronUp,
   Clock,
+  Eye,
   Flame,
   Gift,
   Globe,
   HeartHandshake,
   Hourglass,
+  Lock,
   ScrollText,
   Search,
   Shield,
@@ -119,6 +123,16 @@ function classifyPersonalEvent(
     };
   }
 
+  if (isActor && ev.event_type === 'lens_recon') {
+    return {
+      role: 'attack',
+      badge: 'Visão Privada',
+      badgeClass: 'bg-rose-950/90 border-rose-400/60 text-rose-200',
+      canCounterattack: false,
+      rivalNick: ev.target_nick || null,
+    };
+  }
+
   if (isActor && ['cast', 'applied'].includes(ev.event_type)) {
     return {
       role: 'attack',
@@ -174,6 +188,175 @@ function classifyPersonalEvent(
     canCounterattack: false,
     rivalNick: null,
   };
+}
+
+interface LensReconReport {
+  target_supporter_id: string;
+  target_nick: string;
+  scanned_at: string;
+  defenses: {
+    barrier_until: string | null;
+    mirror_armed: boolean;
+    mirror_until: string | null;
+    shadow_veil_armed: boolean;
+  };
+  target_cooldown_until: string | null;
+  can_be_attacked_now: boolean;
+  pending_curses: Array<{
+    id: string;
+    relic_key: string;
+    name: string;
+    expires_at: string;
+  }>;
+  buffs: {
+    elixir_2x_active: boolean;
+    pix_boost_until: string | null;
+    pix_boost_multiplier: number;
+    fog_active: boolean;
+    blood_seal_active: boolean;
+    active_discount_percent: number;
+  };
+  actions_used_today: number;
+  daily_action_limit: number;
+  inventory: Array<{ relic_key: string; name: string; quantity: number }>;
+  total_bag_items: number;
+  discount_tickets_count: number;
+}
+
+function GrimoireRelicCarousel({
+  items,
+  resetKey,
+  label,
+}: {
+  items: React.ReactNode[];
+  resetKey: string;
+  label: string;
+}) {
+  const trackRef = useRef<HTMLDivElement | null>(null);
+  const [activeIndex, setActiveIndex] = useState(0);
+  const total = items.length;
+
+  useEffect(() => {
+    setActiveIndex(0);
+    if (trackRef.current) {
+      trackRef.current.scrollTo({ left: 0, behavior: 'smooth' });
+    }
+  }, [resetKey]);
+
+  const handleScroll = useCallback(() => {
+    const el = trackRef.current;
+    if (!el || total <= 1) return;
+    const maxScroll = el.scrollWidth - el.clientWidth;
+    if (maxScroll <= 2) {
+      setActiveIndex(0);
+      return;
+    }
+    const firstChild = el.firstElementChild as HTMLElement | null;
+    const step = firstChild ? firstChild.offsetWidth + 12 : el.clientWidth * 0.84;
+    if (step <= 0) return;
+    const idx = Math.min(total - 1, Math.max(0, Math.round(el.scrollLeft / step)));
+    setActiveIndex(idx);
+  }, [total]);
+
+  const scrollToIndex = (nextIdx: number) => {
+    const el = trackRef.current;
+    if (!el || total === 0) return;
+    const clamped = Math.min(total - 1, Math.max(0, nextIdx));
+    const child = el.children[clamped] as HTMLElement | undefined;
+    if (child) {
+      el.scrollTo({ left: child.offsetLeft - el.offsetLeft, behavior: 'smooth' });
+      setActiveIndex(clamped);
+    }
+  };
+
+  if (total === 0) return null;
+
+  return (
+    <div className="space-y-3" aria-label={label}>
+      <div className="relative group/carousel">
+        {total > 1 && (
+          <>
+            <button
+              type="button"
+              onClick={() => scrollToIndex(activeIndex - 1)}
+              disabled={activeIndex <= 0}
+              aria-label="Habilidade anterior"
+              className="hidden sm:flex items-center justify-center w-9 h-9 rounded-full bg-zinc-950/92 hover:bg-zinc-900 disabled:opacity-30 border border-gothic-gold/45 text-gothic-gold shadow-xl absolute -left-3 top-1/2 -translate-y-1/2 z-10 transition-opacity"
+            >
+              <ChevronLeft className="w-5 h-5" />
+            </button>
+            <button
+              type="button"
+              onClick={() => scrollToIndex(activeIndex + 1)}
+              disabled={activeIndex >= total - 1}
+              aria-label="Próxima habilidade"
+              className="hidden sm:flex items-center justify-center w-9 h-9 rounded-full bg-zinc-950/92 hover:bg-zinc-900 disabled:opacity-30 border border-gothic-gold/45 text-gothic-gold shadow-xl absolute -right-3 top-1/2 -translate-y-1/2 z-10 transition-opacity"
+            >
+              <ChevronRight className="w-5 h-5" />
+            </button>
+          </>
+        )}
+
+        <div
+          ref={trackRef}
+          onScroll={handleScroll}
+          className="flex gap-3 overflow-x-auto scroll-smooth snap-x snap-mandatory pb-1 px-0.5 [&::-webkit-scrollbar]:hidden [scrollbar-width:none]"
+        >
+          {items.map((node, i) => (
+            <div
+              key={i}
+              className="w-[84%] sm:w-[48%] lg:w-[32.2%] shrink-0 snap-start flex [&>*]:w-full"
+            >
+              {node}
+            </div>
+          ))}
+        </div>
+      </div>
+
+      {total > 1 && (
+        <div className="flex items-center justify-between gap-2 px-1">
+          <div className="flex items-center gap-1.5 flex-wrap">
+            {items.map((_, i) => (
+              <button
+                key={i}
+                type="button"
+                onClick={() => scrollToIndex(i)}
+                aria-label={`Ir para item ${i + 1} de ${total}`}
+                className={`h-2 rounded-full transition-all ${
+                  i === activeIndex
+                    ? 'w-6 bg-gradient-to-r from-lycoris-500 to-gothic-gold'
+                    : 'w-2 bg-zinc-700 hover:bg-zinc-500'
+                }`}
+              />
+            ))}
+          </div>
+          <div className="flex items-center gap-1.5 shrink-0">
+            <button
+              type="button"
+              onClick={() => scrollToIndex(activeIndex - 1)}
+              disabled={activeIndex <= 0}
+              aria-label="Anterior"
+              className="sm:hidden w-7 h-7 rounded-lg bg-zinc-900 border border-zinc-700 text-zinc-200 disabled:opacity-35 inline-flex items-center justify-center"
+            >
+              <ChevronLeft className="w-4 h-4" />
+            </button>
+            <span className="text-[11px] font-mono font-bold text-zinc-400 px-1.5">
+              {activeIndex + 1} / {total}
+            </span>
+            <button
+              type="button"
+              onClick={() => scrollToIndex(activeIndex + 1)}
+              disabled={activeIndex >= total - 1}
+              aria-label="Próximo"
+              className="sm:hidden w-7 h-7 rounded-lg bg-zinc-900 border border-zinc-700 text-zinc-200 disabled:opacity-35 inline-flex items-center justify-center"
+            >
+              <ChevronRight className="w-4 h-4" />
+            </button>
+          </div>
+        </div>
+      )}
+    </div>
+  );
 }
 
 function formatCountdown(expiresAtIso: string, nowMs: number): string {
@@ -682,6 +865,17 @@ export default function GrimoireShopSection({
   const [selectedTargetId, setSelectedTargetId] = useState('');
   // Modal de metamorfose do Bobo da Corte Carmesim
   const [jesterPickerOpen, setJesterPickerOpen] = useState(false);
+  // Modal de Dossiê Tático da Lupa Carmesim
+  const [reconModal, setReconModal] = useState<LensReconReport | null>(null);
+
+  useEffect(() => {
+    if (!reconModal || typeof document === 'undefined') return;
+    const prev = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    return () => {
+      document.body.style.overflow = prev;
+    };
+  }, [reconModal]);
 
   // Feed em tempo real (global + pessoal)
   const [liveEvents, setLiveEvents] = useState<GrimoireEventRecord[]>([]);
@@ -703,7 +897,8 @@ export default function GrimoireShopSection({
   const [seenLoaded, setSeenLoaded] = useState(false);
 
   const needsLiveTicker = Boolean(
-    (grimoire?.activeCursesBoard && grimoire.activeCursesBoard.length > 0) ||
+    reconModal ||
+      (grimoire?.activeCursesBoard && grimoire.activeCursesBoard.length > 0) ||
       (grimoire?.outgoingCurses && grimoire.outgoingCurses.length > 0) ||
       (grimoire?.state?.barrier_until && Date.parse(grimoire.state.barrier_until) > nowMs) ||
       (grimoire?.state?.cloak_until && Date.parse(grimoire.state.cloak_until) > nowMs) ||
@@ -715,7 +910,8 @@ export default function GrimoireShopSection({
       Boolean(grimoire?.state?.last_eclipse_at) ||
       Boolean(grimoire?.state?.last_cloak_at) ||
       Boolean(grimoire?.state?.last_nullifier_at) ||
-      Boolean(grimoire?.state?.last_jester_at)
+      Boolean(grimoire?.state?.last_jester_at) ||
+      Boolean(grimoire?.state?.last_total_reset_at)
   );
 
   useEffect(() => {
@@ -755,6 +951,7 @@ export default function GrimoireShopSection({
       pushCooldown(st.last_cloak_at, c.crimson_cloak_cooldown_hours);
       pushCooldown(st.last_nullifier_at, c.blood_nullifier_cooldown_hours);
       pushCooldown(st.last_jester_at, c.crimson_jester_cooldown_hours);
+      pushCooldown(st.last_total_reset_at, c.total_reset_cooldown_hours);
       pushCooldown(st.last_eclipse_at, 7 * 24);
     }
     for (const cur of grimoire.outgoingCurses || []) pushIso(cur.expires_at);
@@ -1030,7 +1227,23 @@ export default function GrimoireShopSection({
     crimsonCloakCooldownHours: cfg.crimson_cloak_cooldown_hours,
     crimsonJesterCooldownHours: cfg.crimson_jester_cooldown_hours,
     crimsonJesterDropChancePercent: cfg.crimson_jester_drop_chance_percent,
+    totalResetCooldownHours: cfg.total_reset_cooldown_hours,
   };
+
+  const activeResettableCooldownsCount = (() => {
+    if (!state) return 0;
+    let count = 0;
+    const check = (iso: string | null | undefined, hours: number) => {
+      if (!iso || hours <= 0) return;
+      if (Date.parse(iso) + hours * 3600_000 > nowMs) count++;
+    };
+    check(state.last_cloak_at, Math.max(0, Number(cfg.crimson_cloak_cooldown_hours ?? 48)));
+    check(state.last_nullifier_at, Math.max(0, Number(cfg.blood_nullifier_cooldown_hours ?? 48)));
+    check(state.last_jester_at, Math.max(0, Number(cfg.crimson_jester_cooldown_hours ?? 96)));
+    check(state.last_eclipse_at, 7 * 24);
+    check(state.last_pix_blessing_at, Math.max(0, Number(cfg.pix_blessing_cooldown_hours ?? 24)));
+    return count;
+  })();
 
   const activeDiscountPct = Number(state?.active_discount_percent || 0);
   const totalBagCount =
@@ -1142,6 +1355,15 @@ export default function GrimoireShopSection({
         };
       }
     }
+    if (key === 'total_reset' && state.last_total_reset_at && cfg.total_reset_cooldown_hours > 0) {
+      const endMs = Date.parse(state.last_total_reset_at) + cfg.total_reset_cooldown_hours * 3600_000;
+      if (endMs > nowMs) {
+        return {
+          status: 'cooldown',
+          label: `Em recarga — ${formatCountdown(new Date(endMs).toISOString(), nowMs)}`,
+        };
+      }
+    }
     return null;
   };
 
@@ -1159,6 +1381,7 @@ export default function GrimoireShopSection({
     (r) =>
       r.key !== 'crimson_jester' &&
       r.key !== 'merchant_seal' &&
+      r.key !== 'total_reset' &&
       cfg.relics_settings[r.key]?.enabled
   );
 
@@ -1277,6 +1500,16 @@ export default function GrimoireShopSection({
           title: 'Mochila Vazia!',
           subtitle: String(res.message || 'Não havia nada para furtar.'),
         });
+      } else if (relic === 'crimson_lens' && res.recon_report) {
+        const report = res.recon_report as LensReconReport;
+        fireFx({
+          relicKey: 'crimson_lens',
+          title: 'Lupa Carmesim!',
+          subtitle: String(res.message || `Dossiê tático de ${report.target_nick} revelado!`),
+        });
+        window.setTimeout(() => {
+          setReconModal(report);
+        }, 1850);
       } else {
         fireFx({
           relicKey: relic,
@@ -1616,10 +1849,12 @@ export default function GrimoireShopSection({
             </button>
           </div>
 
-          {/* ABA 1: MALDIÇÕES */}
+          {/* ABA 1: MALDIÇÕES (Carrossel horizontal responsivo) */}
           {activeTab === 'curses' && (
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
-              {curseRelics.map((item) => {
+            <GrimoireRelicCarousel
+              resetKey="curses"
+              label="Carrossel de Maldições"
+              items={curseRelics.map((item) => {
                 const rule = cfg.relics_settings[item.key];
                 const copy = formatGrimoireRelicCopy(item.key, rule.power, currencyName, copyOpts);
                 const owned = Number(inv[item.key] || 0);
@@ -1667,7 +1902,7 @@ export default function GrimoireShopSection({
                           {item.instantCurse && (
                             <span className="px-1.5 py-0.5 rounded bg-amber-950/85 border border-amber-500/50 text-amber-200 text-[9px] font-extrabold uppercase inline-flex items-center gap-0.5">
                               <Zap className="w-2.5 h-2.5 shrink-0" />
-                              Instantâneo
+                              {item.key === 'crimson_lens' ? 'Secreta' : 'Instantâneo'}
                             </span>
                           )}
                         </div>
@@ -1715,9 +1950,15 @@ export default function GrimoireShopSection({
                           }}
                           className="w-full py-2 px-3 rounded-xl bg-gradient-to-r from-lycoris-600 to-rose-700 hover:brightness-110 disabled:opacity-50 text-white text-xs font-extrabold inline-flex items-center justify-center gap-1.5 shadow"
                         >
-                          <GrimoireSwordsIcon className="w-4 h-4 shrink-0" />
+                          {item.key === 'crimson_lens' ? (
+                            <Eye className="w-4 h-4 shrink-0" />
+                          ) : (
+                            <GrimoireSwordsIcon className="w-4 h-4 shrink-0" />
+                          )}
                           {owned > 0
                             ? 'Escolher Alvo (Usar da Mochila)'
+                            : item.key === 'crimson_lens'
+                            ? 'Escolher Alvo & Investigar'
                             : item.key === 'blood_nullifier'
                             ? 'Escolher Alvo & Anular'
                             : item.instantCurse
@@ -1739,19 +1980,22 @@ export default function GrimoireShopSection({
                   </div>
                 );
               })}
-            </div>
+            />
           )}
 
-          {/* ABA 2 & 3: DEFESAS ou BUFFS (mesmo grid padronizado de 4 colunas no desktop) */}
+          {/* ABA 2 & 3: DEFESAS ou BUFFS (Carrossel horizontal responsivo) */}
           {(activeTab === 'defenses' || activeTab === 'buffs') && (
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
-              {(activeTab === 'defenses' ? defenseRelics : buffRelics).map((item) => {
+            <GrimoireRelicCarousel
+              resetKey={activeTab}
+              label={activeTab === 'defenses' ? 'Carrossel de Defesas' : 'Carrossel de Buffs'}
+              items={(activeTab === 'defenses' ? defenseRelics : buffRelics).map((item) => {
                 const rule = cfg.relics_settings[item.key];
                 const copy = formatGrimoireRelicCopy(item.key, rule.power, currencyName, copyOpts);
                 const owned = Number(inv[item.key] || 0);
                 const isDef = item.category === 'defense';
                 const isExclusiveDrop = item.purchaseable === false;
                 const isJester = item.key === 'crimson_jester';
+                const isTotalReset = item.key === 'total_reset';
                 const finalCost = applyMerchantDiscount(rule.cost, activeDiscountPct);
                 const hasDiscount = !isExclusiveDrop && activeDiscountPct > 0 && finalCost < rule.cost;
                 const liveStatus = getRelicLiveStatus(item.key);
@@ -1818,6 +2062,26 @@ export default function GrimoireShopSection({
                         </p>
                       </div>
                       <p className="text-[11px] text-zinc-400 leading-relaxed">{copy.description}</p>
+                      {isTotalReset && isLinked && (
+                        <p
+                          className={`text-[10px] font-bold rounded-lg px-2.5 py-1.5 flex items-center gap-1.5 border ${
+                            activeResettableCooldownsCount > 0
+                              ? 'text-gothic-gold bg-amber-950/55 border-gothic-gold/45'
+                              : 'text-zinc-400 bg-zinc-900/70 border-zinc-700/70'
+                          }`}
+                        >
+                          <Hourglass className="w-3.5 h-3.5 shrink-0" />
+                          <span>
+                            {activeResettableCooldownsCount > 0
+                              ? `${activeResettableCooldownsCount} ${
+                                  activeResettableCooldownsCount === 1
+                                    ? 'habilidade em recarga pronta para zerar'
+                                    : 'habilidades em recarga prontas para zerar'
+                                }`
+                              : 'Nenhuma habilidade em recarga no momento.'}
+                          </span>
+                        </p>
+                      )}
                       {item.key === 'crimson_elixir' && isNitroBooster && (
                         <p className="text-[10px] font-bold text-purple-200 bg-purple-950/60 border border-purple-500/45 rounded-lg px-2.5 py-1.5 flex items-center gap-1.5">
                           <NitroBadgeIcon className="w-3.5 h-3.5 shrink-0" />
@@ -1918,6 +2182,16 @@ export default function GrimoireShopSection({
                               <Clock className="w-3.5 h-3.5 shrink-0" />
                               <span>Limite diário (00h)</span>
                             </button>
+                          ) : isTotalReset && isLinked && activeResettableCooldownsCount === 0 ? (
+                            <button
+                              type="button"
+                              disabled
+                              title="Use apenas quando tiver pelo menos 1 habilidade em recarga."
+                              className="w-full py-2 px-3 rounded-xl text-xs font-extrabold inline-flex items-center justify-center gap-1.5 border cursor-not-allowed bg-zinc-900/90 border-zinc-700 text-zinc-400"
+                            >
+                              <Hourglass className="w-3.5 h-3.5 shrink-0" />
+                              <span>Nenhuma recarga ativa</span>
+                            </button>
                           ) : (
                             <button
                               type="button"
@@ -1959,7 +2233,7 @@ export default function GrimoireShopSection({
                   </div>
                 );
               })}
-            </div>
+            />
           )}
 
       {/* ABA 3: MINHA MOCHILA (Dividida em Cupons, Ofensivos e Defensivos & Buffs) */}
@@ -2077,7 +2351,9 @@ export default function GrimoireShopSection({
                         }}
                         className="px-3 py-1.5 rounded-xl bg-lycoris-600 hover:bg-lycoris-500 text-white text-xs font-bold shrink-0"
                       >
-                        {item.key === 'blood_nullifier'
+                        {item.key === 'crimson_lens'
+                          ? 'Investigar'
+                          : item.key === 'blood_nullifier'
                           ? 'Anular'
                           : item.instantCurse
                           ? 'Furtar'
@@ -2086,15 +2362,27 @@ export default function GrimoireShopSection({
                     ) : (
                       <button
                         type="button"
-                        disabled={Boolean(busyKey)}
+                        disabled={
+                          Boolean(busyKey) ||
+                          (item.key === 'total_reset' && activeResettableCooldownsCount === 0)
+                        }
+                        title={
+                          item.key === 'total_reset' && activeResettableCooldownsCount === 0
+                            ? 'Nenhuma habilidade em recarga no momento.'
+                            : undefined
+                        }
                         onClick={() => handleActivateSelf(item.key)}
-                        className={`px-3 py-1.5 rounded-xl text-xs font-bold shrink-0 ${
+                        className={`px-3 py-1.5 rounded-xl text-xs font-bold shrink-0 disabled:opacity-40 disabled:cursor-not-allowed ${
                           isBuff
                             ? 'bg-gothic-gold hover:brightness-110 text-black'
                             : 'bg-emerald-600 hover:bg-emerald-500 text-white'
                         }`}
                       >
-                        {item.key === 'crimson_jester' ? 'Transformar' : 'Ativar'}
+                        {item.key === 'crimson_jester'
+                          ? 'Transformar'
+                          : item.key === 'total_reset' && activeResettableCooldownsCount === 0
+                          ? 'Sem recarga'
+                          : 'Ativar'}
                       </button>
                     )}
                   </div>
@@ -2836,7 +3124,19 @@ export default function GrimoireShopSection({
                   </div>
                 )}
 
-                {castingRelic === 'blood_nullifier' ? (
+                {castingRelic === 'crimson_lens' ? (
+                  <p className="text-xs text-rose-100 bg-rose-950/55 border border-rose-400/50 rounded-xl p-3 flex items-start gap-2">
+                    <GrimoireRelicIcon
+                      relicKey="crimson_lens"
+                      className="w-4 h-4 rounded-sm object-cover shrink-0 mt-0.5"
+                    />
+                    <span>
+                      <strong>Inspeção 100% Secreta — Lupa Carmesim!</strong> Atravessa Barreira e
+                      Espelho sem acioná-los nem avisar o alvo. Revela defesas ativas (com
+                      cronômetro), itens exatos na mochila, cooldown de ataque e buffs!
+                    </span>
+                  </p>
+                ) : castingRelic === 'blood_nullifier' ? (
                   <p className="text-xs text-rose-100 bg-rose-950/55 border border-rose-500/50 rounded-xl p-3 flex items-start gap-2">
                     <GrimoireRelicIcon
                       relicKey="blood_nullifier"
@@ -2929,9 +3229,15 @@ export default function GrimoireShopSection({
                     onClick={handleConfirmCast}
                     className="flex-1 py-2.5 px-4 rounded-xl bg-gradient-to-r from-lycoris-600 to-rose-700 hover:brightness-110 disabled:opacity-40 text-white text-xs font-extrabold inline-flex items-center justify-center gap-1.5 shadow-lg"
                   >
-                    <Swords className="w-4 h-4" />
+                    {castingRelic === 'crimson_lens' ? (
+                      <Eye className="w-4 h-4" />
+                    ) : (
+                      <Swords className="w-4 h-4" />
+                    )}
                     {busyKey
                       ? 'Executando...'
+                      : castingRelic === 'crimson_lens'
+                      ? 'Confirmar Inspeção!'
                       : castingRelic === 'blood_nullifier'
                       ? 'Confirmar Anulação!'
                       : GRIMOIRE_RELIC_MAP[castingRelic].instantCurse
@@ -3025,6 +3331,262 @@ export default function GrimoireShopSection({
                     </div>
                   );
                 })}
+              </div>
+            </div>
+          </div>,
+          document.body
+        )}
+
+      {/* Modal: Dossiê Tático Carmesim (Lupa Carmesim — 100% secreto) */}
+      {reconModal &&
+        typeof document !== 'undefined' &&
+        createPortal(
+          <div
+            className="fixed inset-0 z-[170] bg-black/80 backdrop-blur-md flex items-center justify-center p-4"
+            onClick={() => setReconModal(null)}
+          >
+            <div
+              className="w-full max-w-lg max-h-[88vh] rounded-3xl bg-zinc-950 border border-rose-500/55 shadow-[0_0_55px_-12px_rgba(225,29,72,0.65)] overflow-hidden flex flex-col"
+              onClick={(e) => e.stopPropagation()}
+            >
+              <div className="p-4 sm:p-5 border-b border-zinc-800/90 bg-gradient-to-r from-rose-950/60 via-zinc-950 to-amber-950/30 flex items-center justify-between gap-3">
+                <div className="flex items-center gap-3 min-w-0">
+                  <span className="w-11 h-11 rounded-2xl overflow-hidden border border-rose-400/60 shrink-0">
+                    <GrimoireRelicIcon relicKey="crimson_lens" className="w-full h-full object-cover" />
+                  </span>
+                  <div className="min-w-0">
+                    <p className="text-[10px] font-black uppercase tracking-widest text-rose-300 flex items-center gap-1">
+                      <Lock className="w-3 h-3 shrink-0" />
+                      Dossiê Tático Privado
+                    </p>
+                    <h3 className="font-serif text-base sm:text-lg font-bold text-white truncate">
+                      {reconModal.target_nick}
+                    </h3>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setReconModal(null)}
+                  aria-label="Fechar dossiê"
+                  className="p-2 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-zinc-700 text-zinc-300 hover:text-white"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+
+              <div className="p-4 sm:p-5 overflow-y-auto space-y-4 text-xs">
+                {/* Status de Vulnerabilidade / Cooldown */}
+                <div className="rounded-2xl bg-black/60 border border-zinc-800 p-3.5 flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <p className="text-[10px] uppercase tracking-wider font-bold text-zinc-400">
+                      Vulnerabilidade a Ataques
+                    </p>
+                    <p
+                      className={`text-sm font-extrabold mt-0.5 ${
+                        reconModal.can_be_attacked_now ? 'text-emerald-300' : 'text-amber-300'
+                      }`}
+                    >
+                      {reconModal.can_be_attacked_now ? 'Livre para ataque' : 'Protegido no momento'}
+                    </p>
+                  </div>
+                  <div className="text-right">
+                    {reconModal.target_cooldown_until &&
+                    Date.parse(reconModal.target_cooldown_until) > nowMs ? (
+                      <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-amber-950/80 border border-amber-500/50 text-amber-200 font-mono text-[11px] font-bold">
+                        <Hourglass className="w-3.5 h-3.5 shrink-0" />
+                        Descanso: {formatGrimoireCountdown(reconModal.target_cooldown_until, nowMs)}
+                      </span>
+                    ) : (
+                      <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-emerald-950/75 border border-emerald-500/45 text-emerald-200 text-[11px] font-bold">
+                        <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
+                        Sem descanso
+                      </span>
+                    )}
+                    <p className="text-[10px] font-mono text-zinc-400 mt-1">
+                      Ações hoje: {reconModal.actions_used_today}/{reconModal.daily_action_limit}
+                    </p>
+                  </div>
+                </div>
+
+                {/* Defesas Ativas */}
+                <div className="space-y-2">
+                  <p className="text-[11px] font-extrabold uppercase tracking-wider text-sky-300 flex items-center gap-1.5">
+                    <GrimoireShieldIcon className="w-4 h-4 shrink-0" />
+                    Defesas Ativas
+                  </p>
+                  {(() => {
+                    const barrierOn = Boolean(
+                      reconModal.defenses.barrier_until &&
+                        Date.parse(reconModal.defenses.barrier_until) > nowMs
+                    );
+                    const mirrorOn = Boolean(
+                      reconModal.defenses.mirror_armed &&
+                        (!reconModal.defenses.mirror_until ||
+                          Date.parse(reconModal.defenses.mirror_until) > nowMs)
+                    );
+                    const veilOn = Boolean(reconModal.defenses.shadow_veil_armed);
+                    if (!barrierOn && !mirrorOn && !veilOn) {
+                      return (
+                        <p className="rounded-xl bg-emerald-950/35 border border-emerald-500/35 px-3 py-2 text-emerald-200 font-semibold">
+                          Nenhuma defesa ativa detectada! Alvo desprotegido.
+                        </p>
+                      );
+                    }
+                    return (
+                      <div className="flex flex-wrap gap-2">
+                        {barrierOn && (
+                          <span className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl bg-emerald-950/75 border border-emerald-400/55 text-emerald-200 font-bold">
+                            <GrimoireRelicIcon relicKey="petal_barrier" className="w-4 h-4 rounded object-cover" />
+                            <span>
+                              Barreira ·{' '}
+                              <span className="font-mono">
+                                {formatGrimoireCountdown(reconModal.defenses.barrier_until!, nowMs)}
+                              </span>
+                            </span>
+                          </span>
+                        )}
+                        {mirrorOn && (
+                          <span className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl bg-sky-950/75 border border-sky-400/55 text-sky-200 font-bold">
+                            <GrimoireRelicIcon relicKey="lycoris_mirror" className="w-4 h-4 rounded object-cover" />
+                            <span>
+                              Espelho{' '}
+                              {reconModal.defenses.mirror_until ? (
+                                <span className="font-mono">
+                                  · {formatGrimoireCountdown(reconModal.defenses.mirror_until, nowMs)}
+                                </span>
+                              ) : (
+                                'armado'
+                              )}
+                            </span>
+                          </span>
+                        )}
+                        {veilOn && (
+                          <span className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl bg-indigo-950/75 border border-indigo-400/55 text-indigo-200 font-bold">
+                            <GrimoireRelicIcon relicKey="shadow_veil" className="w-4 h-4 rounded object-cover" />
+                            Véu das Sombras armado
+                          </span>
+                        )}
+                      </div>
+                    );
+                  })()}
+                </div>
+
+                {/* Maldições Pairando sobre o Alvo */}
+                {reconModal.pending_curses.length > 0 && (
+                  <div className="space-y-2">
+                    <p className="text-[11px] font-extrabold uppercase tracking-wider text-rose-300 flex items-center gap-1.5">
+                      <GrimoireSwordsIcon className="w-4 h-4 shrink-0" />
+                      Maldições já Pairando ({reconModal.pending_curses.length})
+                    </p>
+                    <div className="space-y-1.5">
+                      {reconModal.pending_curses.map((pc) => (
+                        <div
+                          key={pc.id}
+                          className="rounded-xl bg-rose-950/40 border border-rose-500/35 px-3 py-2 flex items-center justify-between gap-2"
+                        >
+                          <span className="inline-flex items-center gap-2 font-semibold text-rose-100">
+                            <GrimoireRelicIcon relicKey={pc.relic_key} className="w-5 h-5 rounded object-cover" />
+                            {pc.name}
+                          </span>
+                          <span className="font-mono text-[11px] text-rose-300">
+                            cai em {formatGrimoireCountdown(pc.expires_at, nowMs)}
+                          </span>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                )}
+
+                {/* Buffs & Debuffs Ativos */}
+                {(reconModal.buffs.elixir_2x_active ||
+                  (reconModal.buffs.pix_boost_until &&
+                    Date.parse(reconModal.buffs.pix_boost_until) > nowMs) ||
+                  reconModal.buffs.fog_active ||
+                  reconModal.buffs.blood_seal_active ||
+                  reconModal.buffs.active_discount_percent > 0) && (
+                  <div className="space-y-2">
+                    <p className="text-[11px] font-extrabold uppercase tracking-wider text-gothic-gold flex items-center gap-1.5">
+                      <Sparkles className="w-3.5 h-3.5 shrink-0" />
+                      Efeitos &amp; Buffs Ativos
+                    </p>
+                    <div className="flex flex-wrap gap-1.5">
+                      {reconModal.buffs.elixir_2x_active && (
+                        <span className="px-2 py-1 rounded-lg bg-amber-950/65 border border-gothic-gold/45 text-gothic-gold text-[11px] font-bold">
+                          Elixir 2x ativo
+                        </span>
+                      )}
+                      {reconModal.buffs.pix_boost_until &&
+                        Date.parse(reconModal.buffs.pix_boost_until) > nowMs && (
+                          <span className="px-2 py-1 rounded-lg bg-rose-950/65 border border-rose-400/50 text-rose-200 text-[11px] font-bold font-mono">
+                            PIX {reconModal.buffs.pix_boost_multiplier}x ·{' '}
+                            {formatGrimoireCountdown(reconModal.buffs.pix_boost_until, nowMs)}
+                          </span>
+                        )}
+                      {reconModal.buffs.fog_active && (
+                        <span className="px-2 py-1 rounded-lg bg-purple-950/65 border border-purple-400/50 text-purple-200 text-[11px] font-bold">
+                          Névoa (-50% check-in)
+                        </span>
+                      )}
+                      {reconModal.buffs.blood_seal_active && (
+                        <span className="px-2 py-1 rounded-lg bg-red-950/75 border border-red-500/55 text-red-200 text-[11px] font-bold">
+                          Selo de Sangue ativo
+                        </span>
+                      )}
+                      {reconModal.buffs.active_discount_percent > 0 && (
+                        <span className="px-2 py-1 rounded-lg bg-emerald-950/65 border border-emerald-400/45 text-emerald-200 text-[11px] font-bold">
+                          Cupom -{reconModal.buffs.active_discount_percent}% OFF
+                        </span>
+                      )}
+                    </div>
+                  </div>
+                )}
+
+                {/* Itens na Mochila */}
+                <div className="space-y-2">
+                  <div className="flex items-center justify-between gap-2">
+                    <p className="text-[11px] font-extrabold uppercase tracking-wider text-zinc-200 flex items-center gap-1.5">
+                      <Backpack className="w-3.5 h-3.5 text-gothic-gold shrink-0" />
+                      Mochila do Alvo ({reconModal.total_bag_items}{' '}
+                      {reconModal.total_bag_items === 1 ? 'item' : 'itens'})
+                    </p>
+                    {reconModal.discount_tickets_count > 0 && (
+                      <span className="text-[10px] font-bold text-gothic-gold">
+                        +{reconModal.discount_tickets_count} cupom(ns) Mercador
+                      </span>
+                    )}
+                  </div>
+                  {reconModal.inventory.length === 0 ? (
+                    <p className="rounded-xl bg-zinc-900/70 border border-zinc-800 px-3 py-2.5 text-zinc-400 text-center italic">
+                      Mochila vazia (não vale usar Mãos Leves agora).
+                    </p>
+                  ) : (
+                    <div className="grid grid-cols-2 gap-2">
+                      {reconModal.inventory.map((it) => (
+                        <div
+                          key={it.relic_key}
+                          className="rounded-xl bg-black/65 border border-zinc-800 px-2.5 py-2 flex items-center justify-between gap-2"
+                        >
+                          <div className="flex items-center gap-2 min-w-0">
+                            <GrimoireRelicIcon
+                              relicKey={it.relic_key}
+                              className="w-6 h-6 rounded-md object-cover shrink-0"
+                            />
+                            <span className="truncate font-semibold text-zinc-100 text-[11px]">
+                              {it.name}
+                            </span>
+                          </div>
+                          <span className="font-mono font-black text-gothic-gold shrink-0">
+                            {it.quantity}x
+                          </span>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+
+                <p className="text-[10px] text-zinc-500 text-center pt-1">
+                  Salvo em segredo apenas nas suas &ldquo;Minhas Crônicas&rdquo;. O alvo não foi notificado.
+                </p>
               </div>
             </div>
           </div>,

@@ -1329,8 +1329,13 @@ export default function PointsShopPublicClient({ shopKey }: { shopKey: string })
           walletMe?.wallet &&
           (walletMe?.prizes?.length ?? 0) > 0 && (
             <MyPrizesDeliveryCard
+              shopKey={shopKey}
               prizes={walletMe.prizes || []}
               walletNick={walletMe.wallet.display_nick}
+              onPrizesUpdated={() => {
+                void fetchWalletMe();
+              }}
+              onNotify={(type, text) => showToast(type, text)}
             />
           )}
 

@@ -185,7 +185,7 @@ export async function GET(request: Request) {
       supabaseAdmin
         .from('supporter_points')
         .select(
-          'id, display_nick, balance, total_earned, total_spent, pix_count, is_nitro_booster, streak_buff_days'
+          'id, display_nick, balance, total_earned, total_spent, pix_count, is_nitro_booster, streak_buff_days, archived_prize_ids'
         )
         .eq('id', account.supporter_id)
         .eq('owner_id', ownerId)
@@ -318,6 +318,12 @@ export async function GET(request: Request) {
       title: string;
       slices?: WheelSlice[] | null;
     }[];
+    const archivedSet = new Set<string>(
+      Array.isArray(walletRes.data?.archived_prize_ids)
+        ? walletRes.data!.archived_prize_ids.map((x: unknown) => String(x || '').trim()).filter(Boolean)
+        : []
+    );
+
     if (wallet && ownerWheels.length > 0) {
       const targetNorm = normalizeNickMatch(wallet.display_nick);
       const wheelIds = ownerWheels.map((w) => w.id);
@@ -329,9 +335,9 @@ export async function GET(request: Request) {
           'id, wheel_id, slice_index, slice_label, donor_name, prize_tier, delivery_status, delivery_updated_at, created_at'
         )
         .in('wheel_id', wheelIds)
-        .in('prize_tier', ['diamond', 'gold', 'bronze'])
+        .in('prize_tier', ['legendary', 'diamond', 'gold', 'bronze'])
         .order('created_at', { ascending: false })
-        .limit(180);
+        .limit(200);
 
       for (const sp of wheelSpins || []) {
         if (!targetNorm || normalizeNickMatch(sp.donor_name) !== targetNorm) continue;
@@ -363,18 +369,23 @@ export async function GET(request: Request) {
             ? sp.delivery_status
             : 'pending';
 
+        const prizeId = `wheel-${sp.id}`;
         prizeItems.push({
-          id: `wheel-${sp.id}`,
+          id: prizeId,
           source: 'wheel',
           prize_name: sp.slice_label || 'Superprêmio da Roleta',
           image_url: sliceImg,
           prize_tier:
-            sp.prize_tier === 'diamond' || sp.prize_tier === 'gold' || sp.prize_tier === 'bronze'
+            sp.prize_tier === 'legendary' ||
+            sp.prize_tier === 'diamond' ||
+            sp.prize_tier === 'gold' ||
+            sp.prize_tier === 'bronze'
               ? sp.prize_tier
               : 'gold',
           wheel_title: w?.title || 'Roleta de Prêmios',
           delivery_status: st,
           delivery_updated_at: sp.delivery_updated_at || null,
+          archived: archivedSet.has(prizeId),
           created_at: sp.created_at,
         });
       }
@@ -386,8 +397,9 @@ export async function GET(request: Request) {
       if (r.status === 'refunded' || r.status === 'cancelled') continue;
       const st: WalletPrizeDeliveryItem['delivery_status'] =
         r.status === 'delivered' ? 'delivered' : 'pending';
+      const prizeId = `shop-${r.id}`;
       prizeItems.push({
-        id: `shop-${r.id}`,
+        id: prizeId,
         source: 'shop',
         prize_name: r.item_name,
         image_url: r.item_image_url || null,
@@ -397,12 +409,43 @@ export async function GET(request: Request) {
         delivery_code: r.delivery_code || null,
         note: r.note || null,
         quantity: Number(r.quantity || 1),
+        archived: archivedSet.has(prizeId),
         created_at: r.created_at,
       });
     }
 
-    prizeItems.sort((a, b) => Date.parse(b.created_at) - Date.parse(a.created_at));
-    prizes = prizeItems.slice(0, 30);
+    prizeItems.sort((a, b) => {
+      if (Boolean(a.archived) !== Boolean(b.archived)) return a.archived ? 1 : -1;
+      return Date.parse(b.created_at) - Date.parse(a.created_at);
+    });
+    prizes = prizeItems.slice(0, 60);
+
+    // Datas com presente/drop do Grimório no check-in (fuso oficial America/Sao_Paulo)
+    const dropDateSet = new Set<string>();
+    if (wallet?.display_nick) {
+      const { data: dropEvents } = await supabaseAdmin
+        .from('grimoire_events')
+        .select('headline, detail, created_at')
+        .eq('owner_id', ownerId)
+        .eq('event_type', 'drop')
+        .eq('actor_nick', wallet.display_nick)
+        .order('created_at', { ascending: false })
+        .limit(120);
+      const brDateFmt = new Intl.DateTimeFormat('en-CA', {
+        timeZone: 'America/Sao_Paulo',
+        year: 'numeric',
+        month: '2-digit',
+        day: '2-digit',
+      });
+      for (const ev of dropEvents || []) {
+        const text = `${ev.headline || ''} ${ev.detail || ''}`;
+        if (!/check-in|ofensiva/i.test(text)) continue;
+        const dt = new Date(ev.created_at);
+        if (!Number.isNaN(dt.getTime())) {
+          dropDateSet.add(brDateFmt.format(dt));
+        }
+      }
+    }
 
     dailyTransferred = (dailyRes.data || []).reduce(
       (sum, row) => sum + Number(row.gross_amount || 0),
@@ -467,6 +510,7 @@ export async function GET(request: Request) {
       has_earned_bonus: hasEarnedBonus,
       history_dates: rows.map((r) => r.checkin_date),
       bonus_dates: rows.filter((r) => Number(r.bonus_points || 0) > 0).map((r) => r.checkin_date),
+      drop_dates: Array.from(dropDateSet),
     };
   }
 

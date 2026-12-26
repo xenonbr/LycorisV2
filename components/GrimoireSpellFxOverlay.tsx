@@ -576,6 +576,60 @@ export default function GrimoireSpellFxOverlay({ fx, onDone }: GrimoireSpellFxOv
         </div>
       )}
 
+      {/* 17) LUPA CARMESIM: lente rubi com anéis de varredura tática secreta */}
+      {key === 'crimson_lens' && (
+        <div
+          className="absolute inset-0 lyc-fx-anim flex items-center justify-center"
+          style={{
+            background:
+              'radial-gradient(circle at center, rgba(225,29,72,0.28) 0%, rgba(136,19,55,0.42) 45%, rgba(9,9,13,0.88) 100%)',
+            animation: 'lyc-fx-fade 2.1s ease-out forwards',
+          }}
+        >
+          <div
+            className="absolute w-52 h-52 rounded-full border-2 border-rose-400/80 shadow-[0_0_45px_rgba(225,29,72,0.55)]"
+            style={{ animation: 'lyc-ripple 1.4s ease-out forwards' }}
+          />
+          <div
+            className="absolute w-52 h-52 rounded-full border border-gothic-gold/70"
+            style={{ animation: 'lyc-ripple 1.4s ease-out 0.35s forwards' }}
+          />
+          <div
+            className="w-80 h-80 rounded-full border border-dashed border-rose-400/55"
+            style={{ animation: 'lyc-orbit-spin 2.0s linear forwards' }}
+          />
+        </div>
+      )}
+
+      {/* 18) RESET TOTAL: ampulheta carmesim invertendo o fluxo do tempo com ondas douradas */}
+      {key === 'total_reset' && (
+        <div
+          className="absolute inset-0 lyc-fx-anim flex items-center justify-center"
+          style={{
+            background:
+              'radial-gradient(circle at center, rgba(218,175,55,0.34) 0%, rgba(159,18,57,0.44) 50%, rgba(9,9,13,0.88) 100%)',
+            animation: 'lyc-fx-fade 2.1s ease-out forwards',
+          }}
+        >
+          <div
+            className="w-72 h-72 rounded-full border-2 border-gothic-gold/75 shadow-[0_0_70px_rgba(218,175,55,0.5)]"
+            style={{ animation: 'lyc-orbit-spin 2.0s ease-in-out reverse forwards' }}
+          />
+          {RISE_BUBBLES.slice(0, 14).map((b, i) => (
+            <span
+              key={i}
+              className="absolute bottom-0 rounded-full bg-gradient-to-t from-rose-500 to-gothic-gold shadow-[0_0_10px_rgba(218,175,55,0.75)]"
+              style={{
+                left: b.left,
+                width: `${b.size}px`,
+                height: `${b.size}px`,
+                animation: `lyc-mana-rise ${b.dur} ease-out ${b.delay} forwards`,
+              }}
+            />
+          ))}
+        </div>
+      )}
+
       {/* Emblema Central da Magia */}
       <div
         className="relative z-10 max-w-sm mx-4 px-6 py-4 rounded-3xl bg-black/80 backdrop-blur-md border text-center shadow-[0_20px_70px_rgba(0,0,0,0.85)]"

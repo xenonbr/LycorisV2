@@ -80,6 +80,7 @@ export async function GET(request: Request) {
     .from('grimoire_events')
     .select('*')
     .eq('owner_id', widgetOwnerId)
+    .neq('event_type', 'lens_recon')
     .order('created_at', { ascending: false })
     .limit(20);
 

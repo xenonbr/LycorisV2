@@ -7,6 +7,7 @@ export type GrimoireRelicKey =
   | 'blood_seal'
   | 'sleight_of_hand'
   | 'blood_nullifier'
+  | 'crimson_lens'
   | 'lycoris_mirror'
   | 'petal_barrier'
   | 'frozen_petal'
@@ -15,6 +16,7 @@ export type GrimoireRelicKey =
   | 'crimson_elixir'
   | 'eclipse_flower'
   | 'pix_blessing'
+  | 'total_reset'
   | 'merchant_seal'
   | 'crimson_jester';
 
@@ -143,6 +145,23 @@ export const GRIMOIRE_RELIC_CATALOG: GrimoireRelicCatalogItem[] = [
     powerMin: 1,
     powerMax: 1,
     accentHex: '#9F1239',
+    instantCurse: true,
+  },
+  {
+    key: 'crimson_lens',
+    name: 'Lupa Carmesim',
+    shortName: 'Lupa',
+    category: 'curse',
+    emoji: '',
+    tagline: 'Revela defesas, mochila e cooldown do rival em segredo',
+    description:
+      'Uso instantâneo e 100% secreto! Atravessa Barreira e Espelho sem acioná-los nem avisar o alvo, revelando defesas ativas com cronômetro, itens exatos na mochila, cooldown de ataque e buffs.',
+    defaultCost: 60,
+    defaultPower: 1,
+    powerUnit: 'inspeção secreta',
+    powerMin: 1,
+    powerMax: 1,
+    accentHex: '#E11D48',
     instantCurse: true,
   },
   {
@@ -283,6 +302,23 @@ export const GRIMOIRE_RELIC_CATALOG: GrimoireRelicCatalogItem[] = [
     selfActivatable: true,
   },
   {
+    key: 'total_reset',
+    name: 'Reset Total',
+    shortName: 'Reset Total',
+    category: 'buff',
+    emoji: '',
+    tagline: 'Zera todos os cooldowns de habilidades em recarga',
+    description:
+      'Zera imediatamente todos os timers de recarga ativos das suas habilidades (Manto, Anulador, Bobo da Corte, Flor do Eclipse e Bênção PIX), mantendo seus buffs ativos e sem alterar suas ações diárias.',
+    defaultCost: 1200,
+    defaultPower: 1,
+    powerUnit: 'reset completo',
+    powerMin: 1,
+    powerMax: 1,
+    accentHex: '#DAAF37',
+    selfActivatable: true,
+  },
+  {
     key: 'merchant_seal',
     name: 'Selo do Mercador',
     shortName: 'Selo Mercador',
@@ -346,6 +382,7 @@ export function formatGrimoireRelicCopy(
     crimsonCloakCooldownHours?: number;
     crimsonJesterCooldownHours?: number;
     crimsonJesterDropChancePercent?: number;
+    totalResetCooldownHours?: number;
   }
 ): { name: string; tagline: string; description: string } {
   const item = GRIMOIRE_RELIC_MAP[key];
@@ -434,6 +471,14 @@ export function formatGrimoireRelicCopy(
         description: `Bônus individual por ${mins} minutos: todos os PIX enviados por você rendem ${pFmt}x ${unit} (prevalece o maior multiplicador ativo${cd > 0 ? ` · recarga ${cd}h` : ''}).`,
       };
     }
+    case 'total_reset': {
+      const cd = Math.max(0, Math.round(Number(extra?.totalResetCooldownHours ?? 72) || 0));
+      return {
+        name: item.name,
+        tagline: 'Zera todos os cooldowns de habilidades em recarga',
+        description: `Zera imediatamente todos os timers de recarga ativos das suas habilidades (Manto, Anulador, Bobo da Corte, Flor do Eclipse e Bênção PIX), mantendo seus buffs ativos e sem alterar suas ações diárias${cd > 0 ? ` · recarga ${cd}h` : ''}.`,
+      };
+    }
     case 'merchant_seal':
       return {
         name: `Selo do Mercador (-${pFmt}% OFF)`,
@@ -480,6 +525,7 @@ export interface GrimoireConfig {
   crimson_cloak_cooldown_hours: number;
   crimson_jester_cooldown_hours: number;
   crimson_jester_drop_chance_percent: number;
+  total_reset_cooldown_hours: number;
   random_events_enabled: boolean;
   random_events_chance_percent: number;
   random_events_daily_limit: number;
@@ -542,7 +588,8 @@ export interface GrimoireEventRecord {
     | 'drop'
     | 'seal_broken'
     | 'encounter'
-    | 'test';
+    | 'test'
+    | 'lens_recon';
   relic_key: string;
   actor_nick: string;
   target_nick?: string | null;
@@ -560,6 +607,7 @@ export interface SupporterGrimoireStateRecord {
   last_cloak_at?: string | null;
   last_nullifier_at?: string | null;
   last_jester_at?: string | null;
+  last_total_reset_at?: string | null;
   elixir_2x_active: boolean;
   fog_active: boolean;
   blood_seal_active: boolean;
@@ -679,6 +727,10 @@ export function normalizeGrimoireConfig(
     crimson_jester_drop_chance_percent: Math.min(
       100,
       Math.max(0, Math.round(Number(row?.crimson_jester_drop_chance_percent ?? 5)))
+    ),
+    total_reset_cooldown_hours: Math.min(
+      720,
+      Math.max(0, Math.round(Number(row?.total_reset_cooldown_hours ?? 72)))
     ),
     random_events_enabled: row?.random_events_enabled !== false,
     random_events_chance_percent: Math.min(

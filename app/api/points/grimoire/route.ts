@@ -47,6 +47,7 @@ export async function GET(request: Request) {
       .from('grimoire_events')
       .select('*')
       .eq('owner_id', ownerId)
+      .neq('event_type', 'lens_recon')
       .order('created_at', { ascending: false })
       .limit(40),
     supabaseAdmin
@@ -246,6 +247,10 @@ export async function PATCH(request: Request) {
         body.crimson_jester_drop_chance_percent !== undefined
           ? Number(body.crimson_jester_drop_chance_percent)
           : current.crimson_jester_drop_chance_percent,
+      total_reset_cooldown_hours:
+        body.total_reset_cooldown_hours !== undefined
+          ? Number(body.total_reset_cooldown_hours)
+          : current.total_reset_cooldown_hours,
       random_events_enabled:
         typeof body.random_events_enabled === 'boolean'
           ? body.random_events_enabled
@@ -299,6 +304,7 @@ export async function PATCH(request: Request) {
           crimson_cloak_cooldown_hours: nextCfg.crimson_cloak_cooldown_hours,
           crimson_jester_cooldown_hours: nextCfg.crimson_jester_cooldown_hours,
           crimson_jester_drop_chance_percent: nextCfg.crimson_jester_drop_chance_percent,
+          total_reset_cooldown_hours: nextCfg.total_reset_cooldown_hours,
           random_events_enabled: nextCfg.random_events_enabled,
           random_events_chance_percent: nextCfg.random_events_chance_percent,
           random_events_daily_limit: nextCfg.random_events_daily_limit,

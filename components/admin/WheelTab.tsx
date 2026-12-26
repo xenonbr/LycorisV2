@@ -43,6 +43,7 @@ import {
   Unlock,
   Archive,
   ArchiveRestore,
+  Search,
 } from 'lucide-react';
 import {
   PixIntegrationConfig,
@@ -54,6 +55,7 @@ import {
 import {
   LycorisCrownIcon,
   LycorisDiamondIcon,
+  LycorisGiftIcon,
   LycorisMedalIcon,
   LycorisTrophyIcon,
 } from '@/components/GrimoireIcons';
@@ -498,11 +500,53 @@ export default function WheelTab({
   const [obsHideIdle, setObsHideIdle] = useState(false);
   const [draggedIdx, setDraggedIdx] = useState<number | null>(null);
   const [dragOverIdx, setDragOverIdx] = useState<number | null>(null);
+  const [activeSubTab, setActiveSubTab] = useState<'wheels' | 'prizes'>('wheels');
   const [superWinFilter, setSuperWinFilter] = useState<'all' | 'legendary' | 'diamond' | 'gold' | 'bronze'>('all');
   const [superWinArchiveTab, setSuperWinArchiveTab] = useState<'active' | 'archived'>('active');
-  const [superWinsExpanded, setSuperWinsExpanded] = useState(false);
+  const [prizeWheelFilter, setPrizeWheelFilter] = useState<string>('all');
+  const [prizeStatusFilter, setPrizeStatusFilter] = useState<'all' | WheelDeliveryStatus>('all');
+  const [prizeSearch, setPrizeSearch] = useState('');
   const [updatingDeliveryId, setUpdatingDeliveryId] = useState<string | null>(null);
   const [archivingGroupId, setArchivingGroupId] = useState<string | null>(null);
+
+  // Modal: Presentear Giro para uma carteira cadastrada
+  const [giftModalOpen, setGiftModalOpen] = useState(false);
+  const [giftSupporters, setGiftSupporters] = useState<Array<{ id: string; display_nick: string; balance: number }>>([]);
+  const [giftLoadingSupporters, setGiftLoadingSupporters] = useState(false);
+  const [giftSearch, setGiftSearch] = useState('');
+  const [giftSelectedId, setGiftSelectedId] = useState('');
+  const [giftSpinsCount, setGiftSpinsCount] = useState('1');
+  const [giftReason, setGiftReason] = useState('');
+  const [giftSubmitting, setGiftSubmitting] = useState(false);
+
+  const openGiftModal = async () => {
+    setGiftModalOpen(true);
+    setGiftSearch('');
+    setGiftSelectedId('');
+    setGiftSpinsCount('1');
+    setGiftReason('');
+    if (giftSupporters.length > 0) return;
+    setGiftLoadingSupporters(true);
+    try {
+      const res = await api('/api/points');
+      if (res.ok) {
+        const data = await res.json();
+        const list = Array.isArray(data?.supporters) ? data.supporters : [];
+        setGiftSupporters(
+          list.map((s: { id: string; display_nick: string; balance?: number }) => ({
+            id: String(s.id),
+            display_nick: String(s.display_nick || ''),
+            balance: Number(s.balance || 0),
+          }))
+        );
+      }
+    } catch {
+      // silencioso
+    } finally {
+      setGiftLoadingSupporters(false);
+    }
+  };
+
   const [internalTestReport, setInternalTestReport] = useState<{
     wheelId: string;
     totalSpins: number;
@@ -1097,8 +1141,153 @@ export default function WheelTab({
     return `${origin}/overlay/roleta/${wheelId}${qs ? `?${qs}` : ''}`;
   };
 
+  const handleGiftSpinSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!selectedWheel || !giftSelectedId || giftSubmitting) return;
+    const count = Math.min(50, Math.max(1, Math.trunc(Number(giftSpinsCount) || 1)));
+    setGiftSubmitting(true);
+    try {
+      const res = await api('/api/wheels/spin', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          wheel_id: selectedWheel.id,
+          action: 'gift_spin',
+          supporter_id: giftSelectedId,
+          spins_count: count,
+          gift_reason: giftReason.trim(),
+        }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        showToast(data?.error || 'Erro ao presentear giro.');
+        return;
+      }
+      setGiftModalOpen(false);
+      showToast(
+        `${count === 1 ? '1 giro presenteado' : `${count} giros presenteados`} para ${data?.donor_name || 'o participante'}!`
+      );
+      await refreshWheels();
+    } catch {
+      showToast('Erro de conexão ao presentear giro.');
+    } finally {
+      setGiftSubmitting(false);
+    }
+  };
+
+  const unifiedPrizeGroups = useMemo(() => {
+    const active: Array<ReturnType<typeof groupSuperWinsByWindow>[number] & { wheel_id: string; wheel_title: string }> = [];
+    const archived: Array<ReturnType<typeof groupSuperWinsByWindow>[number] & { wheel_id: string; wheel_title: string }> = [];
+    let activeRawTotal = 0;
+    let archivedRawTotal = 0;
+    let pendingGroups = 0;
+    let preparingGroups = 0;
+    let shippedGroups = 0;
+    let deliveredGroups = 0;
+
+    for (const w of wheels) {
+      const list = w.super_wins || [];
+      const actRaw = list.filter((sp) => !sp.admin_archived);
+      const arcRaw = list.filter((sp) => Boolean(sp.admin_archived));
+      activeRawTotal += actRaw.length;
+      archivedRawTotal += arcRaw.length;
+
+      for (const g of groupSuperWinsByWindow(actRaw, { fallbackDonor: 'Giro Manual' })) {
+        active.push({ ...g, wheel_id: w.id, wheel_title: w.title });
+        const st = g.delivery_status || 'pending';
+        if (st === 'delivered') deliveredGroups++;
+        else if (st === 'shipped') shippedGroups++;
+        else if (st === 'preparing') preparingGroups++;
+        else pendingGroups++;
+      }
+      for (const g of groupSuperWinsByWindow(arcRaw, { fallbackDonor: 'Giro Manual' })) {
+        archived.push({ ...g, wheel_id: w.id, wheel_title: w.title });
+      }
+    }
+    const byLatest = (
+      a: { latestAt: string },
+      b: { latestAt: string }
+    ) => Date.parse(b.latestAt) - Date.parse(a.latestAt);
+    active.sort(byLatest);
+    archived.sort(byLatest);
+
+    return {
+      active,
+      archived,
+      activeRawTotal,
+      archivedRawTotal,
+      kpis: {
+        pending: pendingGroups,
+        preparing: preparingGroups,
+        shipped: shippedGroups,
+        delivered: deliveredGroups,
+      },
+    };
+  }, [wheels]);
+
+  const filteredGiftSupporters = useMemo(() => {
+    const q = giftSearch
+      .normalize('NFD')
+      .replace(/[\u0300-\u036f]/g, '')
+      .toLowerCase()
+      .trim();
+    if (!q) return giftSupporters.slice(0, 50);
+    return giftSupporters
+      .filter((s) =>
+        s.display_nick
+          .normalize('NFD')
+          .replace(/[\u0300-\u036f]/g, '')
+          .toLowerCase()
+          .includes(q)
+      )
+      .slice(0, 50);
+  }, [giftSupporters, giftSearch]);
+
   return (
-    <div className="grid grid-cols-1 lg:grid-cols-12 gap-8">
+    <div className="space-y-6">
+      {/* Sub-abas do módulo Wheel of Spin: Roletas vs Prêmios */}
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="inline-flex items-center gap-1.5 p-1 rounded-2xl bg-zinc-950/90 border border-zinc-800">
+          <button
+            type="button"
+            onClick={() => setActiveSubTab('wheels')}
+            className={`inline-flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-bold transition-all ${
+              activeSubTab === 'wheels'
+                ? 'bg-gradient-to-r from-lycoris-600 to-rose-700 text-white shadow'
+                : 'text-zinc-400 hover:text-white'
+            }`}
+          >
+            <Disc3 className="w-4 h-4" />
+            <span>Roletas ({wheels.length})</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => setActiveSubTab('prizes')}
+            className={`inline-flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-bold transition-all ${
+              activeSubTab === 'prizes'
+                ? 'bg-gothic-gold text-zinc-950 shadow'
+                : 'text-zinc-400 hover:text-white'
+            }`}
+          >
+            <LycorisTrophyIcon className="w-4 h-4" />
+            <span>Prêmios</span>
+            {unifiedPrizeGroups.kpis.pending > 0 && (
+              <span
+                className={`px-1.5 py-0.5 rounded-full text-[10px] font-mono font-black leading-none ${
+                  activeSubTab === 'prizes'
+                    ? 'bg-zinc-950 text-gothic-gold'
+                    : 'bg-amber-500/20 border border-amber-500/50 text-amber-300'
+                }`}
+              >
+                {unifiedPrizeGroups.kpis.pending}
+              </span>
+            )}
+          </button>
+        </div>
+      </div>
+
+      {activeSubTab === 'wheels' && (
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-8">
       {/* Formulário: Criar / Editar Wheel of Fortune */}
       <form
         onSubmit={handleSave}
@@ -1924,7 +2113,7 @@ export default function WheelTab({
                 </span>
               </div>
 
-              {/* Botão Principal: Girar Roleta Manualmente */}
+              {/* Botões Principais: Girar Roleta, Simular Pix e Presentear Giro */}
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                 <button
                   type="button"
@@ -1946,6 +2135,16 @@ export default function WheelTab({
                   Simular Pix (Testar)
                 </button>
               </div>
+
+              <button
+                type="button"
+                disabled={spinning || giftSubmitting}
+                onClick={openGiftModal}
+                className="w-full py-2.5 px-4 rounded-xl bg-amber-950/55 hover:bg-amber-900/65 disabled:opacity-50 border border-gothic-gold/60 text-gothic-gold font-extrabold text-xs flex items-center justify-center gap-2 shadow transition-colors"
+              >
+                <LycorisGiftIcon className="w-4 h-4 shrink-0" />
+                Presentear Giro para Participante
+              </button>
 
               {/* Botão: Teste interno de % (100 giros locais sem disparar OBS) */}
               <button
@@ -2163,342 +2362,6 @@ export default function WheelTab({
               </div>
             </div>
 
-            {/* Histórico de Vencedores dos Superganhos (Bronze, Ouro e Diamond) — Unificado por ganhador (2h) */}
-            {(() => {
-              const allSuperWins = selectedWheel.super_wins || [];
-              const activeRaw = allSuperWins.filter((sp) => !sp.admin_archived);
-              const archivedRaw = allSuperWins.filter((sp) => Boolean(sp.admin_archived));
-
-              const groupedActive = groupSuperWinsByWindow(activeRaw, {
-                fallbackDonor: 'Giro Manual',
-              });
-              const groupedArchived = groupSuperWinsByWindow(archivedRaw, {
-                fallbackDonor: 'Giro Manual',
-              });
-
-              const currentGrouped =
-                superWinArchiveTab === 'archived' ? groupedArchived : groupedActive;
-              const currentRawCount =
-                superWinArchiveTab === 'archived' ? archivedRaw.length : activeRaw.length;
-              const filteredGroups =
-                superWinFilter === 'all'
-                  ? currentGrouped
-                  : currentGrouped.filter((g) => g.tiers.includes(superWinFilter));
-
-              const tierMeta = {
-                legendary: {
-                  label: 'Legendary',
-                  cls: 'lycoris-legendary-badge border-white/60',
-                  pillCls: 'lycoris-legendary-badge border-white/50',
-                  Icon: Gem,
-                },
-                diamond: {
-                  label: 'Diamond',
-                  cls: 'bg-cyan-950/80 border-cyan-400/60 text-cyan-200',
-                  pillCls: 'bg-cyan-950/60 border-cyan-400/45 text-cyan-200',
-                  Icon: Gem,
-                },
-                gold: {
-                  label: 'Ouro',
-                  cls: 'bg-amber-950/80 border-gothic-gold/70 text-gothic-gold',
-                  pillCls: 'bg-amber-950/60 border-gothic-gold/50 text-gothic-gold',
-                  Icon: Trophy,
-                },
-                bronze: {
-                  label: 'Bronze',
-                  cls: 'bg-orange-950/80 border-amber-600/70 text-amber-400',
-                  pillCls: 'bg-orange-950/60 border-amber-600/50 text-amber-300',
-                  Icon: Award,
-                },
-              } as const;
-
-              return (
-                <div className="rounded-2xl bg-zinc-950/90 border border-gothic-gold/30 p-5 space-y-3.5">
-                  <div className="flex flex-wrap items-start justify-between gap-2.5">
-                    <div>
-                      <h4 className="font-serif text-sm sm:text-base font-bold text-white flex items-center gap-2">
-                        <Trophy className="w-4 h-4 text-gothic-gold" />
-                        Vencedores de Superganhos ({currentGrouped.length}
-                        {currentRawCount > currentGrouped.length
-                          ? ` envios · ${currentRawCount} prêmios`
-                          : ''}
-                        )
-                      </h4>
-                      <p className="text-[11px] text-zinc-500 mt-0.5">
-                        Prêmios da mesma pessoa em até 2h são unificados em um pacote. Arquivar oculta
-                        apenas aqui no painel interno — a loja pública não é afetada.
-                      </p>
-                    </div>
-
-                    <div className="flex flex-wrap items-center gap-1.5">
-                      <button
-                        type="button"
-                        onClick={() => setSuperWinsExpanded((v) => !v)}
-                        className="px-2.5 py-1 rounded-lg bg-zinc-900 hover:bg-zinc-800 border border-zinc-700 text-[10px] font-bold text-zinc-200 inline-flex items-center gap-1 transition-colors"
-                        title={superWinsExpanded ? 'Reduzir altura da lista' : 'Expandir lista'}
-                      >
-                        {superWinsExpanded ? (
-                          <>
-                            <Minimize2 className="w-3 h-3" /> Reduzir
-                          </>
-                        ) : (
-                          <>
-                            <Maximize2 className="w-3 h-3" /> Expandir
-                          </>
-                        )}
-                      </button>
-
-                      {allSuperWins.length > 0 && (
-                        <button
-                          type="button"
-                          onClick={() => handleSpin(selectedWheel.id, 'clear_super_wins')}
-                          className="px-2 py-1 rounded-lg text-[11px] text-zinc-400 hover:text-red-400 hover:bg-red-950/30 inline-flex items-center gap-1 transition-colors"
-                        >
-                          <Trash2 className="w-3 h-3" /> Limpar
-                        </button>
-                      )}
-                    </div>
-                  </div>
-
-                  {/* Barra de Abas (Ativos / Arquivados) + Filtros de Tier */}
-                  <div className="flex flex-wrap items-center justify-between gap-2 pt-1 border-t border-zinc-800/80">
-                    <div className="inline-flex items-center gap-1 p-0.5 rounded-xl bg-black/60 border border-zinc-800">
-                      <button
-                        type="button"
-                        onClick={() => setSuperWinArchiveTab('active')}
-                        className={`px-2.5 py-1 rounded-lg text-[11px] font-bold inline-flex items-center gap-1.5 transition-colors ${
-                          superWinArchiveTab === 'active'
-                            ? 'bg-gothic-gold text-zinc-950'
-                            : 'text-zinc-400 hover:text-white'
-                        }`}
-                      >
-                        <span>Ativos</span>
-                        <span className="font-mono text-[10px] opacity-85">
-                          ({groupedActive.length})
-                        </span>
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => setSuperWinArchiveTab('archived')}
-                        className={`px-2.5 py-1 rounded-lg text-[11px] font-bold inline-flex items-center gap-1.5 transition-colors ${
-                          superWinArchiveTab === 'archived'
-                            ? 'bg-zinc-700 text-white'
-                            : 'text-zinc-400 hover:text-white'
-                        }`}
-                      >
-                        <Archive className="w-3 h-3" />
-                        <span>Arquivados</span>
-                        <span className="font-mono text-[10px] opacity-85">
-                          ({groupedArchived.length})
-                        </span>
-                      </button>
-                    </div>
-
-                    <div className="flex flex-wrap items-center gap-1">
-                      {(
-                        [
-                          { id: 'all', label: 'Todos', icon: null },
-                          { id: 'legendary', label: 'Legendary', icon: <LycorisCrownIcon className="w-3.5 h-3.5 shrink-0" /> },
-                          { id: 'diamond', label: 'Diamond', icon: <LycorisDiamondIcon className="w-3.5 h-3.5 shrink-0" /> },
-                          { id: 'gold', label: 'Ouro', icon: <LycorisTrophyIcon className="w-3.5 h-3.5 shrink-0" /> },
-                          { id: 'bronze', label: 'Bronze', icon: <LycorisMedalIcon rank={3} className="w-3.5 h-3.5 shrink-0" /> },
-                        ] as const
-                      ).map((f) => (
-                        <button
-                          key={f.id}
-                          type="button"
-                          onClick={() => setSuperWinFilter(f.id)}
-                          className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-lg border text-[10px] font-bold transition-colors ${
-                            superWinFilter === f.id
-                              ? 'bg-lycoris-600 border-lycoris-500 text-white'
-                              : 'bg-zinc-900 border-zinc-800 text-zinc-400 hover:text-white'
-                          }`}
-                        >
-                          {f.icon}
-                          <span>{f.label}</span>
-                        </button>
-                      ))}
-                    </div>
-                  </div>
-
-                  {filteredGroups.length === 0 ? (
-                    <p className="text-xs text-zinc-500 text-center py-6">
-                      {superWinArchiveTab === 'archived'
-                        ? 'Nenhum vencedor arquivado neste filtro.'
-                        : 'Nenhum vencedor de Superganho ativo neste filtro.'}
-                    </p>
-                  ) : (
-                    <div
-                      className={`rounded-xl bg-black/45 border border-zinc-800/80 divide-y divide-zinc-800/60 overflow-y-auto transition-all ${
-                        superWinsExpanded ? 'max-h-[82vh]' : 'max-h-[560px]'
-                      }`}
-                    >
-                      {filteredGroups.map((group) => {
-                        const meta = tierMeta[group.highestTier] || tierMeta.gold;
-                        const TierIcon = meta.Icon;
-                        const deliveryStatus: WheelDeliveryStatus = group.delivery_status || 'pending';
-                        const deliveryMeta =
-                          deliveryStatus === 'delivered'
-                            ? {
-                                cls: 'bg-emerald-950/80 border-emerald-500/50 text-emerald-300',
-                                Icon: CheckCircle2,
-                              }
-                            : deliveryStatus === 'shipped'
-                            ? {
-                                cls: 'bg-violet-950/80 border-violet-500/50 text-violet-300',
-                                Icon: Truck,
-                              }
-                            : deliveryStatus === 'preparing'
-                            ? {
-                                cls: 'bg-sky-950/80 border-sky-500/50 text-sky-300',
-                                Icon: Package,
-                              }
-                            : {
-                                cls: 'bg-amber-950/75 border-amber-500/45 text-amber-300',
-                                Icon: Clock,
-                              };
-                        const DeliveryIcon = deliveryMeta.Icon;
-                        const isUpdating = updatingDeliveryId === group.id;
-                        const isArchiving = archivingGroupId === group.id;
-                        const isArchivedView = superWinArchiveTab === 'archived';
-
-                        return (
-                          <div
-                            key={group.id}
-                            className="px-4 py-3.5 space-y-2.5 text-xs hover:bg-white/[0.015] transition-colors"
-                          >
-                            <div className="flex flex-wrap items-center justify-between gap-2">
-                              <div className="flex items-center gap-2 min-w-0">
-                                <span
-                                  className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full border text-[10px] font-bold shrink-0 ${meta.cls}`}
-                                >
-                                  <TierIcon className="w-3 h-3" />
-                                  {meta.label}
-                                </span>
-                                <span className="font-bold text-white text-sm truncate">
-                                  {group.donor_name}
-                                </span>
-                                {group.totalPrizes > 1 && (
-                                  <span className="px-1.5 py-0.5 rounded-md bg-gothic-gold/15 border border-gothic-gold/40 text-[10px] font-mono font-bold text-gothic-gold shrink-0">
-                                    {group.totalPrizes} prêmios
-                                  </span>
-                                )}
-                              </div>
-
-                              <button
-                                type="button"
-                                disabled={isArchiving}
-                                onClick={() =>
-                                  handleToggleArchiveSuperWin(
-                                    selectedWheel.id,
-                                    group.id,
-                                    group.spinIds,
-                                    !isArchivedView
-                                  )
-                                }
-                                title={
-                                  isArchivedView
-                                    ? 'Restaurar para vencedores ativos'
-                                    : 'Arquivar vencedor (oculta apenas no painel interno)'
-                                }
-                                className={`px-2.5 py-1 rounded-lg border text-[10px] font-bold inline-flex items-center gap-1 disabled:opacity-50 transition-colors ${
-                                  isArchivedView
-                                    ? 'bg-emerald-950/50 hover:bg-emerald-900/60 border-emerald-500/40 text-emerald-300'
-                                    : 'bg-zinc-900 hover:bg-zinc-800 border-zinc-700 text-zinc-300 hover:text-white'
-                                }`}
-                              >
-                                {isArchivedView ? (
-                                  <>
-                                    <ArchiveRestore className="w-3 h-3" />
-                                    Restaurar
-                                  </>
-                                ) : (
-                                  <>
-                                    <Archive className="w-3 h-3" />
-                                    Arquivar
-                                  </>
-                                )}
-                              </button>
-                            </div>
-
-                            {/* Lista de prêmios ganhos na janela de 2h */}
-                            <div className="flex flex-wrap gap-1.5">
-                              {group.prizes.map((p) => {
-                                const pMeta = tierMeta[p.tier] || tierMeta.gold;
-                                const PIcon = pMeta.Icon;
-                                return (
-                                  <span
-                                    key={p.key}
-                                    className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border text-[11px] font-semibold ${pMeta.pillCls}`}
-                                  >
-                                    <PIcon className="w-3 h-3 shrink-0" />
-                                    {p.count > 1 && (
-                                      <span className="font-mono font-extrabold text-white">
-                                        {p.count}×
-                                      </span>
-                                    )}
-                                    <span className="truncate max-w-[240px]">{p.label}</span>
-                                  </span>
-                                );
-                              })}
-                            </div>
-
-                            <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-zinc-400">
-                              <div className="flex items-center gap-2 shrink-0">
-                                {group.totalAmountBrl != null && (
-                                  <span className="font-mono text-emerald-300 font-semibold">
-                                    R$ {Number(group.totalAmountBrl).toFixed(2).replace('.', ',')}
-                                  </span>
-                                )}
-                                <span>
-                                  {formatSuperWinTimeWindow(group.earliestAt, group.latestAt)}
-                                </span>
-                              </div>
-
-                              <label
-                                className={`inline-flex items-center gap-1.5 pl-2.5 pr-1.5 py-1 rounded-full border text-[11px] font-semibold transition-colors ${
-                                  deliveryMeta.cls
-                                } ${isUpdating ? 'opacity-60 pointer-events-none' : ''}`}
-                              >
-                                <DeliveryIcon className="w-3 h-3 shrink-0" />
-                                <select
-                                  aria-label={`Andamento da entrega para ${group.donor_name}`}
-                                  value={deliveryStatus}
-                                  disabled={isUpdating}
-                                  onChange={(e) =>
-                                    handleUpdateDeliveryStatus(
-                                      selectedWheel.id,
-                                      group.id,
-                                      group.spinIds,
-                                      e.target.value as WheelDeliveryStatus
-                                    )
-                                  }
-                                  className="bg-transparent text-inherit text-[11px] font-semibold focus:outline-none cursor-pointer pr-1"
-                                >
-                                  <option value="pending" className="bg-zinc-950 text-amber-300">
-                                    Pendente
-                                  </option>
-                                  <option value="preparing" className="bg-zinc-950 text-sky-300">
-                                    Em preparo
-                                  </option>
-                                  <option value="shipped" className="bg-zinc-950 text-violet-300">
-                                    Enviado
-                                  </option>
-                                  <option value="delivered" className="bg-zinc-950 text-emerald-300">
-                                    Entregue
-                                  </option>
-                                </select>
-                              </label>
-                            </div>
-                          </div>
-                        );
-                      })}
-                    </div>
-                  )}
-                </div>
-              );
-            })()}
-
             {/* Histórico de Giros */}
             <div className="rounded-2xl bg-zinc-950/90 border border-zinc-800 p-5 space-y-3">
               <div className="flex items-center justify-between gap-2">
@@ -2576,6 +2439,428 @@ export default function WheelTab({
           </>
         )}
       </div>
+      </div>
+      )}
+
+      {/* SUB-ABA EXCLUSIVA: PRÊMIOS (Central unificada de Superganhos de todas as roletas) */}
+      {activeSubTab === 'prizes' && (() => {
+        const baseList =
+          superWinArchiveTab === 'archived'
+            ? unifiedPrizeGroups.archived
+            : unifiedPrizeGroups.active;
+        const searchNorm = prizeSearch
+          .normalize('NFD')
+          .replace(/[\u0300-\u036f]/g, '')
+          .toLowerCase()
+          .trim();
+
+        const filteredGroups = baseList.filter((g) => {
+          if (prizeWheelFilter !== 'all' && g.wheel_id !== prizeWheelFilter) return false;
+          if (superWinFilter !== 'all' && !g.tiers.includes(superWinFilter)) return false;
+          if (
+            superWinArchiveTab === 'active' &&
+            prizeStatusFilter !== 'all' &&
+            (g.delivery_status || 'pending') !== prizeStatusFilter
+          ) {
+            return false;
+          }
+          if (searchNorm) {
+            const hay = `${g.donor_name} ${g.wheel_title} ${g.prizes.map((p) => p.label).join(' ')}`
+              .normalize('NFD')
+              .replace(/[\u0300-\u036f]/g, '')
+              .toLowerCase();
+            if (!hay.includes(searchNorm)) return false;
+          }
+          return true;
+        });
+
+        const renderTierIcon = (tier: string, cls = 'w-3.5 h-3.5 shrink-0') => {
+          if (tier === 'legendary') return <LycorisCrownIcon className={cls} />;
+          if (tier === 'diamond') return <LycorisDiamondIcon className={cls} />;
+          if (tier === 'gold') return <LycorisTrophyIcon className={cls} />;
+          return <LycorisMedalIcon rank={3} className={cls} />;
+        };
+
+        const tierMeta = {
+          legendary: {
+            label: 'Legendary',
+            cls: 'lycoris-legendary-badge border-white/60',
+            pillCls: 'lycoris-legendary-badge border-white/50',
+          },
+          diamond: {
+            label: 'Diamond',
+            cls: 'bg-cyan-950/80 border-cyan-400/60 text-cyan-200',
+            pillCls: 'bg-cyan-950/60 border-cyan-400/45 text-cyan-200',
+          },
+          gold: {
+            label: 'Ouro',
+            cls: 'bg-amber-950/80 border-gothic-gold/70 text-gothic-gold',
+            pillCls: 'bg-amber-950/60 border-gothic-gold/50 text-gothic-gold',
+          },
+          bronze: {
+            label: 'Bronze',
+            cls: 'bg-orange-950/80 border-amber-600/70 text-amber-400',
+            pillCls: 'bg-orange-950/60 border-amber-600/50 text-amber-300',
+          },
+        } as const;
+
+        const kpiCards: Array<{
+          status: WheelDeliveryStatus;
+          label: string;
+          count: number;
+          cls: string;
+          Icon: typeof Clock;
+        }> = [
+          {
+            status: 'pending',
+            label: 'Pendentes',
+            count: unifiedPrizeGroups.kpis.pending,
+            cls: 'border-amber-500/45 bg-amber-950/30 text-amber-200',
+            Icon: Clock,
+          },
+          {
+            status: 'preparing',
+            label: 'Em preparo',
+            count: unifiedPrizeGroups.kpis.preparing,
+            cls: 'border-sky-500/45 bg-sky-950/30 text-sky-200',
+            Icon: Package,
+          },
+          {
+            status: 'shipped',
+            label: 'Enviados',
+            count: unifiedPrizeGroups.kpis.shipped,
+            cls: 'border-violet-500/45 bg-violet-950/30 text-violet-200',
+            Icon: Truck,
+          },
+          {
+            status: 'delivered',
+            label: 'Entregues',
+            count: unifiedPrizeGroups.kpis.delivered,
+            cls: 'border-emerald-500/45 bg-emerald-950/30 text-emerald-200',
+            Icon: CheckCircle2,
+          },
+        ];
+
+        return (
+          <div className="space-y-5">
+            {/* Cabeçalho */}
+            <div className="rounded-2xl bg-zinc-950/90 border border-gothic-gold/35 p-5 space-y-4">
+              <div className="flex flex-wrap items-start justify-between gap-3">
+                <div>
+                  <h2 className="font-serif text-lg sm:text-xl font-bold text-white flex items-center gap-2">
+                    <LycorisTrophyIcon className="w-5 h-5" />
+                    Central de Prêmios — Vencedores de Superganhos
+                  </h2>
+                  <p className="text-xs text-zinc-400 mt-0.5">
+                    Todos os vencedores unificados de todas as roletas ({unifiedPrizeGroups.active.length} envios ativos · {unifiedPrizeGroups.activeRawTotal} prêmios). Pacotes da mesma pessoa em até 2h são agrupados automaticamente.
+                  </p>
+                </div>
+
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => refreshWheels()}
+                    className="px-3 py-1.5 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-zinc-700 text-xs font-semibold text-zinc-200 inline-flex items-center gap-1.5"
+                  >
+                    <RefreshCw className="w-3.5 h-3.5" /> Atualizar
+                  </button>
+                  {prizeWheelFilter !== 'all' && (
+                    <button
+                      type="button"
+                      onClick={() => handleSpin(prizeWheelFilter, 'clear_super_wins')}
+                      className="px-3 py-1.5 rounded-xl bg-red-950/50 hover:bg-red-900/60 border border-red-500/45 text-red-300 text-xs font-bold inline-flex items-center gap-1.5"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" /> Limpar roleta filtrada
+                    </button>
+                  )}
+                </div>
+              </div>
+
+              {/* Cards de KPI clicáveis */}
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+                {kpiCards.map((k) => {
+                  const KIcon = k.Icon;
+                  const active = superWinArchiveTab === 'active' && prizeStatusFilter === k.status;
+                  return (
+                    <button
+                      key={k.status}
+                      type="button"
+                      onClick={() => {
+                        setSuperWinArchiveTab('active');
+                        setPrizeStatusFilter((prev) => (prev === k.status ? 'all' : k.status));
+                      }}
+                      className={`rounded-2xl border p-3.5 text-left transition-all ${k.cls} ${
+                        active ? 'ring-2 ring-gothic-gold/80 scale-[1.01]' : 'hover:brightness-110'
+                      }`}
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-[11px] font-bold uppercase tracking-wider opacity-90">
+                          {k.label}
+                        </span>
+                        <KIcon className="w-4 h-4 shrink-0 opacity-85" />
+                      </div>
+                      <p className="font-mono text-2xl font-black text-white mt-1">{k.count}</p>
+                    </button>
+                  );
+                })}
+              </div>
+
+              {/* Barra de busca + Roleta + Abas Ativos/Arquivados */}
+              <div className="grid grid-cols-1 md:grid-cols-12 gap-2.5 pt-2 border-t border-zinc-800/80">
+                <div className="md:col-span-5 relative">
+                  <Search className="w-4 h-4 text-zinc-500 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                  <input
+                    type="text"
+                    value={prizeSearch}
+                    onChange={(e) => setPrizeSearch(e.target.value)}
+                    placeholder="Buscar por ganhador, prêmio ou roleta..."
+                    className="w-full pl-9 pr-3 py-2 rounded-xl bg-black border border-zinc-700 text-xs text-white placeholder:text-zinc-500 focus:border-gothic-gold focus:outline-none"
+                  />
+                </div>
+                <select
+                  aria-label="Filtrar por roleta"
+                  value={prizeWheelFilter}
+                  onChange={(e) => setPrizeWheelFilter(e.target.value)}
+                  className="md:col-span-4 px-3 py-2 rounded-xl bg-black border border-zinc-700 text-xs text-white focus:border-gothic-gold focus:outline-none"
+                >
+                  <option value="all">Todas as roletas ({wheels.length})</option>
+                  {wheels.map((w) => (
+                    <option key={w.id} value={w.id}>
+                      {w.title}
+                    </option>
+                  ))}
+                </select>
+                <div className="md:col-span-3 inline-flex items-center gap-1 p-0.5 rounded-xl bg-black/70 border border-zinc-800">
+                  <button
+                    type="button"
+                    onClick={() => setSuperWinArchiveTab('active')}
+                    className={`flex-1 py-1.5 rounded-lg text-[11px] font-bold transition-colors ${
+                      superWinArchiveTab === 'active'
+                        ? 'bg-gothic-gold text-zinc-950'
+                        : 'text-zinc-400 hover:text-white'
+                    }`}
+                  >
+                    Ativos ({unifiedPrizeGroups.active.length})
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setSuperWinArchiveTab('archived');
+                      setPrizeStatusFilter('all');
+                    }}
+                    className={`flex-1 py-1.5 rounded-lg text-[11px] font-bold transition-colors inline-flex items-center justify-center gap-1 ${
+                      superWinArchiveTab === 'archived'
+                        ? 'bg-zinc-800 text-white'
+                        : 'text-zinc-400 hover:text-white'
+                    }`}
+                  >
+                    <Archive className="w-3 h-3" />
+                    ({unifiedPrizeGroups.archived.length})
+                  </button>
+                </div>
+              </div>
+
+              {/* Filtros de Tier + Status */}
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex flex-wrap items-center gap-1.5">
+                  {(
+                    [
+                      { id: 'all', label: 'Todos', icon: null },
+                      { id: 'legendary', label: 'Legendary', icon: <LycorisCrownIcon className="w-3.5 h-3.5 shrink-0" /> },
+                      { id: 'diamond', label: 'Diamond', icon: <LycorisDiamondIcon className="w-3.5 h-3.5 shrink-0" /> },
+                      { id: 'gold', label: 'Ouro', icon: <LycorisTrophyIcon className="w-3.5 h-3.5 shrink-0" /> },
+                      { id: 'bronze', label: 'Bronze', icon: <LycorisMedalIcon rank={3} className="w-3.5 h-3.5 shrink-0" /> },
+                    ] as const
+                  ).map((f) => (
+                    <button
+                      key={f.id}
+                      type="button"
+                      onClick={() => setSuperWinFilter(f.id)}
+                      className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border text-[11px] font-bold transition-colors ${
+                        superWinFilter === f.id
+                          ? 'bg-lycoris-600 border-lycoris-500 text-white'
+                          : 'bg-zinc-900 border-zinc-800 text-zinc-400 hover:text-white'
+                      }`}
+                    >
+                      {f.icon}
+                      <span>{f.label}</span>
+                    </button>
+                  ))}
+                </div>
+
+                {superWinArchiveTab === 'active' && prizeStatusFilter !== 'all' && (
+                  <button
+                    type="button"
+                    onClick={() => setPrizeStatusFilter('all')}
+                    className="text-[11px] font-bold text-gothic-gold hover:underline inline-flex items-center gap-1"
+                  >
+                    <X className="w-3 h-3" /> Limpar filtro de status
+                  </button>
+                )}
+              </div>
+            </div>
+
+            {/* Grade de Vencedores */}
+            {filteredGroups.length === 0 ? (
+              <div className="rounded-2xl bg-zinc-950/75 border border-zinc-800 p-10 text-center text-xs text-zinc-500">
+                {superWinArchiveTab === 'archived'
+                  ? 'Nenhum vencedor arquivado neste filtro.'
+                  : 'Nenhum vencedor de Superganho encontrado neste filtro.'}
+              </div>
+            ) : (
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
+                {filteredGroups.map((group) => {
+                  const meta = tierMeta[group.highestTier] || tierMeta.gold;
+                  const deliveryStatus: WheelDeliveryStatus = group.delivery_status || 'pending';
+                  const deliveryMeta =
+                    deliveryStatus === 'delivered'
+                      ? { cls: 'bg-emerald-950/80 border-emerald-500/50 text-emerald-300', Icon: CheckCircle2 }
+                      : deliveryStatus === 'shipped'
+                      ? { cls: 'bg-violet-950/80 border-violet-500/50 text-violet-300', Icon: Truck }
+                      : deliveryStatus === 'preparing'
+                      ? { cls: 'bg-sky-950/80 border-sky-500/50 text-sky-300', Icon: Package }
+                      : { cls: 'bg-amber-950/75 border-amber-500/45 text-amber-300', Icon: Clock };
+                  const DeliveryIcon = deliveryMeta.Icon;
+                  const isUpdating = updatingDeliveryId === group.id;
+                  const isArchiving = archivingGroupId === group.id;
+                  const isArchivedView = superWinArchiveTab === 'archived';
+
+                  return (
+                    <div
+                      key={`${group.wheel_id}:${group.id}`}
+                      className={`rounded-2xl bg-zinc-950/90 border p-4 space-y-3 transition-colors ${
+                        group.highestTier === 'legendary' && !isArchivedView
+                          ? 'lycoris-legendary-card'
+                          : 'border-zinc-800 hover:border-gothic-gold/40'
+                      }`}
+                    >
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <div className="flex flex-wrap items-center gap-2 min-w-0">
+                          <span
+                            className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full border text-[10px] font-bold shrink-0 ${meta.cls}`}
+                          >
+                            {renderTierIcon(group.highestTier, 'w-3 h-3 shrink-0')}
+                            {meta.label}
+                          </span>
+                          <span className="font-bold text-white text-sm truncate">
+                            {group.donor_name}
+                          </span>
+                          {group.totalPrizes > 1 && (
+                            <span className="px-1.5 py-0.5 rounded-md bg-gothic-gold/15 border border-gothic-gold/40 text-[10px] font-mono font-bold text-gothic-gold shrink-0">
+                              {group.totalPrizes} prêmios
+                            </span>
+                          )}
+                        </div>
+
+                        <button
+                          type="button"
+                          disabled={isArchiving}
+                          onClick={() =>
+                            handleToggleArchiveSuperWin(
+                              group.wheel_id,
+                              group.id,
+                              group.spinIds,
+                              !isArchivedView
+                            )
+                          }
+                          className={`px-2.5 py-1 rounded-lg border text-[10px] font-bold inline-flex items-center gap-1 disabled:opacity-50 transition-colors shrink-0 ${
+                            isArchivedView
+                              ? 'bg-emerald-950/50 hover:bg-emerald-900/60 border-emerald-500/40 text-emerald-300'
+                              : 'bg-zinc-900 hover:bg-zinc-800 border-zinc-700 text-zinc-300 hover:text-white'
+                          }`}
+                        >
+                          {isArchivedView ? (
+                            <>
+                              <ArchiveRestore className="w-3 h-3" /> Restaurar
+                            </>
+                          ) : (
+                            <>
+                              <Archive className="w-3 h-3" /> Arquivar
+                            </>
+                          )}
+                        </button>
+                      </div>
+
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-zinc-900 border border-zinc-700 text-[10px] font-semibold text-zinc-300">
+                          <Disc3 className="w-3 h-3 text-lycoris-400" />
+                          {group.wheel_title}
+                        </span>
+                      </div>
+
+                      <div className="flex flex-wrap gap-1.5">
+                        {group.prizes.map((p) => {
+                          const pMeta = tierMeta[p.tier] || tierMeta.gold;
+                          return (
+                            <span
+                              key={p.key}
+                              className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border text-[11px] font-semibold ${pMeta.pillCls}`}
+                            >
+                              {renderTierIcon(p.tier, 'w-3 h-3 shrink-0')}
+                              {p.count > 1 && (
+                                <span className="font-mono font-extrabold text-white">
+                                  {p.count}×
+                                </span>
+                              )}
+                              <span className="truncate max-w-[240px]">{p.label}</span>
+                            </span>
+                          );
+                        })}
+                      </div>
+
+                      <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-zinc-800/75 text-[11px] text-zinc-400">
+                        <div className="flex items-center gap-2 shrink-0">
+                          {group.totalAmountBrl != null && (
+                            <span className="font-mono text-emerald-300 font-semibold">
+                              R$ {Number(group.totalAmountBrl).toFixed(2).replace('.', ',')}
+                            </span>
+                          )}
+                          <span>{formatSuperWinTimeWindow(group.earliestAt, group.latestAt)}</span>
+                        </div>
+
+                        <label
+                          className={`inline-flex items-center gap-1.5 pl-2.5 pr-1.5 py-1 rounded-full border text-[11px] font-semibold transition-colors ${
+                            deliveryMeta.cls
+                          } ${isUpdating ? 'opacity-60 pointer-events-none' : ''}`}
+                        >
+                          <DeliveryIcon className="w-3 h-3 shrink-0" />
+                          <select
+                            aria-label={`Andamento da entrega para ${group.donor_name}`}
+                            value={deliveryStatus}
+                            disabled={isUpdating}
+                            onChange={(e) =>
+                              handleUpdateDeliveryStatus(
+                                group.wheel_id,
+                                group.id,
+                                group.spinIds,
+                                e.target.value as WheelDeliveryStatus
+                              )
+                            }
+                            className="bg-transparent text-inherit text-[11px] font-semibold focus:outline-none cursor-pointer pr-1"
+                          >
+                            <option value="pending" className="bg-zinc-950 text-amber-300">
+                              Pendente
+                            </option>
+                            <option value="preparing" className="bg-zinc-950 text-sky-300">
+                              Em preparo
+                            </option>
+                            <option value="shipped" className="bg-zinc-950 text-violet-300">
+                              Enviado
+                            </option>
+                            <option value="delivered" className="bg-zinc-950 text-emerald-300">
+                              Entregue
+                            </option>
+                          </select>
+                        </label>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+        );
+      })()}
 
       {/* Modal Portal: Simular PIX na Roleta (Nome + Valor em R$) */}
       {simModalOpen &&
@@ -2712,6 +2997,141 @@ export default function WheelTab({
                   >
                     <Zap className="w-3.5 h-3.5" />
                     {spinning ? 'Disparando...' : 'Disparar Simulação'}
+                  </button>
+                </div>
+              </form>
+            </div>
+          </div>,
+          document.body
+        )}
+
+      {/* Modal Portal: Presentear Giro para Participante */}
+      {giftModalOpen &&
+        selectedWheel &&
+        typeof document !== 'undefined' &&
+        createPortal(
+          <div
+            onClick={() => setGiftModalOpen(false)}
+            className="fixed inset-0 z-[9999] bg-black/80 backdrop-blur-md flex items-center justify-center p-4"
+          >
+            <div
+              onClick={(e) => e.stopPropagation()}
+              className="w-full max-w-md rounded-2xl bg-[#0d0d12] border border-gothic-gold/50 shadow-[0_0_50px_-10px_rgba(218,175,55,0.45)] p-6 space-y-4 max-h-[90vh] overflow-y-auto"
+            >
+              <div className="flex items-start justify-between gap-3">
+                <div>
+                  <span className="inline-flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-widest text-gothic-gold">
+                    <LycorisGiftIcon className="w-4 h-4" /> Presentear Giro ao Vivo
+                  </span>
+                  <h3 className="font-serif text-lg font-bold text-white mt-0.5">
+                    {selectedWheel.title}
+                  </h3>
+                  <p className="text-[11px] text-zinc-400 mt-0.5">
+                    Gira no OBS e na Loja em nome da carteira escolhida e registra automaticamente em
+                    &ldquo;Meus Prêmios&rdquo; + envia pop-up ao participante.
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setGiftModalOpen(false)}
+                  aria-label="Fechar"
+                  className="p-1.5 rounded-lg bg-zinc-900 border border-zinc-800 text-zinc-400 hover:text-white"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+
+              <form onSubmit={handleGiftSpinSubmit} className="space-y-4">
+                <div className="space-y-2">
+                  <label className="block text-[11px] font-bold uppercase tracking-wider text-zinc-300">
+                    Participante (Carteira cadastrada)
+                  </label>
+                  <div className="relative">
+                    <Search className="w-4 h-4 text-zinc-500 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                    <input
+                      type="text"
+                      value={giftSearch}
+                      onChange={(e) => setGiftSearch(e.target.value)}
+                      placeholder="Buscar por nome..."
+                      className="w-full pl-9 pr-3 py-2 rounded-xl bg-black border border-zinc-700 text-xs text-white placeholder:text-zinc-500 focus:border-gothic-gold focus:outline-none"
+                    />
+                  </div>
+                  <div className="max-h-44 overflow-y-auto rounded-xl bg-black/70 border border-zinc-800 divide-y divide-zinc-800/80">
+                    {giftLoadingSupporters ? (
+                      <p className="text-xs text-zinc-500 text-center py-4">Carregando carteiras...</p>
+                    ) : filteredGiftSupporters.length === 0 ? (
+                      <p className="text-xs text-zinc-500 text-center py-4">
+                        Nenhuma carteira encontrada.
+                      </p>
+                    ) : (
+                      filteredGiftSupporters.map((s) => {
+                        const isSel = giftSelectedId === s.id;
+                        return (
+                          <button
+                            key={s.id}
+                            type="button"
+                            onClick={() => setGiftSelectedId(s.id)}
+                            className={`w-full px-3 py-2 text-left text-xs flex items-center justify-between gap-2 transition-colors ${
+                              isSel
+                                ? 'bg-amber-950/65 text-gothic-gold font-bold'
+                                : 'text-zinc-200 hover:bg-zinc-900'
+                            }`}
+                          >
+                            <span className="truncate">{s.display_nick}</span>
+                            <span className="font-mono text-[10px] text-zinc-400 shrink-0">
+                              {s.balance.toLocaleString('pt-BR')} pts
+                            </span>
+                          </button>
+                        );
+                      })
+                    )}
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                  <div>
+                    <label className="block text-[11px] font-bold uppercase tracking-wider text-zinc-300 mb-1">
+                      Qtd. Giros
+                    </label>
+                    <input
+                      type="number"
+                      min={1}
+                      max={50}
+                      value={giftSpinsCount}
+                      onChange={(e) => setGiftSpinsCount(e.target.value)}
+                      className="w-full px-3 py-2 rounded-xl bg-black border border-zinc-700 text-sm font-mono font-bold text-gothic-gold focus:border-gothic-gold focus:outline-none"
+                    />
+                  </div>
+                  <div className="sm:col-span-2">
+                    <label className="block text-[11px] font-bold uppercase tracking-wider text-zinc-300 mb-1">
+                      Motivo (opcional)
+                    </label>
+                    <input
+                      type="text"
+                      maxLength={120}
+                      value={giftReason}
+                      onChange={(e) => setGiftReason(e.target.value)}
+                      placeholder="Ex: Sorteio Discord"
+                      className="w-full px-3 py-2 rounded-xl bg-black border border-zinc-700 text-xs text-white placeholder:text-zinc-500 focus:border-gothic-gold focus:outline-none"
+                    />
+                  </div>
+                </div>
+
+                <div className="flex items-center justify-end gap-2 pt-2">
+                  <button
+                    type="button"
+                    onClick={() => setGiftModalOpen(false)}
+                    className="px-4 py-2 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-zinc-700 text-xs font-semibold text-zinc-300"
+                  >
+                    Cancelar
+                  </button>
+                  <button
+                    type="submit"
+                    disabled={!giftSelectedId || giftSubmitting}
+                    className="px-4 py-2 rounded-xl bg-gothic-gold hover:brightness-110 disabled:opacity-45 text-zinc-950 text-xs font-extrabold inline-flex items-center gap-1.5 shadow-lg"
+                  >
+                    <LycorisGiftIcon className="w-3.5 h-3.5" />
+                    {giftSubmitting ? 'Enviando...' : 'Presentear & Girar'}
                   </button>
                 </div>
               </form>

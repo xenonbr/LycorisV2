@@ -23,6 +23,7 @@ import {
 } from '@/lib/gachaBatch';
 import {
   LycorisCrownIcon,
+  LycorisGiftIcon,
   LycorisPetalIcon,
   LycorisTrophyIcon,
   LycorisWheelIcon,
@@ -1059,8 +1060,24 @@ export default function PointsShopWheelBlock({
               </span>
             )}
             {(activeSpin || revealedSpin)?.donor_name && (
-              <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-zinc-900/95 border border-gothic-gold/50 text-xs font-bold text-white shadow">
-                <Zap className="w-3.5 h-3.5 text-gothic-gold" />
+              <span
+                className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-zinc-900/95 border text-xs font-bold text-white shadow ${
+                  (activeSpin || revealedSpin)?.trigger_source === 'admin_gift'
+                    ? 'border-gothic-gold/75 bg-amber-950/60'
+                    : 'border-gothic-gold/50'
+                }`}
+              >
+                {(activeSpin || revealedSpin)?.trigger_source === 'admin_gift' ? (
+                  <>
+                    <LycorisGiftIcon className="w-3.5 h-3.5" />
+                    <span className="text-[10px] uppercase tracking-wider text-gothic-gold font-black">
+                      Presente
+                    </span>
+                    <span className="text-zinc-500">•</span>
+                  </>
+                ) : (
+                  <Zap className="w-3.5 h-3.5 text-gothic-gold" />
+                )}
                 <span>{(activeSpin || revealedSpin)?.donor_name}</span>
                 {Number((activeSpin || revealedSpin)?.amount_brl || 0) > 0 && (
                   <span className="text-[11px] font-mono text-emerald-300">

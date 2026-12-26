@@ -9,6 +9,7 @@ import {
   isValidRelicKey,
   resolveExpiredCursesForOwner,
   stripEmojis,
+  type GrimoireRelicKey,
 } from '@/lib/grimoire';
 
 export const dynamic = 'force-dynamic';
@@ -101,7 +102,7 @@ export async function GET(request: Request) {
         .from('grimoire_events')
         .select('*')
         .eq('owner_id', ownerId)
-        .neq('event_type', 'test')
+        .not('event_type', 'in', '("test","lens_recon")')
         .order('created_at', { ascending: false })
         .limit(20),
       supabaseAdmin
@@ -265,7 +266,7 @@ export async function GET(request: Request) {
             .from('grimoire_events')
             .select('*')
             .eq('owner_id', ownerId)
-            .neq('event_type', 'test')
+            .not('event_type', 'in', '("test","lens_recon")')
             .eq('target_nick', myWalletNick)
             .order('created_at', { ascending: false })
             .limit(30),
@@ -317,6 +318,7 @@ export async function GET(request: Request) {
             last_cloak_at: stateRow.last_cloak_at || null,
             last_nullifier_at: stateRow.last_nullifier_at || null,
             last_jester_at: stateRow.last_jester_at || null,
+            last_total_reset_at: stateRow.last_total_reset_at || null,
             elixir_2x_active: Boolean(stateRow.elixir_2x_active),
             fog_active: Boolean(stateRow.fog_active),
             blood_seal_active: Boolean(stateRow.blood_seal_active),
@@ -338,6 +340,7 @@ export async function GET(request: Request) {
             last_cloak_at: null,
             last_nullifier_at: null,
             last_jester_at: null,
+            last_total_reset_at: null,
             elixir_2x_active: false,
             fog_active: false,
             blood_seal_active: false,
@@ -534,6 +537,7 @@ export async function POST(request: Request) {
         crimsonCloakCooldownHours: config.crimson_cloak_cooldown_hours,
         crimsonJesterCooldownHours: config.crimson_jester_cooldown_hours,
         crimsonJesterDropChancePercent: config.crimson_jester_drop_chance_percent,
+        totalResetCooldownHours: config.total_reset_cooldown_hours,
       }).name;
       if (!meta.selfActivatable) {
         return NextResponse.json(
@@ -720,16 +724,180 @@ export async function POST(request: Request) {
         );
       }
 
+      // 2a-bis) Reset Total (zera todos os cooldowns de recarga ativos, mantendo buffs e ações diárias)
+      if (relicKey === 'total_reset') {
+        const useInventory = body?.use_inventory !== false;
+        const nowMs = Date.now();
+        const nowIso = new Date(nowMs).toISOString();
+
+        const [{ data: wallet }, { data: stateRow }, { data: invRow }] = await Promise.all([
+          supabaseAdmin
+            .from('supporter_points')
+            .select('id, display_nick, balance, total_spent')
+            .eq('owner_id', ownerId)
+            .eq('id', sid)
+            .maybeSingle(),
+          supabaseAdmin
+            .from('supporter_grimoire_state')
+            .select(
+              'last_cloak_at, last_nullifier_at, last_jester_at, last_eclipse_at, last_pix_blessing_at, last_total_reset_at, active_discount_percent'
+            )
+            .eq('owner_id', ownerId)
+            .eq('supporter_id', sid)
+            .maybeSingle(),
+          supabaseAdmin
+            .from('supporter_relic_inventory')
+            .select('id, quantity')
+            .eq('owner_id', ownerId)
+            .eq('supporter_id', sid)
+            .eq('relic_key', 'total_reset')
+            .maybeSingle(),
+        ]);
+
+        if (!wallet) {
+          return NextResponse.json({ error: 'Carteira não encontrada.' }, { status: 404 });
+        }
+
+        const ownCdHours = Math.max(0, Number(config.total_reset_cooldown_hours ?? 72));
+        if (ownCdHours > 0 && stateRow?.last_total_reset_at) {
+          const nextReady = Date.parse(stateRow.last_total_reset_at) + ownCdHours * 3600_000;
+          if (nextReady > nowMs) {
+            const remH = Math.ceil((nextReady - nowMs) / 3600_000);
+            return NextResponse.json(
+              { error: `Reset Total em recarga! Aguarde mais ~${remH}h para usar novamente.` },
+              { status: 400 }
+            );
+          }
+        }
+
+        const activeCooldownNames: string[] = [];
+        const checkCd = (label: string, lastAt: string | null | undefined, hours: number) => {
+          if (!lastAt || hours <= 0) return;
+          if (Date.parse(lastAt) + hours * 3600_000 > nowMs) activeCooldownNames.push(label);
+        };
+        checkCd('Manto da Invisibilidade', stateRow?.last_cloak_at, Math.max(0, Number(config.crimson_cloak_cooldown_hours ?? 48)));
+        checkCd('Anulador Sanguinário', stateRow?.last_nullifier_at, Math.max(0, Number(config.blood_nullifier_cooldown_hours ?? 48)));
+        checkCd('Bobo da Corte Carmesim', stateRow?.last_jester_at, Math.max(0, Number(config.crimson_jester_cooldown_hours ?? 96)));
+        checkCd('Flor do Eclipse', stateRow?.last_eclipse_at, 7 * 24);
+        checkCd('Bênção Carmesim PIX', stateRow?.last_pix_blessing_at, Math.max(0, Number(config.pix_blessing_cooldown_hours ?? 24)));
+
+        if (activeCooldownNames.length === 0) {
+          return NextResponse.json(
+            { error: 'Você não possui nenhuma habilidade em recarga no momento.' },
+            { status: 400 }
+          );
+        }
+
+        let newBalance = Number(wallet.balance || 0);
+        let discountUsed = 0;
+        let usedFromBag = false;
+
+        if (useInventory && invRow && Number(invRow.quantity || 0) > 0) {
+          const { data: decRow } = await supabaseAdmin
+            .from('supporter_relic_inventory')
+            .update({ quantity: Number(invRow.quantity) - 1, updated_at: nowIso })
+            .eq('id', invRow.id)
+            .gt('quantity', 0)
+            .select('id')
+            .maybeSingle();
+          if (!decRow) {
+            return NextResponse.json({ error: 'Item indisponível na mochila.' }, { status: 409 });
+          }
+          usedFromBag = true;
+        } else {
+          const activeDisc = Number(stateRow?.active_discount_percent || 0);
+          const finalCost = applyMerchantDiscount(rule.cost, activeDisc);
+          if (activeDisc > 0 && finalCost < rule.cost) discountUsed = activeDisc;
+          if (newBalance < finalCost) {
+            return NextResponse.json(
+              { error: `Saldo insuficiente! Você precisa de ${finalCost} pontos.` },
+              { status: 400 }
+            );
+          }
+          newBalance = Math.max(0, newBalance - finalCost);
+          await Promise.all([
+            supabaseAdmin
+              .from('supporter_points')
+              .update({
+                balance: newBalance,
+                total_spent: Number(wallet.total_spent || 0) + finalCost,
+                last_activity_at: nowIso,
+              })
+              .eq('id', sid)
+              .eq('owner_id', ownerId),
+            finalCost > 0
+              ? supabaseAdmin.from('points_ledger').insert({
+                  owner_id: ownerId,
+                  supporter_id: sid,
+                  display_nick: wallet.display_nick,
+                  delta: -finalCost,
+                  reason: 'grimoire_buff',
+                  note: `Reset Total${discountUsed > 0 ? ` (-${discountUsed}% OFF)` : ''}`.slice(0, 200),
+                  created_at: nowIso,
+                })
+              : Promise.resolve(),
+          ]);
+        }
+
+        const statePatch: Record<string, unknown> = {
+          owner_id: ownerId,
+          supporter_id: sid,
+          last_cloak_at: null,
+          last_nullifier_at: null,
+          last_jester_at: null,
+          last_eclipse_at: null,
+          last_pix_blessing_at: null,
+          last_total_reset_at: nowIso,
+          daily_actions_date: actionDay.todayBrt,
+          daily_actions_used: currentUsedToday + 1,
+          updated_at: nowIso,
+        };
+        if (discountUsed > 0) statePatch.active_discount_percent = 0;
+
+        await Promise.all([
+          supabaseAdmin
+            .from('supporter_grimoire_state')
+            .upsert(statePatch, { onConflict: 'owner_id,supporter_id' }),
+          supabaseAdmin.from('grimoire_events').insert({
+            owner_id: ownerId,
+            event_type: 'buff',
+            relic_key: 'total_reset',
+            actor_nick: wallet.display_nick,
+            target_nick: null,
+            headline: `${wallet.display_nick} ativou o Reset Total!`,
+            detail: `Recargas zeradas: ${activeCooldownNames.join(', ')}.`,
+            accent_color: '#DAAF37',
+          }),
+        ]);
+
+        return NextResponse.json(
+          {
+            ok: true,
+            relic_key: 'total_reset',
+            reset_list: activeCooldownNames,
+            message: `Reset Total ativado${usedFromBag ? ' (usado da mochila)' : ''}! Recargas zeradas: ${activeCooldownNames.join(', ')}.`,
+            new_balance: newBalance,
+          },
+          { headers: { 'Cache-Control': 'no-store' } }
+        );
+      }
+
       // 2b) Bobo da Corte Carmesim (Coringa dinâmico: transforma em +1 de qualquer habilidade ativa)
       if (relicKey === 'crimson_jester') {
         const targetRelicKey = String(body?.target_relic_key || '').trim();
         if (
           !isValidRelicKey(targetRelicKey) ||
           targetRelicKey === 'crimson_jester' ||
-          targetRelicKey === 'merchant_seal'
+          targetRelicKey === 'merchant_seal' ||
+          targetRelicKey === 'total_reset'
         ) {
           return NextResponse.json(
-            { error: 'Escolha uma habilidade válida para o Bobo da Corte assumir.' },
+            {
+              error:
+                targetRelicKey === 'total_reset'
+                  ? 'O Bobo da Corte não pode assumir a forma do Reset Total.'
+                  : 'Escolha uma habilidade válida para o Bobo da Corte assumir.',
+            },
             { status: 400 }
           );
         }
@@ -992,6 +1160,269 @@ export async function POST(request: Request) {
       const attackerHadCloak = Boolean(
         attackerState?.cloak_until && Date.parse(attackerState.cloak_until) > nowMs
       );
+
+      // 4a-bis) Lupa Carmesim: uso instantâneo e 100% secreto (atravessa defesas sem ativar nem avisar o alvo)
+      if (relicKey === 'crimson_lens') {
+        if (targetId === sid) {
+          return NextResponse.json(
+            { error: 'Você não pode usar a Lupa Carmesim em si mesmo.' },
+            { status: 400 }
+          );
+        }
+
+        const [
+          { data: attackerWallet },
+          { data: targetWallet },
+          { data: invRow },
+          { data: fullTargetState },
+          { data: targetInvRows },
+          { data: targetTicketRows },
+          { data: targetPendingCurses },
+          { data: latestTargetCurse },
+        ] = await Promise.all([
+          supabaseAdmin
+            .from('supporter_points')
+            .select('id, display_nick, balance, total_spent')
+            .eq('owner_id', ownerId)
+            .eq('id', sid)
+            .maybeSingle(),
+          supabaseAdmin
+            .from('supporter_points')
+            .select('id, display_nick')
+            .eq('owner_id', ownerId)
+            .eq('id', targetId)
+            .maybeSingle(),
+          supabaseAdmin
+            .from('supporter_relic_inventory')
+            .select('id, quantity')
+            .eq('owner_id', ownerId)
+            .eq('supporter_id', sid)
+            .eq('relic_key', 'crimson_lens')
+            .maybeSingle(),
+          supabaseAdmin
+            .from('supporter_grimoire_state')
+            .select('*')
+            .eq('owner_id', ownerId)
+            .eq('supporter_id', targetId)
+            .maybeSingle(),
+          supabaseAdmin
+            .from('supporter_relic_inventory')
+            .select('relic_key, quantity')
+            .eq('owner_id', ownerId)
+            .eq('supporter_id', targetId)
+            .gt('quantity', 0),
+          supabaseAdmin
+            .from('supporter_discount_tickets')
+            .select('id, discount_percent')
+            .eq('owner_id', ownerId)
+            .eq('supporter_id', targetId)
+            .is('used_at', null),
+          supabaseAdmin
+            .from('grimoire_curses')
+            .select('id, relic_key, expires_at')
+            .eq('owner_id', ownerId)
+            .eq('target_supporter_id', targetId)
+            .eq('status', 'pending')
+            .gt('expires_at', nowIso)
+            .order('expires_at', { ascending: true }),
+          supabaseAdmin
+            .from('grimoire_curses')
+            .select('created_at')
+            .eq('owner_id', ownerId)
+            .eq('target_supporter_id', targetId)
+            .eq('is_reflected', false)
+            .order('created_at', { ascending: false })
+            .limit(1)
+            .maybeSingle(),
+        ]);
+
+        if (!attackerWallet || !targetWallet) {
+          return NextResponse.json({ error: 'Alvo ou carteira não encontrados.' }, { status: 404 });
+        }
+
+        const useInventory = body?.use_inventory !== false;
+        let newBalance = Number(attackerWallet.balance || 0);
+        let discountUsed = 0;
+
+        if (useInventory && invRow && Number(invRow.quantity || 0) > 0) {
+          const { data: decRow } = await supabaseAdmin
+            .from('supporter_relic_inventory')
+            .update({ quantity: Number(invRow.quantity) - 1, updated_at: nowIso })
+            .eq('id', invRow.id)
+            .gt('quantity', 0)
+            .select('id')
+            .maybeSingle();
+          if (!decRow) {
+            return NextResponse.json({ error: 'Item indisponível na mochila.' }, { status: 409 });
+          }
+        } else {
+          const activeDisc = Number(attackerState?.active_discount_percent || 0);
+          const finalCost = applyMerchantDiscount(rule.cost, activeDisc);
+          if (activeDisc > 0 && finalCost < rule.cost) discountUsed = activeDisc;
+          if (newBalance < finalCost) {
+            return NextResponse.json(
+              { error: `Saldo insuficiente! Você precisa de ${finalCost} pontos.` },
+              { status: 400 }
+            );
+          }
+          newBalance = Math.max(0, newBalance - finalCost);
+          await Promise.all([
+            supabaseAdmin
+              .from('supporter_points')
+              .update({
+                balance: newBalance,
+                total_spent: Number(attackerWallet.total_spent || 0) + finalCost,
+                last_activity_at: nowIso,
+              })
+              .eq('id', sid)
+              .eq('owner_id', ownerId),
+            finalCost > 0
+              ? supabaseAdmin.from('points_ledger').insert({
+                  owner_id: ownerId,
+                  supporter_id: sid,
+                  display_nick: attackerWallet.display_nick,
+                  delta: -finalCost,
+                  reason: 'grimoire_curse',
+                  note: `Lupa Carmesim (${targetWallet.display_nick})${
+                    discountUsed > 0 ? ` (-${discountUsed}% OFF)` : ''
+                  }`.slice(0, 200),
+                  created_at: nowIso,
+                })
+              : Promise.resolve(),
+          ]);
+        }
+
+        const tBarrierValid = Boolean(
+          fullTargetState?.barrier_until && Date.parse(fullTargetState.barrier_until) > nowMs
+        );
+        const tMirrorValid = Boolean(
+          fullTargetState?.mirror_armed &&
+            (!fullTargetState.mirror_until || Date.parse(fullTargetState.mirror_until) > nowMs)
+        );
+        const tPixValid = Boolean(
+          fullTargetState?.pix_boost_until && Date.parse(fullTargetState.pix_boost_until) > nowMs
+        );
+        const tShadowVeil = Boolean(fullTargetState?.shadow_veil_armed);
+        const tElixir = Boolean(fullTargetState?.elixir_2x_active);
+        const tFog = Boolean(fullTargetState?.fog_active);
+        const tBloodSeal = Boolean(fullTargetState?.blood_seal_active);
+        const tDiscountPct = Number(fullTargetState?.active_discount_percent || 0);
+
+        const targetCdHours = Math.max(0, Number(config.target_cooldown_hours || 0));
+        let targetCooldownUntil: string | null = null;
+        if (targetCdHours > 0 && latestTargetCurse?.created_at) {
+          const cdEnd = Date.parse(latestTargetCurse.created_at) + targetCdHours * 3600_000;
+          if (cdEnd > nowMs) targetCooldownUntil = new Date(cdEnd).toISOString();
+        }
+
+        const targetActionsUsed = await getUnifiedActionsUsedToday(
+          ownerId,
+          targetId,
+          fullTargetState,
+          actionDay.todayBrt,
+          actionDay.startBrtUtc
+        );
+
+        const inventoryItems: Array<{ relic_key: string; name: string; quantity: number }> = [];
+        for (const r of targetInvRows || []) {
+          const qty = Number(r.quantity || 0);
+          if (qty <= 0 || !isValidRelicKey(String(r.relic_key))) continue;
+          inventoryItems.push({
+            relic_key: String(r.relic_key),
+            name: GRIMOIRE_RELIC_MAP[r.relic_key as GrimoireRelicKey].shortName,
+            quantity: qty,
+          });
+        }
+        const totalBagItems = inventoryItems.reduce((sum, it) => sum + it.quantity, 0);
+        const discountTicketCount = (targetTicketRows || []).length;
+
+        const defenseSummaryParts: string[] = [];
+        if (tBarrierValid) defenseSummaryParts.push('Barreira');
+        if (tMirrorValid) defenseSummaryParts.push('Espelho');
+        if (tShadowVeil) defenseSummaryParts.push('Véu');
+        const defenseSummary = defenseSummaryParts.length > 0 ? defenseSummaryParts.join(', ') : 'Nenhuma defesa ativa';
+
+        const bagSummary =
+          totalBagItems > 0
+            ? inventoryItems.map((it) => `${it.quantity}x ${it.name}`).join(', ')
+            : 'Mochila vazia';
+
+        const cooldownSummary = targetCooldownUntil ? 'Em descanso (protegido)' : 'Livre para ataque';
+
+        const reconReport = {
+          target_supporter_id: targetWallet.id,
+          target_nick: targetWallet.display_nick,
+          scanned_at: nowIso,
+          defenses: {
+            barrier_until: tBarrierValid ? fullTargetState!.barrier_until : null,
+            mirror_armed: tMirrorValid,
+            mirror_until: tMirrorValid ? fullTargetState!.mirror_until || null : null,
+            shadow_veil_armed: tShadowVeil,
+          },
+          target_cooldown_until: targetCooldownUntil,
+          can_be_attacked_now: !targetCooldownUntil && !tBarrierValid,
+          pending_curses: (targetPendingCurses || []).map((c) => ({
+            id: c.id,
+            relic_key: c.relic_key,
+            name: isValidRelicKey(String(c.relic_key))
+              ? GRIMOIRE_RELIC_MAP[c.relic_key as GrimoireRelicKey].shortName
+              : String(c.relic_key),
+            expires_at: c.expires_at,
+          })),
+          buffs: {
+            elixir_2x_active: tElixir,
+            pix_boost_until: tPixValid ? fullTargetState!.pix_boost_until : null,
+            pix_boost_multiplier: tPixValid ? Number(fullTargetState!.pix_boost_multiplier || 1) : 1,
+            fog_active: tFog,
+            blood_seal_active: tBloodSeal,
+            active_discount_percent: tDiscountPct,
+          },
+          actions_used_today: targetActionsUsed,
+          daily_action_limit: config.daily_attack_limit,
+          inventory: inventoryItems,
+          total_bag_items: totalBagItems,
+          discount_tickets_count: discountTicketCount,
+        };
+
+        const attackerPatch: Record<string, unknown> = {
+          owner_id: ownerId,
+          supporter_id: sid,
+          daily_actions_date: actionDay.todayBrt,
+          daily_actions_used: currentUsedToday + 1,
+          updated_at: nowIso,
+        };
+        if (attackerHadCloak) attackerPatch.cloak_until = null;
+        if (discountUsed > 0) attackerPatch.active_discount_percent = 0;
+
+        await Promise.all([
+          supabaseAdmin
+            .from('supporter_grimoire_state')
+            .upsert(attackerPatch, { onConflict: 'owner_id,supporter_id' }),
+          supabaseAdmin.from('grimoire_events').insert({
+            owner_id: ownerId,
+            event_type: 'lens_recon',
+            relic_key: 'crimson_lens',
+            actor_nick: attackerWallet.display_nick,
+            target_nick: targetWallet.display_nick,
+            headline: `[Privado] Lupa Carmesim revelou ${targetWallet.display_nick}`,
+            detail: `Defesas: ${defenseSummary} | Status: ${cooldownSummary} | Mochila (${totalBagItems}): ${bagSummary}${
+              discountTicketCount > 0 ? ` | Cupons: ${discountTicketCount}` : ''
+            }.`.slice(0, 480),
+            accent_color: '#E11D48',
+          }),
+        ]);
+
+        return NextResponse.json(
+          {
+            ok: true,
+            relic_key: 'crimson_lens',
+            recon_report: reconReport,
+            new_balance: newBalance,
+            message: `Dossiê tático de ${targetWallet.display_nick} revelado em segredo!`,
+          },
+          { headers: { 'Cache-Control': 'no-store' } }
+        );
+      }
 
       // 4a) Anulador Sanguinário: uso instantâneo, ignora Barreira e Espelho, não gera cooldown de alvo
       if (relicKey === 'blood_nullifier') {

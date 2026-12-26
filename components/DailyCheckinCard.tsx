@@ -8,7 +8,6 @@ import {
   ChevronLeft,
   ChevronRight,
   Flame,
-  Gift,
   LogIn,
   Link2,
   RefreshCw,
@@ -24,6 +23,7 @@ import {
   EnigmaLockIcon,
   GrimoireRelicIcon,
   LycorisFlameIcon,
+  LycorisGiftIcon,
   LycorisMedalIcon,
   LycorisPetalIcon,
   LycorisTrophyIcon,
@@ -162,6 +162,10 @@ export default function DailyCheckinCard({
   const bonusSet = useMemo(
     () => new Set(checkinState?.bonus_dates || []),
     [checkinState?.bonus_dates]
+  );
+  const dropSet = useMemo(
+    () => new Set(checkinState?.drop_dates || []),
+    [checkinState?.drop_dates]
   );
 
   const dailyPoints = checkinState?.daily_points ?? publicRules.daily_points;
@@ -501,7 +505,7 @@ export default function DailyCheckinCard({
                   </strong>
                 </span>
                 <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-amber-950/75 border border-gothic-gold/45 text-gothic-gold text-[11px] font-bold font-mono">
-                  <Gift className="w-3 h-3" />+{effectiveStreakBonus.toLocaleString('pt-BR')}{' '}
+                  <LycorisGiftIcon className="w-3.5 h-3.5" />+{effectiveStreakBonus.toLocaleString('pt-BR')}{' '}
                   {renderCurrencyIcon('w-3.5 h-3.5')}
                 </span>
               </div>
@@ -663,7 +667,7 @@ export default function DailyCheckinCard({
                 {claiming ? (
                   <RefreshCw className="w-4 h-4 animate-spin" />
                 ) : todayWillHitBonus ? (
-                  <Gift className="w-4 h-4" />
+                  <LycorisGiftIcon className="w-4 h-4" />
                 ) : (
                   <CalendarCheck2 className="w-4 h-4" />
                 )}
@@ -862,6 +866,8 @@ export default function DailyCheckinCard({
                   }
                   const isChecked = historySet.has(cell.iso);
                   const isBonusDay = bonusSet.has(cell.iso);
+                  const isDropDay = dropSet.has(cell.iso);
+                  const hasGift = isBonusDay || isDropDay;
                   const isToday = cell.iso === todayIso;
                   const isFuture = cell.iso > todayIso;
 
@@ -876,8 +882,12 @@ export default function DailyCheckinCard({
                           : undefined
                       }
                       title={
-                        isBonusDay
+                        isBonusDay && isDropDay
+                          ? `${cell.day}/${viewMonth + 1} — Check-in + Bônus de Ofensiva + Presente do Grimório!`
+                          : isBonusDay
                           ? `${cell.day}/${viewMonth + 1} — Check-in + Bônus de Ofensiva!`
+                          : isDropDay
+                          ? `${cell.day}/${viewMonth + 1} — Check-in + Presente do Grimório!`
                           : isChecked
                           ? `${cell.day}/${viewMonth + 1} — Check-in concluído`
                           : isToday
@@ -887,6 +897,8 @@ export default function DailyCheckinCard({
                       className={`relative h-8 rounded-lg flex items-center justify-center text-[11px] font-mono font-bold transition-all ${
                         isBonusDay
                           ? 'bg-gradient-to-br from-amber-500/35 to-gothic-gold/25 border border-gothic-gold text-gothic-gold shadow-[0_0_12px_rgba(218,175,55,0.35)]'
+                          : isDropDay
+                          ? 'bg-gradient-to-br from-lycoris-600/40 via-amber-500/20 to-gothic-gold/25 border border-gothic-gold/80 text-amber-100 shadow-[0_0_10px_rgba(218,175,55,0.28)]'
                           : isChecked
                           ? 'bg-gradient-to-br from-orange-600/35 to-lycoris-600/35 border border-orange-400/70 text-orange-100'
                           : isToday
@@ -897,8 +909,8 @@ export default function DailyCheckinCard({
                       }`}
                     >
                       <span>{cell.day}</span>
-                      {isBonusDay ? (
-                        <Gift className="w-2.5 h-2.5 text-gothic-gold absolute -top-1 -right-1" />
+                      {hasGift ? (
+                        <LycorisGiftIcon className="w-4 h-4 absolute -top-1.5 -right-1.5 drop-shadow-[0_0_4px_rgba(218,175,55,0.55)]" />
                       ) : isChecked ? (
                         <LycorisFlameIcon className="w-3.5 h-3.5 absolute -top-1.5 -right-1.5" />
                       ) : null}
@@ -914,7 +926,7 @@ export default function DailyCheckinCard({
                   <LycorisFlameIcon className="w-3.5 h-3.5" /> Feito
                 </span>
                 <span className="inline-flex items-center gap-1">
-                  <Gift className="w-3 h-3 text-gothic-gold" /> Bônus
+                  <LycorisGiftIcon className="w-3.5 h-3.5" /> Bônus / Presente
                 </span>
                 <span className="inline-flex items-center gap-1">
                   <span className="w-2.5 h-2.5 rounded border-2 border-lycoris-500 inline-block" />{' '}
