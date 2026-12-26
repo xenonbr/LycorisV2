@@ -378,14 +378,19 @@ function extractChroniclePointsBadge(
   currencyName: string
 ): { label: string; positive: boolean } | null {
   const combined = `${ev.headline || ''} ${ev.detail || ''}`;
-  const signedPattern = new RegExp(
-    `([+-])\\s*(\\d{1,3}(?:\\.\\d{3})*|\\d+)(?:\\s*(?:${escapeRegExp(currencyName)}|pts|pontos|moedas|pétalas|petalas|lírios|lirios))?`,
+  const numPattern = '(?:\\d{1,3}(?:\\.\\d{3})+|\\d+)';
+  const currencyEsc = escapeRegExp(currencyName);
+  const unitPattern = `(?:${currencyEsc}|pts|pontos|moedas|pétalas|petalas|lírios|lirios)`;
+
+  // 1) Prioriza valores assinados com unidade de moeda (ex.: "+1000 pts", "+1.000 Lycoris")
+  const signedCurrencyPattern = new RegExp(
+    `([+-])\\s*(${numPattern})\\s*${unitPattern}(?![a-zà-ÿ0-9])`,
     'i'
   );
-  const signedMatch = combined.match(signedPattern);
-  if (signedMatch) {
-    const sign = signedMatch[1];
-    const value = parsePtBrNumber(signedMatch[2]);
+  const signedCurrencyMatch = combined.match(signedCurrencyPattern);
+  if (signedCurrencyMatch) {
+    const sign = signedCurrencyMatch[1];
+    const value = parsePtBrNumber(signedCurrencyMatch[2]);
     if (value > 0) {
       return {
         label: `${sign}${value.toLocaleString('pt-BR')} ${currencyName}`,
@@ -394,18 +399,35 @@ function extractChroniclePointsBadge(
     }
   }
 
-  const currencyEsc = escapeRegExp(currencyName);
+  // 2) Fallback: valor assinado que não seja dia(s), hora(s), %, multiplicador etc.
+  const signedFallbackPattern = new RegExp(
+    `([+-])\\s*(${numPattern})(?!\\d|\\.\\d)(?!\\s*(?:dia|hora|min|seg|h(?![a-zà-ÿ0-9])|%|x(?![a-zà-ÿ0-9])))`,
+    'i'
+  );
+  const signedFallbackMatch = combined.match(signedFallbackPattern);
+  if (signedFallbackMatch) {
+    const sign = signedFallbackMatch[1];
+    const value = parsePtBrNumber(signedFallbackMatch[2]);
+    if (value > 0) {
+      return {
+        label: `${sign}${value.toLocaleString('pt-BR')} ${currencyName}`,
+        positive: sign === '+',
+      };
+    }
+  }
+
+  // 3) Verbos de ganho/perda
   const verbPatterns: Array<{ regex: RegExp; positive: boolean }> = [
     {
       regex: new RegExp(
-        `(?:ganhou|recebeu|rendeu|conquistou|resgatou|recuperou|devolveu|reembolsou)\\s+(\\d{1,3}(?:\\.\\d{3})*|\\d+)\\s*${currencyEsc}?`,
+        `(?:ganhou|recebeu|rendeu|conquistou|resgatou|recuperou|devolveu|reembolsou)\\s+(${numPattern})\\s*${currencyEsc}?`,
         'i'
       ),
       positive: true,
     },
     {
       regex: new RegExp(
-        `(?:perdeu|drenou|roubou|sugou|pagou|gastou|cedeu|tributou|cobrou)\\s+(?:até\\s+)?(\\d{1,3}(?:\\.\\d{3})*|\\d+)\\s*${currencyEsc}?`,
+        `(?:perdeu|drenou|roubou|sugou|pagou|gastou|cedeu|tributou|cobrou)\\s+(?:até\\s+)?(${numPattern})\\s*${currencyEsc}?`,
         'i'
       ),
       positive: false,
@@ -444,7 +466,7 @@ function renderHighlightedChronicleText(
   if (cleanNames.length > 0) {
     parts.push(...cleanNames.map(escapeRegExp));
   }
-  parts.push('[+-]\\s*\\d{1,3}(?:\\.\\d{3})*|\\d{1,3}(?:\\.\\d{3})+');
+  parts.push('[+-]\\s*(?:\\d{1,3}(?:\\.\\d{3})+|\\d+)|\\d{1,3}(?:\\.\\d{3})+');
 
   const regex = new RegExp(`(${parts.join('|')})`, 'gi');
   const tokens = cleanText.split(regex);
