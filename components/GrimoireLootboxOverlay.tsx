@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { PackageCheck, Sparkles, Volume2, VolumeX, X } from 'lucide-react';
 import { GRIMOIRE_RELIC_MAP, isValidRelicKey } from '@/lib/grimoire';
 import { GrimoireRelicIcon, LycorisPetalIcon } from './GrimoireIcons';
@@ -164,9 +165,14 @@ export default function GrimoireLootboxOverlay({
   drop,
   onClose,
 }: GrimoireLootboxOverlayProps) {
+  const [mounted, setMounted] = useState(false);
   const [phase, setPhase] = useState<'closed' | 'opening' | 'revealed'>('closed');
   const [muted, setMuted] = useState(false);
   const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  useEffect(() => {
+    setMounted(true);
+  }, []);
 
   const rarity = useMemo(() => (drop ? resolveRarity(drop) : 'buff'), [drop]);
   const theme = RARITY_THEMES[rarity];
@@ -208,7 +214,7 @@ export default function GrimoireLootboxOverlay({
     }, 520);
   }, [phase, muted, rarity]);
 
-  if (!drop) return null;
+  if (!drop || !mounted) return null;
 
   const hasBonusPoints = Boolean(drop.bonusPoints && drop.bonusPoints > 0);
   const currencyName = drop.currencyName || 'Lycoris';
@@ -218,9 +224,9 @@ export default function GrimoireLootboxOverlay({
       ? `Selo (-${drop.discountPercent}% OFF)`
       : theme.label;
 
-  return (
+  return createPortal(
     <div
-      className="fixed inset-0 z-[120] flex items-center justify-center p-4 bg-black/88 backdrop-blur-md"
+      className="fixed inset-0 z-[120] overflow-y-auto flex items-center justify-center p-4 bg-black/90 backdrop-blur-md"
       role="dialog"
       aria-modal="true"
       aria-label="Baú do Grimório"
@@ -317,7 +323,7 @@ export default function GrimoireLootboxOverlay({
       </div>
 
       {/* Palco Central */}
-      <div className="relative w-full max-w-md flex flex-col items-center text-center select-none">
+      <div className="relative my-auto w-full max-w-md flex flex-col items-center text-center select-none">
         {/* Glow radial e raios atrás do baú */}
         <div
           className={`pointer-events-none absolute -inset-12 sm:-inset-20 rounded-full blur-3xl transition-opacity duration-500 ${
@@ -569,6 +575,7 @@ export default function GrimoireLootboxOverlay({
           )}
         </div>
       </div>
-    </div>
+    </div>,
+    document.body
   );
 }
