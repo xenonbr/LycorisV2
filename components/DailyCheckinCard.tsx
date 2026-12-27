@@ -276,6 +276,13 @@ export default function DailyCheckinCard({
       if (json.fog_applied) extras.push('Névoa reduziu seus pontos base (-50%).');
       if (json.dropped_jester) {
         extras.push('DROP RARO! Você recebeu o Bobo da Corte Carmesim na mochila!');
+      } else if (Number(json.dropped_points || 0) > 0) {
+        const ptsWon = Number(json.dropped_points);
+        extras.push(
+          json.dropped_points_jackpot
+            ? `JACKPOT NO BAÚ! Você ganhou +${ptsWon.toLocaleString('pt-BR')} ${currency.currency_name}!`
+            : `Baú do Grimório: você ganhou +${ptsWon.toLocaleString('pt-BR')} ${currency.currency_name}!`
+        );
       } else if (json.dropped_relic === 'merchant_seal') {
         const pct = Number(json.dropped_discount_percent || 25);
         extras.push(`Você ganhou um Selo do Mercador (-${pct}% OFF) na mochila!`);
@@ -304,6 +311,23 @@ export default function DailyCheckinCard({
           title: 'Bobo da Corte Carmesim!',
           subtitle: 'Drop raro de Check-in! Transforme em qualquer habilidade na mochila!',
           category: 'legendary',
+          bonusPoints: comboBonusPoints,
+          currencyName: currency.currency_name,
+          currencyIconUrl: currency.currency_icon_url || null,
+        });
+      } else if (Number(json.dropped_points || 0) > 0) {
+        const ptsWon = Number(json.dropped_points);
+        const isJackpot = Boolean(json.dropped_points_jackpot);
+        setLootboxDrop({
+          relicKey: 'lootbox_points',
+          title: isJackpot
+            ? `JACKPOT! +${ptsWon.toLocaleString('pt-BR')} ${currency.currency_name}!`
+            : `+${ptsWon.toLocaleString('pt-BR')} ${currency.currency_name}!`,
+          subtitle: isJackpot
+            ? 'Sorte máxima no Baú do Grimório! Pontos creditados direto na sua carteira.'
+            : 'Tesouro do Baú do Grimório creditado diretamente na sua carteira!',
+          pointsPrize: ptsWon,
+          isJackpot,
           bonusPoints: comboBonusPoints,
           currencyName: currency.currency_name,
           currencyIconUrl: currency.currency_icon_url || null,

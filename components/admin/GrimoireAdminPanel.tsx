@@ -339,7 +339,7 @@ export default function GrimoireAdminPanel({
   const [giftDiscountPct, setGiftDiscountPct] = useState('25');
   const [gifting, setGifting] = useState(false);
   const [testLootboxStyle, setTestLootboxStyle] = useState<
-    'curse' | 'defense' | 'buff_combo' | 'legendary'
+    'curse' | 'defense' | 'buff_combo' | 'legendary' | 'points' | 'points_jackpot'
   >('legendary');
   const [testLootboxDrop, setTestLootboxDrop] = useState<LootboxDropPayload | null>(null);
   const [nowMs, setNowMs] = useState(() => Date.now());
@@ -509,6 +509,10 @@ export default function GrimoireAdminPanel({
           checkin_drop_enabled: config.checkin_drop_enabled,
           checkin_drop_mode: config.checkin_drop_mode,
           checkin_drop_every_days: config.checkin_drop_every_days,
+          checkin_drop_points_enabled: config.checkin_drop_points_enabled,
+          checkin_drop_points_chance_percent: config.checkin_drop_points_chance_percent,
+          checkin_drop_points_min: config.checkin_drop_points_min,
+          checkin_drop_points_max: config.checkin_drop_points_max,
           pix_blessing_duration_minutes: config.pix_blessing_duration_minutes,
           pix_blessing_cooldown_hours: config.pix_blessing_cooldown_hours,
           blood_nullifier_cooldown_hours: config.blood_nullifier_cooldown_hours,
@@ -743,123 +747,251 @@ export default function GrimoireAdminPanel({
         </div>
 
         {/* Regras de Drop Automático no Check-in */}
-        <div className="rounded-xl bg-black/45 border border-gothic-gold/30 p-3.5 flex flex-wrap items-center justify-between gap-3">
-          <div className="flex flex-wrap items-center gap-4">
-            <label className="inline-flex items-center gap-2 cursor-pointer text-xs font-bold text-gothic-gold">
-              <input
-                type="checkbox"
-                checked={config.checkin_drop_enabled}
-                onChange={(e) =>
-                  setConfig((p) => ({ ...p, checkin_drop_enabled: e.target.checked }))
-                }
-                className="w-4 h-4 accent-amber-500"
-              />
-              <LycorisGiftIcon className="w-4 h-4" />
-              Dar Relíquia Grátis na Ofensiva do Check-in
-            </label>
-
-            {config.checkin_drop_enabled && (
-              <div className="flex flex-wrap items-center gap-2 text-xs">
-                <select
-                  value={config.checkin_drop_mode}
+        <div className="rounded-xl bg-black/45 border border-gothic-gold/30 p-3.5 space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="flex flex-wrap items-center gap-4">
+              <label className="inline-flex items-center gap-2 cursor-pointer text-xs font-bold text-gothic-gold">
+                <input
+                  type="checkbox"
+                  checked={config.checkin_drop_enabled}
                   onChange={(e) =>
-                    setConfig((p) => ({
-                      ...p,
-                      checkin_drop_mode:
-                        e.target.value === 'every_n_days' ? 'every_n_days' : 'streak_bonus',
-                    }))
+                    setConfig((p) => ({ ...p, checkin_drop_enabled: e.target.checked }))
                   }
-                  className="px-3 py-1.5 rounded-lg bg-zinc-950 border border-zinc-700 text-xs text-white"
-                >
-                  <option value="streak_bonus">Ao completar o ciclo de bônus (ex: 7 dias)</option>
-                  <option value="every_n_days">A cada X dias de ofensiva</option>
-                </select>
+                  className="w-4 h-4 accent-amber-500"
+                />
+                <LycorisGiftIcon className="w-4 h-4" />
+                Dar Relíquia Grátis na Ofensiva do Check-in
+              </label>
 
-                {config.checkin_drop_mode === 'every_n_days' && (
-                  <div className="inline-flex items-center gap-1.5">
-                    <span className="text-zinc-400">A cada</span>
-                    <FreeNumberInput
-                      min={1}
-                      max={365}
-                      fallback={3}
-                      value={config.checkin_drop_every_days}
-                      onChangeValue={(v) => setConfig((p) => ({ ...p, checkin_drop_every_days: v }))}
-                      className="w-20 px-2 py-1 rounded-lg bg-zinc-950 border border-zinc-700 text-xs font-mono text-white text-center focus:border-lycoris-500 focus:outline-none"
-                    />
-                    <span className="text-zinc-400">dias</span>
-                  </div>
+              {config.checkin_drop_enabled && (
+                <div className="flex flex-wrap items-center gap-2 text-xs">
+                  <select
+                    value={config.checkin_drop_mode}
+                    onChange={(e) =>
+                      setConfig((p) => ({
+                        ...p,
+                        checkin_drop_mode:
+                          e.target.value === 'every_n_days' ? 'every_n_days' : 'streak_bonus',
+                      }))
+                    }
+                    className="px-3 py-1.5 rounded-lg bg-zinc-950 border border-zinc-700 text-xs text-white"
+                  >
+                    <option value="streak_bonus">Ao completar o ciclo de bônus (ex: 7 dias)</option>
+                    <option value="every_n_days">A cada X dias de ofensiva</option>
+                  </select>
+
+                  {config.checkin_drop_mode === 'every_n_days' && (
+                    <div className="inline-flex items-center gap-1.5">
+                      <span className="text-zinc-400">A cada</span>
+                      <FreeNumberInput
+                        min={1}
+                        max={365}
+                        fallback={3}
+                        value={config.checkin_drop_every_days}
+                        onChangeValue={(v) => setConfig((p) => ({ ...p, checkin_drop_every_days: v }))}
+                        className="w-20 px-2 py-1 rounded-lg bg-zinc-950 border border-zinc-700 text-xs font-mono text-white text-center focus:border-lycoris-500 focus:outline-none"
+                      />
+                      <span className="text-zinc-400">dias</span>
+                    </div>
+                  )}
+                </div>
+              )}
+            </div>
+
+            {/* Botão discreto para pré-visualizar animação do Baú */}
+            <div className="flex flex-wrap items-center gap-2">
+              <select
+                value={testLootboxStyle}
+                onChange={(e) =>
+                  setTestLootboxStyle(
+                    e.target.value as
+                      | 'curse'
+                      | 'defense'
+                      | 'buff_combo'
+                      | 'legendary'
+                      | 'points'
+                      | 'points_jackpot'
+                  )
+                }
+                aria-label="Estilo do baú de teste"
+                className="px-2.5 py-1.5 rounded-lg bg-zinc-950 border border-zinc-800 text-[11px] text-zinc-200 focus:border-gothic-gold focus:outline-none"
+              >
+                <option value="legendary">Lendário (Bobo da Corte)</option>
+                <option value="points_jackpot">Pontos (Jackpot!)</option>
+                <option value="points">Pontos (Normal)</option>
+                <option value="buff_combo">Buff + Bônus de Pontos</option>
+                <option value="defense">Defesa (Esmeralda/Ciano)</option>
+                <option value="curse">Maldição (Carmesim)</option>
+              </select>
+              <button
+                type="button"
+                onClick={() => {
+                  const sampleMax = Math.max(1, Number(config.checkin_drop_points_max || 1000));
+                  const sampleMin = Math.max(
+                    1,
+                    Math.min(sampleMax, Number(config.checkin_drop_points_min || 50))
+                  );
+                  if (testLootboxStyle === 'curse') {
+                    setTestLootboxDrop({
+                      relicKey: 'reaper_streak',
+                      title: 'Ceifador de Ofensiva',
+                      subtitle: 'Corta dias da ofensiva do alvo — guardada na sua mochila!',
+                      category: 'curse',
+                      currencyName,
+                      isTest: true,
+                    });
+                  } else if (testLootboxStyle === 'defense') {
+                    setTestLootboxDrop({
+                      relicKey: 'lycoris_mirror',
+                      title: 'Espelho de Lycoris',
+                      subtitle: 'Reflete a próxima maldição de volta ao atacante!',
+                      category: 'defense',
+                      currencyName,
+                      isTest: true,
+                    });
+                  } else if (testLootboxStyle === 'points') {
+                    const pts = Math.max(
+                      sampleMin,
+                      Math.round((sampleMin + (sampleMax - sampleMin) * 0.3) / 10) * 10
+                    );
+                    setTestLootboxDrop({
+                      relicKey: 'lootbox_points',
+                      title: `+${pts.toLocaleString('pt-BR')} ${currencyName}!`,
+                      subtitle: 'Tesouro do Baú do Grimório creditado diretamente na sua carteira!',
+                      pointsPrize: pts,
+                      isJackpot: false,
+                      currencyName,
+                      isTest: true,
+                    });
+                  } else if (testLootboxStyle === 'points_jackpot') {
+                    const pts = Math.max(
+                      sampleMin,
+                      Math.round((sampleMax * 0.9) / 10) * 10
+                    );
+                    setTestLootboxDrop({
+                      relicKey: 'lootbox_points',
+                      title: `JACKPOT! +${pts.toLocaleString('pt-BR')} ${currencyName}!`,
+                      subtitle:
+                        'Sorte máxima no Baú do Grimório! Pontos creditados direto na sua carteira.',
+                      pointsPrize: pts,
+                      isJackpot: true,
+                      currencyName,
+                      isTest: true,
+                    });
+                  } else if (testLootboxStyle === 'buff_combo') {
+                    setTestLootboxDrop({
+                      relicKey: 'merchant_seal',
+                      title: 'Selo do Mercador (-25% OFF)!',
+                      subtitle: 'Guardado na sua mochila do Grimório para usar na próxima compra!',
+                      category: 'buff',
+                      discountPercent: 25,
+                      bonusPoints: 500,
+                      currencyName,
+                      isTest: true,
+                    });
+                  } else {
+                    setTestLootboxDrop({
+                      relicKey: 'crimson_jester',
+                      title: 'Bobo da Corte Carmesim!',
+                      subtitle: 'Drop raro de Check-in! Transforme em qualquer habilidade na mochila!',
+                      category: 'legendary',
+                      bonusPoints: 1000,
+                      currencyName,
+                      isTest: true,
+                    });
+                  }
+                }}
+                className="px-3 py-1.5 rounded-lg bg-zinc-900 hover:bg-zinc-800 border border-gothic-gold/45 text-[11px] font-bold text-gothic-gold inline-flex items-center gap-1.5 transition-colors"
+              >
+                <Sparkles className="w-3.5 h-3.5 shrink-0" />
+                Testar Baú
+              </button>
+            </div>
+          </div>
+
+          {config.checkin_drop_enabled && (
+            <div className="pt-2.5 border-t border-zinc-800/80 flex flex-col gap-2.5">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <label className="inline-flex items-center gap-2 cursor-pointer text-xs font-bold text-amber-200">
+                  <input
+                    type="checkbox"
+                    checked={config.checkin_drop_points_enabled}
+                    onChange={(e) =>
+                      setConfig((p) => ({ ...p, checkin_drop_points_enabled: e.target.checked }))
+                    }
+                    className="w-4 h-4 accent-amber-500"
+                  />
+                  Sortear {currencyName} aleatórios no Baú (em vez de relíquia)
+                </label>
+                {config.checkin_drop_points_enabled && (
+                  <span className="text-[11px] text-zinc-400">
+                    {Math.max(0, 100 - config.checkin_drop_points_chance_percent)}% relíquia ·{' '}
+                    <strong className="text-gothic-gold">
+                      {config.checkin_drop_points_chance_percent}% {currencyName}
+                    </strong>{' '}
+                    (Jackpot ≥{' '}
+                    {Math.ceil(config.checkin_drop_points_max * 0.8).toLocaleString('pt-BR')})
+                  </span>
                 )}
               </div>
-            )}
-          </div>
 
-          {/* Botão discreto para pré-visualizar animação do Baú */}
-          <div className="flex flex-wrap items-center gap-2">
-            <select
-              value={testLootboxStyle}
-              onChange={(e) =>
-                setTestLootboxStyle(
-                  e.target.value as 'curse' | 'defense' | 'buff_combo' | 'legendary'
-                )
-              }
-              aria-label="Estilo do baú de teste"
-              className="px-2.5 py-1.5 rounded-lg bg-zinc-950 border border-zinc-800 text-[11px] text-zinc-200 focus:border-gothic-gold focus:outline-none"
-            >
-              <option value="legendary">Lendário (Bobo da Corte)</option>
-              <option value="buff_combo">Buff + Bônus de Pontos</option>
-              <option value="defense">Defesa (Esmeralda/Ciano)</option>
-              <option value="curse">Maldição (Carmesim)</option>
-            </select>
-            <button
-              type="button"
-              onClick={() => {
-                if (testLootboxStyle === 'curse') {
-                  setTestLootboxDrop({
-                    relicKey: 'reaper_streak',
-                    title: 'Ceifador de Ofensiva',
-                    subtitle: 'Corta dias da ofensiva do alvo — guardada na sua mochila!',
-                    category: 'curse',
-                    currencyName,
-                    isTest: true,
-                  });
-                } else if (testLootboxStyle === 'defense') {
-                  setTestLootboxDrop({
-                    relicKey: 'lycoris_mirror',
-                    title: 'Espelho de Lycoris',
-                    subtitle: 'Reflete a próxima maldição de volta ao atacante!',
-                    category: 'defense',
-                    currencyName,
-                    isTest: true,
-                  });
-                } else if (testLootboxStyle === 'buff_combo') {
-                  setTestLootboxDrop({
-                    relicKey: 'merchant_seal',
-                    title: 'Selo do Mercador (-25% OFF)!',
-                    subtitle: 'Guardado na sua mochila do Grimório para usar na próxima compra!',
-                    category: 'buff',
-                    discountPercent: 25,
-                    bonusPoints: 500,
-                    currencyName,
-                    isTest: true,
-                  });
-                } else {
-                  setTestLootboxDrop({
-                    relicKey: 'crimson_jester',
-                    title: 'Bobo da Corte Carmesim!',
-                    subtitle: 'Drop raro de Check-in! Transforme em qualquer habilidade na mochila!',
-                    category: 'legendary',
-                    bonusPoints: 1000,
-                    currencyName,
-                    isTest: true,
-                  });
-                }
-              }}
-              className="px-3 py-1.5 rounded-lg bg-zinc-900 hover:bg-zinc-800 border border-gothic-gold/45 text-[11px] font-bold text-gothic-gold inline-flex items-center gap-1.5 transition-colors"
-            >
-              <Sparkles className="w-3.5 h-3.5 shrink-0" />
-              Testar Baú
-            </button>
-          </div>
+              {config.checkin_drop_points_enabled && (
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 text-xs">
+                  <div className="rounded-lg bg-zinc-950/70 border border-zinc-800 px-3 py-2 flex items-center justify-between gap-2">
+                    <span className="text-zinc-400 font-semibold">Chance (%)</span>
+                    <FreeNumberInput
+                      min={0}
+                      max={100}
+                      fallback={25}
+                      value={config.checkin_drop_points_chance_percent}
+                      onChangeValue={(v) =>
+                        setConfig((p) => ({ ...p, checkin_drop_points_chance_percent: v }))
+                      }
+                      className="w-20 px-2 py-1 rounded-md bg-black border border-zinc-700 text-xs font-mono text-white text-center focus:border-gothic-gold focus:outline-none"
+                    />
+                  </div>
+                  <div className="rounded-lg bg-zinc-950/70 border border-zinc-800 px-3 py-2 flex items-center justify-between gap-2">
+                    <span className="text-zinc-400 font-semibold">Mínimo</span>
+                    <FreeNumberInput
+                      min={1}
+                      max={10000000}
+                      fallback={50}
+                      value={config.checkin_drop_points_min}
+                      onChangeValue={(v) =>
+                        setConfig((p) => ({
+                          ...p,
+                          checkin_drop_points_min: v,
+                          checkin_drop_points_max: Math.max(v, p.checkin_drop_points_max),
+                        }))
+                      }
+                      className="w-24 px-2 py-1 rounded-md bg-black border border-zinc-700 text-xs font-mono text-white text-center focus:border-gothic-gold focus:outline-none"
+                    />
+                  </div>
+                  <div className="rounded-lg bg-zinc-950/70 border border-zinc-800 px-3 py-2 flex items-center justify-between gap-2">
+                    <span className="text-zinc-400 font-semibold">Máximo</span>
+                    <FreeNumberInput
+                      min={1}
+                      max={10000000}
+                      fallback={1000}
+                      value={config.checkin_drop_points_max}
+                      onChangeValue={(v) =>
+                        setConfig((p) => ({
+                          ...p,
+                          checkin_drop_points_max: Math.max(p.checkin_drop_points_min, v),
+                        }))
+                      }
+                      className="w-24 px-2 py-1 rounded-md bg-black border border-zinc-700 text-xs font-mono text-white text-center focus:border-gothic-gold focus:outline-none"
+                    />
+                  </div>
+                </div>
+              )}
+
+              <p className="text-[10px] text-zinc-500">
+                Valor puro (não multiplica por Nitro/Elixir/Ofensiva). Distribuição ponderada:
+                valores menores são mais comuns e perto do máximo é raro (brilho camaleão).
+              </p>
+            </div>
+          )}
         </div>
       </div>
 

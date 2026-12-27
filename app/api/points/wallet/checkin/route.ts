@@ -93,6 +93,9 @@ export async function POST(request: Request) {
       dropped_relic?: string | null;
       dropped_discount_percent?: number | null;
       dropped_jester?: boolean;
+      dropped_points?: number | null;
+      dropped_points_jackpot?: boolean;
+      dropped_points_max?: number | null;
     } | null;
 
     if (!result?.ok) {
@@ -131,6 +134,11 @@ export async function POST(request: Request) {
           ? Number(result.dropped_discount_percent)
           : null,
         dropped_jester: Boolean(result.dropped_jester),
+        dropped_points: Math.max(0, Number(result.dropped_points || 0)),
+        dropped_points_jackpot: Boolean(result.dropped_points_jackpot),
+        dropped_points_max: result.dropped_points_max
+          ? Number(result.dropped_points_max)
+          : null,
       },
       { headers: { 'Cache-Control': 'no-store' } }
     );

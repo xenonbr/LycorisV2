@@ -519,6 +519,10 @@ export interface GrimoireConfig {
   checkin_drop_enabled: boolean;
   checkin_drop_mode: 'streak_bonus' | 'every_n_days';
   checkin_drop_every_days: number;
+  checkin_drop_points_enabled: boolean;
+  checkin_drop_points_chance_percent: number;
+  checkin_drop_points_min: number;
+  checkin_drop_points_max: number;
   pix_blessing_duration_minutes: number;
   pix_blessing_cooldown_hours: number;
   blood_nullifier_cooldown_hours: number;
@@ -704,6 +708,22 @@ export function normalizeGrimoireConfig(
       365,
       Math.max(1, Math.round(Number(row?.checkin_drop_every_days ?? 3)))
     ),
+    checkin_drop_points_enabled: row?.checkin_drop_points_enabled !== false,
+    checkin_drop_points_chance_percent: Math.min(
+      100,
+      Math.max(0, Math.round(Number(row?.checkin_drop_points_chance_percent ?? 25)))
+    ),
+    checkin_drop_points_min: Math.min(
+      10000000,
+      Math.max(1, Math.round(Number(row?.checkin_drop_points_min ?? 50)))
+    ),
+    checkin_drop_points_max: Math.min(
+      10000000,
+      Math.max(
+        Math.min(10000000, Math.max(1, Math.round(Number(row?.checkin_drop_points_min ?? 50)))),
+        Math.round(Number(row?.checkin_drop_points_max ?? 1000))
+      )
+    ),
     pix_blessing_duration_minutes: Math.min(
       1440,
       Math.max(1, Math.round(Number(row?.pix_blessing_duration_minutes ?? 30)))
@@ -831,6 +851,10 @@ export async function getOrCreateGrimoireConfig(ownerId: string): Promise<Grimoi
         checkin_drop_enabled: defaults.checkin_drop_enabled,
         checkin_drop_mode: defaults.checkin_drop_mode,
         checkin_drop_every_days: defaults.checkin_drop_every_days,
+        checkin_drop_points_enabled: defaults.checkin_drop_points_enabled,
+        checkin_drop_points_chance_percent: defaults.checkin_drop_points_chance_percent,
+        checkin_drop_points_min: defaults.checkin_drop_points_min,
+        checkin_drop_points_max: defaults.checkin_drop_points_max,
         pix_blessing_duration_minutes: defaults.pix_blessing_duration_minutes,
         pix_blessing_cooldown_hours: defaults.pix_blessing_cooldown_hours,
         blood_nullifier_cooldown_hours: defaults.blood_nullifier_cooldown_hours,

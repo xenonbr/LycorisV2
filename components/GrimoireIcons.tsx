@@ -26,6 +26,13 @@ export function GrimoireRelicIcon({
       />
     );
   }
+  if (relicKey === 'lootbox_points') {
+    return (
+      <div className={`${className} flex items-center justify-center bg-amber-950/60 p-1`}>
+        <LycorisPetalIcon className="w-full h-full object-contain" />
+      </div>
+    );
+  }
   return <GrimoireBookIcon className={className} />;
 }
 

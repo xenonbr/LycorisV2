@@ -223,6 +223,22 @@ export async function PATCH(request: Request) {
         body.checkin_drop_every_days !== undefined
           ? Number(body.checkin_drop_every_days)
           : current.checkin_drop_every_days,
+      checkin_drop_points_enabled:
+        typeof body.checkin_drop_points_enabled === 'boolean'
+          ? body.checkin_drop_points_enabled
+          : current.checkin_drop_points_enabled,
+      checkin_drop_points_chance_percent:
+        body.checkin_drop_points_chance_percent !== undefined
+          ? Number(body.checkin_drop_points_chance_percent)
+          : current.checkin_drop_points_chance_percent,
+      checkin_drop_points_min:
+        body.checkin_drop_points_min !== undefined
+          ? Number(body.checkin_drop_points_min)
+          : current.checkin_drop_points_min,
+      checkin_drop_points_max:
+        body.checkin_drop_points_max !== undefined
+          ? Number(body.checkin_drop_points_max)
+          : current.checkin_drop_points_max,
       pix_blessing_duration_minutes:
         body.pix_blessing_duration_minutes !== undefined
           ? Number(body.pix_blessing_duration_minutes)
@@ -298,6 +314,10 @@ export async function PATCH(request: Request) {
           checkin_drop_enabled: nextCfg.checkin_drop_enabled,
           checkin_drop_mode: nextCfg.checkin_drop_mode,
           checkin_drop_every_days: nextCfg.checkin_drop_every_days,
+          checkin_drop_points_enabled: nextCfg.checkin_drop_points_enabled,
+          checkin_drop_points_chance_percent: nextCfg.checkin_drop_points_chance_percent,
+          checkin_drop_points_min: nextCfg.checkin_drop_points_min,
+          checkin_drop_points_max: nextCfg.checkin_drop_points_max,
           pix_blessing_duration_minutes: nextCfg.pix_blessing_duration_minutes,
           pix_blessing_cooldown_hours: nextCfg.pix_blessing_cooldown_hours,
           blood_nullifier_cooldown_hours: nextCfg.blood_nullifier_cooldown_hours,

@@ -14,6 +14,8 @@ export interface LootboxDropPayload {
   subtitle?: string;
   category?: LootboxRarity;
   discountPercent?: number | null;
+  pointsPrize?: number | null;
+  isJackpot?: boolean;
   bonusPoints?: number | null;
   currencyName?: string;
   currencyIconUrl?: string | null;
@@ -83,6 +85,8 @@ const RARITY_THEMES: Record<
 
 function resolveRarity(drop: LootboxDropPayload): LootboxRarity {
   if (drop.category) return drop.category;
+  if (drop.isJackpot) return 'legendary';
+  if (drop.pointsPrize && drop.pointsPrize > 0) return 'buff';
   if (drop.relicKey === 'crimson_jester') return 'legendary';
   if (drop.relicKey === 'merchant_seal') return 'buff';
   if (isValidRelicKey(drop.relicKey)) {
@@ -217,12 +221,16 @@ export default function GrimoireLootboxOverlay({
   if (!drop || !mounted) return null;
 
   const hasBonusPoints = Boolean(drop.bonusPoints && drop.bonusPoints > 0);
+  const isPointsPrize = Boolean(drop.pointsPrize && drop.pointsPrize > 0);
   const currencyName = drop.currencyName || 'Lycoris';
   const relicMeta = isValidRelicKey(drop.relicKey) ? GRIMOIRE_RELIC_MAP[drop.relicKey] : null;
-  const resolvedLabel =
-    drop.relicKey === 'merchant_seal' && drop.discountPercent
-      ? `Selo (-${drop.discountPercent}% OFF)`
-      : theme.label;
+  const resolvedLabel = isPointsPrize
+    ? drop.isJackpot
+      ? `Jackpot de ${currencyName}`
+      : `Tesouro em ${currencyName}`
+    : drop.relicKey === 'merchant_seal' && drop.discountPercent
+    ? `Selo (-${drop.discountPercent}% OFF)`
+    : theme.label;
 
   return createPortal(
     <div
@@ -429,12 +437,33 @@ export default function GrimoireLootboxOverlay({
                         : undefined
                     }
                   >
-                    <div className="w-full h-full rounded-[20px] bg-zinc-950 overflow-hidden flex items-center justify-center">
-                      <GrimoireRelicIcon
-                        relicKey={drop.relicKey}
-                        alt={drop.title}
-                        className="w-full h-full object-cover"
-                      />
+                    <div className="w-full h-full rounded-[20px] bg-zinc-950 overflow-hidden flex flex-col items-center justify-center p-2">
+                      {isPointsPrize ? (
+                        <>
+                          {drop.currencyIconUrl ? (
+                            <img
+                              src={drop.currencyIconUrl}
+                              alt={currencyName}
+                              className="w-14 h-14 sm:w-16 sm:h-16 object-contain drop-shadow-[0_0_16px_rgba(218,175,55,0.6)]"
+                            />
+                          ) : (
+                            <LycorisPetalIcon className="w-14 h-14 sm:w-16 sm:h-16 drop-shadow-[0_0_16px_rgba(218,175,55,0.6)]" />
+                          )}
+                          <span
+                            className={`mt-1 font-mono text-sm sm:text-base font-black leading-none ${
+                              theme.chameleon ? 'lyc-loot-chameleon-text' : 'text-gothic-gold'
+                            }`}
+                          >
+                            +{Number(drop.pointsPrize).toLocaleString('pt-BR')}
+                          </span>
+                        </>
+                      ) : (
+                        <GrimoireRelicIcon
+                          relicKey={drop.relicKey}
+                          alt={drop.title}
+                          className="w-full h-full object-cover"
+                        />
+                      )}
                     </div>
                   </div>
                 </div>
@@ -569,7 +598,7 @@ export default function GrimoireLootboxOverlay({
                 }`}
               >
                 <PackageCheck className="w-4 h-4 shrink-0" />
-                Guardar na Mochila
+                {isPointsPrize ? 'Coletar Pontos' : 'Guardar na Mochila'}
               </button>
             </>
           )}
