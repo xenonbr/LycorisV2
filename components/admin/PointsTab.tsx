@@ -28,6 +28,9 @@ import {
   Clock,
   Gift,
   BookOpen,
+  Link2,
+  Link2Off,
+  Ban,
 } from 'lucide-react';
 import {
   EnigmaLockIcon,
@@ -42,6 +45,7 @@ import {
   PointsLedgerEntry,
   StreakRankEntry,
   SupporterPointsRecord,
+  SupporterWalletLinkState,
 } from '@/lib/types';
 import { supabase } from '@/lib/supabase';
 import { api, compressImageFile, escapeCsvCell, formatBytes } from './adminApi';
@@ -251,6 +255,11 @@ export default function PointsTab({
   // Filtros e paginação
   const [search, setSearch] = useState('');
   const [sortBy, setSortBy] = useState<'balance' | 'total_earned' | 'total_brl' | 'recent'>('balance');
+  const [walletFilter, setWalletFilter] = useState<'all' | SupporterWalletLinkState>('all');
+  const [internalShopFocus, setInternalShopFocus] = useState<{
+    section: PointsShopFocusSection | null;
+    nonce: number;
+  }>({ section: null, nonce: 0 });
   const [page, setPage] = useState(1);
 
   const onStatusRef = useRef(onStatus);
@@ -749,15 +758,40 @@ export default function PointsTab({
     URL.revokeObjectURL(url);
   };
 
+  const walletLinkCounts = useMemo(() => {
+    let linked = 0;
+    let blocked = 0;
+    let pending = 0;
+    let unlinked = 0;
+    for (const s of supporters) {
+      const st = s.wallet_link_status || 'unlinked';
+      if (st === 'linked') linked++;
+      else if (st === 'blocked') blocked++;
+      else if (st === 'pending') pending++;
+      else unlinked++;
+    }
+    return { all: supporters.length, linked, blocked, pending, unlinked };
+  }, [supporters]);
+
+  const openAccountsSection = useCallback(() => {
+    setViewMode('shop');
+    setInternalShopFocus({ section: 'accounts', nonce: Date.now() });
+  }, []);
+
   const filteredSupporters = useMemo(() => {
     const q = search.trim().toLowerCase();
-    const list = q
-      ? supporters.filter(
+    let list = supporters;
+    if (walletFilter !== 'all') {
+      list = list.filter((s) => (s.wallet_link_status || 'unlinked') === walletFilter);
+    }
+    list = q
+      ? list.filter(
           (s) =>
             s.display_nick.toLowerCase().includes(q) ||
-            s.nick_normalized.includes(q)
+            s.nick_normalized.includes(q) ||
+            (s.wallet_link_username || '').toLowerCase().includes(q)
         )
-      : [...supporters];
+      : [...list];
 
     list.sort((a, b) => {
       if (sortBy === 'total_earned') return b.total_earned - a.total_earned;
@@ -768,7 +802,7 @@ export default function PointsTab({
       return b.balance - a.balance || b.total_earned - a.total_earned;
     });
     return list;
-  }, [supporters, search, sortBy]);
+  }, [supporters, search, sortBy, walletFilter]);
 
   const filteredLedger = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -782,7 +816,7 @@ export default function PointsTab({
 
   useEffect(() => {
     setPage(1);
-  }, [search, sortBy, viewMode]);
+  }, [search, sortBy, viewMode, walletFilter]);
 
   const activeItems = viewMode === 'wallets' ? filteredSupporters : filteredLedger;
   const totalPages = Math.max(1, Math.ceil(activeItems.length / PAGE_SIZE));
@@ -1797,6 +1831,76 @@ export default function PointsTab({
             )}
           </div>
         )}
+
+        {!showGrimoireConfig && !showCheckinConfig && viewMode === 'wallets' && supporters.length > 0 && (
+          <div className="flex flex-wrap items-center gap-1.5 pt-1">
+            {(
+              [
+                {
+                  id: 'all',
+                  label: 'Todas',
+                  count: walletLinkCounts.all,
+                  activeCls: 'bg-zinc-100 text-zinc-950 border-zinc-100',
+                  idleCls: 'bg-zinc-950/80 text-zinc-300 border-zinc-800 hover:border-zinc-600',
+                  icon: null,
+                },
+                {
+                  id: 'linked',
+                  label: 'Vinculadas',
+                  count: walletLinkCounts.linked,
+                  activeCls: 'bg-emerald-950/90 text-emerald-200 border-emerald-400/80',
+                  idleCls: 'bg-zinc-950/80 text-emerald-300/80 border-emerald-900/60 hover:border-emerald-500/50',
+                  icon: Link2,
+                },
+                {
+                  id: 'pending',
+                  label: 'Pendentes',
+                  count: walletLinkCounts.pending,
+                  activeCls: 'bg-amber-950/90 text-amber-200 border-amber-400/80',
+                  idleCls: 'bg-zinc-950/80 text-amber-300/80 border-amber-900/60 hover:border-amber-500/50',
+                  icon: Clock,
+                },
+                ...(walletLinkCounts.blocked > 0 || walletFilter === 'blocked'
+                  ? [
+                      {
+                        id: 'blocked' as const,
+                        label: 'Bloqueadas',
+                        count: walletLinkCounts.blocked,
+                        activeCls: 'bg-red-950/90 text-red-200 border-red-400/80',
+                        idleCls: 'bg-zinc-950/80 text-red-300/80 border-red-900/60 hover:border-red-500/50',
+                        icon: Ban,
+                      },
+                    ]
+                  : []),
+                {
+                  id: 'unlinked',
+                  label: 'Sem vínculo',
+                  count: walletLinkCounts.unlinked,
+                  activeCls: 'bg-rose-950/90 text-rose-200 border-rose-400/80',
+                  idleCls: 'bg-zinc-950/80 text-zinc-400 border-zinc-800 hover:border-rose-500/40 hover:text-rose-200',
+                  icon: Link2Off,
+                },
+              ] as const
+            ).map((chip) => {
+              const Icon = chip.icon;
+              const isActive = walletFilter === chip.id;
+              return (
+                <button
+                  key={chip.id}
+                  type="button"
+                  onClick={() => setWalletFilter(chip.id)}
+                  className={`px-2.5 py-1 rounded-full border text-[11px] font-bold inline-flex items-center gap-1.5 transition-colors ${
+                    isActive ? chip.activeCls : chip.idleCls
+                  }`}
+                >
+                  {Icon && <Icon className="w-3 h-3 shrink-0" />}
+                  <span>{chip.label}</span>
+                  <span className="font-mono text-[10px] opacity-85">{chip.count}</span>
+                </button>
+              );
+            })}
+          </div>
+        )}
       </div>
 
       {/* Lista Principal */}
@@ -2025,8 +2129,8 @@ export default function PointsTab({
           supporters={supporters}
           onRefreshPoints={() => loadPoints(true, true)}
           notify={(type, text) => onStatusRef.current?.(type, text)}
-          focusSection={focusShopSection}
-          focusNonce={focusNonce}
+          focusSection={internalShopFocus.nonce > 0 ? internalShopFocus.section : focusShopSection}
+          focusNonce={focusNonce + internalShopFocus.nonce}
         />
       ) : loading ? (
         <div className="rounded-2xl bg-zinc-950/75 border border-zinc-800 p-10 text-center text-xs text-zinc-400">
@@ -2035,20 +2139,45 @@ export default function PointsTab({
       ) : viewMode === 'wallets' ? (
         filteredSupporters.length === 0 ? (
           <div className="rounded-2xl bg-zinc-950/75 border border-zinc-800 p-10 text-center space-y-3">
-            <Coins className="w-10 h-10 text-gothic-gold/60 mx-auto" />
-            <p className="text-sm font-semibold text-white">
-              Nenhum apoiador com pontos registrados ainda
-            </p>
-            <p className="text-xs text-zinc-400 max-w-md mx-auto">
-              Clique em <strong>Importar Histórico PIX</strong> acima para converter todos os PIX já
-              recebidos na sua conta em {config.currency_name}, ou aguarde novos PIX via LivePix.
-            </p>
+            {supporters.length === 0 ? (
+              <>
+                <Coins className="w-10 h-10 text-gothic-gold/60 mx-auto" />
+                <p className="text-sm font-semibold text-white">
+                  Nenhum apoiador com pontos registrados ainda
+                </p>
+                <p className="text-xs text-zinc-400 max-w-md mx-auto">
+                  Clique em <strong>Importar Histórico PIX</strong> acima para converter todos os PIX já
+                  recebidos na sua conta em {config.currency_name}, ou aguarde novos PIX via LivePix.
+                </p>
+              </>
+            ) : (
+              <>
+                <Link2Off className="w-9 h-9 text-zinc-500 mx-auto" />
+                <p className="text-sm font-semibold text-white">
+                  Nenhum apoiador encontrado com esse filtro
+                </p>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setWalletFilter('all');
+                    setSearch('');
+                  }}
+                  className="px-4 py-1.5 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-zinc-700 text-xs font-bold text-zinc-200 transition-colors"
+                >
+                  Mostrar todas as carteiras
+                </button>
+              </>
+            )}
           </div>
         ) : (
           <div className="space-y-2.5">
             {filteredSupporters.slice(pageStart, pageStart + PAGE_SIZE).map((wallet, idx) => {
               const rank = pageStart + idx + 1;
               const isSelected = selectedIds.has(wallet.id);
+              const linkState = wallet.wallet_link_status || 'unlinked';
+              const linkUser = wallet.wallet_link_username
+                ? `@${wallet.wallet_link_username}`
+                : null;
               return (
                 <div
                   key={wallet.id}
@@ -2112,6 +2241,56 @@ export default function PointsTab({
                           />
                           <NitroBadgeIcon className="w-3.5 h-3.5" /> Nitro 2x
                         </label>
+                        {linkState === 'linked' ? (
+                          <span
+                            title={
+                              linkUser
+                                ? `Carteira vinculada à conta ${linkUser}`
+                                : 'Carteira vinculada'
+                            }
+                            className="px-2 py-0.5 rounded-full border bg-emerald-950/75 border-emerald-500/45 text-emerald-300 text-[10px] font-bold inline-flex items-center gap-1 select-none"
+                          >
+                            <Link2 className="w-3 h-3 shrink-0" />
+                            Vinculada
+                          </span>
+                        ) : linkState === 'blocked' ? (
+                          <span
+                            title={
+                              linkUser
+                                ? `Conta vinculada (${linkUser}) está bloqueada`
+                                : 'Conta vinculada está bloqueada'
+                            }
+                            className="px-2 py-0.5 rounded-full border bg-red-950/80 border-red-500/55 text-red-300 text-[10px] font-bold inline-flex items-center gap-1 select-none"
+                          >
+                            <Ban className="w-3 h-3 shrink-0" />
+                            Bloqueada
+                          </span>
+                        ) : linkState === 'pending' ? (
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              openAccountsSection();
+                            }}
+                            title={
+                              linkUser
+                                ? `Solicitação pendente de ${linkUser} — clique para abrir Contas`
+                                : 'Solicitação de vínculo pendente — clique para abrir Contas'
+                            }
+                            className="px-2 py-0.5 rounded-full border bg-amber-950/85 border-amber-400/60 text-amber-200 hover:bg-amber-900/70 text-[10px] font-bold inline-flex items-center gap-1 transition-colors"
+                          >
+                            <Clock className="w-3 h-3 shrink-0" />
+                            Pendente
+                          </button>
+                        ) : (
+                          <span
+                            title="Nenhuma conta de apoiador vinculada a esta carteira"
+                            className="px-2 py-0.5 rounded-full border bg-zinc-900/90 border-rose-500/35 text-rose-300/85 text-[10px] font-bold inline-flex items-center gap-1 select-none"
+                          >
+                            <Link2Off className="w-3 h-3 shrink-0" />
+                            Sem vínculo
+                          </span>
+                        )}
                       </div>
                       <p className="text-[11px] text-zinc-500">
                         {wallet.pix_count} PIX • R${' '}

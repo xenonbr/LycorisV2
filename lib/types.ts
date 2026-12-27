@@ -356,6 +356,8 @@ export interface AdminWalletNotification {
   created_at: string;
 }
 
+export type SupporterWalletLinkState = 'linked' | 'blocked' | 'pending' | 'unlinked';
+
 export interface SupporterPointsRecord {
   id: string;
   owner_id: string;
@@ -367,6 +369,8 @@ export interface SupporterPointsRecord {
   total_brl: number;
   pix_count: number;
   is_nitro_booster?: boolean;
+  wallet_link_status?: SupporterWalletLinkState;
+  wallet_link_username?: string | null;
   last_activity_at: string;
   created_at: string;
 }

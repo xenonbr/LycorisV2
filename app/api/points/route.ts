@@ -35,6 +35,7 @@ export async function GET(request: Request) {
   const [
     { data: supporters, error: supErr },
     { data: ledger, error: ledErr },
+    { data: accounts },
     streakRank,
     secretUnlocksRes,
   ] = await Promise.all([
@@ -51,6 +52,11 @@ export async function GET(request: Request) {
       .eq('owner_id', ownerId)
       .order('created_at', { ascending: false })
       .limit(150),
+    supabaseAdmin
+      .from('supporter_accounts')
+      .select('supporter_id, requested_supporter_id, username, link_status, is_blocked')
+      .eq('owner_id', ownerId)
+      .limit(1000),
     getStreakRankForOwner(ownerId, { historyLimit: 100 }),
     config.checkin_secret_round_id
       ? supabaseAdmin
@@ -70,7 +76,53 @@ export async function GET(request: Request) {
     );
   }
 
-  const list = supporters || [];
+  // Precedência: Vinculada (ativa) > Bloqueada (vinculada) > Pendente > Sem vínculo
+  const linkBySupporter = new Map<
+    string,
+    { status: 'linked' | 'blocked' | 'pending'; username: string | null }
+  >();
+  const rankOrder = { linked: 3, blocked: 2, pending: 1 } as const;
+
+  for (const acc of accounts || []) {
+    const uname = acc.username ? String(acc.username).trim() : null;
+    if (acc.link_status === 'linked' && acc.supporter_id) {
+      const sid = String(acc.supporter_id);
+      const nextStatus: 'linked' | 'blocked' = acc.is_blocked ? 'blocked' : 'linked';
+      const cur = linkBySupporter.get(sid);
+      if (!cur || rankOrder[nextStatus] > rankOrder[cur.status]) {
+        linkBySupporter.set(sid, { status: nextStatus, username: uname });
+      }
+    } else if (acc.link_status === 'pending') {
+      const targetSid = acc.requested_supporter_id || acc.supporter_id;
+      if (targetSid) {
+        const sid = String(targetSid);
+        const cur = linkBySupporter.get(sid);
+        if (!cur || rankOrder.pending > rankOrder[cur.status]) {
+          linkBySupporter.set(sid, { status: 'pending', username: uname });
+        }
+      }
+    }
+  }
+
+  let linkedCount = 0;
+  let blockedCount = 0;
+  let pendingCount = 0;
+  let unlinkedCount = 0;
+
+  const list = (supporters || []).map((s) => {
+    const info = linkBySupporter.get(String(s.id));
+    const status = info ? info.status : ('unlinked' as const);
+    if (status === 'linked') linkedCount++;
+    else if (status === 'blocked') blockedCount++;
+    else if (status === 'pending') pendingCount++;
+    else unlinkedCount++;
+    return {
+      ...s,
+      wallet_link_status: status,
+      wallet_link_username: info?.username || null,
+    };
+  });
+
   const totalBalance = list.reduce((acc, s) => acc + (Number(s.balance) || 0), 0);
   const totalEarned = list.reduce((acc, s) => acc + (Number(s.total_earned) || 0), 0);
   const totalSpent = list.reduce((acc, s) => acc + (Number(s.total_spent) || 0), 0);
@@ -86,6 +138,10 @@ export async function GET(request: Request) {
       totalEarned,
       totalSpent,
       supporterCount: list.length,
+      linkedCount,
+      blockedCount,
+      pendingCount,
+      unlinkedCount,
     },
   });
 }

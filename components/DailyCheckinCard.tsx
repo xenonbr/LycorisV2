@@ -18,6 +18,7 @@ import {
 import { WalletCheckinState } from '@/lib/types';
 import { collectDeviceFingerprint } from '@/lib/deviceFingerprint';
 import { SpellFxTrigger } from './GrimoireSpellFxOverlay';
+import GrimoireLootboxOverlay, { type LootboxDropPayload } from './GrimoireLootboxOverlay';
 import { GRIMOIRE_RELIC_MAP, isValidRelicKey, stripEmojis } from '@/lib/grimoire';
 import {
   EnigmaLockIcon,
@@ -138,6 +139,7 @@ export default function DailyCheckinCard({
   const [feedback, setFeedback] = useState<{ type: 'success' | 'error'; text: string } | null>(
     null
   );
+  const [lootboxDrop, setLootboxDrop] = useState<LootboxDropPayload | null>(null);
 
   useEffect(() => {
     if (secretCooldownSec <= 0) return;
@@ -291,24 +293,52 @@ export default function DailyCheckinCard({
         setFeedback({ type: 'success', text: msg });
       }
 
-      if (onTriggerSpellFx) {
-        if (json.dropped_jester) {
-          onTriggerSpellFx({
-            relicKey: 'crimson_jester',
-            title: 'Bobo da Corte Carmesim!',
-            subtitle: 'Drop raro de Check-in! Transforme em qualquer habilidade na mochila!',
-          });
-        } else if (json.freeze_used) {
+      const comboBonusPoints =
+        json.hit_bonus && Number(json.bonus_points || 0) > 0
+          ? Number(json.bonus_points)
+          : null;
+
+      if (json.dropped_jester) {
+        setLootboxDrop({
+          relicKey: 'crimson_jester',
+          title: 'Bobo da Corte Carmesim!',
+          subtitle: 'Drop raro de Check-in! Transforme em qualquer habilidade na mochila!',
+          category: 'legendary',
+          bonusPoints: comboBonusPoints,
+          currencyName: currency.currency_name,
+          currencyIconUrl: currency.currency_icon_url || null,
+        });
+      } else if (json.dropped_relic === 'merchant_seal') {
+        const pct = Number(json.dropped_discount_percent || 25);
+        setLootboxDrop({
+          relicKey: 'merchant_seal',
+          title: `Selo do Mercador (-${pct}% OFF)!`,
+          subtitle: 'Guardado na sua mochila do Grimório para usar na próxima compra!',
+          category: 'buff',
+          discountPercent: pct,
+          bonusPoints: comboBonusPoints,
+          currencyName: currency.currency_name,
+          currencyIconUrl: currency.currency_icon_url || null,
+        });
+      } else if (json.dropped_relic) {
+        const droppedKey = String(json.dropped_relic);
+        const meta = isValidRelicKey(droppedKey) ? GRIMOIRE_RELIC_MAP[droppedKey] : null;
+        setLootboxDrop({
+          relicKey: droppedKey,
+          title: meta ? meta.name : 'Relíquia do Grimório',
+          subtitle: meta
+            ? `${meta.tagline} — guardada na sua mochila!`
+            : 'Guardada diretamente na sua mochila do Grimório!',
+          bonusPoints: comboBonusPoints,
+          currencyName: currency.currency_name,
+          currencyIconUrl: currency.currency_icon_url || null,
+        });
+      } else if (onTriggerSpellFx) {
+        if (json.freeze_used) {
           onTriggerSpellFx({
             relicKey: 'frozen_petal',
             title: 'Ofensiva Protegida!',
             subtitle: 'Sua Pétala Congelada manteve sua sequência viva!',
-          });
-        } else if (json.dropped_relic === 'merchant_seal') {
-          onTriggerSpellFx({
-            relicKey: 'merchant_seal',
-            title: `Selo do Mercador (-${Number(json.dropped_discount_percent || 25)}% OFF)!`,
-            subtitle: 'Guardado na sua mochila do Grimório!',
           });
         } else if (json.elixir_used) {
           onTriggerSpellFx({
@@ -941,6 +971,8 @@ export default function DailyCheckinCard({
           </div>
         </div>
       </div>
+
+      <GrimoireLootboxOverlay drop={lootboxDrop} onClose={() => setLootboxDrop(null)} />
     </section>
   );
 }
