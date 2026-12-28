@@ -275,7 +275,7 @@ body {
 /* Feedback tátil leve e sutil em todos os botões */
 button {
   transition:
-    transform 180ms cubic-bezier(0.22, 1, 0.36, 1),
+    scale 180ms cubic-bezier(0.22, 1, 0.36, 1),
     background-color 200ms ease,
     border-color 200ms ease,
     color 200ms ease,
@@ -284,7 +284,7 @@ button {
 }
 
 button:not(:disabled):active {
-  transform: scale(0.965);
+  scale: 0.965;
 }
 
 /* Links com aparência de botão também recebem feedback tátil ao toque */
@@ -292,7 +292,7 @@ a[class*="rounded-xl"],
 a[class*="rounded-full"],
 a[class*="rounded-lg"] {
   transition:
-    transform 180ms cubic-bezier(0.22, 1, 0.36, 1),
+    scale 180ms cubic-bezier(0.22, 1, 0.36, 1),
     background-color 200ms ease,
     border-color 200ms ease,
     color 200ms ease,
@@ -302,7 +302,7 @@ a[class*="rounded-lg"] {
 a[class*="rounded-xl"]:active,
 a[class*="rounded-full"]:active,
 a[class*="rounded-lg"]:active {
-  transform: scale(0.97);
+  scale: 0.97;
 }
 
 /* Transição suave ao navegar entre páginas (sem criar stacking context que prenda o z-10 abaixo das pétalas z-[1]) */

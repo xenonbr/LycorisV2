@@ -234,37 +234,79 @@ function GrimoireRelicCarousel({
 }) {
   const trackRef = useRef<HTMLDivElement | null>(null);
   const [activeIndex, setActiveIndex] = useState(0);
+  const [canScrollPrev, setCanScrollPrev] = useState(false);
+  const [canScrollNext, setCanScrollNext] = useState(false);
   const total = items.length;
 
-  useEffect(() => {
-    setActiveIndex(0);
-    if (trackRef.current) {
-      trackRef.current.scrollTo({ left: 0, behavior: 'smooth' });
-    }
-  }, [resetKey]);
-
-  const handleScroll = useCallback(() => {
+  const syncScrollState = useCallback(() => {
     const el = trackRef.current;
-    if (!el || total <= 1) return;
-    const maxScroll = el.scrollWidth - el.clientWidth;
-    if (maxScroll <= 2) {
+    if (!el || total <= 1) {
+      setActiveIndex(0);
+      setCanScrollPrev(false);
+      setCanScrollNext(false);
+      return;
+    }
+    const maxScroll = Math.max(0, el.scrollWidth - el.clientWidth);
+    setCanScrollPrev(el.scrollLeft > 4);
+    setCanScrollNext(maxScroll > 4 && el.scrollLeft < maxScroll - 4);
+    if (maxScroll <= 4) {
       setActiveIndex(0);
       return;
     }
     const firstChild = el.firstElementChild as HTMLElement | null;
     const step = firstChild ? firstChild.offsetWidth + 12 : el.clientWidth * 0.84;
     if (step <= 0) return;
+    if (el.scrollLeft >= maxScroll - 4) {
+      setActiveIndex(total - 1);
+      return;
+    }
     const idx = Math.min(total - 1, Math.max(0, Math.round(el.scrollLeft / step)));
     setActiveIndex(idx);
   }, [total]);
+
+  useEffect(() => {
+    const el = trackRef.current;
+    setActiveIndex(0);
+    if (el) {
+      el.scrollTo({ left: 0, behavior: 'smooth' });
+    }
+    const raf = requestAnimationFrame(() => syncScrollState());
+    return () => cancelAnimationFrame(raf);
+  }, [resetKey, syncScrollState]);
+
+  useEffect(() => {
+    const el = trackRef.current;
+    if (!el) return;
+    syncScrollState();
+    const ro = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(() => syncScrollState()) : null;
+    ro?.observe(el);
+    window.addEventListener('resize', syncScrollState);
+    return () => {
+      ro?.disconnect();
+      window.removeEventListener('resize', syncScrollState);
+    };
+  }, [total, syncScrollState]);
+
+  const scrollStep = (direction: -1 | 1) => {
+    const el = trackRef.current;
+    if (!el || total <= 1) return;
+    const maxScroll = Math.max(0, el.scrollWidth - el.clientWidth);
+    if (maxScroll <= 4) return;
+    const firstChild = el.firstElementChild as HTMLElement | null;
+    const step = firstChild ? firstChild.offsetWidth + 12 : el.clientWidth * 0.84;
+    const targetLeft = Math.min(maxScroll, Math.max(0, el.scrollLeft + direction * step));
+    el.scrollTo({ left: targetLeft, behavior: 'smooth' });
+  };
 
   const scrollToIndex = (nextIdx: number) => {
     const el = trackRef.current;
     if (!el || total === 0) return;
     const clamped = Math.min(total - 1, Math.max(0, nextIdx));
+    const maxScroll = Math.max(0, el.scrollWidth - el.clientWidth);
     const child = el.children[clamped] as HTMLElement | undefined;
     if (child) {
-      el.scrollTo({ left: child.offsetLeft - el.offsetLeft, behavior: 'smooth' });
+      const targetLeft = Math.min(maxScroll, Math.max(0, child.offsetLeft - el.offsetLeft));
+      el.scrollTo({ left: targetLeft, behavior: 'smooth' });
       setActiveIndex(clamped);
     }
   };
@@ -276,30 +318,34 @@ function GrimoireRelicCarousel({
       <div className="relative group/carousel">
         {total > 1 && (
           <>
-            <button
-              type="button"
-              onClick={() => scrollToIndex(activeIndex - 1)}
-              disabled={activeIndex <= 0}
-              aria-label="Habilidade anterior"
-              className="hidden sm:flex items-center justify-center w-9 h-9 rounded-full bg-zinc-950/92 hover:bg-zinc-900 disabled:opacity-30 border border-gothic-gold/45 text-gothic-gold shadow-xl absolute -left-3 top-1/2 -translate-y-1/2 z-10 transition-opacity"
-            >
-              <ChevronLeft className="w-5 h-5" />
-            </button>
-            <button
-              type="button"
-              onClick={() => scrollToIndex(activeIndex + 1)}
-              disabled={activeIndex >= total - 1}
-              aria-label="Próxima habilidade"
-              className="hidden sm:flex items-center justify-center w-9 h-9 rounded-full bg-zinc-950/92 hover:bg-zinc-900 disabled:opacity-30 border border-gothic-gold/45 text-gothic-gold shadow-xl absolute -right-3 top-1/2 -translate-y-1/2 z-10 transition-opacity"
-            >
-              <ChevronRight className="w-5 h-5" />
-            </button>
+            <div className="hidden sm:flex items-center absolute -left-3 top-1/2 -translate-y-1/2 z-10 pointer-events-none">
+              <button
+                type="button"
+                onClick={() => scrollStep(-1)}
+                disabled={!canScrollPrev}
+                aria-label="Habilidade anterior"
+                className="pointer-events-auto flex items-center justify-center w-9 h-9 rounded-full bg-zinc-950/95 backdrop-blur-sm hover:bg-zinc-900 disabled:opacity-30 border border-gothic-gold/45 text-gothic-gold shadow-xl transition-opacity"
+              >
+                <ChevronLeft className="w-5 h-5" />
+              </button>
+            </div>
+            <div className="hidden sm:flex items-center absolute -right-3 top-1/2 -translate-y-1/2 z-10 pointer-events-none">
+              <button
+                type="button"
+                onClick={() => scrollStep(1)}
+                disabled={!canScrollNext}
+                aria-label="Próxima habilidade"
+                className="pointer-events-auto flex items-center justify-center w-9 h-9 rounded-full bg-zinc-950/95 backdrop-blur-sm hover:bg-zinc-900 disabled:opacity-30 border border-gothic-gold/45 text-gothic-gold shadow-xl transition-opacity"
+              >
+                <ChevronRight className="w-5 h-5" />
+              </button>
+            </div>
           </>
         )}
 
         <div
           ref={trackRef}
-          onScroll={handleScroll}
+          onScroll={syncScrollState}
           className="flex gap-3 overflow-x-auto scroll-smooth snap-x snap-mandatory pb-1 px-0.5 [&::-webkit-scrollbar]:hidden [scrollbar-width:none]"
         >
           {items.map((node, i) => (
@@ -333,8 +379,8 @@ function GrimoireRelicCarousel({
           <div className="flex items-center gap-1.5 shrink-0">
             <button
               type="button"
-              onClick={() => scrollToIndex(activeIndex - 1)}
-              disabled={activeIndex <= 0}
+              onClick={() => scrollStep(-1)}
+              disabled={!canScrollPrev}
               aria-label="Anterior"
               className="sm:hidden w-7 h-7 rounded-lg bg-zinc-900 border border-zinc-700 text-zinc-200 disabled:opacity-35 inline-flex items-center justify-center"
             >
@@ -345,8 +391,8 @@ function GrimoireRelicCarousel({
             </span>
             <button
               type="button"
-              onClick={() => scrollToIndex(activeIndex + 1)}
-              disabled={activeIndex >= total - 1}
+              onClick={() => scrollStep(1)}
+              disabled={!canScrollNext}
               aria-label="Próximo"
               className="sm:hidden w-7 h-7 rounded-lg bg-zinc-900 border border-zinc-700 text-zinc-200 disabled:opacity-35 inline-flex items-center justify-center"
             >

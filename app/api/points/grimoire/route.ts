@@ -26,10 +26,51 @@ export async function GET(request: Request) {
   const ownerId = session.accountId || 'master';
   await resolveExpiredCursesForOwner(ownerId);
 
+  const url = new URL(request.url);
+  const eventsNick = (url.searchParams.get('events_nick') || '').trim();
+  const rawLimit = Number(url.searchParams.get('events_limit') || (eventsNick ? 150 : 60));
+  const eventsLimit = Math.min(150, Math.max(20, Number.isFinite(rawLimit) ? Math.floor(rawLimit) : 60));
+
+  const eventsPromise = eventsNick
+    ? Promise.all([
+        supabaseAdmin
+          .from('grimoire_events')
+          .select('*')
+          .eq('owner_id', ownerId)
+          .eq('actor_nick', eventsNick)
+          .order('created_at', { ascending: false })
+          .limit(eventsLimit),
+        supabaseAdmin
+          .from('grimoire_events')
+          .select('*')
+          .eq('owner_id', ownerId)
+          .eq('target_nick', eventsNick)
+          .order('created_at', { ascending: false })
+          .limit(eventsLimit),
+        supabaseAdmin
+          .from('grimoire_events')
+          .select('*')
+          .eq('owner_id', ownerId)
+          .eq('actor_nick', 'Sombra Anônima')
+          .order('created_at', { ascending: false })
+          .limit(200),
+      ])
+    : Promise.all([
+        supabaseAdmin
+          .from('grimoire_events')
+          .select('*')
+          .eq('owner_id', ownerId)
+          .order('created_at', { ascending: false })
+          .limit(eventsLimit),
+        Promise.resolve({ data: [] as any[] }),
+        Promise.resolve({ data: [] as any[] }),
+      ]);
+
   const [
     config,
     { data: pendingCurses },
-    { data: recentEvents },
+    eventsQueryResults,
+    { data: anonCurses },
     { data: supportersRows },
     { data: invRows },
     { data: ticketRows },
@@ -43,13 +84,14 @@ export async function GET(request: Request) {
       .eq('status', 'pending')
       .order('expires_at', { ascending: true })
       .limit(50),
+    eventsPromise,
     supabaseAdmin
-      .from('grimoire_events')
-      .select('*')
+      .from('grimoire_curses')
+      .select('id, relic_key, attacker_nick, target_nick, created_at, resolved_at')
       .eq('owner_id', ownerId)
-      .neq('event_type', 'lens_recon')
+      .eq('is_anonymous', true)
       .order('created_at', { ascending: false })
-      .limit(40),
+      .limit(200),
     supabaseAdmin
       .from('supporter_points')
       .select('id, display_nick, balance')
@@ -73,6 +115,67 @@ export async function GET(request: Request) {
       .select('*')
       .eq('owner_id', ownerId),
   ]);
+
+  const anonList = (anonCurses || []).map((c) => ({
+    id: String(c.id),
+    relic_key: c.relic_key ? String(c.relic_key) : null,
+    attacker_nick: String(c.attacker_nick || ''),
+    target_nick: String(c.target_nick || ''),
+    created_ms: Date.parse(String(c.created_at || '')) || 0,
+    resolved_ms: c.resolved_at ? Date.parse(String(c.resolved_at)) || 0 : 0,
+  }));
+
+  const findRealActorNick = (ev: any): string | null => {
+    const isAnonActor = ev.actor_nick === 'Sombra Anônima';
+    const isAnonTarget = ev.target_nick === 'Sombra Anônima';
+    if (!isAnonActor && !isAnonTarget) return null;
+    const evMs = Date.parse(String(ev.created_at || '')) || 0;
+    const visibleNick = isAnonActor ? String(ev.target_nick || '') : String(ev.actor_nick || '');
+    const evRelic = ev.relic_key ? String(ev.relic_key) : null;
+    let bestMatch: { nick: string; delta: number } | null = null;
+    for (const c of anonList) {
+      if (evRelic && c.relic_key && c.relic_key !== evRelic) continue;
+      const otherMatches = !visibleNick || c.target_nick === visibleNick || c.attacker_nick === visibleNick;
+      if (!otherMatches) continue;
+      const delta = Math.min(
+        Math.abs(evMs - c.created_ms),
+        c.resolved_ms ? Math.abs(evMs - c.resolved_ms) : Number.POSITIVE_INFINITY
+      );
+      if (delta <= 15_000 && (!bestMatch || delta < bestMatch.delta)) {
+        bestMatch = { nick: c.attacker_nick, delta };
+      }
+    }
+    return bestMatch?.nick || null;
+  };
+
+  const eventMap = new Map<string, any>();
+  for (const res of eventsQueryResults) {
+    for (const ev of res.data || []) {
+      if (!ev || !ev.id) continue;
+      if (!eventMap.has(ev.id)) {
+        const realActorNick = findRealActorNick(ev);
+        eventMap.set(ev.id, {
+          ...ev,
+          real_actor_nick: realActorNick,
+          is_secret: ev.event_type === 'lens_recon',
+        });
+      }
+    }
+  }
+
+  let recentEvents = Array.from(eventMap.values());
+  if (eventsNick) {
+    recentEvents = recentEvents.filter(
+      (ev) =>
+        ev.actor_nick === eventsNick ||
+        ev.target_nick === eventsNick ||
+        ev.real_actor_nick === eventsNick
+    );
+  }
+  recentEvents.sort(
+    (a, b) => (Date.parse(String(b.created_at || '')) || 0) - (Date.parse(String(a.created_at || '')) || 0)
+  );
+  recentEvents = recentEvents.slice(0, eventsLimit);
 
   const invBySupporter = new Map<string, Record<string, number>>();
   for (const r of invRows || []) {
@@ -175,7 +278,7 @@ export async function GET(request: Request) {
     {
       config,
       pendingCurses: pendingCurses || [],
-      recentEvents: recentEvents || [],
+      recentEvents,
       backpacks,
     },
     { headers: { 'Cache-Control': 'no-store' } }

@@ -6,17 +6,21 @@ import {
   BookOpen,
   Calendar,
   Clock,
+  Eye,
+  EyeOff,
   Ghost,
-  Gift,
   Hourglass,
+  Link2,
   Minus,
   Plus,
   RefreshCw,
   RotateCcw,
   Save,
   Scale,
+  ScrollText,
   Search,
   Shield,
+  SlidersHorizontal,
   Sparkles,
   Swords,
   Timer,
@@ -50,6 +54,15 @@ import {
 import { GRIMOIRE_ENCOUNTER_CATALOG, scaleEncounterPoints } from '@/lib/grimoireEvents';
 import GrimoireLootboxOverlay, { type LootboxDropPayload } from '@/components/GrimoireLootboxOverlay';
 import { api } from './adminApi';
+
+interface AdminGrimoireEventRecord extends GrimoireEventRecord {
+  real_actor_nick?: string | null;
+  is_secret?: boolean;
+}
+
+type GrimoireAdminSubTab = 'rules' | 'relics' | 'gift' | 'chronicles' | 'backpacks';
+type RelicCategoryFilter = 'all' | 'curse' | 'defense' | 'buff';
+type ChronicleTypeFilter = 'all' | 'attacks' | 'defenses' | 'buffs' | 'drops' | 'encounters' | 'secrets';
 
 interface AdminBackpackEntry {
   supporter_id: string;
@@ -87,6 +100,51 @@ function normalizeSupporterQuery(text: string): string {
     .trim();
 }
 
+function filterAndRankSupporters(
+  supporters: SupporterPointsRecord[],
+  rawQuery: string,
+  onlyLinked = false
+): SupporterPointsRecord[] {
+  const q = normalizeSupporterQuery(rawQuery).replace(/^@/, '');
+  const pool = onlyLinked
+    ? supporters.filter((s) => s.wallet_link_status === 'linked')
+    : supporters;
+  if (!q) return pool;
+
+  const ranked: Array<{ s: SupporterPointsRecord; score: number }> = [];
+  for (const s of pool) {
+    const nickNorm = normalizeSupporterQuery(s.display_nick || '');
+    const userNorm = normalizeSupporterQuery(s.wallet_link_username || '').replace(/^@/, '');
+    if (nickNorm.startsWith(q)) {
+      ranked.push({ s, score: 0 });
+    } else if (userNorm && userNorm.startsWith(q)) {
+      ranked.push({ s, score: 1 });
+    } else if (nickNorm.includes(q)) {
+      ranked.push({ s, score: 2 });
+    } else if (userNorm && userNorm.includes(q)) {
+      ranked.push({ s, score: 3 });
+    }
+  }
+  ranked.sort((a, b) => a.score - b.score || Number(b.s.balance || 0) - Number(a.s.balance || 0));
+  return ranked.map((r) => r.s);
+}
+
+function formatChronicleTime(iso: string): string {
+  const ts = Date.parse(iso);
+  if (!Number.isFinite(ts)) return '';
+  try {
+    return new Intl.DateTimeFormat('pt-BR', {
+      day: '2-digit',
+      month: '2-digit',
+      hour: '2-digit',
+      minute: '2-digit',
+      timeZone: 'America/Sao_Paulo',
+    }).format(new Date(ts));
+  } catch {
+    return '';
+  }
+}
+
 interface SearchableSupporterSelectProps {
   supporters: SupporterPointsRecord[];
   value: string;
@@ -94,6 +152,7 @@ interface SearchableSupporterSelectProps {
   currencyName: string;
   placeholder?: string;
   className?: string;
+  allowAllLabel?: string;
 }
 
 function SearchableSupporterSelect({
@@ -101,11 +160,13 @@ function SearchableSupporterSelect({
   value,
   onChange,
   currencyName,
-  placeholder = 'Buscar apoiador por nome...',
+  placeholder = 'Buscar por nick ou @usuario...',
   className = '',
+  allowAllLabel,
 }: SearchableSupporterSelectProps) {
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState('');
+  const [activeIdx, setActiveIdx] = useState(0);
   const wrapperRef = useRef<HTMLDivElement | null>(null);
 
   const selected = useMemo(
@@ -113,13 +174,17 @@ function SearchableSupporterSelect({
     [supporters, value]
   );
 
-  const filtered = useMemo(() => {
-    const q = normalizeSupporterQuery(query);
-    if (!q) return supporters;
-    return supporters.filter((s) =>
-      normalizeSupporterQuery(s.display_nick || '').includes(q)
-    );
-  }, [supporters, query]);
+  const filtered = useMemo(
+    () => filterAndRankSupporters(supporters, query, false),
+    [supporters, query]
+  );
+
+  const visibleList = useMemo(() => filtered.slice(0, 60), [filtered]);
+  const optionCount = visibleList.length + (allowAllLabel ? 1 : 0);
+
+  useEffect(() => {
+    setActiveIdx(0);
+  }, [query, open]);
 
   useEffect(() => {
     if (!open) return;
@@ -132,10 +197,36 @@ function SearchableSupporterSelect({
     return () => document.removeEventListener('mousedown', onOutside);
   }, [open]);
 
+  const selectOption = (idx: number) => {
+    if (allowAllLabel) {
+      if (idx === 0) {
+        onChange('');
+        setQuery('');
+        setOpen(false);
+        return;
+      }
+      const item = visibleList[idx - 1];
+      if (item) {
+        onChange(item.id);
+        setQuery('');
+        setOpen(false);
+      }
+      return;
+    }
+    const item = visibleList[idx];
+    if (item) {
+      onChange(item.id);
+      setQuery('');
+      setOpen(false);
+    }
+  };
+
   const inputValue = open
     ? query
     : selected
     ? `${selected.display_nick} (${Number(selected.balance || 0).toLocaleString('pt-BR')} ${currencyName})`
+    : allowAllLabel && !value
+    ? allowAllLabel
     : query;
 
   return (
@@ -153,10 +244,31 @@ function SearchableSupporterSelect({
             setQuery(e.target.value);
             if (!open) setOpen(true);
           }}
+          onKeyDown={(e) => {
+            if (e.key === 'Escape') {
+              setOpen(false);
+              (e.currentTarget as HTMLInputElement).blur();
+              return;
+            }
+            if (!open && (e.key === 'ArrowDown' || e.key === 'ArrowUp')) {
+              setOpen(true);
+              return;
+            }
+            if (e.key === 'ArrowDown') {
+              e.preventDefault();
+              setActiveIdx((prev) => (optionCount > 0 ? (prev + 1) % optionCount : 0));
+            } else if (e.key === 'ArrowUp') {
+              e.preventDefault();
+              setActiveIdx((prev) => (optionCount > 0 ? (prev - 1 + optionCount) % optionCount : 0));
+            } else if (e.key === 'Enter' && open && optionCount > 0) {
+              e.preventDefault();
+              selectOption(Math.min(activeIdx, optionCount - 1));
+            }
+          }}
           placeholder={
             selected
               ? `${selected.display_nick} (${Number(selected.balance || 0).toLocaleString('pt-BR')} ${currencyName})`
-              : placeholder
+              : allowAllLabel || placeholder
           }
           aria-label={placeholder}
           className="w-full pl-8 pr-8 py-2 rounded-lg bg-zinc-950 border border-zinc-700 text-xs text-white placeholder:text-zinc-500 focus:border-gothic-gold focus:outline-none truncate"
@@ -178,30 +290,55 @@ function SearchableSupporterSelect({
       </div>
 
       {open && (
-        <div className="absolute left-0 right-0 top-full mt-1 z-50 max-h-56 overflow-y-auto rounded-xl bg-zinc-950 border border-zinc-700 shadow-2xl divide-y divide-zinc-800/80">
-          {filtered.length === 0 ? (
+        <div className="absolute left-0 right-0 top-full mt-1 z-50 max-h-60 overflow-y-auto rounded-xl bg-zinc-950 border border-zinc-700 shadow-2xl divide-y divide-zinc-800/80">
+          {allowAllLabel && (
+            <button
+              type="button"
+              onMouseEnter={() => setActiveIdx(0)}
+              onClick={() => selectOption(0)}
+              className={`w-full px-3 py-2 text-left text-xs flex items-center justify-between gap-2 transition-colors ${
+                activeIdx === 0 || !value
+                  ? 'bg-lycoris-950/60 text-white font-bold'
+                  : 'text-zinc-200 hover:bg-zinc-900'
+              }`}
+            >
+              <span>{allowAllLabel}</span>
+              <span className="text-[10px] text-zinc-400 shrink-0">Geral</span>
+            </button>
+          )}
+          {visibleList.length === 0 ? (
             <div className="px-3 py-2.5 text-[11px] text-zinc-500 text-center">
               Nenhum apoiador encontrado para &ldquo;{query}&rdquo;
             </div>
           ) : (
-            filtered.slice(0, 60).map((s) => {
+            visibleList.map((s, idx) => {
+              const optionIdx = allowAllLabel ? idx + 1 : idx;
               const isSelected = s.id === value;
+              const isHighlighted = optionIdx === activeIdx;
+              const isLinked = s.wallet_link_status === 'linked';
               return (
                 <button
                   key={s.id}
                   type="button"
-                  onClick={() => {
-                    onChange(s.id);
-                    setQuery('');
-                    setOpen(false);
-                  }}
+                  onMouseEnter={() => setActiveIdx(optionIdx)}
+                  onClick={() => selectOption(optionIdx)}
                   className={`w-full px-3 py-2 text-left text-xs flex items-center justify-between gap-2 transition-colors ${
                     isSelected
                       ? 'bg-amber-950/55 text-gothic-gold font-bold'
+                      : isHighlighted
+                      ? 'bg-zinc-900 text-white'
                       : 'text-zinc-200 hover:bg-zinc-900'
                   }`}
                 >
-                  <span className="truncate">{s.display_nick}</span>
+                  <div className="min-w-0 flex items-center gap-1.5 flex-wrap">
+                    <span className="truncate">{s.display_nick}</span>
+                    {isLinked && (
+                      <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-emerald-950/80 border border-emerald-500/40 text-emerald-300 text-[9px] font-bold shrink-0">
+                        <Link2 className="w-2.5 h-2.5 shrink-0" />
+                        {s.wallet_link_username ? `@${s.wallet_link_username.replace(/^@/, '')}` : 'Vinculada'}
+                      </span>
+                    )}
+                  </div>
                   <span className="font-mono text-[10px] text-zinc-400 shrink-0">
                     {Number(s.balance || 0).toLocaleString('pt-BR')} {currencyName}
                   </span>
@@ -211,7 +348,7 @@ function SearchableSupporterSelect({
           )}
           {filtered.length > 60 && (
             <div className="px-3 py-1.5 text-[10px] text-zinc-500 text-center">
-              Mostrando 60 de {filtered.length} — refine o nome para filtrar mais
+              Mostrando 60 de {filtered.length} — refine o nome ou @usuario para filtrar mais
             </div>
           )}
         </div>
@@ -317,6 +454,7 @@ export default function GrimoireAdminPanel({
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [saving, setSaving] = useState(false);
+  const [adminSubTab, setAdminSubTab] = useState<GrimoireAdminSubTab>('rules');
   const [showEventsCatalog, setShowEventsCatalog] = useState(false);
   const [editingEventKey, setEditingEventKey] = useState<string | null>(null);
   const [forceSupporterId, setForceSupporterId] = useState('');
@@ -326,23 +464,46 @@ export default function GrimoireAdminPanel({
     normalizeGrimoireConfig('master', null)
   );
   const [pendingCurses, setPendingCurses] = useState<GrimoireCurseRecord[]>([]);
-  const [recentEvents, setRecentEvents] = useState<GrimoireEventRecord[]>([]);
+  const [recentEvents, setRecentEvents] = useState<AdminGrimoireEventRecord[]>([]);
   const [backpacks, setBackpacks] = useState<AdminBackpackEntry[]>([]);
   const [backpackSearch, setBackpackSearch] = useState('');
   const [onlyWithItems, setOnlyWithItems] = useState(true);
   const [busyBagKey, setBusyBagKey] = useState<string | null>(null);
 
-  // Presentear relíquia / Selo do Mercador
+  // Filtros de Relíquias
+  const [relicCatFilter, setRelicCatFilter] = useState<RelicCategoryFilter>('all');
+  const [relicSearch, setRelicSearch] = useState('');
+
+  // Presentear relíquia / Selo do Mercador (busca otimizada)
   const [giftSupporterId, setGiftSupporterId] = useState('');
+  const [giftSearch, setGiftSearch] = useState('');
+  const [giftOnlyLinked, setGiftOnlyLinked] = useState(false);
+  const [giftHighlightIdx, setGiftHighlightIdx] = useState(0);
+  const [giftCatFilter, setGiftCatFilter] = useState<RelicCategoryFilter>('all');
   const [giftRelicKey, setGiftRelicKey] = useState<GrimoireRelicKey>('frozen_petal');
   const [giftQty, setGiftQty] = useState('1');
   const [giftDiscountPct, setGiftDiscountPct] = useState('25');
   const [gifting, setGifting] = useState(false);
+
+  // Crônicas do Jardim (Visão de Mestre)
+  const [chronicleSupporterId, setChronicleSupporterId] = useState('');
+  const [chronicleTypeFilter, setChronicleTypeFilter] = useState<ChronicleTypeFilter>('all');
+  const [loadingChronicles, setLoadingChronicles] = useState(false);
+
   const [testLootboxStyle, setTestLootboxStyle] = useState<
     'curse' | 'defense' | 'buff_combo' | 'legendary' | 'points' | 'points_jackpot'
   >('legendary');
   const [testLootboxDrop, setTestLootboxDrop] = useState<LootboxDropPayload | null>(null);
   const [nowMs, setNowMs] = useState(() => Date.now());
+
+  const chronicleSupporterNick = useMemo(() => {
+    if (!chronicleSupporterId) return '';
+    return supporters.find((s) => s.id === chronicleSupporterId)?.display_nick || '';
+  }, [supporters, chronicleSupporterId]);
+  const chronicleSupporterNickRef = useRef('');
+  useEffect(() => {
+    chronicleSupporterNickRef.current = chronicleSupporterNick;
+  }, [chronicleSupporterNick]);
 
   useEffect(() => {
     const tick = () => {
@@ -362,14 +523,21 @@ export default function GrimoireAdminPanel({
     };
   }, []);
 
-  const loadGrimoire = useCallback(async (isInitial = false) => {
+  const loadGrimoire = useCallback(async (isInitial = false, eventsNickOverride?: string) => {
     if (isInitial) {
       setLoading(true);
+    } else if (eventsNickOverride !== undefined) {
+      setLoadingChronicles(true);
     } else {
       setRefreshing(true);
     }
     try {
-      const res = await api('/api/points/grimoire');
+      const targetNick =
+        eventsNickOverride !== undefined ? eventsNickOverride : chronicleSupporterNickRef.current;
+      const qs = targetNick
+        ? `?events_nick=${encodeURIComponent(targetNick)}&events_limit=150`
+        : '';
+      const res = await api(`/api/points/grimoire${qs}`);
       const data = await res.json().catch(() => ({}));
       if (!res.ok) {
         throw new Error(data?.error || 'Erro ao carregar Grimório.');
@@ -387,6 +555,7 @@ export default function GrimoireAdminPanel({
     } finally {
       setLoading(false);
       setRefreshing(false);
+      setLoadingChronicles(false);
     }
   }, []);
 
@@ -490,6 +659,124 @@ export default function GrimoireAdminPanel({
       return bp.display_nick.toLowerCase().includes(q);
     });
   }, [backpacks, backpackSearch, onlyWithItems]);
+
+  const relicCounts = useMemo(() => {
+    let curse = 0;
+    let defense = 0;
+    let buff = 0;
+    for (const r of GRIMOIRE_RELIC_CATALOG) {
+      if (r.category === 'curse') curse++;
+      else if (r.category === 'defense') defense++;
+      else buff++;
+    }
+    return { all: GRIMOIRE_RELIC_CATALOG.length, curse, defense, buff };
+  }, []);
+
+  const filteredRelics = useMemo(() => {
+    const q = normalizeSupporterQuery(relicSearch);
+    return GRIMOIRE_RELIC_CATALOG.filter((item) => {
+      if (relicCatFilter !== 'all' && item.category !== relicCatFilter) return false;
+      if (!q) return true;
+      const rule = config.relics_settings[item.key];
+      const copy = formatGrimoireRelicCopy(item.key, rule?.power, currencyName, {
+        pixDurationMinutes: config.pix_blessing_duration_minutes,
+        pixCooldownHours: config.pix_blessing_cooldown_hours,
+        totalResetCooldownHours: config.total_reset_cooldown_hours,
+        crimsonMoonlightCooldownHours: config.crimson_moonlight_cooldown_hours,
+      });
+      return (
+        normalizeSupporterQuery(copy.name).includes(q) ||
+        normalizeSupporterQuery(copy.description).includes(q) ||
+        normalizeSupporterQuery(item.key).includes(q)
+      );
+    });
+  }, [relicCatFilter, relicSearch, config, currencyName]);
+
+  const linkedSupportersCount = useMemo(
+    () => supporters.filter((s) => s.wallet_link_status === 'linked').length,
+    [supporters]
+  );
+
+  const giftFilteredSupporters = useMemo(
+    () => filterAndRankSupporters(supporters, giftSearch, giftOnlyLinked),
+    [supporters, giftSearch, giftOnlyLinked]
+  );
+
+  useEffect(() => {
+    setGiftHighlightIdx(0);
+  }, [giftSearch, giftOnlyLinked]);
+
+  const giftSelectedSupporter = useMemo(
+    () => supporters.find((s) => s.id === giftSupporterId) || null,
+    [supporters, giftSupporterId]
+  );
+
+  const giftSelectedBackpack = useMemo(
+    () => backpacks.find((b) => b.supporter_id === giftSupporterId) || null,
+    [backpacks, giftSupporterId]
+  );
+
+  const giftSelectedOwnedQty = useMemo(() => {
+    if (!giftSelectedBackpack) return 0;
+    if (giftRelicKey === 'merchant_seal') {
+      return giftSelectedBackpack.discountTickets.length;
+    }
+    return Number(giftSelectedBackpack.inventory[giftRelicKey] || 0);
+  }, [giftSelectedBackpack, giftRelicKey]);
+
+  const giftFilteredRelics = useMemo(() => {
+    if (giftCatFilter === 'all') return GRIMOIRE_RELIC_CATALOG;
+    return GRIMOIRE_RELIC_CATALOG.filter((r) => r.category === giftCatFilter);
+  }, [giftCatFilter]);
+
+  const matchesChronicleType = useCallback((ev: AdminGrimoireEventRecord, filter: ChronicleTypeFilter) => {
+    if (filter === 'all') return true;
+    const t = ev.event_type;
+    if (filter === 'attacks') return t === 'cast' || t === 'applied' || t === 'reflected' || t === 'seal_broken';
+    if (filter === 'defenses') return t === 'purified' || t === 'blocked' || t === 'freeze_saved';
+    if (filter === 'buffs') return t === 'buff';
+    if (filter === 'drops') return t === 'drop';
+    if (filter === 'encounters') return t === 'encounter';
+    if (filter === 'secrets') return t === 'lens_recon' || Boolean(ev.is_secret);
+    return true;
+  }, []);
+
+  const chronicleTypeCounts = useMemo(() => {
+    const counts: Record<ChronicleTypeFilter, number> = {
+      all: recentEvents.length,
+      attacks: 0,
+      defenses: 0,
+      buffs: 0,
+      drops: 0,
+      encounters: 0,
+      secrets: 0,
+    };
+    for (const ev of recentEvents) {
+      if (matchesChronicleType(ev, 'attacks')) counts.attacks++;
+      if (matchesChronicleType(ev, 'defenses')) counts.defenses++;
+      if (matchesChronicleType(ev, 'buffs')) counts.buffs++;
+      if (matchesChronicleType(ev, 'drops')) counts.drops++;
+      if (matchesChronicleType(ev, 'encounters')) counts.encounters++;
+      if (matchesChronicleType(ev, 'secrets')) counts.secrets++;
+    }
+    return counts;
+  }, [recentEvents, matchesChronicleType]);
+
+  const filteredChronicleEvents = useMemo(
+    () => recentEvents.filter((ev) => matchesChronicleType(ev, chronicleTypeFilter)),
+    [recentEvents, chronicleTypeFilter, matchesChronicleType]
+  );
+
+  const handleChronicleSupporterChange = useCallback(
+    (nextId: string) => {
+      setChronicleSupporterId(nextId);
+      const nextNick = nextId
+        ? supporters.find((s) => s.id === nextId)?.display_nick || ''
+        : '';
+      loadGrimoire(false, nextNick);
+    },
+    [supporters, loadGrimoire]
+  );
 
   useEffect(() => {
     loadGrimoire(true);
@@ -641,25 +928,35 @@ export default function GrimoireAdminPanel({
 
   return (
     <div className="space-y-5">
-      {/* Cabeçalho + Switch Geral */}
-      <div className="rounded-2xl bg-gradient-to-br from-lycoris-950/55 via-zinc-950/90 to-zinc-950/90 border border-lycoris-500/40 p-5 space-y-4">
+      {/* Cabeçalho Compacto Fixo + Switch Geral */}
+      <div className="rounded-2xl bg-gradient-to-br from-lycoris-950/55 via-zinc-950/90 to-zinc-950/90 border border-lycoris-500/40 p-4 sm:p-5">
         <div className="flex flex-wrap items-center justify-between gap-3">
-          <div className="flex items-center gap-3">
-            <div className="w-12 h-12 rounded-xl bg-lycoris-950 border border-lycoris-500/50 overflow-hidden shadow-md shrink-0">
+          <div className="flex items-center gap-3 min-w-0">
+            <div className="w-11 h-11 rounded-xl bg-lycoris-950 border border-lycoris-500/50 overflow-hidden shadow-md shrink-0">
               <GrimoireBookIcon className="w-full h-full object-cover" />
             </div>
-            <div>
-              <h3 className="font-serif text-base font-bold text-white flex items-center gap-2">
+            <div className="min-w-0">
+              <h3 className="font-serif text-base font-bold text-white truncate">
                 Grimório da Lycoris — Relíquias & Maldições
               </h3>
-              <p className="text-xs text-zinc-400">
-                Power-ups temáticos com maldições pairando, revide imediato com Espelho, defesas e
-                drops automáticos na ofensiva.
+              <p className="text-[11px] text-zinc-400">
+                Gerencie regras, eventos, relíquias, presentes, crônicas e mochilas em abas organizadas.
               </p>
             </div>
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
+            <label className="px-3 py-2 rounded-xl bg-black/60 border border-zinc-800 hover:border-zinc-700 flex items-center gap-2 cursor-pointer select-none">
+              <span className="text-[11px] font-bold text-zinc-200 whitespace-nowrap">
+                {config.is_enabled ? 'Grimório Ativo' : 'Grimório Pausado'}
+              </span>
+              <input
+                type="checkbox"
+                checked={config.is_enabled}
+                onChange={(e) => setConfig((p) => ({ ...p, is_enabled: e.target.checked }))}
+                className="w-4 h-4 accent-lycoris-600 rounded"
+              />
+            </label>
             <button
               type="button"
               disabled={refreshing}
@@ -680,23 +977,106 @@ export default function GrimoireAdminPanel({
             </button>
           </div>
         </div>
+      </div>
 
-        {/* Toggle principal + Regras Globais */}
-        <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-3 pt-1">
-          <label className="rounded-xl bg-black/50 border border-zinc-800 p-3 flex items-center justify-between gap-2 cursor-pointer">
-            <div>
-              <span className="block text-xs font-bold text-white">Grimório Ativo na Loja</span>
-              <span className="block text-[11px] text-zinc-400">
-                Exibe relíquias, maldições e Crônicas
-              </span>
-            </div>
-            <input
-              type="checkbox"
-              checked={config.is_enabled}
-              onChange={(e) => setConfig((p) => ({ ...p, is_enabled: e.target.checked }))}
-              className="w-5 h-5 accent-lycoris-600 rounded"
-            />
-          </label>
+      {/* Barra de Sub-abas do Grimório Admin */}
+      <div
+        role="tablist"
+        aria-label="Seções do Grimório"
+        className="grid grid-cols-2 sm:inline-flex gap-1.5 w-full sm:w-auto rounded-2xl bg-zinc-950/90 border border-zinc-800 p-1.5"
+      >
+        {(
+          [
+            {
+              id: 'rules' as GrimoireAdminSubTab,
+              label: 'Regras & Eventos',
+              Icon: SlidersHorizontal,
+              badge: 0,
+              badgeCls: '',
+            },
+            {
+              id: 'relics' as GrimoireAdminSubTab,
+              label: 'Relíquias',
+              Icon: Sparkles,
+              badge: GRIMOIRE_RELIC_CATALOG.length,
+              badgeCls: 'bg-zinc-800 text-zinc-300',
+            },
+            {
+              id: 'gift' as GrimoireAdminSubTab,
+              label: 'Presentear',
+              Icon: LycorisGiftIcon,
+              isGothic: true,
+              badge: 0,
+              badgeCls: '',
+            },
+            {
+              id: 'chronicles' as GrimoireAdminSubTab,
+              label: 'Crônicas',
+              Icon: ScrollText,
+              badge: pendingCurses.length,
+              badgeCls: 'bg-amber-500/20 text-amber-300 border border-amber-500/45',
+            },
+            {
+              id: 'backpacks' as GrimoireAdminSubTab,
+              label: 'Mochilas',
+              Icon: Backpack,
+              badge: backpacks.filter((b) => b.totalItems > 0).length,
+              badgeCls: 'bg-zinc-800 text-zinc-300',
+            },
+          ]
+        ).map((tab, idx) => {
+          const active = adminSubTab === tab.id;
+          const TabIcon = tab.Icon;
+          return (
+            <button
+              key={tab.id}
+              type="button"
+              role="tab"
+              aria-selected={active}
+              onClick={() => setAdminSubTab(tab.id)}
+              className={`${
+                idx === 4 ? 'col-span-2 sm:col-span-1' : ''
+              } px-3.5 py-2 rounded-xl text-xs font-bold inline-flex items-center justify-center gap-1.5 transition-all whitespace-nowrap ${
+                active
+                  ? 'bg-gradient-to-r from-lycoris-700/90 to-lycoris-600/80 text-white border border-lycoris-400/50 shadow-md'
+                  : 'text-zinc-400 hover:text-zinc-100 hover:bg-zinc-900 border border-transparent'
+              }`}
+            >
+              {tab.isGothic ? (
+                <LycorisGiftIcon className="w-3.5 h-3.5 shrink-0" />
+              ) : (
+                <TabIcon className="w-3.5 h-3.5 shrink-0" />
+              )}
+              <span>{tab.label}</span>
+              {tab.badge > 0 && (
+                <span
+                  className={`px-1.5 py-0.5 rounded-full text-[10px] font-mono font-extrabold leading-none ${
+                    active && tab.id !== 'chronicles'
+                      ? 'bg-black/35 text-white'
+                      : tab.badgeCls
+                  }`}
+                >
+                  {tab.badge}
+                </span>
+              )}
+            </button>
+          );
+        })}
+      </div>
+
+      {/* Sub-aba: Regras & Eventos */}
+      {adminSubTab === 'rules' && (
+      <div className="space-y-5">
+      <div className="rounded-2xl bg-gradient-to-br from-lycoris-950/35 via-zinc-950/90 to-zinc-950/90 border border-lycoris-500/35 p-4 sm:p-5 space-y-4">
+        <div className="flex items-center justify-between gap-2">
+          <h4 className="font-serif text-sm sm:text-base font-bold text-white flex items-center gap-2">
+            <SlidersHorizontal className="w-4 h-4 text-gothic-gold shrink-0" />
+            Regras Globais do Grimório
+          </h4>
+        </div>
+
+        {/* Regras Globais */}
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
 
           <div className="rounded-xl bg-black/50 border border-zinc-800 p-3 space-y-1">
             <label className="inline-flex items-center gap-1.5 text-[11px] font-bold text-zinc-300">
@@ -1356,10 +1736,70 @@ export default function GrimoireAdminPanel({
           )}
         </div>
       </div>
+      </div>
+      )}
 
-      {/* Catálogo Configurável das Relíquias & Maldições */}
+      {/* Sub-aba: Catálogo Configurável das Relíquias & Maldições */}
+      {adminSubTab === 'relics' && (
+      <div className="space-y-4">
+        <div className="rounded-2xl bg-zinc-950/90 border border-zinc-800 p-3.5 sm:p-4 flex flex-col md:flex-row md:items-center justify-between gap-3">
+          <div className="flex flex-wrap gap-1.5">
+            {(
+              [
+                { id: 'all', label: `Todas (${relicCounts.all})` },
+                { id: 'curse', label: `Maldições (${relicCounts.curse})` },
+                { id: 'defense', label: `Defesas (${relicCounts.defense})` },
+                { id: 'buff', label: `Buffs (${relicCounts.buff})` },
+              ] as Array<{ id: RelicCategoryFilter; label: string }>
+            ).map((chip) => {
+              const active = relicCatFilter === chip.id;
+              return (
+                <button
+                  key={chip.id}
+                  type="button"
+                  onClick={() => setRelicCatFilter(chip.id)}
+                  className={`px-3 py-1.5 rounded-full text-xs font-bold border transition-colors ${
+                    active
+                      ? 'bg-lycoris-600/90 border-lycoris-400 text-white'
+                      : 'bg-black/60 border-zinc-800 text-zinc-400 hover:text-white hover:border-zinc-700'
+                  }`}
+                >
+                  {chip.label}
+                </button>
+              );
+            })}
+          </div>
+          <div className="relative md:w-64 flex items-center">
+            <Search className="w-3.5 h-3.5 text-zinc-500 absolute left-3 pointer-events-none" />
+            <input
+              type="text"
+              value={relicSearch}
+              onChange={(e) => setRelicSearch(e.target.value)}
+              placeholder="Buscar relíquia ou efeito..."
+              aria-label="Buscar relíquia ou efeito"
+              className="w-full pl-8 pr-8 py-2 rounded-xl bg-black border border-zinc-700 text-xs text-white placeholder:text-zinc-500 focus:border-gothic-gold focus:outline-none"
+            />
+            {relicSearch && (
+              <button
+                type="button"
+                onClick={() => setRelicSearch('')}
+                aria-label="Limpar busca de relíquias"
+                className="absolute right-2.5 p-0.5 rounded text-zinc-400 hover:text-white"
+              >
+                <X className="w-3.5 h-3.5" />
+              </button>
+            )}
+          </div>
+        </div>
+
+        {filteredRelics.length === 0 && (
+          <div className="rounded-2xl bg-zinc-950/80 border border-zinc-800 p-8 text-center text-xs text-zinc-500">
+            Nenhuma relíquia encontrada para &ldquo;{relicSearch}&rdquo;.
+          </div>
+        )}
+
       <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-3">
-        {GRIMOIRE_RELIC_CATALOG.map((item) => {
+        {filteredRelics.map((item) => {
           const rule = config.relics_settings[item.key];
           const copy = formatGrimoireRelicCopy(item.key, rule.power, currencyName, {
             pixDurationMinutes: config.pix_blessing_duration_minutes,
@@ -1626,28 +2066,197 @@ export default function GrimoireAdminPanel({
           );
         })}
       </div>
+      </div>
+      )}
 
-      {/* Presentear Relíquia + Atividade Recente */}
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-        <div className="rounded-2xl bg-zinc-950/85 border border-zinc-800 p-4 space-y-3">
-          <h4 className="font-serif text-sm font-bold text-white flex items-center gap-2">
-            <Gift className="w-4 h-4 text-gothic-gold" />
-            Presentear Relíquia ou Selo do Mercador
-          </h4>
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
-            <SearchableSupporterSelect
-              supporters={supporters}
-              value={giftSupporterId}
-              onChange={setGiftSupporterId}
-              currencyName={currencyName}
-              placeholder="Buscar apoiador por nome..."
-            />
-            <select
-              value={giftRelicKey}
-              onChange={(e) => setGiftRelicKey(e.target.value as GrimoireRelicKey)}
-              className="px-3 py-2 rounded-xl bg-black border border-zinc-700 text-xs text-white"
-            >
-              {GRIMOIRE_RELIC_CATALOG.map((r) => {
+      {/* Sub-aba: Presentear Relíquia ou Selo do Mercador (Página dedicada em 2 colunas) */}
+      {adminSubTab === 'gift' && (
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
+          {/* Coluna Esquerda: Destinatário com busca otimizada */}
+          <div className="lg:col-span-6 rounded-2xl bg-zinc-950/90 border border-zinc-800 p-4 sm:p-5 space-y-3.5">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <h4 className="font-serif text-sm sm:text-base font-bold text-white flex items-center gap-2">
+                  <LycorisGiftIcon className="w-5 h-5 shrink-0" />
+                  1. Escolher Destinatário
+                </h4>
+                <p className="text-[11px] text-zinc-400 mt-0.5">
+                  Busque por nick ou @usuario vinculado — 1 toque na lista seleciona o jogador.
+                </p>
+              </div>
+              <span className="px-2 py-0.5 rounded-full bg-zinc-900 border border-zinc-700 text-[10px] font-mono font-bold text-zinc-300">
+                {giftFilteredSupporters.length} {giftFilteredSupporters.length === 1 ? 'resultado' : 'resultados'}
+              </span>
+            </div>
+
+            <div className="flex flex-col sm:flex-row gap-2">
+              <div className="relative flex-1 flex items-center">
+                <Search className="w-4 h-4 text-zinc-500 absolute left-3 pointer-events-none" />
+                <input
+                  type="text"
+                  value={giftSearch}
+                  onChange={(e) => setGiftSearch(e.target.value)}
+                  onKeyDown={(e) => {
+                    const list = giftFilteredSupporters.slice(0, 80);
+                    if (e.key === 'Escape') {
+                      setGiftSearch('');
+                      setGiftHighlightIdx(0);
+                    } else if (e.key === 'ArrowDown' && list.length > 0) {
+                      e.preventDefault();
+                      setGiftHighlightIdx((prev) => (prev + 1) % list.length);
+                    } else if (e.key === 'ArrowUp' && list.length > 0) {
+                      e.preventDefault();
+                      setGiftHighlightIdx((prev) => (prev - 1 + list.length) % list.length);
+                    } else if (e.key === 'Enter' && list.length > 0) {
+                      e.preventDefault();
+                      const picked = list[Math.min(giftHighlightIdx, list.length - 1)];
+                      if (picked) setGiftSupporterId(picked.id);
+                    }
+                  }}
+                  placeholder="Digite o nick ou @usuario..."
+                  aria-label="Buscar destinatário por nick ou @usuario"
+                  className="w-full pl-9 pr-9 py-2.5 rounded-xl bg-black border border-zinc-700 text-xs text-white placeholder:text-zinc-500 focus:border-gothic-gold focus:outline-none"
+                />
+                {giftSearch && (
+                  <button
+                    type="button"
+                    onClick={() => setGiftSearch('')}
+                    aria-label="Limpar busca de destinatário"
+                    className="absolute right-2.5 p-1 rounded text-zinc-400 hover:text-white"
+                  >
+                    <X className="w-3.5 h-3.5" />
+                  </button>
+                )}
+              </div>
+
+              <button
+                type="button"
+                onClick={() => setGiftOnlyLinked((v) => !v)}
+                className={`px-3 py-2 rounded-xl border text-[11px] font-bold inline-flex items-center justify-center gap-1.5 shrink-0 transition-colors ${
+                  giftOnlyLinked
+                    ? 'bg-emerald-950/75 border-emerald-500/60 text-emerald-200'
+                    : 'bg-zinc-900 border-zinc-700 text-zinc-300 hover:bg-zinc-800'
+                }`}
+              >
+                <Link2 className="w-3.5 h-3.5 shrink-0" />
+                <span>Só vinculadas ({linkedSupportersCount})</span>
+              </button>
+            </div>
+
+            <div className="max-h-[380px] overflow-y-auto rounded-xl border border-zinc-800/90 bg-black/50 divide-y divide-zinc-800/70">
+              {giftFilteredSupporters.length === 0 ? (
+                <div className="px-4 py-10 text-center text-xs text-zinc-500">
+                  Nenhum participante encontrado
+                  {giftSearch ? ` para "${giftSearch}"` : ''}
+                  {giftOnlyLinked ? ' com carteira vinculada' : ''}.
+                </div>
+              ) : (
+                giftFilteredSupporters.slice(0, 80).map((s, idx) => {
+                  const isSelected = s.id === giftSupporterId;
+                  const isHighlighted = idx === giftHighlightIdx;
+                  const isLinked = s.wallet_link_status === 'linked';
+                  return (
+                    <button
+                      key={s.id}
+                      type="button"
+                      onMouseEnter={() => setGiftHighlightIdx(idx)}
+                      onClick={() => setGiftSupporterId(s.id)}
+                      className={`w-full px-3.5 py-2.5 text-left flex items-center justify-between gap-2.5 transition-colors ${
+                        isSelected
+                          ? 'bg-amber-950/60 border-l-2 border-l-gothic-gold text-white'
+                          : isHighlighted
+                          ? 'bg-zinc-900/90 text-zinc-100'
+                          : 'text-zinc-200 hover:bg-zinc-900/70'
+                      }`}
+                    >
+                      <div className="min-w-0 space-y-0.5">
+                        <div className="flex items-center gap-1.5 flex-wrap">
+                          <span
+                            className={`text-xs font-bold truncate ${
+                              isSelected ? 'text-gothic-gold' : 'text-white'
+                            }`}
+                          >
+                            {s.display_nick}
+                          </span>
+                          {isLinked ? (
+                            <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-emerald-950/80 border border-emerald-500/40 text-emerald-300 text-[9px] font-bold shrink-0">
+                              <Link2 className="w-2.5 h-2.5 shrink-0" />
+                              {s.wallet_link_username
+                                ? `@${s.wallet_link_username.replace(/^@/, '')}`
+                                : 'Vinculada'}
+                            </span>
+                          ) : (
+                            <span className="inline-flex items-center px-1.5 py-0.5 rounded bg-zinc-900 border border-zinc-700/80 text-zinc-400 text-[9px] font-semibold shrink-0">
+                              Sem vínculo
+                            </span>
+                          )}
+                        </div>
+                        <p className="text-[10px] font-mono text-zinc-400">
+                          Saldo: {Number(s.balance || 0).toLocaleString('pt-BR')} {currencyName}
+                        </p>
+                      </div>
+                      {isSelected && (
+                        <span className="px-2 py-0.5 rounded-full bg-gothic-gold text-black text-[10px] font-extrabold shrink-0">
+                          Selecionado
+                        </span>
+                      )}
+                    </button>
+                  );
+                })
+              )}
+              {giftFilteredSupporters.length > 80 && (
+                <div className="px-3 py-2 text-[10px] text-zinc-500 text-center">
+                  Mostrando 80 de {giftFilteredSupporters.length} — refine o nick ou @usuario
+                </div>
+              )}
+            </div>
+          </div>
+
+          {/* Coluna Direita: Relíquia, Quantidade & Envio */}
+          <div className="lg:col-span-6 rounded-2xl bg-zinc-950/90 border border-zinc-800 p-4 sm:p-5 space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <h4 className="font-serif text-sm sm:text-base font-bold text-white flex items-center gap-2">
+                  <Sparkles className="w-4 h-4 text-gothic-gold shrink-0" />
+                  2. Escolher Relíquia & Enviar
+                </h4>
+                <p className="text-[11px] text-zinc-400 mt-0.5">
+                  Toque na relíquia desejada, defina a quantidade e entregue na mochila.
+                </p>
+              </div>
+            </div>
+
+            {/* Chips de filtro de categoria da relíquia */}
+            <div className="flex flex-wrap gap-1.5">
+              {(
+                [
+                  { id: 'all', label: `Todas (${relicCounts.all})` },
+                  { id: 'curse', label: `Maldições (${relicCounts.curse})` },
+                  { id: 'defense', label: `Defesas (${relicCounts.defense})` },
+                  { id: 'buff', label: `Buffs (${relicCounts.buff})` },
+                ] as Array<{ id: RelicCategoryFilter; label: string }>
+              ).map((chip) => {
+                const active = giftCatFilter === chip.id;
+                return (
+                  <button
+                    key={chip.id}
+                    type="button"
+                    onClick={() => setGiftCatFilter(chip.id)}
+                    className={`px-2.5 py-1 rounded-full text-[11px] font-bold border transition-colors ${
+                      active
+                        ? 'bg-lycoris-600/90 border-lycoris-400 text-white'
+                        : 'bg-black/60 border-zinc-800 text-zinc-400 hover:text-white hover:border-zinc-700'
+                    }`}
+                  >
+                    {chip.label}
+                  </button>
+                );
+              })}
+            </div>
+
+            {/* Grade visual de relíquias */}
+            <div className="grid grid-cols-2 sm:grid-cols-3 gap-2 max-h-[250px] overflow-y-auto pr-1">
+              {giftFilteredRelics.map((r) => {
                 const rCopy = formatGrimoireRelicCopy(
                   r.key,
                   config.relics_settings[r.key]?.power,
@@ -1655,88 +2264,213 @@ export default function GrimoireAdminPanel({
                   {
                     pixDurationMinutes: config.pix_blessing_duration_minutes,
                     pixCooldownHours: config.pix_blessing_cooldown_hours,
+                    totalResetCooldownHours: config.total_reset_cooldown_hours,
+                    crimsonMoonlightCooldownHours: config.crimson_moonlight_cooldown_hours,
                   }
                 );
+                const selected = giftRelicKey === r.key;
+                const catText =
+                  r.category === 'curse'
+                    ? 'text-rose-300'
+                    : r.category === 'defense'
+                    ? 'text-sky-300'
+                    : 'text-amber-300';
                 return (
-                  <option key={r.key} value={r.key}>
-                    {r.emoji} {rCopy.name}
-                  </option>
+                  <button
+                    key={r.key}
+                    type="button"
+                    onClick={() => setGiftRelicKey(r.key)}
+                    className={`p-2 rounded-xl border text-left flex items-center gap-2 transition-all ${
+                      selected
+                        ? 'bg-amber-950/55 border-gothic-gold shadow-md'
+                        : 'bg-black/55 border-zinc-800 hover:border-zinc-600'
+                    }`}
+                  >
+                    <span className="w-8 h-8 rounded-lg overflow-hidden border border-zinc-700/80 shrink-0 bg-black">
+                      <GrimoireRelicIcon relicKey={r.key} className="w-full h-full object-cover" />
+                    </span>
+                    <div className="min-w-0">
+                      <p className="text-[11px] font-bold text-white leading-tight line-clamp-2">
+                        {rCopy.name}
+                      </p>
+                      <p className={`text-[9px] font-bold uppercase tracking-wide ${catText}`}>
+                        {r.category === 'curse'
+                          ? 'Maldição'
+                          : r.category === 'defense'
+                          ? 'Defesa'
+                          : 'Buff'}
+                      </p>
+                    </div>
+                  </button>
                 );
               })}
-            </select>
-            <div className="flex gap-2">
-              <input
-                type="text"
-                inputMode="numeric"
-                pattern="[0-9]*"
-                value={giftQty}
-                onChange={(e) => setGiftQty(e.target.value.replace(/\D+/g, ''))}
-                onBlur={() => {
-                  const n = Math.min(50, Math.max(1, Number(giftQty) || 1));
-                  setGiftQty(String(n));
-                }}
-                title="Quantidade"
-                className="w-16 px-2 py-2 rounded-xl bg-black border border-zinc-700 text-xs font-mono text-white text-center focus:border-gothic-gold focus:outline-none"
-              />
-              <button
-                type="button"
-                disabled={gifting}
-                onClick={handleGift}
-                className="flex-1 px-3 py-2 rounded-xl bg-gothic-gold hover:brightness-110 text-black text-xs font-extrabold disabled:opacity-50"
-              >
-                {gifting ? '...' : 'Enviar'}
-              </button>
             </div>
-          </div>
 
-          {giftRelicKey === 'merchant_seal' && (
-            <div className="rounded-xl bg-amber-950/35 border border-gothic-gold/40 px-3 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs">
-              <span className="text-amber-200 font-semibold inline-flex items-center gap-1.5">
-                <GrimoireRelicIcon relicKey="merchant_seal" className="w-4 h-4 rounded object-cover shrink-0" />
-                Desconto personalizado deste ticket (% OFF):
-              </span>
-              <div className="flex items-center gap-1.5">
+            {/* Quantidade + botões rápidos */}
+            <div className="flex flex-wrap items-center justify-between gap-2.5 pt-2 border-t border-zinc-800/80">
+              <div className="flex items-center gap-2">
+                <label className="text-xs font-bold text-zinc-300">Quantidade:</label>
                 <input
                   type="text"
                   inputMode="numeric"
                   pattern="[0-9]*"
-                  value={giftDiscountPct}
-                  onChange={(e) => setGiftDiscountPct(e.target.value.replace(/\D+/g, ''))}
+                  value={giftQty}
+                  onChange={(e) => setGiftQty(e.target.value.replace(/\D+/g, ''))}
                   onBlur={() => {
-                    const n = Math.min(95, Math.max(1, Number(giftDiscountPct) || 25));
-                    setGiftDiscountPct(String(n));
+                    const n = Math.min(50, Math.max(1, Number(giftQty) || 1));
+                    setGiftQty(String(n));
                   }}
-                  className="w-16 px-2 py-1 rounded-lg bg-black border border-gothic-gold/60 text-xs font-mono font-bold text-gothic-gold text-center focus:outline-none"
+                  title="Quantidade"
+                  className="w-16 px-2 py-1.5 rounded-lg bg-black border border-zinc-700 text-xs font-mono font-bold text-white text-center focus:border-gothic-gold focus:outline-none"
                 />
-                <span className="text-gothic-gold font-bold">%</span>
+              </div>
+              <div className="flex items-center gap-1.5">
+                {['1', '2', '3', '5'].map((q) => (
+                  <button
+                    key={q}
+                    type="button"
+                    onClick={() => setGiftQty(q)}
+                    className={`px-2.5 py-1 rounded-lg border text-xs font-mono font-bold transition-colors ${
+                      giftQty === q
+                        ? 'bg-gothic-gold text-black border-gothic-gold'
+                        : 'bg-zinc-900 border-zinc-700 text-zinc-300 hover:bg-zinc-800'
+                    }`}
+                  >
+                    {q}x
+                  </button>
+                ))}
               </div>
             </div>
-          )}
 
+            {giftRelicKey === 'merchant_seal' && (
+              <div className="rounded-xl bg-amber-950/35 border border-gothic-gold/40 px-3 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs">
+                <span className="text-amber-200 font-semibold inline-flex items-center gap-1.5">
+                  <GrimoireRelicIcon
+                    relicKey="merchant_seal"
+                    className="w-4 h-4 rounded object-cover shrink-0"
+                  />
+                  Desconto personalizado deste ticket (% OFF):
+                </span>
+                <div className="flex items-center gap-1.5">
+                  <input
+                    type="text"
+                    inputMode="numeric"
+                    pattern="[0-9]*"
+                    value={giftDiscountPct}
+                    onChange={(e) => setGiftDiscountPct(e.target.value.replace(/\D+/g, ''))}
+                    onBlur={() => {
+                      const n = Math.min(95, Math.max(1, Number(giftDiscountPct) || 25));
+                      setGiftDiscountPct(String(n));
+                    }}
+                    className="w-16 px-2 py-1 rounded-lg bg-black border border-gothic-gold/60 text-xs font-mono font-bold text-gothic-gold text-center focus:outline-none"
+                  />
+                  <span className="text-gothic-gold font-bold">%</span>
+                </div>
+              </div>
+            )}
+
+            {/* Resumo do envio */}
+            <div className="rounded-xl bg-black/60 border border-zinc-800 p-3 flex flex-wrap items-center justify-between gap-2.5 text-xs">
+              <div className="flex items-center gap-2.5 min-w-0">
+                <span className="w-9 h-9 rounded-lg overflow-hidden border border-gothic-gold/45 shrink-0 bg-black">
+                  <GrimoireRelicIcon
+                    relicKey={giftRelicKey}
+                    className="w-full h-full object-cover"
+                  />
+                </span>
+                <div className="min-w-0">
+                  <p className="text-white font-bold truncate">
+                    {Math.max(1, Math.min(50, Number(giftQty) || 1))}x{' '}
+                    {formatGrimoireRelicCopy(
+                      giftRelicKey,
+                      config.relics_settings[giftRelicKey]?.power,
+                      currencyName,
+                      {
+                        pixDurationMinutes: config.pix_blessing_duration_minutes,
+                        pixCooldownHours: config.pix_blessing_cooldown_hours,
+                        totalResetCooldownHours: config.total_reset_cooldown_hours,
+                        crimsonMoonlightCooldownHours: config.crimson_moonlight_cooldown_hours,
+                      }
+                    ).name}
+                    {giftRelicKey === 'merchant_seal'
+                      ? ` (-${Math.max(1, Math.min(95, Number(giftDiscountPct) || 25))}%)`
+                      : ''}
+                  </p>
+                  {giftSelectedSupporter ? (
+                    <p className="text-[11px] text-zinc-400 truncate">
+                      Para{' '}
+                      <strong className="text-gothic-gold">
+                        {giftSelectedSupporter.display_nick}
+                      </strong>{' '}
+                      · já possui <strong className="text-zinc-200">{giftSelectedOwnedQty}x</strong>{' '}
+                      na mochila
+                    </p>
+                  ) : (
+                    <p className="text-[11px] text-rose-300">
+                      Selecione um destinatário na lista ao lado.
+                    </p>
+                  )}
+                </div>
+              </div>
+            </div>
+
+            <button
+              type="button"
+              disabled={gifting || !giftSupporterId}
+              onClick={handleGift}
+              className="w-full px-4 py-3 rounded-xl bg-gradient-to-r from-amber-500 to-lycoris-600 hover:brightness-110 disabled:opacity-45 text-white text-sm font-extrabold inline-flex items-center justify-center gap-2 shadow-lg"
+            >
+              <LycorisGiftIcon className="w-4 h-4 shrink-0" />
+              <span>{gifting ? 'Enviando presente...' : 'Enviar Presente'}</span>
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* Sub-aba: Crônicas do Jardim (Visão de Mestre exclusiva Admin) */}
+      {adminSubTab === 'chronicles' && (
+        <div className="space-y-4">
           {pendingCurses.length > 0 && (
-            <div className="pt-2 border-t border-zinc-800/80 space-y-2">
-              <p className="text-[11px] font-bold text-rose-300 flex items-center gap-1.5">
-                <Clock className="w-3.5 h-3.5" />
-                Maldições pairando agora ({pendingCurses.length})
+            <div className="rounded-2xl bg-rose-950/25 border border-rose-500/40 p-4 space-y-2.5">
+              <p className="text-xs font-extrabold text-rose-200 flex items-center gap-1.5">
+                <Clock className="w-4 h-4 text-rose-300 shrink-0" />
+                Maldições Pairando Agora ({pendingCurses.length})
               </p>
-              <div className="space-y-1.5 max-h-40 overflow-y-auto pr-1">
+              <div className="space-y-1.5 max-h-56 overflow-y-auto pr-1">
                 {pendingCurses.map((c) => (
                   <div
                     key={c.id}
-                    className="rounded-xl bg-rose-950/35 border border-rose-500/30 px-3 py-2 text-[11px] flex items-center justify-between gap-2"
+                    className="rounded-xl bg-black/55 border border-rose-500/30 px-3 py-2 text-[11px] flex flex-wrap items-center justify-between gap-2"
                   >
-                    <span className="text-zinc-200 truncate inline-flex items-center gap-1.5 flex-wrap">
-                      <strong>{c.attacker_nick}</strong>
-                      {c.is_anonymous && (
-                        <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-indigo-950/90 border border-indigo-400/50 text-indigo-200 text-[9px] font-bold">
-                          <Ghost className="w-3 h-3 shrink-0" />
-                          Anônimo p/ público
+                    <div className="flex items-center gap-2 min-w-0 flex-wrap">
+                      {isValidRelicKey(c.relic_key) && (
+                        <span className="w-6 h-6 rounded-md overflow-hidden border border-rose-500/40 shrink-0 bg-black">
+                          <GrimoireRelicIcon
+                            relicKey={c.relic_key}
+                            className="w-full h-full object-cover"
+                          />
                         </span>
                       )}
-                      <span>→</span>
-                      <strong>{c.target_nick}</strong> ({c.relic_key})
-                    </span>
-                    <span className="text-rose-300 font-mono shrink-0">
+                      <span className="text-zinc-200 inline-flex items-center gap-1.5 flex-wrap">
+                        <strong className="text-white">{c.attacker_nick}</strong>
+                        {c.is_anonymous && (
+                          <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-indigo-950/90 border border-indigo-400/50 text-indigo-200 text-[9px] font-bold">
+                            <Ghost className="w-3 h-3 shrink-0" />
+                            Anônimo p/ público
+                          </span>
+                        )}
+                        <span className="text-zinc-500">→</span>
+                        <strong className="text-rose-200">{c.target_nick}</strong>
+                        <span className="text-zinc-400">
+                          (
+                          {isValidRelicKey(c.relic_key)
+                            ? GRIMOIRE_RELIC_MAP[c.relic_key].name
+                            : c.relic_key}
+                          )
+                        </span>
+                      </span>
+                    </div>
+                    <span className="text-rose-300 font-mono font-bold shrink-0">
                       cai em {formatGrimoireCountdown(c.expires_at, nowMs)}
                     </span>
                   </div>
@@ -1744,35 +2478,181 @@ export default function GrimoireAdminPanel({
               </div>
             </div>
           )}
-        </div>
 
-        {/* Crônicas Recentes */}
-        <div className="rounded-2xl bg-zinc-950/85 border border-zinc-800 p-4 space-y-2.5">
-          <h4 className="font-serif text-sm font-bold text-white flex items-center gap-2">
-            <Sparkles className="w-4 h-4 text-lycoris-400" />
-            Crônicas Recentes do Jardim
-          </h4>
-          {recentEvents.length === 0 ? (
-            <p className="text-xs text-zinc-500 py-4 text-center">
-              Nenhum feitiço ou relíquia usada ainda nesta loja.
-            </p>
-          ) : (
-            <div className="space-y-1.5 max-h-56 overflow-y-auto pr-1">
-              {recentEvents.slice(0, 15).map((ev) => (
-                <div
-                  key={ev.id}
-                  className="rounded-xl bg-black/50 border border-zinc-800/90 px-3 py-2 text-[11px]"
-                >
-                  <p className="font-bold text-white">{stripEmojis(ev.headline)}</p>
-                  {ev.detail && <p className="text-zinc-400">{stripEmojis(ev.detail)}</p>}
-                </div>
-              ))}
+          <div className="rounded-2xl bg-zinc-950/90 border border-zinc-800 p-4 sm:p-5 space-y-4">
+            <div className="flex flex-col md:flex-row md:items-center justify-between gap-3">
+              <div>
+                <h4 className="font-serif text-sm sm:text-base font-bold text-white flex items-center gap-2">
+                  <ScrollText className="w-4 h-4 text-gothic-gold shrink-0" />
+                  Crônicas do Jardim — Visão de Mestre
+                </h4>
+                <p className="text-[11px] text-zinc-400 mt-0.5">
+                  Inspecione o histórico geral ou filtre um jogador específico (até 150 eventos),
+                  revelando ações secretas da Lupa Carmesim e autores ocultos sob Véu das Sombras.
+                </p>
+              </div>
+              <div className="flex items-center gap-2 shrink-0">
+                <span className="px-2.5 py-1 rounded-full bg-purple-950/60 border border-purple-500/40 text-purple-200 text-[10px] font-bold inline-flex items-center gap-1">
+                  <Eye className="w-3 h-3 shrink-0" />
+                  Visão de Mestre Ativa
+                </span>
+              </div>
             </div>
-          )}
-        </div>
-      </div>
 
-      {/* Mochilas dos Participantes (Visualização + Edição completa pelo Admin/Mestre) */}
+            {/* Barra de filtro por jogador + chips de tipo */}
+            <div className="space-y-3">
+              <div className="grid grid-cols-1 md:grid-cols-12 gap-2.5 items-center">
+                <SearchableSupporterSelect
+                  supporters={supporters}
+                  value={chronicleSupporterId}
+                  onChange={handleChronicleSupporterChange}
+                  currencyName={currencyName}
+                  allowAllLabel="Todos os jogadores"
+                  placeholder="Filtrar por nick ou @usuario..."
+                  className="md:col-span-6"
+                />
+                <div className="md:col-span-6 flex flex-wrap items-center gap-2 text-[11px] text-zinc-400">
+                  {loadingChronicles ? (
+                    <span className="inline-flex items-center gap-1.5 text-gothic-gold font-semibold">
+                      <RefreshCw className="w-3.5 h-3.5 animate-spin" />
+                      Buscando crônicas...
+                    </span>
+                  ) : (
+                    <span>
+                      Exibindo{' '}
+                      <strong className="text-white">{filteredChronicleEvents.length}</strong> de{' '}
+                      <strong className="text-zinc-200">{recentEvents.length}</strong>{' '}
+                      {chronicleSupporterNick
+                        ? `eventos de ${chronicleSupporterNick}`
+                        : 'eventos recentes'}
+                    </span>
+                  )}
+                  {chronicleSupporterId && (
+                    <button
+                      type="button"
+                      onClick={() => handleChronicleSupporterChange('')}
+                      className="px-2 py-0.5 rounded-lg bg-zinc-900 hover:bg-zinc-800 border border-zinc-700 text-zinc-200 text-[10px] font-bold"
+                    >
+                      Ver todos
+                    </button>
+                  )}
+                </div>
+              </div>
+
+              <div className="flex flex-wrap gap-1.5">
+                {(
+                  [
+                    { id: 'all', label: 'Todos' },
+                    { id: 'attacks', label: 'Ataques' },
+                    { id: 'defenses', label: 'Defesas' },
+                    { id: 'buffs', label: 'Buffs' },
+                    { id: 'drops', label: 'Drops & Baú' },
+                    { id: 'encounters', label: 'Eventos' },
+                    { id: 'secrets', label: 'Secretos' },
+                  ] as Array<{ id: ChronicleTypeFilter; label: string }>
+                ).map((chip) => {
+                  const active = chronicleTypeFilter === chip.id;
+                  const count = chronicleTypeCounts[chip.id];
+                  return (
+                    <button
+                      key={chip.id}
+                      type="button"
+                      onClick={() => setChronicleTypeFilter(chip.id)}
+                      className={`px-2.5 py-1 rounded-full text-[11px] font-bold border inline-flex items-center gap-1 transition-colors ${
+                        active
+                          ? chip.id === 'secrets'
+                            ? 'bg-purple-900/90 border-purple-400 text-purple-100'
+                            : 'bg-lycoris-600/90 border-lycoris-400 text-white'
+                          : 'bg-black/60 border-zinc-800 text-zinc-400 hover:text-white hover:border-zinc-700'
+                      }`}
+                    >
+                      {chip.id === 'secrets' && <EyeOff className="w-3 h-3 shrink-0" />}
+                      <span>
+                        {chip.label} ({count})
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            {filteredChronicleEvents.length === 0 ? (
+              <p className="text-xs text-zinc-500 py-8 text-center">
+                {loadingChronicles
+                  ? 'Carregando registros...'
+                  : 'Nenhum evento encontrado para este filtro.'}
+              </p>
+            ) : (
+              <div className="space-y-2 max-h-[560px] overflow-y-auto pr-1">
+                {filteredChronicleEvents.map((ev) => {
+                  const isSecret = ev.event_type === 'lens_recon' || Boolean(ev.is_secret);
+                  const hasRealActor = Boolean(ev.real_actor_nick);
+                  const formattedTime = formatChronicleTime(ev.created_at);
+                  return (
+                    <div
+                      key={ev.id}
+                      className={`rounded-xl border px-3 py-2.5 flex items-start gap-2.5 text-[11px] ${
+                        isSecret
+                          ? 'bg-purple-950/25 border-purple-500/40'
+                          : hasRealActor
+                          ? 'bg-indigo-950/20 border-indigo-500/35'
+                          : 'bg-black/55 border-zinc-800/90'
+                      }`}
+                    >
+                      <span className="w-8 h-8 rounded-lg overflow-hidden border border-zinc-700/80 shrink-0 bg-black flex items-center justify-center mt-0.5">
+                        {isValidRelicKey(ev.relic_key) ? (
+                          <GrimoireRelicIcon
+                            relicKey={ev.relic_key}
+                            className="w-full h-full object-cover"
+                          />
+                        ) : ev.event_type === 'encounter' ? (
+                          <Sparkles className="w-4 h-4 text-gothic-gold" />
+                        ) : (
+                          <GrimoireBookIcon className="w-full h-full object-cover" />
+                        )}
+                      </span>
+                      <div className="min-w-0 flex-1 space-y-1">
+                        <div className="flex flex-wrap items-center justify-between gap-1.5">
+                          <div className="flex flex-wrap items-center gap-1.5 min-w-0">
+                            {isSecret && (
+                              <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-purple-950/90 border border-purple-400/50 text-purple-200 text-[9px] font-bold shrink-0">
+                                <EyeOff className="w-2.5 h-2.5 shrink-0" />
+                                Secreto
+                              </span>
+                            )}
+                            {hasRealActor && (
+                              <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-indigo-950/90 border border-indigo-400/50 text-indigo-200 text-[9px] font-bold shrink-0">
+                                <Ghost className="w-2.5 h-2.5 shrink-0" />
+                                Véu · Real: {ev.real_actor_nick}
+                              </span>
+                            )}
+                            <span className="font-bold text-white break-words">
+                              {stripEmojis(ev.headline)}
+                            </span>
+                          </div>
+                          {formattedTime && (
+                            <span className="text-[10px] font-mono text-zinc-500 shrink-0">
+                              {formattedTime}
+                            </span>
+                          )}
+                        </div>
+                        {ev.detail && (
+                          <p className="text-zinc-400 leading-relaxed break-words">
+                            {stripEmojis(ev.detail)}
+                          </p>
+                        )}
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* Sub-aba: Mochilas dos Participantes (Visualização + Edição completa pelo Admin/Mestre) */}
+      {adminSubTab === 'backpacks' && (
       <div className="rounded-2xl bg-zinc-950/85 border border-gothic-gold/30 p-4 sm:p-5 space-y-3.5">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
           <div>
@@ -1915,7 +2795,10 @@ export default function GrimoireAdminPanel({
                       </button>
                       <button
                         type="button"
-                        onClick={() => setGiftSupporterId(bp.supporter_id)}
+                        onClick={() => {
+                          setGiftSupporterId(bp.supporter_id);
+                          setAdminSubTab('gift');
+                        }}
                         className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-amber-950/70 hover:bg-amber-900/70 border border-gothic-gold/45 text-gothic-gold text-[10px] font-bold"
                       >
                         <LycorisGiftIcon className="w-3 h-3 shrink-0" />
@@ -2041,6 +2924,7 @@ export default function GrimoireAdminPanel({
           </div>
         )}
       </div>
+      )}
 
       <GrimoireLootboxOverlay
         drop={testLootboxDrop}
