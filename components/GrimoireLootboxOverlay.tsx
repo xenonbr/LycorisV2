@@ -96,7 +96,7 @@ function resolveRarity(drop: LootboxDropPayload): LootboxRarity {
   return 'buff';
 }
 
-function playChestOpenSound(rarity: LootboxRarity) {
+function playChestLatchSound() {
   try {
     const AudioCtx =
       window.AudioContext ||
@@ -105,7 +105,7 @@ function playChestOpenSound(rarity: LootboxRarity) {
     const ctx = new AudioCtx();
     const now = ctx.currentTime;
 
-    // Estalo suave da tampa abrindo
+    // Estalo neutro da tampa abrindo (igual para todas as raridades)
     const latchOsc = ctx.createOscillator();
     const latchGain = ctx.createGain();
     latchOsc.type = 'triangle';
@@ -119,7 +119,24 @@ function playChestOpenSound(rarity: LootboxRarity) {
     latchOsc.start(now);
     latchOsc.stop(now + 0.18);
 
-    // Acorde mágico de revelação por raridade
+    setTimeout(() => {
+      ctx.close().catch(() => {});
+    }, 600);
+  } catch {
+    // Fallback silencioso se o navegador bloquear Web Audio
+  }
+}
+
+function playChestRevealSound(rarity: LootboxRarity) {
+  try {
+    const AudioCtx =
+      window.AudioContext ||
+      (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+    if (!AudioCtx) return;
+    const ctx = new AudioCtx();
+    const now = ctx.currentTime;
+
+    // Acorde mágico de revelação por raridade (tocado somente ao revelar!)
     const notes =
       rarity === 'legendary'
         ? [523.25, 659.25, 783.99, 1046.5, 1318.5]
@@ -132,7 +149,7 @@ function playChestOpenSound(rarity: LootboxRarity) {
     notes.forEach((freq, i) => {
       const osc = ctx.createOscillator();
       const gain = ctx.createGain();
-      const t0 = now + 0.16 + i * 0.07;
+      const t0 = now + i * 0.07;
       osc.type = i % 2 === 0 ? 'sine' : 'triangle';
       osc.frequency.setValueAtTime(freq, t0);
       gain.gain.setValueAtTime(0.0001, t0);
@@ -172,6 +189,8 @@ export default function GrimoireLootboxOverlay({
   const [mounted, setMounted] = useState(false);
   const [phase, setPhase] = useState<'closed' | 'opening' | 'revealed'>('closed');
   const [muted, setMuted] = useState(false);
+  const mutedRef = useRef(muted);
+  mutedRef.current = muted;
   const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   useEffect(() => {
@@ -180,6 +199,7 @@ export default function GrimoireLootboxOverlay({
 
   const rarity = useMemo(() => (drop ? resolveRarity(drop) : 'buff'), [drop]);
   const theme = RARITY_THEMES[rarity];
+  const isRevealed = phase === 'revealed';
 
   // Reset sempre que um novo drop abrir + preload da arte aberta
   useEffect(() => {
@@ -212,11 +232,12 @@ export default function GrimoireLootboxOverlay({
   const handleOpenChest = useCallback(() => {
     if (phase !== 'closed') return;
     setPhase('opening');
-    if (!muted) playChestOpenSound(rarity);
+    if (!mutedRef.current) playChestLatchSound();
     timerRef.current = setTimeout(() => {
       setPhase('revealed');
+      if (!mutedRef.current) playChestRevealSound(rarity);
     }, 520);
-  }, [phase, muted, rarity]);
+  }, [phase, rarity]);
 
   if (!drop || !mounted) return null;
 
@@ -330,23 +351,38 @@ export default function GrimoireLootboxOverlay({
         </button>
       </div>
 
+      {/* Glow de fundo suave em tela cheia (sem borda circular dura e sem spoiler antes de revelar) */}
+      <div className="pointer-events-none fixed inset-0 overflow-hidden">
+        {!isRevealed ? (
+          <div
+            className="absolute inset-0"
+            style={{
+              background:
+                'radial-gradient(circle at 50% 48%, rgba(218, 175, 55, 0.22) 0%, rgba(161, 161, 170, 0.08) 38%, transparent 68%)',
+            }}
+          />
+        ) : (
+          <div
+            className={`absolute inset-0 transition-opacity duration-500 ${
+              theme.chameleon ? 'lyc-loot-chameleon-hue lyc-loot-anim' : ''
+            }`}
+            style={{
+              opacity: 0.72,
+              background: theme.chameleon
+                ? 'conic-gradient(from 0deg at 50% 48%, #ec4899, #f59e0b, #10b981, #38bdf8, #a855f7, #ec4899)'
+                : `radial-gradient(circle at 50% 48%, ${theme.glow} 0%, transparent 68%)`,
+              maskImage: 'radial-gradient(circle at 50% 48%, rgba(0,0,0,0.85) 0%, transparent 68%)',
+              WebkitMaskImage:
+                'radial-gradient(circle at 50% 48%, rgba(0,0,0,0.85) 0%, transparent 68%)',
+            }}
+          />
+        )}
+      </div>
+
       {/* Palco Central */}
       <div className="relative my-auto w-full max-w-md flex flex-col items-center text-center select-none">
-        {/* Glow radial e raios atrás do baú */}
-        <div
-          className={`pointer-events-none absolute -inset-12 sm:-inset-20 rounded-full blur-3xl transition-opacity duration-500 ${
-            theme.chameleon ? 'lyc-loot-chameleon-hue lyc-loot-anim' : ''
-          }`}
-          style={{
-            opacity: phase === 'closed' ? 0.35 : phase === 'opening' ? 0.9 : 0.72,
-            background: theme.chameleon
-              ? 'conic-gradient(from 0deg, #ec4899, #f59e0b, #10b981, #38bdf8, #a855f7, #ec4899)'
-              : `radial-gradient(circle, ${theme.glow} 0%, transparent 70%)`,
-          }}
-        />
-
         {/* Raios de luz estilo lootbox (ativados na revelação) */}
-        {phase === 'revealed' && (
+        {isRevealed && (
           <div
             className={`pointer-events-none absolute top-[18%] left-1/2 -translate-x-1/2 -translate-y-1/2 w-[380px] h-[380px] sm:w-[460px] sm:h-[460px] rounded-full lyc-loot-anim ${
               theme.chameleon ? 'lyc-loot-chameleon-hue' : ''
@@ -362,14 +398,13 @@ export default function GrimoireLootboxOverlay({
           />
         )}
 
-        {/* Flash de explosão ao abrir */}
+        {/* Flash neutro de explosão ao abrir (sem spoiler da raridade) */}
         {phase === 'opening' && (
           <div
             className="pointer-events-none absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-56 h-56 rounded-full"
             style={{
-              background: theme.chameleon
-                ? 'radial-gradient(circle, #ffffff 0%, #f472b6 35%, #38bdf8 65%, transparent 80%)'
-                : `radial-gradient(circle, #ffffff 0%, ${theme.secondary} 40%, ${theme.primary} 65%, transparent 82%)`,
+              background:
+                'radial-gradient(circle, #ffffff 0%, #fde68a 40%, rgba(218,175,55,0.45) 65%, transparent 82%)',
               animation: 'lyc-loot-burst-flash 0.55s ease-out forwards',
             }}
           />
@@ -383,10 +418,14 @@ export default function GrimoireLootboxOverlay({
             </span>
           )}
           <span
-            className={`px-3 py-1 rounded-full border text-[10px] sm:text-[11px] font-black uppercase tracking-widest inline-flex items-center gap-1.5 ${theme.badgeCls}`}
+            className={`px-3 py-1 rounded-full border text-[10px] sm:text-[11px] font-black uppercase tracking-widest inline-flex items-center gap-1.5 ${
+              isRevealed
+                ? theme.badgeCls
+                : 'bg-zinc-900/90 border-zinc-600/70 text-zinc-200'
+            }`}
           >
             <Sparkles className="w-3.5 h-3.5 shrink-0" />
-            {phase === 'closed' ? 'Tesouro do Grimório' : resolvedLabel}
+            {!isRevealed ? 'Tesouro do Grimório' : resolvedLabel}
           </span>
         </div>
 
@@ -556,7 +595,7 @@ export default function GrimoireLootboxOverlay({
                   Você recebeu um Baú do Grimório!
                 </h3>
                 <p className="text-xs text-zinc-400">
-                  Toque no baú acima para revelar a relíquia da sua ofensiva.
+                  Toque no baú acima para revelar a recompensa da sua ofensiva.
                 </p>
               </div>
               <button

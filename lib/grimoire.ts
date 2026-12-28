@@ -17,6 +17,7 @@ export type GrimoireRelicKey =
   | 'eclipse_flower'
   | 'pix_blessing'
   | 'total_reset'
+  | 'crimson_moonlight'
   | 'merchant_seal'
   | 'crimson_jester';
 
@@ -319,6 +320,24 @@ export const GRIMOIRE_RELIC_CATALOG: GrimoireRelicCatalogItem[] = [
     selfActivatable: true,
   },
   {
+    key: 'crimson_moonlight',
+    name: 'Luar Carmesim',
+    shortName: 'Luar Carmesim',
+    category: 'buff',
+    emoji: '',
+    tagline: 'Restaura todas as ações diárias do Grimório',
+    description:
+      'O Luar Carmesim brilha sobre você novamente! Restaura imediatamente todas as ações diárias gastas hoje (sem consumir movimento) · exclusivo drop/presente.',
+    defaultCost: 0,
+    defaultPower: 1,
+    powerUnit: 'reset diário',
+    powerMin: 1,
+    powerMax: 1,
+    accentHex: '#DC2626',
+    selfActivatable: true,
+    purchaseable: false,
+  },
+  {
     key: 'merchant_seal',
     name: 'Selo do Mercador',
     shortName: 'Selo Mercador',
@@ -383,6 +402,7 @@ export function formatGrimoireRelicCopy(
     crimsonJesterCooldownHours?: number;
     crimsonJesterDropChancePercent?: number;
     totalResetCooldownHours?: number;
+    crimsonMoonlightCooldownHours?: number;
   }
 ): { name: string; tagline: string; description: string } {
   const item = GRIMOIRE_RELIC_MAP[key];
@@ -476,7 +496,15 @@ export function formatGrimoireRelicCopy(
       return {
         name: item.name,
         tagline: 'Zera todos os cooldowns de habilidades em recarga',
-        description: `Zera imediatamente todos os timers de recarga ativos das suas habilidades (Manto, Anulador, Bobo da Corte, Flor do Eclipse e Bênção PIX), mantendo seus buffs ativos e sem alterar suas ações diárias${cd > 0 ? ` · recarga ${cd}h` : ''}.`,
+        description: `Zera imediatamente todos os timers de recarga ativos das suas habilidades (Manto, Anulador, Bobo da Corte, Flor do Eclipse, Bênção PIX e Luar Carmesim), mantendo seus buffs ativos e sem alterar suas ações diárias${cd > 0 ? ` · recarga ${cd}h` : ''}.`,
+      };
+    }
+    case 'crimson_moonlight': {
+      const cd = Math.max(0, Math.round(Number(extra?.crimsonMoonlightCooldownHours ?? 24) || 0));
+      return {
+        name: item.name,
+        tagline: 'Restaura todas as ações diárias do Grimório',
+        description: `O Luar Carmesim brilha sobre você novamente! Restaura imediatamente todas as ações diárias gastas hoje (sem consumir movimento) · exclusivo drop/presente${cd > 0 ? ` · recarga ${cd}h` : ''}.`,
       };
     }
     case 'merchant_seal':
@@ -530,6 +558,7 @@ export interface GrimoireConfig {
   crimson_jester_cooldown_hours: number;
   crimson_jester_drop_chance_percent: number;
   total_reset_cooldown_hours: number;
+  crimson_moonlight_cooldown_hours: number;
   random_events_enabled: boolean;
   random_events_chance_percent: number;
   random_events_daily_limit: number;
@@ -612,6 +641,7 @@ export interface SupporterGrimoireStateRecord {
   last_nullifier_at?: string | null;
   last_jester_at?: string | null;
   last_total_reset_at?: string | null;
+  last_moonlight_at?: string | null;
   elixir_2x_active: boolean;
   fog_active: boolean;
   blood_seal_active: boolean;
@@ -752,6 +782,10 @@ export function normalizeGrimoireConfig(
       720,
       Math.max(0, Math.round(Number(row?.total_reset_cooldown_hours ?? 72)))
     ),
+    crimson_moonlight_cooldown_hours: Math.min(
+      720,
+      Math.max(0, Math.round(Number(row?.crimson_moonlight_cooldown_hours ?? 24)))
+    ),
     random_events_enabled: row?.random_events_enabled !== false,
     random_events_chance_percent: Math.min(
       100,
@@ -861,6 +895,8 @@ export async function getOrCreateGrimoireConfig(ownerId: string): Promise<Grimoi
         crimson_cloak_cooldown_hours: defaults.crimson_cloak_cooldown_hours,
         crimson_jester_cooldown_hours: defaults.crimson_jester_cooldown_hours,
         crimson_jester_drop_chance_percent: defaults.crimson_jester_drop_chance_percent,
+        total_reset_cooldown_hours: defaults.total_reset_cooldown_hours,
+        crimson_moonlight_cooldown_hours: defaults.crimson_moonlight_cooldown_hours,
         random_events_enabled: defaults.random_events_enabled,
         random_events_chance_percent: defaults.random_events_chance_percent,
         random_events_daily_limit: defaults.random_events_daily_limit,

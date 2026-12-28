@@ -933,7 +933,8 @@ export default function GrimoireShopSection({
       Boolean(grimoire?.state?.last_cloak_at) ||
       Boolean(grimoire?.state?.last_nullifier_at) ||
       Boolean(grimoire?.state?.last_jester_at) ||
-      Boolean(grimoire?.state?.last_total_reset_at)
+      Boolean(grimoire?.state?.last_total_reset_at) ||
+      Boolean(grimoire?.state?.last_moonlight_at)
   );
 
   useEffect(() => {
@@ -974,6 +975,7 @@ export default function GrimoireShopSection({
       pushCooldown(st.last_nullifier_at, c.blood_nullifier_cooldown_hours);
       pushCooldown(st.last_jester_at, c.crimson_jester_cooldown_hours);
       pushCooldown(st.last_total_reset_at, c.total_reset_cooldown_hours);
+      pushCooldown(st.last_moonlight_at, c.crimson_moonlight_cooldown_hours);
       pushCooldown(st.last_eclipse_at, 7 * 24);
     }
     for (const cur of grimoire.outgoingCurses || []) pushIso(cur.expires_at);
@@ -1250,6 +1252,7 @@ export default function GrimoireShopSection({
     crimsonJesterCooldownHours: cfg.crimson_jester_cooldown_hours,
     crimsonJesterDropChancePercent: cfg.crimson_jester_drop_chance_percent,
     totalResetCooldownHours: cfg.total_reset_cooldown_hours,
+    crimsonMoonlightCooldownHours: cfg.crimson_moonlight_cooldown_hours,
   };
 
   const activeResettableCooldownsCount = (() => {
@@ -1264,6 +1267,7 @@ export default function GrimoireShopSection({
     check(state.last_jester_at, Math.max(0, Number(cfg.crimson_jester_cooldown_hours ?? 96)));
     check(state.last_eclipse_at, 7 * 24);
     check(state.last_pix_blessing_at, Math.max(0, Number(cfg.pix_blessing_cooldown_hours ?? 24)));
+    check(state.last_moonlight_at, Math.max(0, Number(cfg.crimson_moonlight_cooldown_hours ?? 24)));
     return count;
   })();
 
@@ -1386,6 +1390,20 @@ export default function GrimoireShopSection({
         };
       }
     }
+    if (
+      key === 'crimson_moonlight' &&
+      state.last_moonlight_at &&
+      cfg.crimson_moonlight_cooldown_hours > 0
+    ) {
+      const endMs =
+        Date.parse(state.last_moonlight_at) + cfg.crimson_moonlight_cooldown_hours * 3600_000;
+      if (endMs > nowMs) {
+        return {
+          status: 'cooldown',
+          label: `Em recarga — ${formatCountdown(new Date(endMs).toISOString(), nowMs)}`,
+        };
+      }
+    }
     return null;
   };
 
@@ -1434,7 +1452,10 @@ export default function GrimoireShopSection({
     if (res) {
       fireFx({
         relicKey: key,
-        title: `${GRIMOIRE_RELIC_MAP[key].name} Ativado!`,
+        title:
+          key === 'crimson_moonlight'
+            ? 'O Luar Carmesim brilha sobre você novamente!'
+            : `${GRIMOIRE_RELIC_MAP[key].name} Ativado!`,
         subtitle: String(res.message || ''),
       });
     }
@@ -2018,6 +2039,7 @@ export default function GrimoireShopSection({
                 const isExclusiveDrop = item.purchaseable === false;
                 const isJester = item.key === 'crimson_jester';
                 const isTotalReset = item.key === 'total_reset';
+                const isMoonlight = item.key === 'crimson_moonlight';
                 const finalCost = applyMerchantDiscount(rule.cost, activeDiscountPct);
                 const hasDiscount = !isExclusiveDrop && activeDiscountPct > 0 && finalCost < rule.cost;
                 const liveStatus = getRelicLiveStatus(item.key);
@@ -2084,6 +2106,26 @@ export default function GrimoireShopSection({
                         </p>
                       </div>
                       <p className="text-[11px] text-zinc-400 leading-relaxed">{copy.description}</p>
+                      {isMoonlight && isLinked && (
+                        <p
+                          className={`text-[10px] font-bold rounded-lg px-2.5 py-1.5 flex items-center gap-1.5 border ${
+                            actionsUsedToday > 0
+                              ? 'text-rose-200 bg-rose-950/55 border-rose-500/45'
+                              : 'text-zinc-400 bg-zinc-900/70 border-zinc-700/70'
+                          }`}
+                        >
+                          <Sparkles className="w-3.5 h-3.5 shrink-0" />
+                          <span>
+                            {actionsUsedToday > 0
+                              ? `${actionsUsedToday} ${
+                                  actionsUsedToday === 1
+                                    ? 'ação gasta hoje pronta para restaurar'
+                                    : 'ações gastas hoje prontas para restaurar'
+                                } (sem gastar movimento)`
+                              : 'Todas as ações diárias já estão cheias.'}
+                          </span>
+                        </p>
+                      )}
                       {isTotalReset && isLinked && (
                         <p
                           className={`text-[10px] font-bold rounded-lg px-2.5 py-1.5 flex items-center gap-1.5 border ${
@@ -2149,6 +2191,41 @@ export default function GrimoireShopSection({
                         ) : (
                           <div className="w-full py-2 px-3 rounded-xl bg-amber-950/45 border border-gothic-gold/40 text-gothic-gold text-[11px] font-bold text-center">
                             Drop raro no Check-in ({cfg.crimson_jester_drop_chance_percent}%) ou presente do Streamer
+                          </div>
+                        )
+                      ) : isMoonlight ? (
+                        liveStatus ? (
+                          <button
+                            type="button"
+                            disabled
+                            className="w-full py-2 px-3 rounded-xl text-xs font-extrabold inline-flex items-center justify-center gap-1.5 border cursor-not-allowed bg-zinc-900/90 border-amber-500/45 text-amber-200"
+                          >
+                            <Hourglass className="w-3.5 h-3.5 shrink-0" />
+                            <span className="font-mono">{liveStatus.label}</span>
+                          </button>
+                        ) : owned > 0 && actionsUsedToday === 0 ? (
+                          <button
+                            type="button"
+                            disabled
+                            title="Você ainda não gastou nenhuma ação diária hoje."
+                            className="w-full py-2 px-3 rounded-xl text-xs font-extrabold inline-flex items-center justify-center gap-1.5 border cursor-not-allowed bg-zinc-900/80 border-zinc-700 text-zinc-400"
+                          >
+                            <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
+                            <span>Ações já cheias</span>
+                          </button>
+                        ) : owned > 0 ? (
+                          <button
+                            type="button"
+                            disabled={Boolean(busyKey)}
+                            onClick={() => handleActivateSelf('crimson_moonlight')}
+                            className="w-full py-2 px-3 rounded-xl bg-gradient-to-r from-red-700 via-rose-600 to-amber-600 hover:brightness-110 disabled:opacity-50 text-white text-xs font-extrabold inline-flex items-center justify-center gap-1.5 shadow"
+                          >
+                            <Sparkles className="w-3.5 h-3.5" />
+                            Ativar Luar ({owned}x na mochila)
+                          </button>
+                        ) : (
+                          <div className="w-full py-2 px-3 rounded-xl bg-amber-950/45 border border-gothic-gold/40 text-gothic-gold text-[11px] font-bold text-center">
+                            Drop no Baú do Check-in ou presente do Streamer
                           </div>
                         )
                       ) : isExclusiveDrop ? (
@@ -2354,7 +2431,9 @@ export default function GrimoireShopSection({
                         )}
                         <span>{liveStatus.label}</span>
                       </span>
-                    ) : actionsLimitReached && item.key !== 'shadow_veil' ? (
+                    ) : actionsLimitReached &&
+                      item.key !== 'shadow_veil' &&
+                      item.key !== 'crimson_moonlight' ? (
                       <button
                         type="button"
                         disabled
@@ -2386,11 +2465,14 @@ export default function GrimoireShopSection({
                         type="button"
                         disabled={
                           Boolean(busyKey) ||
-                          (item.key === 'total_reset' && activeResettableCooldownsCount === 0)
+                          (item.key === 'total_reset' && activeResettableCooldownsCount === 0) ||
+                          (item.key === 'crimson_moonlight' && actionsUsedToday === 0)
                         }
                         title={
                           item.key === 'total_reset' && activeResettableCooldownsCount === 0
                             ? 'Nenhuma habilidade em recarga no momento.'
+                            : item.key === 'crimson_moonlight' && actionsUsedToday === 0
+                            ? 'Você ainda não gastou nenhuma ação diária hoje.'
                             : undefined
                         }
                         onClick={() => handleActivateSelf(item.key)}
@@ -2404,6 +2486,8 @@ export default function GrimoireShopSection({
                           ? 'Transformar'
                           : item.key === 'total_reset' && activeResettableCooldownsCount === 0
                           ? 'Sem recarga'
+                          : item.key === 'crimson_moonlight' && actionsUsedToday === 0
+                          ? 'Ações cheias'
                           : 'Ativar'}
                       </button>
                     )}

@@ -34,6 +34,8 @@ import {
   KeyRound,
   Rocket,
   Power,
+  MessageSquare,
+  Users,
 } from 'lucide-react';
 import { LycorisPetalIcon } from '@/components/GrimoireIcons';
 import {
@@ -91,6 +93,13 @@ export default function PointsShopManager({
   const [redemptions, setRedemptions] = useState<PointsShopRedemption[]>([]);
   const [feedbacks, setFeedbacks] = useState<PointsShopFeedback[]>([]);
   const [wheels, setWheels] = useState<AdminShopWheelOption[]>([]);
+  const [accountsSummary, setAccountsSummary] = useState<{ total: number; pending: number }>({
+    total: 0,
+    pending: 0,
+  });
+  const [shopSubTab, setShopSubTab] = useState<'catalog' | 'feedbacks' | 'accounts' | 'history'>(
+    'catalog'
+  );
   const [savingWheelSelect, setSavingWheelSelect] = useState(false);
   const [redemptionFilter, setRedemptionFilter] = useState<'all' | PointsShopRedemptionStatus>('all');
   const [redemptionSearch, setRedemptionSearch] = useState('');
@@ -294,6 +303,12 @@ export default function PointsShopManager({
         if (Array.isArray(data?.redemptions)) setRedemptions(data.redemptions);
         if (Array.isArray(data?.feedbacks)) setFeedbacks(data.feedbacks);
         if (Array.isArray(data?.wheels)) setWheels(data.wheels);
+        if (data?.accountsSummary) {
+          setAccountsSummary({
+            total: Math.max(0, Number(data.accountsSummary.total || 0)),
+            pending: Math.max(0, Number(data.accountsSummary.pending || 0)),
+          });
+        }
       }
     } catch {
       // ignora erro temporário
@@ -309,7 +324,12 @@ export default function PointsShopManager({
   useEffect(() => {
     if (loading || !focusSection) return;
     if (focusSection === 'redemptions') {
+      setShopSubTab('history');
       setRedemptionFilter('pending');
+    } else if (focusSection === 'accounts') {
+      setShopSubTab('accounts');
+    } else if (focusSection === 'feedbacks') {
+      setShopSubTab('feedbacks');
     }
     const targetId =
       focusSection === 'redemptions'
@@ -2028,8 +2048,86 @@ export default function PointsShopManager({
         </form>
       )}
 
+      {/* Sub-abas da Loja de Pontos (Catálogo / Feedbacks / Contas / Histórico) */}
+      <div className="grid grid-cols-2 sm:inline-flex items-center gap-1.5 w-full sm:w-auto rounded-2xl bg-zinc-950/90 border border-zinc-800 p-1.5">
+        {(
+          [
+            {
+              id: 'catalog' as const,
+              label: 'Catálogo',
+              count: items.length,
+              pending: 0,
+              icon: ShoppingBag,
+              activeCls:
+                'bg-gradient-to-r from-lycoris-600 to-amber-600 text-white shadow-md shadow-lycoris-900/40',
+            },
+            {
+              id: 'feedbacks' as const,
+              label: 'Feedbacks',
+              count: feedbacks.length,
+              pending: 0,
+              icon: MessageSquare,
+              activeCls:
+                'bg-gradient-to-r from-lycoris-600 to-rose-600 text-white shadow-md shadow-lycoris-900/40',
+            },
+            {
+              id: 'accounts' as const,
+              label: 'Contas',
+              count: accountsSummary.total,
+              pending: accountsSummary.pending,
+              icon: Users,
+              activeCls:
+                'bg-gradient-to-r from-lycoris-600 to-amber-600 text-white shadow-md shadow-lycoris-900/40',
+            },
+            {
+              id: 'history' as const,
+              label: 'Histórico',
+              count: redemptionCounts.total,
+              pending: redemptionCounts.pending,
+              icon: History,
+              activeCls:
+                'bg-gradient-to-r from-lycoris-600 to-amber-600 text-white shadow-md shadow-lycoris-900/40',
+            },
+          ] as const
+        ).map((tab) => {
+          const Icon = tab.icon;
+          const isActive = shopSubTab === tab.id;
+          return (
+            <button
+              key={tab.id}
+              type="button"
+              onClick={() => setShopSubTab(tab.id)}
+              className={`px-3 py-2 sm:py-1.5 rounded-xl text-xs font-bold inline-flex items-center justify-center gap-1.5 whitespace-nowrap transition-all ${
+                isActive
+                  ? tab.activeCls
+                  : 'text-zinc-400 hover:text-white hover:bg-zinc-900/80'
+              }`}
+            >
+              <Icon className="w-3.5 h-3.5 shrink-0" />
+              <span>{tab.label}</span>
+              <span
+                className={`text-[10px] font-mono ${
+                  isActive ? 'text-white/90' : 'text-zinc-500'
+                }`}
+              >
+                ({tab.count})
+              </span>
+              {tab.pending > 0 && (
+                <span
+                  title={`${tab.pending} pendência(s)`}
+                  className="ml-0.5 px-1.5 py-0.5 rounded-full bg-amber-500 text-black text-[10px] font-black leading-none"
+                >
+                  {tab.pending}
+                </span>
+              )}
+            </button>
+          );
+        })}
+      </div>
+
       {/* Grade principal: Formulário de Item + Catálogo */}
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
+      {shopSubTab === 'catalog' && (
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 lycoris-tab-panel">
         {/* Formulário: Criar / Editar Item */}
         <form
           onSubmit={handleSaveItem}
@@ -2916,9 +3014,11 @@ export default function PointsShopManager({
           )}
         </div>
       </div>
+      )}
 
       {/* Feedbacks de Prêmios Recebidos (Roleta & Loja) */}
-      <div id="points-shop-feedbacks" className="scroll-mt-6">
+      {shopSubTab === 'feedbacks' && (
+      <div id="points-shop-feedbacks" className="scroll-mt-6 lycoris-tab-panel">
         <PointsFeedbacksSection
           feedbacks={feedbacks}
           showFeedbacks={shopConfig?.show_feedbacks !== false}
@@ -2926,9 +3026,11 @@ export default function PointsShopManager({
           notify={notify}
         />
       </div>
+      )}
 
       {/* Contas de Apoiadores, Transferências P2P e Regras de Auto-Resgate */}
-      <div id="points-shop-accounts" className="scroll-mt-6">
+      {shopSubTab === 'accounts' && (
+      <div id="points-shop-accounts" className="scroll-mt-6 lycoris-tab-panel">
         <PointsAccountsSection
           pointsConfig={pointsConfig}
           supporters={supporters}
@@ -2939,11 +3041,13 @@ export default function PointsShopManager({
           notify={notify}
         />
       </div>
+      )}
 
       {/* Histórico de Resgates (Controle de Entrega / Conclusão) */}
+      {shopSubTab === 'history' && (
       <div
         id="points-shop-redemptions"
-        className="scroll-mt-6 rounded-2xl bg-zinc-950/90 border border-zinc-800 p-3.5 sm:p-5 space-y-4"
+        className="scroll-mt-6 rounded-2xl bg-zinc-950/90 border border-zinc-800 p-3.5 sm:p-5 space-y-4 lycoris-tab-panel"
       >
         <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-3">
           <div className="flex flex-wrap items-center gap-2">
@@ -3340,6 +3444,7 @@ export default function PointsShopManager({
           </div>
         )}
       </div>
+      )}
     </div>
   );
 }

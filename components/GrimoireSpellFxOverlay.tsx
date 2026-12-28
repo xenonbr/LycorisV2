@@ -630,6 +630,39 @@ export default function GrimoireSpellFxOverlay({ fx, onDone }: GrimoireSpellFxOv
         </div>
       )}
 
+      {/* 19) LUAR CARMESIM: eclipse lunar sangrento com halo dourado restaurando as ações do dia */}
+      {key === 'crimson_moonlight' && (
+        <div
+          className="absolute inset-0 lyc-fx-anim flex items-center justify-center"
+          style={{
+            background:
+              'radial-gradient(circle at center, rgba(220,38,38,0.42) 0%, rgba(127,29,29,0.5) 45%, rgba(9,9,13,0.9) 100%)',
+            animation: 'lyc-fx-fade 2.2s ease-out forwards',
+          }}
+        >
+          <div
+            className="absolute w-80 h-80 rounded-full border-2 border-gothic-gold/70 shadow-[0_0_90px_rgba(220,38,38,0.65)]"
+            style={{ animation: 'lyc-orbit-spin 2.2s linear forwards' }}
+          />
+          <div
+            className="w-60 h-60 rounded-full border border-rose-400/70"
+            style={{ animation: 'lyc-ripple 1.5s ease-out forwards' }}
+          />
+          {RISE_BUBBLES.slice(0, 16).map((b, i) => (
+            <span
+              key={i}
+              className="absolute bottom-0 rounded-full bg-gradient-to-t from-red-700 via-rose-500 to-amber-300 shadow-[0_0_12px_rgba(220,38,38,0.85)]"
+              style={{
+                left: b.left,
+                width: `${b.size}px`,
+                height: `${b.size}px`,
+                animation: `lyc-mana-rise ${b.dur} ease-out ${b.delay} forwards`,
+              }}
+            />
+          ))}
+        </div>
+      )}
+
       {/* Emblema Central da Magia */}
       <div
         className="relative z-10 max-w-sm mx-4 px-6 py-4 rounded-3xl bg-black/80 backdrop-blur-md border text-center shadow-[0_20px_70px_rgba(0,0,0,0.85)]"

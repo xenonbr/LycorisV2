@@ -520,6 +520,7 @@ export default function GrimoireAdminPanel({
           crimson_jester_cooldown_hours: config.crimson_jester_cooldown_hours,
           crimson_jester_drop_chance_percent: config.crimson_jester_drop_chance_percent,
           total_reset_cooldown_hours: config.total_reset_cooldown_hours,
+          crimson_moonlight_cooldown_hours: config.crimson_moonlight_cooldown_hours,
           random_events_enabled: config.random_events_enabled,
           random_events_chance_percent: config.random_events_chance_percent,
           random_events_daily_limit: config.random_events_daily_limit,
@@ -1364,6 +1365,7 @@ export default function GrimoireAdminPanel({
             pixDurationMinutes: config.pix_blessing_duration_minutes,
             pixCooldownHours: config.pix_blessing_cooldown_hours,
             totalResetCooldownHours: config.total_reset_cooldown_hours,
+            crimsonMoonlightCooldownHours: config.crimson_moonlight_cooldown_hours,
           });
           const isFixedPower = item.powerMin === item.powerMax;
           const isDropOnly = item.purchaseable === false;
@@ -1587,6 +1589,24 @@ export default function GrimoireAdminPanel({
                     value={config.total_reset_cooldown_hours}
                     onChangeValue={(v) =>
                       setConfig((prev) => ({ ...prev, total_reset_cooldown_hours: v }))
+                    }
+                    className="w-full px-2.5 py-1.5 rounded-lg bg-black border border-zinc-700 text-xs font-mono text-white focus:border-lycoris-500 focus:outline-none"
+                  />
+                </div>
+              )}
+
+              {item.key === 'crimson_moonlight' && (
+                <div className="pt-1 border-t border-zinc-800/80">
+                  <label className="block text-[10px] uppercase tracking-wider text-zinc-400 font-bold mb-1">
+                    Recarga individual (horas · padrão 24h = 1 dia)
+                  </label>
+                  <FreeNumberInput
+                    min={0}
+                    max={720}
+                    fallback={24}
+                    value={config.crimson_moonlight_cooldown_hours}
+                    onChangeValue={(v) =>
+                      setConfig((prev) => ({ ...prev, crimson_moonlight_cooldown_hours: v }))
                     }
                     className="w-full px-2.5 py-1.5 rounded-lg bg-black border border-zinc-700 text-xs font-mono text-white focus:border-lycoris-500 focus:outline-none"
                   />

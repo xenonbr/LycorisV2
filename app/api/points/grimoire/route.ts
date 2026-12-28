@@ -267,6 +267,10 @@ export async function PATCH(request: Request) {
         body.total_reset_cooldown_hours !== undefined
           ? Number(body.total_reset_cooldown_hours)
           : current.total_reset_cooldown_hours,
+      crimson_moonlight_cooldown_hours:
+        body.crimson_moonlight_cooldown_hours !== undefined
+          ? Number(body.crimson_moonlight_cooldown_hours)
+          : current.crimson_moonlight_cooldown_hours,
       random_events_enabled:
         typeof body.random_events_enabled === 'boolean'
           ? body.random_events_enabled
@@ -325,6 +329,7 @@ export async function PATCH(request: Request) {
           crimson_jester_cooldown_hours: nextCfg.crimson_jester_cooldown_hours,
           crimson_jester_drop_chance_percent: nextCfg.crimson_jester_drop_chance_percent,
           total_reset_cooldown_hours: nextCfg.total_reset_cooldown_hours,
+          crimson_moonlight_cooldown_hours: nextCfg.crimson_moonlight_cooldown_hours,
           random_events_enabled: nextCfg.random_events_enabled,
           random_events_chance_percent: nextCfg.random_events_chance_percent,
           random_events_daily_limit: nextCfg.random_events_daily_limit,

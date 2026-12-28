@@ -319,6 +319,7 @@ export async function GET(request: Request) {
             last_nullifier_at: stateRow.last_nullifier_at || null,
             last_jester_at: stateRow.last_jester_at || null,
             last_total_reset_at: stateRow.last_total_reset_at || null,
+            last_moonlight_at: stateRow.last_moonlight_at || null,
             elixir_2x_active: Boolean(stateRow.elixir_2x_active),
             fog_active: Boolean(stateRow.fog_active),
             blood_seal_active: Boolean(stateRow.blood_seal_active),
@@ -341,6 +342,7 @@ export async function GET(request: Request) {
             last_nullifier_at: null,
             last_jester_at: null,
             last_total_reset_at: null,
+            last_moonlight_at: null,
             elixir_2x_active: false,
             fog_active: false,
             blood_seal_active: false,
@@ -538,6 +540,7 @@ export async function POST(request: Request) {
         crimsonJesterCooldownHours: config.crimson_jester_cooldown_hours,
         crimsonJesterDropChancePercent: config.crimson_jester_drop_chance_percent,
         totalResetCooldownHours: config.total_reset_cooldown_hours,
+        crimsonMoonlightCooldownHours: config.crimson_moonlight_cooldown_hours,
       }).name;
       if (!meta.selfActivatable) {
         return NextResponse.json(
@@ -554,7 +557,7 @@ export async function POST(request: Request) {
 
       const sid = account.supporter_id;
       const actionDay = getBrazilDayWindow();
-      const consumesAction = relicKey !== 'shadow_veil';
+      const consumesAction = relicKey !== 'shadow_veil' && relicKey !== 'crimson_moonlight';
       let currentUsedToday = 0;
       if (consumesAction) {
         const { data: actionState } = await supabaseAdmin
@@ -740,7 +743,7 @@ export async function POST(request: Request) {
           supabaseAdmin
             .from('supporter_grimoire_state')
             .select(
-              'last_cloak_at, last_nullifier_at, last_jester_at, last_eclipse_at, last_pix_blessing_at, last_total_reset_at, active_discount_percent'
+              'last_cloak_at, last_nullifier_at, last_jester_at, last_eclipse_at, last_pix_blessing_at, last_total_reset_at, last_moonlight_at, active_discount_percent'
             )
             .eq('owner_id', ownerId)
             .eq('supporter_id', sid)
@@ -780,6 +783,7 @@ export async function POST(request: Request) {
         checkCd('Bobo da Corte Carmesim', stateRow?.last_jester_at, Math.max(0, Number(config.crimson_jester_cooldown_hours ?? 96)));
         checkCd('Flor do Eclipse', stateRow?.last_eclipse_at, 7 * 24);
         checkCd('Bênção Carmesim PIX', stateRow?.last_pix_blessing_at, Math.max(0, Number(config.pix_blessing_cooldown_hours ?? 24)));
+        checkCd('Luar Carmesim', stateRow?.last_moonlight_at, Math.max(0, Number(config.crimson_moonlight_cooldown_hours ?? 24)));
 
         if (activeCooldownNames.length === 0) {
           return NextResponse.json(
@@ -847,6 +851,7 @@ export async function POST(request: Request) {
           last_jester_at: null,
           last_eclipse_at: null,
           last_pix_blessing_at: null,
+          last_moonlight_at: null,
           last_total_reset_at: nowIso,
           daily_actions_date: actionDay.todayBrt,
           daily_actions_used: currentUsedToday + 1,
@@ -877,6 +882,129 @@ export async function POST(request: Request) {
             reset_list: activeCooldownNames,
             message: `Reset Total ativado${usedFromBag ? ' (usado da mochila)' : ''}! Recargas zeradas: ${activeCooldownNames.join(', ')}.`,
             new_balance: newBalance,
+          },
+          { headers: { 'Cache-Control': 'no-store' } }
+        );
+      }
+
+      // 2a-ter) Luar Carmesim: exclusivo drop/presente, não consome ação diária e restaura todas as tentativas do dia
+      if (relicKey === 'crimson_moonlight') {
+        const nowMs = Date.now();
+        const nowIso = new Date(nowMs).toISOString();
+
+        const [{ data: wallet }, { data: stateRow }, { data: invRow }] = await Promise.all([
+          supabaseAdmin
+            .from('supporter_points')
+            .select('id, display_nick, balance')
+            .eq('owner_id', ownerId)
+            .eq('id', sid)
+            .maybeSingle(),
+          supabaseAdmin
+            .from('supporter_grimoire_state')
+            .select('daily_actions_date, daily_actions_used, last_nullifier_at, last_moonlight_at')
+            .eq('owner_id', ownerId)
+            .eq('supporter_id', sid)
+            .maybeSingle(),
+          supabaseAdmin
+            .from('supporter_relic_inventory')
+            .select('id, quantity')
+            .eq('owner_id', ownerId)
+            .eq('supporter_id', sid)
+            .eq('relic_key', 'crimson_moonlight')
+            .maybeSingle(),
+        ]);
+
+        if (!wallet) {
+          return NextResponse.json({ error: 'Carteira não encontrada.' }, { status: 404 });
+        }
+        if (!invRow || Number(invRow.quantity || 0) <= 0) {
+          return NextResponse.json(
+            {
+              error:
+                'Você não possui Luar Carmesim na mochila (relíquia exclusiva de drop/presente).',
+            },
+            { status: 400 }
+          );
+        }
+
+        const cdHours = Math.max(0, Number(config.crimson_moonlight_cooldown_hours ?? 24));
+        if (cdHours > 0 && stateRow?.last_moonlight_at) {
+          const nextReady = Date.parse(stateRow.last_moonlight_at) + cdHours * 3600_000;
+          if (nextReady > nowMs) {
+            const remH = Math.ceil((nextReady - nowMs) / 3600_000);
+            return NextResponse.json(
+              { error: `Luar Carmesim em recarga! Aguarde mais ~${remH}h para usar novamente.` },
+              { status: 400 }
+            );
+          }
+        }
+
+        const usedToday = await getUnifiedActionsUsedToday(
+          ownerId,
+          sid,
+          stateRow,
+          actionDay.todayBrt,
+          actionDay.startBrtUtc
+        );
+        if (usedToday <= 0) {
+          return NextResponse.json(
+            {
+              error:
+                'Suas ações diárias já estão completas! Nenhum Luar Carmesim foi gasto.',
+            },
+            { status: 400 }
+          );
+        }
+
+        const { data: decRow } = await supabaseAdmin
+          .from('supporter_relic_inventory')
+          .update({ quantity: Number(invRow.quantity) - 1, updated_at: nowIso })
+          .eq('id', invRow.id)
+          .gt('quantity', 0)
+          .select('id')
+          .maybeSingle();
+
+        if (!decRow) {
+          return NextResponse.json(
+            { error: 'Luar Carmesim indisponível na mochila.' },
+            { status: 409 }
+          );
+        }
+
+        await Promise.all([
+          supabaseAdmin
+            .from('supporter_grimoire_state')
+            .upsert(
+              {
+                owner_id: ownerId,
+                supporter_id: sid,
+                daily_actions_date: actionDay.todayBrt,
+                daily_actions_used: 0,
+                last_moonlight_at: nowIso,
+                updated_at: nowIso,
+              },
+              { onConflict: 'owner_id,supporter_id' }
+            ),
+          supabaseAdmin.from('grimoire_events').insert({
+            owner_id: ownerId,
+            event_type: 'buff',
+            relic_key: 'crimson_moonlight',
+            actor_nick: wallet.display_nick,
+            target_nick: null,
+            headline: `O Luar Carmesim brilha sobre ${wallet.display_nick} novamente!`,
+            detail: `Restaurou todas as ${config.daily_attack_limit} ações diárias do Grimório (${usedToday} movimento(s) recuperado(s)).`,
+            accent_color: '#DC2626',
+          }),
+        ]);
+
+        return NextResponse.json(
+          {
+            ok: true,
+            relic_key: 'crimson_moonlight',
+            actions_restored: usedToday,
+            new_balance: Number(wallet.balance || 0),
+            message:
+              'O Luar Carmesim brilha sobre você novamente! Todas as suas ações diárias foram restauradas.',
           },
           { headers: { 'Cache-Control': 'no-store' } }
         );

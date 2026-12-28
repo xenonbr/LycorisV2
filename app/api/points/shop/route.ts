@@ -132,7 +132,14 @@ export async function GET(request: Request) {
 
   const dayStartIso = getBrazilDayStartIso();
 
-  const [itemsRes, redemptionsRes, wheelsRes, feedbacksRes, todayRedemptionsRes] = await Promise.all([
+  const [
+    itemsRes,
+    redemptionsRes,
+    wheelsRes,
+    feedbacksRes,
+    todayRedemptionsRes,
+    accountsRes,
+  ] = await Promise.all([
     supabaseAdmin
       .from('points_shop_items')
       .select('*')
@@ -163,6 +170,11 @@ export async function GET(request: Request) {
       .neq('status', 'cancelled')
       .not('item_id', 'is', null)
       .gte('created_at', dayStartIso),
+    supabaseAdmin
+      .from('supporter_accounts')
+      .select('link_status')
+      .eq('owner_id', ownerId)
+      .limit(1000),
   ]);
 
   if (itemsRes.error) {
@@ -205,12 +217,19 @@ export async function GET(request: Request) {
     livepix_min_amount: Number(w.livepix_min_amount ?? 0),
   }));
 
+  const accountRows = accountsRes.data || [];
+  const accountsSummary = {
+    total: accountRows.length,
+    pending: accountRows.filter((a) => a.link_status === 'pending').length,
+  };
+
   return NextResponse.json({
     shopConfig,
     items: enrichedItems,
     redemptions: redemptionsRes.data || [],
     feedbacks: feedbacksRes.data || [],
     wheels,
+    accountsSummary,
   });
 }
 
