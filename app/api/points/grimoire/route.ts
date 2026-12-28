@@ -51,7 +51,6 @@ export async function GET(request: Request) {
           .from('grimoire_events')
           .select('*')
           .eq('owner_id', ownerId)
-          .eq('actor_nick', 'Sombra Anônima')
           .order('created_at', { ascending: false })
           .limit(200),
       ])
@@ -70,7 +69,7 @@ export async function GET(request: Request) {
     config,
     { data: pendingCurses },
     eventsQueryResults,
-    { data: anonCurses },
+    { data: maskedCurses },
     { data: supportersRows },
     { data: invRows },
     { data: ticketRows },
@@ -87,9 +86,9 @@ export async function GET(request: Request) {
     eventsPromise,
     supabaseAdmin
       .from('grimoire_curses')
-      .select('id, relic_key, attacker_nick, target_nick, created_at, resolved_at')
+      .select('id, relic_key, attacker_nick, target_nick, is_anonymous, disguised_as_nick, created_at, resolved_at')
       .eq('owner_id', ownerId)
-      .eq('is_anonymous', true)
+      .or('is_anonymous.eq.true,disguised_as_nick.not.is.null')
       .order('created_at', { ascending: false })
       .limit(200),
     supabaseAdmin
@@ -116,36 +115,63 @@ export async function GET(request: Request) {
       .eq('owner_id', ownerId),
   ]);
 
-  const anonList = (anonCurses || []).map((c) => ({
+  const maskedList = (maskedCurses || []).map((c) => ({
     id: String(c.id),
     relic_key: c.relic_key ? String(c.relic_key) : null,
     attacker_nick: String(c.attacker_nick || ''),
     target_nick: String(c.target_nick || ''),
+    is_anonymous: Boolean(c.is_anonymous),
+    disguised_as_nick: c.disguised_as_nick ? String(c.disguised_as_nick) : null,
     created_ms: Date.parse(String(c.created_at || '')) || 0,
     resolved_ms: c.resolved_at ? Date.parse(String(c.resolved_at)) || 0 : 0,
   }));
 
-  const findRealActorNick = (ev: any): string | null => {
+  const findRealActorMeta = (
+    ev: any
+  ): { real_actor_nick: string | null; disguised_as_nick: string | null } => {
     const isAnonActor = ev.actor_nick === 'Sombra Anônima';
     const isAnonTarget = ev.target_nick === 'Sombra Anônima';
-    if (!isAnonActor && !isAnonTarget) return null;
     const evMs = Date.parse(String(ev.created_at || '')) || 0;
-    const visibleNick = isAnonActor ? String(ev.target_nick || '') : String(ev.actor_nick || '');
     const evRelic = ev.relic_key ? String(ev.relic_key) : null;
-    let bestMatch: { nick: string; delta: number } | null = null;
-    for (const c of anonList) {
+    const actorStr = String(ev.actor_nick || '');
+    const targetStr = String(ev.target_nick || '');
+    const visibleNick = isAnonActor ? targetStr : actorStr;
+
+    let bestMatch: { nick: string; disguised: string | null; delta: number } | null = null;
+    for (const c of maskedList) {
       if (evRelic && c.relic_key && c.relic_key !== evRelic) continue;
-      const otherMatches = !visibleNick || c.target_nick === visibleNick || c.attacker_nick === visibleNick;
-      if (!otherMatches) continue;
+
+      let matches = false;
+      if (c.disguised_as_nick) {
+        matches =
+          (actorStr === c.disguised_as_nick && (!targetStr || targetStr === c.target_nick)) ||
+          (actorStr === c.target_nick && targetStr === c.attacker_nick) ||
+          (targetStr === c.disguised_as_nick && actorStr === c.target_nick);
+      } else if (isAnonActor || isAnonTarget) {
+        matches =
+          !visibleNick || c.target_nick === visibleNick || c.attacker_nick === visibleNick;
+      }
+      if (!matches) continue;
+
       const delta = Math.min(
         Math.abs(evMs - c.created_ms),
         c.resolved_ms ? Math.abs(evMs - c.resolved_ms) : Number.POSITIVE_INFINITY
       );
       if (delta <= 15_000 && (!bestMatch || delta < bestMatch.delta)) {
-        bestMatch = { nick: c.attacker_nick, delta };
+        bestMatch = {
+          nick: c.attacker_nick,
+          disguised: c.disguised_as_nick,
+          delta,
+        };
       }
     }
-    return bestMatch?.nick || null;
+    if (!bestMatch) {
+      return { real_actor_nick: null, disguised_as_nick: null };
+    }
+    return {
+      real_actor_nick: bestMatch.nick,
+      disguised_as_nick: bestMatch.disguised,
+    };
   };
 
   const eventMap = new Map<string, any>();
@@ -153,10 +179,11 @@ export async function GET(request: Request) {
     for (const ev of res.data || []) {
       if (!ev || !ev.id) continue;
       if (!eventMap.has(ev.id)) {
-        const realActorNick = findRealActorNick(ev);
+        const meta = findRealActorMeta(ev);
         eventMap.set(ev.id, {
           ...ev,
-          real_actor_nick: realActorNick,
+          real_actor_nick: meta.real_actor_nick,
+          disguised_as_nick: meta.disguised_as_nick,
           is_secret: ev.event_type === 'lens_recon',
         });
       }
@@ -169,7 +196,8 @@ export async function GET(request: Request) {
       (ev) =>
         ev.actor_nick === eventsNick ||
         ev.target_nick === eventsNick ||
-        ev.real_actor_nick === eventsNick
+        ev.real_actor_nick === eventsNick ||
+        ev.disguised_as_nick === eventsNick
     );
   }
   recentEvents.sort(
@@ -225,6 +253,7 @@ export async function GET(request: Request) {
       pix_boost_until: string | null;
       pix_boost_multiplier: number;
       shadow_veil_armed: boolean;
+      disguised_as_nick: string | null;
       active_discount_percent: number;
     }
   >();
@@ -247,6 +276,7 @@ export async function GET(request: Request) {
       pix_boost_until: pixValid ? s.pix_boost_until : null,
       pix_boost_multiplier: pixValid ? Number(s.pix_boost_multiplier || 1) : 1,
       shadow_veil_armed: Boolean(s.shadow_veil_armed),
+      disguised_as_nick: s.disguised_as_nick ? String(s.disguised_as_nick) : null,
       active_discount_percent: Number(s.active_discount_percent || 0),
     });
     if (s.daily_actions_date === todayBrt) {
@@ -374,6 +404,10 @@ export async function PATCH(request: Request) {
         body.crimson_moonlight_cooldown_hours !== undefined
           ? Number(body.crimson_moonlight_cooldown_hours)
           : current.crimson_moonlight_cooldown_hours,
+      crimson_metamorphosis_cooldown_hours:
+        body.crimson_metamorphosis_cooldown_hours !== undefined
+          ? Number(body.crimson_metamorphosis_cooldown_hours)
+          : current.crimson_metamorphosis_cooldown_hours,
       random_events_enabled:
         typeof body.random_events_enabled === 'boolean'
           ? body.random_events_enabled
@@ -433,6 +467,7 @@ export async function PATCH(request: Request) {
           crimson_jester_drop_chance_percent: nextCfg.crimson_jester_drop_chance_percent,
           total_reset_cooldown_hours: nextCfg.total_reset_cooldown_hours,
           crimson_moonlight_cooldown_hours: nextCfg.crimson_moonlight_cooldown_hours,
+          crimson_metamorphosis_cooldown_hours: nextCfg.crimson_metamorphosis_cooldown_hours,
           random_events_enabled: nextCfg.random_events_enabled,
           random_events_chance_percent: nextCfg.random_events_chance_percent,
           random_events_daily_limit: nextCfg.random_events_daily_limit,

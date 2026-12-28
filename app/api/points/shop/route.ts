@@ -7,6 +7,7 @@ import {
   invalidatePointsConfigCache,
 } from '@/lib/points';
 import { invalidateShopConfigCache } from '@/lib/supporterAuth';
+import { broadcastPointsUpdate } from '@/lib/pointsBroadcast';
 import {
   generateDraftShopKey,
   isDraftShopKey,
@@ -532,6 +533,7 @@ export async function POST(request: Request) {
         reward_type: rewardType,
         wheel_id: wheelId,
         spin_count: spinCount,
+        allow_merchant_seal: body?.allow_merchant_seal !== false,
         is_active: isActive,
         sort_order: nextSortOrder,
       })
@@ -586,6 +588,9 @@ export async function POST(request: Request) {
     }
     if (body?.daily_limit !== undefined) {
       patch.daily_limit = sanitizeDailyLimit(body.daily_limit);
+    }
+    if (typeof body?.allow_merchant_seal === 'boolean') {
+      patch.allow_merchant_seal = body.allow_merchant_seal;
     }
     if (typeof body?.is_active === 'boolean') {
       patch.is_active = body.is_active;
@@ -1019,6 +1024,9 @@ export async function POST(request: Request) {
         ok?: boolean;
         error?: string;
         refunded_points?: number;
+        refunded_discount_percent?: number;
+        supporter_id?: string | null;
+        item_name?: string;
         restocked?: boolean;
       } | null;
 
@@ -1036,10 +1044,35 @@ export async function POST(request: Request) {
         .eq('owner_id', ownerId)
         .maybeSingle();
 
+      const refundSupporterId = resObj.supporter_id || refreshed?.supporter_id || null;
+      const refundPoints = Math.max(0, Number(resObj.refunded_points || 0));
+      const refundDiscount = Math.max(0, Number(resObj.refunded_discount_percent || 0));
+      const refundItemName = resObj.item_name || refreshed?.item_name || 'item da loja';
+
+      if (refundSupporterId && (refundPoints > 0 || refundDiscount > 0)) {
+        const sealNote =
+          refundDiscount > 0
+            ? ` Seu Selo do Mercador (-${refundDiscount}% OFF) também voltou para a mochila.`
+            : '';
+        await supabaseAdmin.from('supporter_admin_notifications').insert({
+          owner_id: ownerId,
+          supporter_id: refundSupporterId,
+          kind: 'shop_refund',
+          title: 'Resgate estornado',
+          message: `O resgate "${refundItemName}" foi cancelado pelo administrador e seus pontos foram devolvidos.${sealNote}`,
+          points_delta: refundPoints,
+          discount_percent: refundDiscount > 0 ? refundDiscount : null,
+          created_by: session.label || 'admin',
+        });
+      }
+
+      void broadcastPointsUpdate(ownerId);
+
       return NextResponse.json({
         ok: true,
         redemption: refreshed,
-        refunded_points: resObj.refunded_points || 0,
+        refunded_points: refundPoints,
+        refunded_discount_percent: refundDiscount,
         restocked: Boolean(resObj.restocked),
       });
     }

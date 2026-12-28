@@ -102,26 +102,43 @@ export async function GET(request: Request) {
       .gt(sortCol, 0)
       .order(sortCol, { ascending: false })
       .order('total_earned', { ascending: false })
-      .limit(limit),
+      .limit(limit + 30),
     supabaseAdmin
       .from('supporter_grimoire_state')
-      .select('supporter_id')
+      .select('supporter_id, cloak_until')
       .eq('owner_id', widgetOwnerId)
-      .gt('cloak_until', new Date().toISOString()),
+      .gt('cloak_until', new Date().toISOString())
+      .order('cloak_until', { ascending: true }),
   ]);
 
-  const cloakedSet = new Set((cloakedRows || []).map((r) => String(r.supporter_id)));
-  const maskedRanking = (supporters || []).map((s) => {
-    const hidden = cloakedSet.has(String(s.id));
-    return {
+  const cloakedUntilMap = new Map<string, string>();
+  for (const r of cloakedRows || []) {
+    if (r.supporter_id && r.cloak_until) {
+      cloakedUntilMap.set(String(r.supporter_id), String(r.cloak_until));
+    }
+  }
+
+  const cloakedRanking = Array.from(cloakedUntilMap.entries()).map(([sid], idx) => ({
+    id: `cloaked-${idx + 1}`,
+    display_nick: '???',
+    balance: 0,
+    total_earned: 0,
+    pix_count: 0,
+    balance_hidden: true,
+    cloak_slot: idx + 1,
+    _sid: sid,
+  })).map(({ _sid, ...rest }) => rest);
+
+  const visibleRanking = (supporters || [])
+    .filter((s) => !cloakedUntilMap.has(String(s.id)))
+    .slice(0, limit)
+    .map((s) => ({
       ...s,
-      display_nick: hidden ? '???' : s.display_nick,
-      balance: hidden ? 0 : Number(s.balance || 0),
-      total_earned: hidden ? 0 : Number(s.total_earned || 0),
-      pix_count: hidden ? 0 : Number(s.pix_count || 0),
-      balance_hidden: hidden,
-    };
-  });
+      balance: Number(s.balance || 0),
+      total_earned: Number(s.total_earned || 0),
+      pix_count: Number(s.pix_count || 0),
+      balance_hidden: false,
+    }));
 
   return NextResponse.json({
     widget,
@@ -130,7 +147,8 @@ export async function GET(request: Request) {
       currency_symbol: pointsConfig.currency_symbol,
       currency_icon_url: pointsConfig.currency_icon_url || null,
     },
-    ranking: maskedRanking,
+    ranking: visibleRanking,
+    cloakedRanking,
   });
 }
 

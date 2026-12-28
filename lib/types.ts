@@ -346,7 +346,13 @@ export interface WalletCheckinState {
 
 export interface AdminWalletNotification {
   id: string;
-  kind: 'points_bonus' | 'points_deduct' | 'relic_gift' | 'ticket_gift';
+  kind:
+    | 'points_bonus'
+    | 'points_deduct'
+    | 'relic_gift'
+    | 'ticket_gift'
+    | 'transfer_received'
+    | 'shop_refund';
   title: string;
   message: string;
   points_delta: number;
@@ -770,6 +776,7 @@ export interface PointsShopItem {
   reward_type?: 'item' | 'wheel_spin';
   wheel_id?: string | null;
   spin_count?: number;
+  allow_merchant_seal?: boolean;
   is_active: boolean;
   sort_order: number;
   created_at?: string;
@@ -786,6 +793,8 @@ export interface PointsShopRedemption {
   item_name: string;
   item_image_url?: string | null;
   price_points: number;
+  original_price_points?: number | null;
+  discount_percent?: number;
   quantity?: number;
   spins_count?: number;
   variant_id?: string | null;

@@ -125,6 +125,7 @@ export default function PointsShopManager({
   const [itemVariants, setItemVariants] = useState<VariantDraft[]>([]);
   const [itemImageUrl, setItemImageUrl] = useState('');
   const [itemActive, setItemActive] = useState(true);
+  const [itemAllowSeal, setItemAllowSeal] = useState(true);
   const [itemRewardType, setItemRewardType] = useState<'item' | 'wheel_spin'>('item');
   const [itemWheelId, setItemWheelId] = useState('');
   const [itemSpinCount, setItemSpinCount] = useState('1');
@@ -618,6 +619,7 @@ export default function PointsShopManager({
     setItemVariants([]);
     setItemImageUrl('');
     setItemActive(true);
+    setItemAllowSeal(true);
     setItemRewardType('item');
     setItemWheelId('');
     setItemSpinCount('1');
@@ -644,6 +646,7 @@ export default function PointsShopManager({
     );
     setItemImageUrl(item.image_url || '');
     setItemActive(item.is_active !== false);
+    setItemAllowSeal(item.allow_merchant_seal !== false);
     setItemRewardType(item.reward_type === 'wheel_spin' ? 'wheel_spin' : 'item');
     setItemWheelId(item.wheel_id || '');
     setItemSpinCount(String(Math.max(1, Number(item.spin_count || 1))));
@@ -717,6 +720,7 @@ export default function PointsShopManager({
           variants: preparedVariants,
           image_url: itemImageUrl,
           is_active: itemActive,
+          allow_merchant_seal: itemAllowSeal,
           reward_type: itemRewardType,
           wheel_id: itemRewardType === 'wheel_spin' ? itemWheelId : null,
           spin_count:
@@ -3195,6 +3199,11 @@ export default function PointsShopManager({
                           {rec.refunded_at && (
                             <span className="px-2 py-0.5 rounded-full bg-emerald-950/70 border border-emerald-500/40 text-emerald-300 text-[10px] font-bold shrink-0">
                               Estornado
+                            </span>
+                          )}
+                          {Number(rec.discount_percent || 0) > 0 && (
+                            <span className="px-2 py-0.5 rounded-full bg-amber-950/80 border border-gothic-gold/50 text-gothic-gold text-[10px] font-mono font-bold shrink-0">
+                              -{Number(rec.discount_percent)}% Selo
                             </span>
                           )}
                           <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-zinc-900/90 border border-zinc-800 font-mono text-[10px] font-bold text-zinc-200 shrink-0">

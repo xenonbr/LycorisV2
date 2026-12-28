@@ -50,6 +50,11 @@ export async function POST(request: Request) {
       typeof body?.variant_id === 'string' && body.variant_id.trim()
         ? body.variant_id.trim().slice(0, 64)
         : null;
+    const useDiscount = body?.use_discount !== false;
+    const ticketId =
+      typeof body?.ticket_id === 'string' && body.ticket_id.trim()
+        ? body.ticket_id.trim().slice(0, 64)
+        : null;
 
     if (!itemId) {
       return NextResponse.json({ error: 'Item inválido.' }, { status: 400 });
@@ -64,6 +69,8 @@ export async function POST(request: Request) {
         p_note: note,
         p_quantity: quantity,
         p_variant_id: variantId,
+        p_use_discount: useDiscount,
+        p_ticket_id: ticketId,
       }
     );
 
@@ -88,6 +95,8 @@ export async function POST(request: Request) {
       variant_label?: string | null;
       supporter_nick?: string;
       price_points?: number;
+      original_price_points?: number;
+      discount_percent?: number;
       new_balance?: number;
       new_stock?: number | null;
       daily_remaining?: number | null;
@@ -99,6 +108,11 @@ export async function POST(request: Request) {
         { status: 400 }
       );
     }
+
+    const discountSuffix =
+      Number(result.discount_percent || 0) > 0
+        ? ` (-${Number(result.discount_percent)}% Selo do Mercador aplicado!)`
+        : '';
 
     // Se o item for do tipo "Giro na Roleta", dispara o(s) giro(s) ao vivo automaticamente!
     if (result.reward_type === 'wheel_spin' && result.wheel_id) {
@@ -112,7 +126,7 @@ export async function POST(request: Request) {
       });
 
       if (!spinRes.ok) {
-        // Estorna automaticamente caso falhe ao enfileirar o giro
+        // Estorna automaticamente caso falhe ao enfileirar o giro (e devolve eventual Selo!)
         if (result.redemption_id) {
           await supabaseAdmin.rpc('cancel_redemption_with_refund', {
             p_owner_id: shop.owner_id,
@@ -120,7 +134,11 @@ export async function POST(request: Request) {
           });
         }
         return NextResponse.json(
-          { error: spinRes.error || 'Falha ao disparar o giro na roleta. Seus pontos foram devolvidos.' },
+          {
+            error:
+              spinRes.error ||
+              'Falha ao disparar o giro na roleta. Seus pontos (e eventual Selo) foram devolvidos.',
+          },
           { status: 500 }
         );
       }
@@ -136,7 +154,7 @@ export async function POST(request: Request) {
           wheelTitle: spinRes.wheelTitle || 'Roleta',
           spinCount: spinRes.inserted.length,
         },
-        message: `${countLabel} na roleta "${spinRes.wheelTitle}" disparado ao vivo! Confira o resultado na roleta acima.`,
+        message: `${countLabel} na roleta "${spinRes.wheelTitle}" disparado ao vivo!${discountSuffix} Confira o resultado na roleta acima.`,
       });
     }
 
@@ -144,7 +162,7 @@ export async function POST(request: Request) {
     return NextResponse.json({
       ok: true,
       redemption: result,
-      message: `Resgate de "${result.item_name}" registrado! O streamer já recebeu seu pedido para entrega.`,
+      message: `Resgate de "${result.item_name}" registrado!${discountSuffix} O streamer já recebeu seu pedido para entrega.`,
     });
   } catch {
     return NextResponse.json({ error: 'Erro ao processar resgate.' }, { status: 500 });

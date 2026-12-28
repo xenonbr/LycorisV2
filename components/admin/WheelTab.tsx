@@ -453,6 +453,8 @@ interface WheelTabProps {
   wheels: AdminWheelItem[];
   setWheels: React.Dispatch<React.SetStateAction<AdminWheelItem[]>>;
   pixIntegration?: PixIntegrationConfig | null;
+  initialSubTab?: 'wheels' | 'prizes';
+  focusNonce?: number;
   onOpenSettings: () => void;
   onReload: () => Promise<void> | void;
   showToast: (msg: string) => void;
@@ -471,6 +473,8 @@ export default function WheelTab({
   wheels,
   setWheels,
   pixIntegration,
+  initialSubTab,
+  focusNonce = 0,
   onOpenSettings,
   onReload,
   showToast,
@@ -500,7 +504,13 @@ export default function WheelTab({
   const [obsHideIdle, setObsHideIdle] = useState(false);
   const [draggedIdx, setDraggedIdx] = useState<number | null>(null);
   const [dragOverIdx, setDragOverIdx] = useState<number | null>(null);
-  const [activeSubTab, setActiveSubTab] = useState<'wheels' | 'prizes'>('wheels');
+  const [activeSubTab, setActiveSubTab] = useState<'wheels' | 'prizes'>(initialSubTab || 'wheels');
+
+  useEffect(() => {
+    if (focusNonce > 0 && initialSubTab) {
+      setActiveSubTab(initialSubTab);
+    }
+  }, [initialSubTab, focusNonce]);
   const [superWinFilter, setSuperWinFilter] = useState<'all' | 'legendary' | 'diamond' | 'gold' | 'bronze'>('all');
   const [superWinArchiveTab, setSuperWinArchiveTab] = useState<'active' | 'archived'>('active');
   const [prizeWheelFilter, setPrizeWheelFilter] = useState<string>('all');

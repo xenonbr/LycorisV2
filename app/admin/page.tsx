@@ -86,7 +86,8 @@ import PollsTab, { AdminPollItem } from '@/components/admin/PollsTab';
 import GiveawaysTab, { AdminGiveawayItem } from '@/components/admin/GiveawaysTab';
 import WheelTab, { AdminWheelItem } from '@/components/admin/WheelTab';
 import PixMessagesTab from '@/components/admin/PixMessagesTab';
-import PointsTab from '@/components/admin/PointsTab';
+import PointsTab, { PointsTabInitialView } from '@/components/admin/PointsTab';
+import { GrimoireAdminSubTab } from '@/components/admin/GrimoireAdminPanel';
 import { PointsShopFocusSection } from '@/components/admin/PointsShopManager';
 import OverlayGalleryTab from '@/components/admin/OverlayGalleryTab';
 import ChatCommandsTab from '@/components/admin/ChatCommandsTab';
@@ -167,9 +168,15 @@ export default function AdminPage() {
   const [shopFeedbacks, setShopFeedbacks] = useState<PointsShopFeedback[]>([]);
   const [supporterAccounts, setSupporterAccounts] = useState<SupporterAccountAdminItem[]>([]);
   const [pointsTransfers, setPointsTransfers] = useState<PointsTransferRecord[]>([]);
-  const [pointsInitialView, setPointsInitialView] = useState<'wallets' | 'ledger' | 'shop'>('wallets');
+  const [pointsInitialView, setPointsInitialView] = useState<PointsTabInitialView>('wallets');
+  const [pointsGrimoireSubTab, setPointsGrimoireSubTab] = useState<GrimoireAdminSubTab | undefined>(
+    undefined
+  );
   const [pointsShopSection, setPointsShopSection] = useState<PointsShopFocusSection | null>(null);
   const [pointsJumpNonce, setPointsJumpNonce] = useState(0);
+  const [wheelInitialSubTab, setWheelInitialSubTab] = useState<'wheels' | 'prizes'>('wheels');
+  const [wheelJumpNonce, setWheelJumpNonce] = useState(0);
+  const [commentsSeenAt, setCommentsSeenAt] = useState<string | null>(null);
   const [notification, setNotification] = useState<string | null>(null);
   const [permissionsHydrating, setPermissionsHydrating] = useState(false);
   const [passwordModalOpen, setPasswordModalOpen] = useState(false);
@@ -183,6 +190,14 @@ export default function AdminPage() {
   };
 
   useEffect(() => {
+    if (typeof window !== 'undefined') {
+      try {
+        const stored = window.localStorage.getItem('lycoris_admin_comments_seen_at');
+        if (stored) setCommentsSeenAt(stored);
+      } catch {
+        // ignora modo privado
+      }
+    }
     if (sessionStorage.getItem(TOKEN_KEY)) {
       setIsAuthenticated(true);
       setPermissionsHydrating(true);
@@ -193,6 +208,18 @@ export default function AdminPage() {
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  useEffect(() => {
+    if (activeTab === 'comments' && typeof window !== 'undefined') {
+      const nowIso = new Date().toISOString();
+      setCommentsSeenAt(nowIso);
+      try {
+        window.localStorage.setItem('lycoris_admin_comments_seen_at', nowIso);
+      } catch {
+        // ignora modo privado
+      }
+    }
+  }, [activeTab]);
 
   // Reseta o scroll instantaneamente ao trocar de aba ou loja (ignorando scroll-smooth no <html>)
   useEffect(() => {
@@ -225,13 +252,21 @@ export default function AdminPage() {
   };
 
   const navigatePointsSection = (
-    view: 'wallets' | 'ledger' | 'shop',
-    section: PointsShopFocusSection | null = null
+    view: PointsTabInitialView,
+    section: PointsShopFocusSection | null = null,
+    grimoireSubTab?: GrimoireAdminSubTab
   ) => {
     setPointsInitialView(view);
     setPointsShopSection(section);
+    setPointsGrimoireSubTab(grimoireSubTab);
     setPointsJumpNonce((n) => n + 1);
     setActiveTab('points');
+  };
+
+  const navigateWheelSubTab = (subTab: 'wheels' | 'prizes') => {
+    setWheelInitialSubTab(subTab);
+    setWheelJumpNonce((n) => n + 1);
+    setActiveTab('wheels');
   };
 
   const handleLogin = async (e: React.FormEvent) => {
@@ -1045,6 +1080,8 @@ export default function AdminPage() {
                 canAccess={canAccess}
                 onNavigateTab={(tab) => setActiveTab(tab)}
                 onNavigatePointsSection={navigatePointsSection}
+                onNavigateWheelSubTab={navigateWheelSubTab}
+                commentsSeenAt={commentsSeenAt}
                 onReloadDashboard={fetchDashboardData}
                 showToast={showToast}
               />
@@ -1098,6 +1135,8 @@ export default function AdminPage() {
               wheels={wheels}
               setWheels={setWheels}
               pixIntegration={pixIntegration}
+              initialSubTab={wheelInitialSubTab}
+              focusNonce={wheelJumpNonce}
               onOpenSettings={() => setActiveTab('settings')}
               onReload={fetchDashboardData}
               showToast={showToast}
@@ -1120,6 +1159,7 @@ export default function AdminPage() {
               initialSupporters={supporterPoints}
               initialConfig={pointsConfig}
               initialView={pointsInitialView}
+              initialGrimoireSubTab={pointsGrimoireSubTab}
               focusShopSection={pointsShopSection}
               focusNonce={pointsJumpNonce}
               onStatus={(_type, text) => showToast(text)}

@@ -50,7 +50,9 @@ import {
 import { supabase } from '@/lib/supabase';
 import { api, compressImageFile, escapeCsvCell, formatBytes } from './adminApi';
 import PointsShopManager, { PointsShopFocusSection } from './PointsShopManager';
-import GrimoireAdminPanel from './GrimoireAdminPanel';
+import GrimoireAdminPanel, { GrimoireAdminSubTab } from './GrimoireAdminPanel';
+
+export type PointsTabInitialView = 'wallets' | 'ledger' | 'shop' | 'grimoire' | 'checkin';
 
 function CurrencyBadgeIcon({
   config,
@@ -74,7 +76,8 @@ function CurrencyBadgeIcon({
 interface PointsTabProps {
   initialSupporters?: SupporterPointsRecord[];
   initialConfig?: PointsConfig | null;
-  initialView?: 'wallets' | 'ledger' | 'shop';
+  initialView?: PointsTabInitialView;
+  initialGrimoireSubTab?: GrimoireAdminSubTab;
   focusShopSection?: PointsShopFocusSection | null;
   focusNonce?: number;
   onStatus?: (type: 'success' | 'error', text: string) => void;
@@ -165,6 +168,7 @@ export default function PointsTab({
   initialSupporters = [],
   initialConfig = null,
   initialView = 'wallets',
+  initialGrimoireSubTab,
   focusShopSection = null,
   focusNonce = 0,
   onStatus,
@@ -192,17 +196,31 @@ export default function PointsTab({
   const [ledger, setLedger] = useState<PointsLedgerEntry[]>([]);
 
   // Sub-aba: carteiras vs extrato vs loja
-  const [viewMode, setViewMode] = useState<'wallets' | 'ledger' | 'shop'>(initialView);
+  const [viewMode, setViewMode] = useState<'wallets' | 'ledger' | 'shop'>(
+    initialView === 'grimoire' || initialView === 'checkin' ? 'wallets' : initialView
+  );
+  const [showConfig, setShowConfig] = useState(false);
+  const [savingConfig, setSavingConfig] = useState(false);
+  const [showCheckinConfig, setShowCheckinConfig] = useState(initialView === 'checkin');
+  const [showGrimoireConfig, setShowGrimoireConfig] = useState(initialView === 'grimoire');
 
   useEffect(() => {
     if (focusNonce > 0) {
-      setViewMode(initialView);
+      if (initialView === 'grimoire') {
+        setShowGrimoireConfig(true);
+        setShowCheckinConfig(false);
+        setShowConfig(false);
+      } else if (initialView === 'checkin') {
+        setShowCheckinConfig(true);
+        setShowGrimoireConfig(false);
+        setShowConfig(false);
+      } else {
+        setShowGrimoireConfig(false);
+        setShowCheckinConfig(false);
+        setViewMode(initialView);
+      }
     }
   }, [initialView, focusNonce]);
-  const [showConfig, setShowConfig] = useState(false);
-  const [savingConfig, setSavingConfig] = useState(false);
-  const [showCheckinConfig, setShowCheckinConfig] = useState(false);
-  const [showGrimoireConfig, setShowGrimoireConfig] = useState(false);
   const [savingCheckinConfig, setSavingCheckinConfig] = useState(false);
   const [checkinSubTab, setCheckinSubTab] = useState<'ranking' | 'history'>('ranking');
   const [checkinSearch, setCheckinSearch] = useState('');
@@ -1908,6 +1926,8 @@ export default function PointsTab({
         <GrimoireAdminPanel
           currencyName={config.currency_name}
           supporters={supporters}
+          initialSubTab={initialGrimoireSubTab}
+          focusNonce={focusNonce}
           onNotify={(type, text) => onStatusRef.current?.(type, text)}
         />
       ) : showCheckinConfig ? (
@@ -2182,7 +2202,7 @@ export default function PointsTab({
                 <div
                   key={wallet.id}
                   onClick={bulkMode ? () => toggleSelectWallet(wallet.id) : undefined}
-                  className={`rounded-2xl border px-4 py-3.5 flex flex-wrap items-center justify-between gap-3 transition-colors ${
+                  className={`rounded-2xl border px-4 py-3.5 flex flex-col gap-2.5 transition-colors ${
                     bulkMode ? 'cursor-pointer' : ''
                   } ${
                     bulkMode && isSelected
@@ -2190,7 +2210,80 @@ export default function PointsTab({
                       : 'bg-zinc-950/85 border-zinc-800/90 hover:border-zinc-700'
                   }`}
                 >
-                  <div className="flex items-center gap-3 min-w-[200px]">
+                  {/* Faixa superior: Vínculo (primeiro) + Nitro 2x */}
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    {linkState === 'linked' ? (
+                      <span
+                        title={
+                          linkUser
+                            ? `Carteira vinculada à conta ${linkUser}`
+                            : 'Carteira vinculada'
+                        }
+                        className="px-2 py-0.5 rounded-full border bg-emerald-950/75 border-emerald-500/45 text-emerald-300 text-[10px] font-bold inline-flex items-center gap-1 select-none shrink-0"
+                      >
+                        <Link2 className="w-3 h-3 shrink-0" />
+                        Vinculada
+                      </span>
+                    ) : linkState === 'blocked' ? (
+                      <span
+                        title={
+                          linkUser
+                            ? `Conta vinculada (${linkUser}) está bloqueada`
+                            : 'Conta vinculada está bloqueada'
+                        }
+                        className="px-2 py-0.5 rounded-full border bg-red-950/80 border-red-500/55 text-red-300 text-[10px] font-bold inline-flex items-center gap-1 select-none shrink-0"
+                      >
+                        <Ban className="w-3 h-3 shrink-0" />
+                        Bloqueada
+                      </span>
+                    ) : linkState === 'pending' ? (
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          openAccountsSection();
+                        }}
+                        title={
+                          linkUser
+                            ? `Solicitação pendente de ${linkUser} — clique para abrir Contas`
+                            : 'Solicitação de vínculo pendente — clique para abrir Contas'
+                        }
+                        className="px-2 py-0.5 rounded-full border bg-amber-950/85 border-amber-400/60 text-amber-200 hover:bg-amber-900/70 text-[10px] font-bold inline-flex items-center gap-1 transition-colors shrink-0"
+                      >
+                        <Clock className="w-3 h-3 shrink-0" />
+                        Pendente
+                      </button>
+                    ) : (
+                      <span
+                        title="Nenhuma conta de apoiador vinculada a esta carteira"
+                        className="px-2 py-0.5 rounded-full border bg-zinc-900/90 border-rose-500/35 text-rose-300/85 text-[10px] font-bold inline-flex items-center gap-1 select-none shrink-0"
+                      >
+                        <Link2Off className="w-3 h-3 shrink-0" />
+                        Sem vínculo
+                      </span>
+                    )}
+
+                    <label
+                      onClick={(e) => e.stopPropagation()}
+                      title="Apoiador Nitro do Discord — ganha 2x em tudo no Check-in Diário"
+                      className={`px-2 py-0.5 rounded-full border text-[10px] font-bold inline-flex items-center gap-1 cursor-pointer select-none transition-colors shrink-0 ${
+                        wallet.is_nitro_booster
+                          ? 'bg-fuchsia-950/85 border-fuchsia-400/70 text-fuchsia-200'
+                          : 'bg-zinc-900/90 border-zinc-800 text-zinc-500 hover:text-fuchsia-200 hover:border-fuchsia-500/40'
+                      }`}
+                    >
+                      <input
+                        type="checkbox"
+                        checked={Boolean(wallet.is_nitro_booster)}
+                        onChange={() => handleToggleNitro(wallet)}
+                        className="w-3 h-3 accent-fuchsia-500"
+                      />
+                      <NitroBadgeIcon className="w-3.5 h-3.5" /> Nitro 2x
+                    </label>
+                  </div>
+
+                  {/* Faixa do meio: Checkbox (se em lote) + Posição + Nome */}
+                  <div className="flex items-center gap-2.5 min-w-0">
                     {bulkMode && (
                       <button
                         type="button"
@@ -2220,119 +2313,62 @@ export default function PointsTab({
                     >
                       #{rank}
                     </div>
-                    <div>
-                      <div className="flex items-center gap-2 flex-wrap">
-                        <p className="font-serif text-sm font-bold text-white">
-                          {wallet.display_nick}
-                        </p>
-                        <label
-                          title="Apoiador Nitro do Discord — ganha 2x em tudo no Check-in Diário"
-                          className={`px-2 py-0.5 rounded-full border text-[10px] font-bold inline-flex items-center gap-1 cursor-pointer select-none transition-colors ${
-                            wallet.is_nitro_booster
-                              ? 'bg-fuchsia-950/85 border-fuchsia-400/70 text-fuchsia-200'
-                              : 'bg-zinc-900/90 border-zinc-800 text-zinc-500 hover:text-fuchsia-200 hover:border-fuchsia-500/40'
-                          }`}
-                        >
-                          <input
-                            type="checkbox"
-                            checked={Boolean(wallet.is_nitro_booster)}
-                            onChange={() => handleToggleNitro(wallet)}
-                            className="w-3 h-3 accent-fuchsia-500"
-                          />
-                          <NitroBadgeIcon className="w-3.5 h-3.5" /> Nitro 2x
-                        </label>
-                        {linkState === 'linked' ? (
-                          <span
-                            title={
-                              linkUser
-                                ? `Carteira vinculada à conta ${linkUser}`
-                                : 'Carteira vinculada'
-                            }
-                            className="px-2 py-0.5 rounded-full border bg-emerald-950/75 border-emerald-500/45 text-emerald-300 text-[10px] font-bold inline-flex items-center gap-1 select-none"
-                          >
-                            <Link2 className="w-3 h-3 shrink-0" />
-                            Vinculada
-                          </span>
-                        ) : linkState === 'blocked' ? (
-                          <span
-                            title={
-                              linkUser
-                                ? `Conta vinculada (${linkUser}) está bloqueada`
-                                : 'Conta vinculada está bloqueada'
-                            }
-                            className="px-2 py-0.5 rounded-full border bg-red-950/80 border-red-500/55 text-red-300 text-[10px] font-bold inline-flex items-center gap-1 select-none"
-                          >
-                            <Ban className="w-3 h-3 shrink-0" />
-                            Bloqueada
-                          </span>
-                        ) : linkState === 'pending' ? (
-                          <button
-                            type="button"
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              openAccountsSection();
-                            }}
-                            title={
-                              linkUser
-                                ? `Solicitação pendente de ${linkUser} — clique para abrir Contas`
-                                : 'Solicitação de vínculo pendente — clique para abrir Contas'
-                            }
-                            className="px-2 py-0.5 rounded-full border bg-amber-950/85 border-amber-400/60 text-amber-200 hover:bg-amber-900/70 text-[10px] font-bold inline-flex items-center gap-1 transition-colors"
-                          >
-                            <Clock className="w-3 h-3 shrink-0" />
-                            Pendente
-                          </button>
-                        ) : (
-                          <span
-                            title="Nenhuma conta de apoiador vinculada a esta carteira"
-                            className="px-2 py-0.5 rounded-full border bg-zinc-900/90 border-rose-500/35 text-rose-300/85 text-[10px] font-bold inline-flex items-center gap-1 select-none"
-                          >
-                            <Link2Off className="w-3 h-3 shrink-0" />
-                            Sem vínculo
-                          </span>
-                        )}
-                      </div>
-                      <p className="text-[11px] text-zinc-500">
-                        {wallet.pix_count} PIX • R${' '}
-                        {Number(wallet.total_brl || 0).toFixed(2).replace('.', ',')} • Ganho total:{' '}
-                        {Number(wallet.total_earned || 0).toLocaleString('pt-BR')}
-                        {wallet.total_spent > 0
-                          ? ` • Gasto: ${Number(wallet.total_spent).toLocaleString('pt-BR')}`
-                          : ''}
-                      </p>
-                    </div>
+                    <p className="font-serif text-sm sm:text-base font-bold text-white truncate min-w-0">
+                      {wallet.display_nick}
+                    </p>
                   </div>
 
-                  <div className="flex items-center gap-2 ml-auto">
-                    <div className="px-3 py-1.5 rounded-xl bg-amber-950/50 border border-gothic-gold/40 text-gothic-gold font-mono text-sm font-bold inline-flex items-center gap-1.5">
-                      <CurrencyBadgeIcon config={config} sizeClass="w-4 h-4" />
-                      <span>{Number(wallet.balance || 0).toLocaleString('pt-BR')}</span>
-                    </div>
+                  {/* Faixa inferior: Resumo + Saldo e ações */}
+                  <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-zinc-800/70">
+                    <p className="text-[11px] text-zinc-400 min-w-0">
+                      {wallet.pix_count} PIX • R${' '}
+                      {Number(wallet.total_brl || 0).toFixed(2).replace('.', ',')} • Ganho total:{' '}
+                      {Number(wallet.total_earned || 0).toLocaleString('pt-BR')}
+                      {wallet.total_spent > 0
+                        ? ` • Gasto: ${Number(wallet.total_spent).toLocaleString('pt-BR')}`
+                        : ''}
+                    </p>
 
-                    <button
-                      type="button"
-                      onClick={() => handleQuickAdjust(wallet.display_nick, 'add')}
-                      title="Adicionar pontos"
-                      className="p-2 rounded-xl bg-emerald-950/60 hover:bg-emerald-900/70 border border-emerald-500/40 text-emerald-300 transition-colors"
-                    >
-                      <Plus className="w-3.5 h-3.5" />
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => handleQuickAdjust(wallet.display_nick, 'remove')}
-                      title="Descontar pontos"
-                      className="p-2 rounded-xl bg-rose-950/60 hover:bg-rose-900/70 border border-rose-500/40 text-rose-300 transition-colors"
-                    >
-                      <Minus className="w-3.5 h-3.5" />
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => handleDeleteWallet(wallet)}
-                      title="Remover carteira"
-                      className="p-2 rounded-xl bg-zinc-900 hover:bg-red-950/70 border border-zinc-800 hover:border-red-500/40 text-zinc-500 hover:text-red-400 transition-colors"
-                    >
-                      <Trash2 className="w-3.5 h-3.5" />
-                    </button>
+                    <div className="flex items-center gap-2 ml-auto shrink-0">
+                      <div className="px-3 py-1.5 rounded-xl bg-amber-950/50 border border-gothic-gold/40 text-gothic-gold font-mono text-sm font-bold inline-flex items-center gap-1.5">
+                        <CurrencyBadgeIcon config={config} sizeClass="w-4 h-4" />
+                        <span>{Number(wallet.balance || 0).toLocaleString('pt-BR')}</span>
+                      </div>
+
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          handleQuickAdjust(wallet.display_nick, 'add');
+                        }}
+                        title="Adicionar pontos"
+                        className="p-2 rounded-xl bg-emerald-950/60 hover:bg-emerald-900/70 border border-emerald-500/40 text-emerald-300 transition-colors"
+                      >
+                        <Plus className="w-3.5 h-3.5" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          handleQuickAdjust(wallet.display_nick, 'remove');
+                        }}
+                        title="Descontar pontos"
+                        className="p-2 rounded-xl bg-rose-950/60 hover:bg-rose-900/70 border border-rose-500/40 text-rose-300 transition-colors"
+                      >
+                        <Minus className="w-3.5 h-3.5" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          handleDeleteWallet(wallet);
+                        }}
+                        title="Remover carteira"
+                        className="p-2 rounded-xl bg-zinc-900 hover:bg-red-950/70 border border-zinc-800 hover:border-red-500/40 text-zinc-500 hover:text-red-400 transition-colors"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
                   </div>
                 </div>
               );

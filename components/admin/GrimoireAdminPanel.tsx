@@ -57,10 +57,11 @@ import { api } from './adminApi';
 
 interface AdminGrimoireEventRecord extends GrimoireEventRecord {
   real_actor_nick?: string | null;
+  disguised_as_nick?: string | null;
   is_secret?: boolean;
 }
 
-type GrimoireAdminSubTab = 'rules' | 'relics' | 'gift' | 'chronicles' | 'backpacks';
+export type GrimoireAdminSubTab = 'rules' | 'relics' | 'gift' | 'chronicles' | 'backpacks';
 type RelicCategoryFilter = 'all' | 'curse' | 'defense' | 'buff';
 type ChronicleTypeFilter = 'all' | 'attacks' | 'defenses' | 'buffs' | 'drops' | 'encounters' | 'secrets';
 
@@ -86,6 +87,7 @@ interface AdminBackpackEntry {
     pix_boost_until: string | null;
     pix_boost_multiplier: number;
     shadow_veil_armed: boolean;
+    disguised_as_nick?: string | null;
     active_discount_percent: number;
   } | null;
   actionsUsedToday?: number;
@@ -439,12 +441,16 @@ interface GrimoireAdminPanelProps {
   currencyName: string;
   supporters: SupporterPointsRecord[];
   onNotify: (type: 'success' | 'error', text: string) => void;
+  initialSubTab?: GrimoireAdminSubTab;
+  focusNonce?: number;
 }
 
 export default function GrimoireAdminPanel({
   currencyName,
   supporters,
   onNotify,
+  initialSubTab,
+  focusNonce = 0,
 }: GrimoireAdminPanelProps) {
   const onNotifyRef = useRef(onNotify);
   useEffect(() => {
@@ -454,7 +460,13 @@ export default function GrimoireAdminPanel({
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [saving, setSaving] = useState(false);
-  const [adminSubTab, setAdminSubTab] = useState<GrimoireAdminSubTab>('rules');
+  const [adminSubTab, setAdminSubTab] = useState<GrimoireAdminSubTab>(initialSubTab || 'rules');
+
+  useEffect(() => {
+    if (initialSubTab) {
+      setAdminSubTab(initialSubTab);
+    }
+  }, [initialSubTab, focusNonce]);
   const [showEventsCatalog, setShowEventsCatalog] = useState(false);
   const [editingEventKey, setEditingEventKey] = useState<string | null>(null);
   const [forceSupporterId, setForceSupporterId] = useState('');
@@ -808,6 +820,7 @@ export default function GrimoireAdminPanel({
           crimson_jester_drop_chance_percent: config.crimson_jester_drop_chance_percent,
           total_reset_cooldown_hours: config.total_reset_cooldown_hours,
           crimson_moonlight_cooldown_hours: config.crimson_moonlight_cooldown_hours,
+          crimson_metamorphosis_cooldown_hours: config.crimson_metamorphosis_cooldown_hours,
           random_events_enabled: config.random_events_enabled,
           random_events_chance_percent: config.random_events_chance_percent,
           random_events_daily_limit: config.random_events_daily_limit,
@@ -2053,6 +2066,24 @@ export default function GrimoireAdminPanel({
                 </div>
               )}
 
+              {item.key === 'crimson_metamorphosis' && (
+                <div className="pt-1 border-t border-zinc-800/80">
+                  <label className="block text-[10px] uppercase tracking-wider text-zinc-400 font-bold mb-1">
+                    Recarga individual (horas · padrão 48h = 2 dias)
+                  </label>
+                  <FreeNumberInput
+                    min={0}
+                    max={720}
+                    fallback={48}
+                    value={config.crimson_metamorphosis_cooldown_hours}
+                    onChangeValue={(v) =>
+                      setConfig((prev) => ({ ...prev, crimson_metamorphosis_cooldown_hours: v }))
+                    }
+                    className="w-full px-2.5 py-1.5 rounded-lg bg-black border border-zinc-700 text-xs font-mono text-white focus:border-lycoris-500 focus:outline-none"
+                  />
+                </div>
+              )}
+
               <label className="inline-flex items-center gap-1.5 text-[11px] text-zinc-300 cursor-pointer">
                 <input
                   type="checkbox"
@@ -2453,6 +2484,11 @@ export default function GrimoireAdminPanel({
                       )}
                       <span className="text-zinc-200 inline-flex items-center gap-1.5 flex-wrap">
                         <strong className="text-white">{c.attacker_nick}</strong>
+                        {c.disguised_as_nick && (
+                          <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-rose-950/90 border border-rose-400/50 text-rose-200 text-[9px] font-bold">
+                            Metamorfose · Real: {c.attacker_nick} (como {c.disguised_as_nick})
+                          </span>
+                        )}
                         {c.is_anonymous && (
                           <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-indigo-950/90 border border-indigo-400/50 text-indigo-200 text-[9px] font-bold">
                             <Ghost className="w-3 h-3 shrink-0" />
@@ -2621,9 +2657,17 @@ export default function GrimoireAdminPanel({
                               </span>
                             )}
                             {hasRealActor && (
-                              <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-indigo-950/90 border border-indigo-400/50 text-indigo-200 text-[9px] font-bold shrink-0">
+                              <span
+                                className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded border text-[9px] font-bold shrink-0 ${
+                                  ev.disguised_as_nick
+                                    ? 'bg-rose-950/90 border-rose-400/50 text-rose-200'
+                                    : 'bg-indigo-950/90 border-indigo-400/50 text-indigo-200'
+                                }`}
+                              >
                                 <Ghost className="w-2.5 h-2.5 shrink-0" />
-                                Véu · Real: {ev.real_actor_nick}
+                                {ev.disguised_as_nick
+                                  ? `Metamorfose · Real: ${ev.real_actor_nick} (como ${ev.disguised_as_nick})`
+                                  : `Véu · Real: ${ev.real_actor_nick}`}
                               </span>
                             )}
                             <span className="font-bold text-white break-words">
@@ -2734,6 +2778,12 @@ export default function GrimoireAdminPanel({
               }
               if (st?.shadow_veil_armed) {
                 activePills.push({ relicKey: 'shadow_veil', label: 'Véu' });
+              }
+              if (st?.disguised_as_nick) {
+                activePills.push({
+                  relicKey: 'crimson_metamorphosis',
+                  label: `Disfarce: ${st.disguised_as_nick}`,
+                });
               }
               if (st && st.active_discount_percent > 0) {
                 activePills.push({

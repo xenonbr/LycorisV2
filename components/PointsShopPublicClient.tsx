@@ -50,7 +50,9 @@ import GrimoireSpellFxOverlay, { SpellFxTrigger } from './GrimoireSpellFxOverlay
 import GrimoireEncounterModal, { ActiveEncounterPayload } from './GrimoireEncounterModal';
 import CloakedGlitchText from './CloakedGlitchText';
 import AdminBonusNotificationModal from './AdminBonusNotificationModal';
+import { applyShopMerchantDiscount } from '@/lib/grimoire';
 import {
+  GrimoireRelicIcon,
   LycorisCrownIcon,
   LycorisDiamondIcon,
   LycorisMedalIcon,
@@ -139,6 +141,7 @@ interface PublicShopData {
     spin_count?: number;
     wheel_title?: string | null;
     is_active: boolean;
+    allow_merchant_seal?: boolean;
   }[];
   feedbacks?: PublicShopFeedback[];
   ranking: {
@@ -149,6 +152,16 @@ interface PublicShopData {
     total_earned: number;
     pix_count: number;
     is_nitro_booster?: boolean;
+  }[];
+  cloakedRanking?: {
+    rank: number;
+    display_nick: string;
+    balance: number;
+    balance_hidden?: boolean;
+    total_earned: number;
+    pix_count: number;
+    is_nitro_booster?: boolean;
+    cloak_slot?: number;
   }[];
   streakRanking?: PublicStreakRankItem[];
   streakActiveCount?: number;
@@ -175,6 +188,7 @@ interface PublicShopData {
       total_earned: number;
       total_spent: number;
       pix_count: number;
+      balance_hidden?: boolean;
     }[];
   } | null;
   stats: {
@@ -553,6 +567,9 @@ export default function PointsShopPublicClient({ shopKey }: { shopKey: string })
             ...prev,
             currency: json.currency || prev.currency,
             ranking: Array.isArray(json.ranking) ? json.ranking : prev.ranking,
+            cloakedRanking: Array.isArray(json.cloakedRanking)
+              ? json.cloakedRanking
+              : prev.cloakedRanking,
             streakRanking: Array.isArray(json.streakRanking)
               ? json.streakRanking
               : prev.streakRanking,
@@ -694,7 +711,7 @@ export default function PointsShopPublicClient({ shopKey }: { shopKey: string })
   const allItems = data?.items || [];
   const linkedWallet = walletMe?.authenticated && walletMe.wallet ? walletMe.wallet : null;
   const activeLookupUser =
-    (lookupResult?.found ? lookupResult.matches[0] : null) ||
+    (lookupResult?.found ? lookupResult.matches.find((m) => !m.balance_hidden) : null) ||
     (linkedWallet
       ? {
           rank: linkedWallet.rank || 0,
@@ -705,6 +722,9 @@ export default function PointsShopPublicClient({ shopKey }: { shopKey: string })
           pix_count: linkedWallet.pix_count,
         }
       : null);
+
+  const activeDiscountPct = Math.max(0, Number(grimoire?.state?.active_discount_percent || 0));
+  const discountTickets = useMemo(() => grimoire?.discountTickets || [], [grimoire?.discountTickets]);
 
   const categories = useMemo(() => {
     const map = new Map<string, { key: string; label: string; count: number }>();
@@ -732,24 +752,38 @@ export default function PointsShopPublicClient({ shopKey }: { shopKey: string })
     return rem < minNeeded;
   };
 
-  const canUserAffordItem = (it: PublicShopData['items'][number], balance: number) => {
-    if (isItemDailyDepleted(it)) return false;
-    const vars = it.reward_type !== 'wheel_spin' && Array.isArray(it.variants) ? it.variants : [];
-    if (vars.length > 0) {
-      return vars.some(
-        (v) =>
-          (v.stock === null || v.stock === undefined || v.stock > 0) &&
-          balance >= Number(v.price_points || 0)
-      );
-    }
-    const isSoldOut = it.stock !== null && it.stock !== undefined && it.stock <= 0;
-    return !isSoldOut && balance >= Number(it.price_points || 0);
-  };
+  const getEffectiveShopPrice = useCallback(
+    (it: PublicShopData['items'][number], rawPrice: number) => {
+      const p = Number(rawPrice || 0);
+      if (activeDiscountPct > 0 && it.allow_merchant_seal !== false && p > 0) {
+        return applyShopMerchantDiscount(p, activeDiscountPct);
+      }
+      return p;
+    },
+    [activeDiscountPct]
+  );
+
+  const canUserAffordItem = useCallback(
+    (it: PublicShopData['items'][number], balance: number) => {
+      if (isItemDailyDepleted(it)) return false;
+      const vars = it.reward_type !== 'wheel_spin' && Array.isArray(it.variants) ? it.variants : [];
+      if (vars.length > 0) {
+        return vars.some(
+          (v) =>
+            (v.stock === null || v.stock === undefined || v.stock > 0) &&
+            balance >= getEffectiveShopPrice(it, Number(v.price_points || 0))
+        );
+      }
+      const isSoldOut = it.stock !== null && it.stock !== undefined && it.stock <= 0;
+      return !isSoldOut && balance >= getEffectiveShopPrice(it, Number(it.price_points || 0));
+    },
+    [getEffectiveShopPrice]
+  );
 
   const affordableCount = useMemo(() => {
     if (!activeLookupUser) return 0;
     return allItems.filter((it) => canUserAffordItem(it, activeLookupUser.balance)).length;
-  }, [allItems, activeLookupUser]);
+  }, [allItems, activeLookupUser, canUserAffordItem]);
 
   const filteredItems = useMemo(() => {
     const q = catalogSearch
@@ -823,7 +857,7 @@ export default function PointsShopPublicClient({ shopKey }: { shopKey: string })
     );
   }
 
-  const { shop, currency, items, ranking, superWins, wheels = [], recentSpins = [] } = data;
+  const { shop, currency, items, ranking, cloakedRanking = [], superWins, wheels = [], recentSpins = [] } = data;
   const accent = shop.accent_color || '#E11D48';
 
   if (!shop.is_active) {
@@ -1385,38 +1419,66 @@ export default function PointsShopPublicClient({ shopKey }: { shopKey: string })
                 </div>
               ) : (
                 <div className="space-y-2.5">
-                  {lookupResult.matches.map((m) => (
-                    <div
-                      key={m.display_nick}
-                      className="rounded-2xl bg-gradient-to-r from-amber-950/35 via-zinc-900/90 to-lycoris-950/35 border border-gothic-gold/50 px-5 py-4 flex flex-wrap items-center justify-between gap-4"
-                    >
-                      <div className="flex items-center gap-3.5">
-                        <div className="w-11 h-11 rounded-2xl bg-amber-950/80 border border-gothic-gold/60 flex items-center justify-center font-serif text-base font-black text-gothic-gold">
-                          #{m.rank}
+                  {lookupResult.matches.map((m) =>
+                    m.balance_hidden ? (
+                      <div
+                        key={m.display_nick}
+                        className="rounded-2xl lycoris-glitch-row border border-rose-500/50 px-5 py-4 flex flex-wrap items-center justify-between gap-4"
+                      >
+                        <div className="flex items-center gap-3.5 relative z-10">
+                          <div className="w-11 h-11 rounded-2xl bg-violet-950/90 border border-rose-500/60 flex items-center justify-center">
+                            <GrimoireRelicIcon relicKey="crimson_cloak" className="w-6 h-6" />
+                          </div>
+                          <div>
+                            <h3 className="text-base font-bold text-white">{m.display_nick}</h3>
+                            <p className="text-xs text-violet-200/90">
+                              Sob Manto da Invisibilidade · Posição e saldo ocultos fora do ranking
+                            </p>
+                          </div>
                         </div>
-                        <div>
-                          <h3 className="text-base font-bold text-white">{m.display_nick}</h3>
-                          <p className="text-xs text-zinc-400">
-                            Posição #{m.rank} no Rank • Total acumulado:{' '}
-                            <span className="text-zinc-200 font-mono">
-                              {m.total_earned.toLocaleString('pt-BR')}
-                            </span>{' '}
-                            {currency.currency_name}
-                          </p>
-                        </div>
-                      </div>
 
-                      <div className="text-right">
-                        <span className="block text-[10px] uppercase tracking-wider text-zinc-400 font-bold">
-                          Saldo Disponível
-                        </span>
-                        <div className="inline-flex items-center gap-1.5 text-2xl font-mono font-black text-gothic-gold">
-                          {renderCurrencyIcon('w-6 h-6')}
-                          <span>{m.balance.toLocaleString('pt-BR')}</span>
+                        <div className="text-right relative z-10">
+                          <span className="block text-[10px] uppercase tracking-wider text-rose-300/80 font-bold">
+                            Fora do Ranking
+                          </span>
+                          <div className="inline-flex items-center gap-1.5 font-mono text-lg font-black text-violet-100">
+                            <CloakedGlitchText kind="balance" seed={1} />
+                          </div>
                         </div>
                       </div>
-                    </div>
-                  ))}
+                    ) : (
+                      <div
+                        key={m.display_nick}
+                        className="rounded-2xl bg-gradient-to-r from-amber-950/35 via-zinc-900/90 to-lycoris-950/35 border border-gothic-gold/50 px-5 py-4 flex flex-wrap items-center justify-between gap-4"
+                      >
+                        <div className="flex items-center gap-3.5">
+                          <div className="w-11 h-11 rounded-2xl bg-amber-950/80 border border-gothic-gold/60 flex items-center justify-center font-serif text-base font-black text-gothic-gold">
+                            #{m.rank}
+                          </div>
+                          <div>
+                            <h3 className="text-base font-bold text-white">{m.display_nick}</h3>
+                            <p className="text-xs text-zinc-400">
+                              Posição #{m.rank} no Rank • Total acumulado:{' '}
+                              <span className="text-zinc-200 font-mono">
+                                {m.total_earned.toLocaleString('pt-BR')}
+                              </span>{' '}
+                              {currency.currency_name}
+                            </p>
+                          </div>
+                        </div>
+
+                        <div className="text-right">
+                          <span className="block text-[10px] uppercase tracking-wider text-zinc-400 font-bold">
+                            Saldo Disponível
+                          </span>
+                          <div className="inline-flex items-center gap-1.5 text-2xl font-mono font-black text-gothic-gold">
+                            {renderCurrencyIcon('w-6 h-6')}
+                            <span>{m.balance.toLocaleString('pt-BR')}</span>
+                          </div>
+                        </div>
+                      </div>
+                    )
+                  )}
                 </div>
               )}
             </div>
@@ -1439,39 +1501,60 @@ export default function PointsShopPublicClient({ shopKey }: { shopKey: string })
                   </span>
                 </div>
 
-                {ranking.length === 0 ? (
+                {ranking.length === 0 && cloakedRanking.length === 0 ? (
                   <p className="text-xs text-zinc-500 text-center py-8">
                     Nenhum apoiador no ranking ainda.
                   </p>
                 ) : (
                   <div className="space-y-2 max-h-[440px] overflow-y-auto pr-1">
+                    {cloakedRanking.length > 0 && (
+                      <div className="space-y-1.5 pb-2 mb-2 border-b border-rose-500/25">
+                        <div className="flex items-center gap-1.5 px-1 text-[10px] font-bold uppercase tracking-wider text-rose-300/90">
+                          <GrimoireRelicIcon relicKey="crimson_cloak" className="w-3.5 h-3.5 shrink-0" />
+                          <span>Sob o Manto · Fora do Ranking</span>
+                        </div>
+                        {cloakedRanking.map((row, idx) => (
+                          <div
+                            key={`cloaked-${row.cloak_slot ?? idx + 1}`}
+                            className="rounded-xl border px-3.5 py-2.5 flex items-center justify-between gap-3 lycoris-glitch-row"
+                          >
+                            <div className="flex items-center gap-2.5 min-w-0 relative z-10">
+                              <span className="w-7 h-7 rounded-lg border bg-violet-950/90 border-rose-500/60 flex items-center justify-center shrink-0">
+                                <GrimoireRelicIcon relicKey="crimson_cloak" className="w-4 h-4" />
+                              </span>
+                              <CloakedGlitchText kind="name" seed={row.cloak_slot ?? idx + 1} />
+                            </div>
+                            <div className="inline-flex items-center gap-1.5 font-mono text-sm font-bold text-violet-100 shrink-0 relative z-10">
+                              <CloakedGlitchText kind="balance" seed={row.cloak_slot ?? idx + 1} />
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+                    )}
                     {ranking.map((row) => {
                       const isTop3 = row.rank <= 3;
-                      const isCloaked = Boolean(row.balance_hidden);
-                      const delta = isCloaked ? 0 : rankDeltas[row.display_nick] || 0;
-                      const medalCls = isCloaked
-                        ? 'bg-violet-950/90 border-rose-500/60 text-violet-100'
-                        : row.rank === 1
-                        ? 'bg-amber-950/80 border-gothic-gold text-gothic-gold'
-                        : row.rank === 2
-                        ? 'bg-zinc-800/80 border-zinc-400 text-zinc-200'
-                        : row.rank === 3
-                        ? 'bg-orange-950/80 border-amber-600 text-amber-400'
-                        : 'bg-zinc-900 border-zinc-800 text-zinc-400';
+                      const delta = rankDeltas[row.display_nick] || 0;
+                      const medalCls =
+                        row.rank === 1
+                          ? 'bg-amber-950/80 border-gothic-gold text-gothic-gold'
+                          : row.rank === 2
+                          ? 'bg-zinc-800/80 border-zinc-400 text-zinc-200'
+                          : row.rank === 3
+                          ? 'bg-orange-950/80 border-amber-600 text-amber-400'
+                          : 'bg-zinc-900 border-zinc-800 text-zinc-400';
 
-                      const rowBgCls = isCloaked
-                        ? 'lycoris-glitch-row'
-                        : delta > 0
-                        ? 'bg-emerald-950/35 border-emerald-400/70 shadow-[0_0_20px_-6px_rgba(16,185,129,0.55)]'
-                        : delta < 0
-                        ? 'bg-rose-950/35 border-rose-500/65 shadow-[0_0_20px_-6px_rgba(244,63,94,0.5)]'
-                        : row.rank === 1
-                        ? 'bg-amber-950/20 border-gothic-gold/50'
-                        : 'bg-zinc-900/60 border-zinc-800/80';
+                      const rowBgCls =
+                        delta > 0
+                          ? 'bg-emerald-950/35 border-emerald-400/70 shadow-[0_0_20px_-6px_rgba(16,185,129,0.55)]'
+                          : delta < 0
+                          ? 'bg-rose-950/35 border-rose-500/65 shadow-[0_0_20px_-6px_rgba(244,63,94,0.5)]'
+                          : row.rank === 1
+                          ? 'bg-amber-950/20 border-gothic-gold/50'
+                          : 'bg-zinc-900/60 border-zinc-800/80';
 
                       return (
                         <div
-                          key={isCloaked ? `cloaked-${row.rank}` : row.display_nick}
+                          key={row.display_nick}
                           className={`rounded-xl border px-3.5 py-2.5 flex items-center justify-between gap-3 transition-all duration-500 ${rowBgCls}`}
                         >
                           <div className="flex items-center gap-2.5 min-w-0 relative z-10">
@@ -1480,49 +1563,37 @@ export default function PointsShopPublicClient({ shopKey }: { shopKey: string })
                             >
                               {row.rank}
                             </span>
-                            {isCloaked ? (
-                              <CloakedGlitchText kind="name" seed={row.rank} />
-                            ) : (
-                              <>
-                                <span
-                                  className={`text-sm truncate ${
-                                    isTop3 ? 'font-bold text-white' : 'font-medium text-zinc-200'
-                                  }`}
-                                >
-                                  {row.display_nick}
-                                </span>
-                                {row.is_nitro_booster && (
-                                  <span
-                                    title="Apoiador Nitro 2x"
-                                    className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-purple-950/85 border border-purple-500/45 text-[9px] font-bold text-purple-200 shrink-0"
-                                  >
-                                    <NitroBadgeIcon className="w-2.5 h-2.5" /> Nitro
-                                  </span>
-                                )}
-                              </>
+                            <span
+                              className={`text-sm truncate ${
+                                isTop3 ? 'font-bold text-white' : 'font-medium text-zinc-200'
+                              }`}
+                            >
+                              {row.display_nick}
+                            </span>
+                            {row.is_nitro_booster && (
+                              <span
+                                title="Apoiador Nitro 2x"
+                                className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-purple-950/85 border border-purple-500/45 text-[9px] font-bold text-purple-200 shrink-0"
+                              >
+                                <NitroBadgeIcon className="w-2.5 h-2.5" /> Nitro
+                              </span>
                             )}
                           </div>
                           <div className="inline-flex items-center gap-1.5 font-mono text-sm font-bold text-gothic-gold shrink-0 relative z-10">
-                            {isCloaked ? (
-                              <CloakedGlitchText kind="balance" seed={row.rank} />
-                            ) : (
-                              <>
-                                {delta !== 0 && (
-                                  <span
-                                    className={`px-1.5 py-0.5 rounded-md text-[10px] font-mono font-extrabold animate-pulse ${
-                                      delta > 0
-                                        ? 'bg-emerald-950/90 border border-emerald-400/50 text-emerald-300'
-                                        : 'bg-rose-950/90 border border-rose-400/50 text-rose-300'
-                                    }`}
-                                  >
-                                    {delta > 0 ? '+' : ''}
-                                    {delta.toLocaleString('pt-BR')}
-                                  </span>
-                                )}
-                                {renderCurrencyIcon('w-4 h-4')}
-                                <span>{row.balance.toLocaleString('pt-BR')}</span>
-                              </>
+                            {delta !== 0 && (
+                              <span
+                                className={`px-1.5 py-0.5 rounded-md text-[10px] font-mono font-extrabold animate-pulse ${
+                                  delta > 0
+                                    ? 'bg-emerald-950/90 border border-emerald-400/50 text-emerald-300'
+                                    : 'bg-rose-950/90 border border-rose-400/50 text-rose-300'
+                                }`}
+                              >
+                                {delta > 0 ? '+' : ''}
+                                {delta.toLocaleString('pt-BR')}
+                              </span>
                             )}
+                            {renderCurrencyIcon('w-4 h-4')}
+                            <span>{row.balance.toLocaleString('pt-BR')}</span>
                           </div>
                         </div>
                       );
@@ -1860,6 +1931,24 @@ export default function PointsShopPublicClient({ shopKey }: { shopKey: string })
             )}
           </div>
 
+          {/* Aviso discreto quando há Selo do Mercador ativo */}
+          {shop.is_active && items.length > 0 && activeDiscountPct > 0 && (
+            <div className="rounded-2xl bg-amber-950/30 border border-gothic-gold/45 px-4 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs">
+              <div className="flex items-center gap-2.5 text-amber-100">
+                <GrimoireRelicIcon relicKey="merchant_seal" className="w-5 h-5 shrink-0" />
+                <span>
+                  <strong className="text-gothic-gold">
+                    Selo do Mercador ativo (-{activeDiscountPct}% OFF)
+                  </strong>{' '}
+                  — válido em 1 unidade de qualquer item elegível da loja, pacote da roleta ou grimório.
+                </span>
+              </div>
+              <span className="text-[10px] uppercase tracking-wider font-bold text-gothic-gold/80">
+                Uso único
+              </span>
+            </div>
+          )}
+
           {/* Barra de Busca, Categorias e Ordenação */}
           {shop.is_active && items.length > 0 && (
             <div className="rounded-2xl bg-zinc-950/85 border border-zinc-800/90 p-4 space-y-3 backdrop-blur-md">
@@ -2003,6 +2092,11 @@ export default function PointsShopPublicClient({ shopKey }: { shopKey: string })
                 const displayPrice = activeVariant
                   ? Number(activeVariant.price_points || 0)
                   : Number(item.price_points || 0);
+                const sealAppliesToCard =
+                  activeDiscountPct > 0 && item.allow_merchant_seal !== false && displayPrice > 0;
+                const effectivePrice = sealAppliesToCard
+                  ? applyShopMerchantDiscount(displayPrice, activeDiscountPct)
+                  : displayPrice;
                 const effectiveStock = activeVariant
                   ? activeVariant.stock !== undefined
                     ? activeVariant.stock
@@ -2038,7 +2132,7 @@ export default function PointsShopPublicClient({ shopKey }: { shopKey: string })
                 const isUnavailable = isSoldOut || dailyDepleted;
 
                 const canAfford =
-                  activeLookupUser && !isUnavailable && activeLookupUser.balance >= displayPrice;
+                  activeLookupUser && !isUnavailable && activeLookupUser.balance >= effectivePrice;
 
                 return (
                   <div
@@ -2165,9 +2259,21 @@ export default function PointsShopPublicClient({ shopKey }: { shopKey: string })
                     </div>
 
                     <div className="px-4 pb-4 pt-2 border-t border-zinc-800/80 flex items-center justify-between gap-2">
-                      <div className="inline-flex items-center gap-1.5 text-lg font-mono font-black text-gothic-gold">
-                        {renderCurrencyIcon('w-5 h-5')}
-                        <span>{displayPrice.toLocaleString('pt-BR')}</span>
+                      <div className="min-w-0">
+                        {sealAppliesToCard && (
+                          <div className="flex items-center gap-1.5 text-[10px] font-mono leading-none mb-0.5">
+                            <span className="text-zinc-500 line-through">
+                              {displayPrice.toLocaleString('pt-BR')}
+                            </span>
+                            <span className="px-1 py-0.5 rounded bg-emerald-950/90 border border-emerald-500/40 text-[9px] font-bold text-emerald-300">
+                              -{activeDiscountPct}%
+                            </span>
+                          </div>
+                        )}
+                        <div className="inline-flex items-center gap-1.5 text-lg font-mono font-black text-gothic-gold leading-tight">
+                          {renderCurrencyIcon('w-5 h-5')}
+                          <span>{effectivePrice.toLocaleString('pt-BR')}</span>
+                        </div>
                       </div>
 
                       {isSoldOut ? (
@@ -2180,7 +2286,7 @@ export default function PointsShopPublicClient({ shopKey }: { shopKey: string })
                         </span>
                       ) : shop.self_redeem_enabled !== false ? (
                         linkedWallet ? (
-                          linkedWallet.balance >= displayPrice ? (
+                          linkedWallet.balance >= effectivePrice ? (
                             <button
                               type="button"
                               onClick={() => {
@@ -2205,7 +2311,7 @@ export default function PointsShopPublicClient({ shopKey }: { shopKey: string })
                           ) : (
                             <span className="text-[10px] font-mono text-zinc-400">
                               Faltam{' '}
-                              {(displayPrice - linkedWallet.balance).toLocaleString('pt-BR')}
+                              {(effectivePrice - linkedWallet.balance).toLocaleString('pt-BR')}
                             </span>
                           )
                         ) : walletMe?.authenticated ? (
@@ -2324,9 +2430,15 @@ export default function PointsShopPublicClient({ shopKey }: { shopKey: string })
         shopKey={shopKey}
         currency={currency}
         balance={linkedWallet?.balance ?? 0}
+        activeDiscountPct={activeDiscountPct}
+        discountTickets={discountTickets}
         onRedeemed={async (msg, isWheelSpin) => {
           showToast('success', msg);
-          await Promise.all([fetchWalletMe(), fetchShop(lookupQueryRef.current || undefined)]);
+          await Promise.all([
+            fetchWalletMe(),
+            fetchGrimoire(),
+            fetchShop(lookupQueryRef.current || undefined),
+          ]);
           if (isWheelSpin && typeof document !== 'undefined') {
             window.setTimeout(() => {
               const target = document.getElementById('shop-wheel-showcase');

@@ -173,6 +173,28 @@ export async function POST(request: Request) {
       );
     }
 
+    const netAmount = Math.max(0, Number(result.net_amount || 0));
+    const feeAmount = Math.max(0, Number(result.fee_amount || 0));
+    const senderNick = result.from_nick || account.display_name || account.username || 'um apoiador';
+    const notifMessageParts: string[] = [];
+    if (message) {
+      notifMessageParts.push(`Recado: "${message}"`);
+    } else {
+      notifMessageParts.push('Pontos transferidos para a sua carteira.');
+    }
+    if (feeAmount > 0) {
+      notifMessageParts.push(`(Valor líquido após taxa de ${feeAmount.toLocaleString('pt-BR')})`);
+    }
+    await supabaseAdmin.from('supporter_admin_notifications').insert({
+      owner_id: shop.owner_id,
+      supporter_id: toSupporterId,
+      kind: 'transfer_received',
+      title: `Recebido de ${senderNick}`,
+      message: notifMessageParts.join(' '),
+      points_delta: netAmount,
+      created_by: senderNick,
+    });
+
     void broadcastPointsUpdate(shop.owner_id);
     return NextResponse.json({
       ok: true,

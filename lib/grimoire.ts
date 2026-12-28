@@ -8,6 +8,7 @@ export type GrimoireRelicKey =
   | 'sleight_of_hand'
   | 'blood_nullifier'
   | 'crimson_lens'
+  | 'crimson_metamorphosis'
   | 'lycoris_mirror'
   | 'petal_barrier'
   | 'frozen_petal'
@@ -164,6 +165,23 @@ export const GRIMOIRE_RELIC_CATALOG: GrimoireRelicCatalogItem[] = [
     powerMax: 1,
     accentHex: '#E11D48',
     instantCurse: true,
+  },
+  {
+    key: 'crimson_metamorphosis',
+    name: 'Metamorfose Carmesim',
+    shortName: 'Metamorfose',
+    category: 'curse',
+    emoji: '',
+    tagline: 'Disfarça seu próximo ataque em nome de outro jogador',
+    description:
+      'Escolha um bode expiatório da loja para incriminar no seu próximo ataque ofensivo (Maldições, Mãos Leves ou Anulador). Não consome ação ao armar! Atenção: se a vítima revidar com Espelho de Lycoris, a farsa é desmascarada e o reflexo atinge você.',
+    defaultCost: 850,
+    defaultPower: 1,
+    powerUnit: 'ataque disfarçado',
+    powerMin: 1,
+    powerMax: 1,
+    accentHex: '#DC2626',
+    selfActivatable: true,
   },
   {
     key: 'lycoris_mirror',
@@ -387,6 +405,13 @@ export function applyMerchantDiscount(cost: number, discountPercent?: number | n
   return Math.max(0, Math.round((c * (100 - pct)) / 100));
 }
 
+export function applyShopMerchantDiscount(unitPrice: number, discountPercent?: number | null): number {
+  const c = Math.max(0, Math.trunc(Number(unitPrice || 0)));
+  const pct = Math.min(95, Math.max(0, Math.trunc(Number(discountPercent || 0))));
+  if (c <= 0 || pct <= 0) return c;
+  return Math.max(1, Math.floor((c * (100 - pct)) / 100));
+}
+
 /**
  * Gera nome, subtítulo e descrição dinâmicos refletindo a força (power), duração e moeda configuradas no painel.
  */
@@ -403,6 +428,7 @@ export function formatGrimoireRelicCopy(
     crimsonJesterDropChancePercent?: number;
     totalResetCooldownHours?: number;
     crimsonMoonlightCooldownHours?: number;
+    crimsonMetamorphosisCooldownHours?: number;
   }
 ): { name: string; tagline: string; description: string } {
   const item = GRIMOIRE_RELIC_MAP[key];
@@ -507,11 +533,19 @@ export function formatGrimoireRelicCopy(
         description: `O Luar Carmesim brilha sobre você novamente! Restaura imediatamente todas as ações diárias gastas hoje (sem consumir movimento) · exclusivo drop/presente${cd > 0 ? ` · recarga ${cd}h` : ''}.`,
       };
     }
+    case 'crimson_metamorphosis': {
+      const cd = Math.max(0, Math.round(Number(extra?.crimsonMetamorphosisCooldownHours ?? 48) || 0));
+      return {
+        name: item.name,
+        tagline: `Incrimina outro jogador no próximo ataque${cd > 0 ? ` · recarga ${cd}h` : ''}`,
+        description: `Escolha um bode expiatório da loja para se passar no seu próximo ataque ofensivo (Maldições, Mãos Leves ou Anulador). Não consome ação ao armar! Se a vítima revidar com Espelho de Lycoris, a farsa é desmascarada e o golpe atinge você${cd > 0 ? ` · recarga ${cd}h` : ''}.`,
+      };
+    }
     case 'merchant_seal':
       return {
         name: `Selo do Mercador (-${pFmt}% OFF)`,
-        tagline: `Cupom de -${pFmt}% no Grimório (exclusivo Drop / ADM)`,
-        description: `Item exclusivo de drop aleatório no Check-in Diário ou presente do streamer! Ative na mochila para ganhar desconto na próxima compra ou lançamento pago no Grimório.`,
+        tagline: `Cupom de -${pFmt}% na Loja inteira e no Grimório`,
+        description: `Item exclusivo de drop aleatório no Check-in Diário ou presente do streamer! Ative na mochila (ou aplique no checkout) para ganhar -${pFmt}% OFF em 1 unidade na Loja de Pontos (itens e giros) ou no Grimório.`,
       };
     case 'crimson_jester': {
       const cd = Math.max(0, Math.round(Number(extra?.crimsonJesterCooldownHours ?? 96) || 0));
@@ -559,6 +593,7 @@ export interface GrimoireConfig {
   crimson_jester_drop_chance_percent: number;
   total_reset_cooldown_hours: number;
   crimson_moonlight_cooldown_hours: number;
+  crimson_metamorphosis_cooldown_hours: number;
   random_events_enabled: boolean;
   random_events_chance_percent: number;
   random_events_daily_limit: number;
@@ -582,6 +617,8 @@ export interface GrimoireCurseRecord {
   status: 'pending' | 'applied' | 'purified' | 'reflected' | 'blocked';
   is_reflected: boolean;
   is_anonymous?: boolean;
+  disguised_as_supporter_id?: string | null;
+  disguised_as_nick?: string | null;
   expires_at: string;
   resolved_at?: string | null;
   outcome_summary?: string | null;
@@ -603,7 +640,7 @@ export interface ActiveCurseBoardItem {
 export interface SupporterDiscountTicket {
   id: string;
   discount_percent: number;
-  source: 'checkin_drop' | 'admin_gift' | string;
+  source: 'checkin_drop' | 'admin_gift' | 'shop_refund' | string;
   created_at: string;
 }
 
@@ -642,6 +679,9 @@ export interface SupporterGrimoireStateRecord {
   last_jester_at?: string | null;
   last_total_reset_at?: string | null;
   last_moonlight_at?: string | null;
+  last_metamorphosis_at?: string | null;
+  disguised_as_supporter_id?: string | null;
+  disguised_as_nick?: string | null;
   elixir_2x_active: boolean;
   fog_active: boolean;
   blood_seal_active: boolean;
@@ -785,6 +825,10 @@ export function normalizeGrimoireConfig(
     crimson_moonlight_cooldown_hours: Math.min(
       720,
       Math.max(0, Math.round(Number(row?.crimson_moonlight_cooldown_hours ?? 24)))
+    ),
+    crimson_metamorphosis_cooldown_hours: Math.min(
+      720,
+      Math.max(0, Math.round(Number(row?.crimson_metamorphosis_cooldown_hours ?? 48)))
     ),
     random_events_enabled: row?.random_events_enabled !== false,
     random_events_chance_percent: Math.min(

@@ -10,7 +10,7 @@ import {
   mergeOverlayTheme,
 } from '@/components/admin/OverlayThemeEditor';
 import { usePeriodicVisibility } from './usePeriodicVisibility';
-import { LycorisCrownIcon, LycorisPetalIcon } from '@/components/GrimoireIcons';
+import { GrimoireRelicIcon, LycorisCrownIcon, LycorisPetalIcon } from '@/components/GrimoireIcons';
 import CloakedGlitchText from '@/components/CloakedGlitchText';
 
 interface RankItem {
@@ -20,6 +20,7 @@ interface RankItem {
   balance_hidden?: boolean;
   total_earned: number;
   pix_count: number;
+  cloak_slot?: number;
 }
 
 interface PointsCurrencyInfo {
@@ -36,6 +37,7 @@ export default function PointsRankOverlayClient({ widgetId }: { widgetId: string
     currency_icon_url: null,
   });
   const [ranking, setRanking] = useState<RankItem[]>([]);
+  const [cloakedRanking, setCloakedRanking] = useState<RankItem[]>([]);
   const [notFound, setNotFound] = useState(false);
   const [tiktokEvent, setTiktokEvent] = useState<TikTokOverlayEvent | null>(null);
   const tiktokTimerRef = useRef<number | null>(null);
@@ -61,6 +63,9 @@ export default function PointsRankOverlayClient({ widgetId }: { widgetId: string
       }
       if (Array.isArray(data?.ranking)) {
         setRanking(data.ranking);
+      }
+      if (Array.isArray(data?.cloakedRanking)) {
+        setCloakedRanking(data.cloakedRanking);
       }
     } catch {
       // mantém estado atual
@@ -222,7 +227,7 @@ export default function PointsRankOverlayClient({ widgetId }: { widgetId: string
           </div>
         )}
 
-        {ranking.length === 0 ? (
+        {ranking.length === 0 && cloakedRanking.length === 0 ? (
           <div className="py-4 text-center space-y-1">
             <Coins
               className="w-6 h-6 mx-auto opacity-60"
@@ -234,6 +239,39 @@ export default function PointsRankOverlayClient({ widgetId }: { widgetId: string
           </div>
         ) : (
           <div className="space-y-1.5">
+            {cloakedRanking.length > 0 && (
+              <div className="space-y-1.5 pb-1.5 mb-1.5 border-b border-purple-500/35">
+                <p className="text-[9px] font-black uppercase tracking-widest text-purple-300/90 px-1 flex items-center gap-1">
+                  <GrimoireRelicIcon
+                    relicKey="crimson_cloak"
+                    className="w-3.5 h-3.5 rounded object-cover shrink-0"
+                  />
+                  <span>Sob o Manto · Fora do Ranking</span>
+                </p>
+                {cloakedRanking.map((item, cIdx) => (
+                  <div
+                    key={item.id || `cloaked-${cIdx + 1}`}
+                    className="flex items-center justify-between gap-3 px-3 py-2 rounded-xl border lycoris-glitch-row"
+                  >
+                    <div className="flex items-center gap-2.5 min-w-0 relative z-10">
+                      <span className="w-6 h-6 rounded-full overflow-hidden border border-rose-500/60 bg-purple-950/60 flex items-center justify-center shrink-0">
+                        <GrimoireRelicIcon
+                          relicKey="crimson_cloak"
+                          className="w-full h-full object-cover"
+                        />
+                      </span>
+                      <CloakedGlitchText kind="name" seed={cIdx + 1} />
+                    </div>
+                    <span
+                      className="font-mono text-xs font-extrabold shrink-0 inline-flex items-center gap-1.5 relative z-10"
+                      style={{ color: '#f5f3ff' }}
+                    >
+                      <CloakedGlitchText kind="balance" seed={cIdx + 1} />
+                    </span>
+                  </div>
+                ))}
+              </div>
+            )}
             {ranking.map((item, idx) => {
               const pts = Number(item[sortField] || 0);
               const isFirst = idx === 0;

@@ -32,7 +32,8 @@ import {
   Check,
 } from 'lucide-react';
 import { PointsShopItemVariant, SupporterLinkStatus, WalletCheckinState } from '@/lib/types';
-import { stripEmojis } from '@/lib/grimoire';
+import { applyShopMerchantDiscount, stripEmojis } from '@/lib/grimoire';
+import { GrimoireRelicIcon } from './GrimoireIcons';
 import { collectDeviceFingerprint } from '@/lib/deviceFingerprint';
 
 export interface WalletMeResponse {
@@ -1731,12 +1732,20 @@ interface RedeemConfirmModalProps {
     wheel_id?: string | null;
     spin_count?: number;
     wheel_title?: string | null;
+    allow_merchant_seal?: boolean;
   } | null;
   initialVariantId?: string | null;
   onClose: () => void;
   shopKey: string;
   currency: CurrencyMeta;
   balance: number;
+  activeDiscountPct?: number;
+  discountTickets?: Array<{
+    id: string;
+    discount_percent: number;
+    source: string;
+    created_at: string;
+  }>;
   onRedeemed: (message: string, isWheelSpin?: boolean) => Promise<void>;
 }
 
@@ -1747,12 +1756,16 @@ export function RedeemConfirmModal({
   shopKey,
   currency,
   balance,
+  activeDiscountPct = 0,
+  discountTickets = [],
   onRedeemed,
 }: RedeemConfirmModalProps) {
   const [mounted, setMounted] = useState(false);
   const [note, setNote] = useState('');
   const [quantity, setQuantity] = useState(1);
   const [selectedVariantId, setSelectedVariantId] = useState<string>('');
+  const [useActiveSeal, setUseActiveSeal] = useState(true);
+  const [selectedTicketId, setSelectedTicketId] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -1765,6 +1778,8 @@ export function RedeemConfirmModal({
       setNote('');
       setQuantity(1);
       setError(null);
+      setUseActiveSeal(activeDiscountPct > 0 && item.allow_merchant_seal !== false);
+      setSelectedTicketId('');
       const vars = Array.isArray(item.variants) ? item.variants : [];
       if (item.reward_type !== 'wheel_spin' && vars.length > 0) {
         const preferred = initialVariantId
@@ -1779,7 +1794,7 @@ export function RedeemConfirmModal({
         setSelectedVariantId('');
       }
     }
-  }, [item, initialVariantId]);
+  }, [item, initialVariantId, activeDiscountPct]);
 
   useModalScrollLock(Boolean(item), () => {
     if (!busy) onClose();
@@ -1834,7 +1849,30 @@ export function RedeemConfirmModal({
 
   const safeQty = isWheelSpin ? Math.max(1, Math.min(Math.max(1, maxAllowedQty), quantity)) : 1;
   const totalSpins = isWheelSpin ? safeQty * spinPerUnit : 0;
-  const totalCost = unitPrice * safeQty;
+
+  const sealAllowed = item.allow_merchant_seal !== false && unitPrice > 0;
+  const pickedTicket =
+    sealAllowed && activeDiscountPct <= 0 && selectedTicketId
+      ? discountTickets.find((t) => t.id === selectedTicketId) || null
+      : null;
+  const appliedDiscountPct = sealAllowed
+    ? activeDiscountPct > 0
+      ? useActiveSeal
+        ? activeDiscountPct
+        : 0
+      : pickedTicket
+      ? Math.max(1, Math.min(95, Number(pickedTicket.discount_percent || 0)))
+      : 0
+    : 0;
+
+  const originalTotal = unitPrice * safeQty;
+  const discountedUnitPrice =
+    appliedDiscountPct > 0 ? applyShopMerchantDiscount(unitPrice, appliedDiscountPct) : unitPrice;
+  const totalCost =
+    appliedDiscountPct > 0
+      ? discountedUnitPrice + unitPrice * (safeQty - 1)
+      : originalTotal;
+  const savingsAmount = Math.max(0, originalTotal - totalCost);
   const afterBalance = balance - totalCost;
   const isVariantSoldOut = effectiveStock !== null && effectiveStock <= 0;
   const isDailyDepleted =
@@ -1857,6 +1895,8 @@ export function RedeemConfirmModal({
           quantity: safeQty,
           variant_id: activeVariant?.id || null,
           note: isWheelSpin ? '' : note.trim(),
+          use_discount: appliedDiscountPct > 0,
+          ticket_id: pickedTicket ? pickedTicket.id : null,
         }),
       });
       const json = await res.json().catch(() => ({}));
@@ -1931,10 +1971,22 @@ export function RedeemConfirmModal({
               {item.name}
               {activeVariant ? ` — ${activeVariant.label}` : ''}
             </p>
-            <p className="text-xs font-mono font-bold text-gothic-gold mt-0.5">
-              {totalCost.toLocaleString('pt-BR')} {currency.currency_name}
+            <p className="text-xs font-mono font-bold text-gothic-gold mt-0.5 flex flex-wrap items-center gap-1.5">
+              {appliedDiscountPct > 0 && savingsAmount > 0 && (
+                <span className="text-[11px] text-zinc-500 line-through font-normal">
+                  {originalTotal.toLocaleString('pt-BR')}
+                </span>
+              )}
+              <span>
+                {totalCost.toLocaleString('pt-BR')} {currency.currency_name}
+              </span>
+              {appliedDiscountPct > 0 && savingsAmount > 0 && (
+                <span className="px-1.5 py-0.5 rounded bg-emerald-950/90 border border-emerald-500/40 text-[9px] font-bold text-emerald-300">
+                  -{appliedDiscountPct}% Selo
+                </span>
+              )}
               {isWheelSpin && safeQty > 1 && (
-                <span className="text-[10px] font-normal text-zinc-400 ml-1.5">
+                <span className="text-[10px] font-normal text-zinc-400">
                   ({safeQty}× {unitPrice.toLocaleString('pt-BR')})
                 </span>
               )}
@@ -2115,6 +2167,100 @@ export function RedeemConfirmModal({
             >
               {dailyRemaining}/{dailyLimit} resgate(s)
             </span>
+          </div>
+        )}
+
+        {!sealAllowed && unitPrice > 0 && (
+          <div className="rounded-xl bg-zinc-950/75 border border-zinc-800/80 px-3.5 py-2 text-[11px] text-zinc-400 flex items-center gap-2">
+            <GrimoireRelicIcon relicKey="merchant_seal" className="w-4 h-4 opacity-45 shrink-0" />
+            <span>Este item não aceita Selo do Mercador.</span>
+          </div>
+        )}
+
+        {sealAllowed && activeDiscountPct > 0 && (
+          <label className="rounded-xl bg-amber-950/35 border border-gothic-gold/50 px-3.5 py-2.5 text-xs flex items-start gap-2.5 cursor-pointer hover:bg-amber-950/50 transition-colors">
+            <input
+              type="checkbox"
+              checked={useActiveSeal}
+              onChange={(e) => setUseActiveSeal(e.target.checked)}
+              disabled={busy}
+              className="mt-0.5 rounded border-gothic-gold/60 accent-amber-500"
+            />
+            <GrimoireRelicIcon relicKey="merchant_seal" className="w-5 h-5 shrink-0 mt-0.5" />
+            <div className="min-w-0 flex-1">
+              <p className="font-bold text-gothic-gold">
+                Aplicar Selo do Mercador (-{activeDiscountPct}% OFF em 1 unidade)
+              </p>
+              <p className="text-[11px] text-amber-100/80 mt-0.5">
+                {safeQty > 1
+                  ? `1ª unidade: ${discountedUnitPrice.toLocaleString('pt-BR')} · demais ${safeQty - 1}×: ${unitPrice.toLocaleString('pt-BR')}`
+                  : `Economia de ${savingsAmount.toLocaleString('pt-BR')} ${currency.currency_name} neste resgate`}
+              </p>
+            </div>
+          </label>
+        )}
+
+        {sealAllowed && activeDiscountPct <= 0 && discountTickets.length > 0 && (
+          <div className="rounded-xl bg-amber-950/25 border border-gothic-gold/40 p-3 space-y-2">
+            <div className="flex items-center gap-2">
+              <GrimoireRelicIcon relicKey="merchant_seal" className="w-4 h-4 shrink-0" />
+              <span className="text-[11px] font-bold text-gothic-gold">
+                Usar Selo do Mercador da mochila (em 1 unidade)
+              </span>
+            </div>
+            <div className="flex flex-wrap gap-1.5">
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() => setSelectedTicketId('')}
+                className={`px-2.5 py-1 rounded-lg border text-[11px] font-semibold transition-colors ${
+                  !selectedTicketId
+                    ? 'bg-zinc-800 border-zinc-500 text-white'
+                    : 'bg-zinc-950 border-zinc-800 text-zinc-400 hover:text-zinc-200'
+                }`}
+              >
+                Não usar
+              </button>
+              {discountTickets.map((t) => {
+                const active = selectedTicketId === t.id;
+                return (
+                  <button
+                    key={t.id}
+                    type="button"
+                    disabled={busy}
+                    onClick={() => setSelectedTicketId(t.id)}
+                    className={`px-2.5 py-1 rounded-lg border text-[11px] font-mono font-bold transition-colors ${
+                      active
+                        ? 'bg-amber-900/60 border-gothic-gold text-gothic-gold'
+                        : 'bg-zinc-950 border-zinc-800 text-amber-200/80 hover:border-gothic-gold/50'
+                    }`}
+                  >
+                    -{t.discount_percent}% OFF
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        )}
+
+        {appliedDiscountPct > 0 && savingsAmount > 0 && (
+          <div className="rounded-xl bg-emerald-950/35 border border-emerald-500/40 px-3.5 py-2.5 text-xs space-y-1">
+            <div className="flex items-center justify-between text-zinc-400">
+              <span>Subtotal original:</span>
+              <span className="font-mono line-through">
+                {originalTotal.toLocaleString('pt-BR')} {currency.currency_name}
+              </span>
+            </div>
+            <div className="flex items-center justify-between text-emerald-300 font-semibold">
+              <span>Selo do Mercador (-{appliedDiscountPct}% em 1 un.):</span>
+              <span className="font-mono">-{savingsAmount.toLocaleString('pt-BR')}</span>
+            </div>
+            <div className="flex items-center justify-between text-white font-bold pt-1 border-t border-emerald-500/25">
+              <span>Total a pagar:</span>
+              <span className="font-mono text-gothic-gold">
+                {totalCost.toLocaleString('pt-BR')} {currency.currency_name}
+              </span>
+            </div>
           </div>
         )}
 

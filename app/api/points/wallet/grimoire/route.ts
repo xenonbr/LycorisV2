@@ -108,7 +108,7 @@ export async function GET(request: Request) {
       supabaseAdmin
         .from('grimoire_curses')
         .select(
-          'id, relic_key, attacker_nick, target_supporter_id, target_nick, power_value, is_anonymous, expires_at, created_at'
+          'id, relic_key, attacker_nick, target_supporter_id, target_nick, power_value, is_anonymous, disguised_as_supporter_id, disguised_as_nick, expires_at, created_at'
         )
         .eq('owner_id', ownerId)
         .eq('status', 'pending')
@@ -140,11 +140,11 @@ export async function GET(request: Request) {
       );
     }
 
-    // Mural ao vivo "Sob Ataque Agora" (sempre mascara atacante quando is_anonymous = true)
+    // Mural ao vivo "Sob Ataque Agora" (mascara atacante quando Metamorfose ou Sombra Anônima)
     const activeCursesBoard = (allPendingCurses || []).map((c) => ({
       id: c.id,
       relic_key: c.relic_key,
-      attacker_nick: c.is_anonymous ? 'Sombra Anônima' : c.attacker_nick,
+      attacker_nick: c.disguised_as_nick || (c.is_anonymous ? 'Sombra Anônima' : c.attacker_nick),
       target_supporter_id: c.target_supporter_id,
       target_nick: c.target_nick,
       power_value: Number(c.power_value || 0),
@@ -331,6 +331,9 @@ export async function GET(request: Request) {
             pix_boost_multiplier: pixBoostStillValid ? Number(stateRow.pix_boost_multiplier || 1) : 1,
             last_pix_blessing_at: stateRow.last_pix_blessing_at || null,
             shadow_veil_armed: Boolean(stateRow.shadow_veil_armed),
+            disguised_as_supporter_id: stateRow.disguised_as_supporter_id || null,
+            disguised_as_nick: stateRow.disguised_as_nick || null,
+            last_metamorphosis_at: stateRow.last_metamorphosis_at || null,
             active_discount_percent: Number(stateRow.active_discount_percent || 0),
           }
         : {
@@ -354,21 +357,44 @@ export async function GET(request: Request) {
             pix_boost_multiplier: 1,
             last_pix_blessing_at: null,
             shadow_veil_armed: false,
+            disguised_as_supporter_id: null,
+            disguised_as_nick: null,
+            last_metamorphosis_at: null,
             active_discount_percent: 0,
           };
 
-      // Mascara atacante real nas maldições recebidas quando is_anonymous = true (nunca vaza ao cliente!)
+      // Mascara atacante real nas maldições recebidas (Metamorfose ou Sombra Anônima nunca vazam ao alvo!)
       incomingCurses = (incoming || []).map((c) =>
-        c.is_anonymous
+        c.disguised_as_nick
+          ? {
+              ...c,
+              attacker_supporter_id: '',
+              attacker_nick: c.disguised_as_nick,
+              disguised_as_supporter_id: null,
+              disguised_as_nick: null,
+            }
+          : c.is_anonymous
           ? { ...c, attacker_supporter_id: '', attacker_nick: 'Sombra Anônima' }
           : c
       );
       outgoingCurses = outgoing || [];
-      recentResolvedAgainstMe = (recentHit || []).map((c) =>
-        c.is_anonymous && c.status !== 'reflected'
+      recentResolvedAgainstMe = (recentHit || []).map((c) => {
+        if (c.status === 'reflected') {
+          return c;
+        }
+        if (c.disguised_as_nick) {
+          return {
+            ...c,
+            attacker_supporter_id: '',
+            attacker_nick: c.disguised_as_nick,
+            disguised_as_supporter_id: null,
+            disguised_as_nick: null,
+          };
+        }
+        return c.is_anonymous
           ? { ...c, attacker_supporter_id: '', attacker_nick: 'Sombra Anônima' }
-          : c
-      );
+          : c;
+      });
 
       const { todayBrt, startBrtUtc } = getBrazilDayWindow();
       attacksUsedToday = await getUnifiedActionsUsedToday(
@@ -541,6 +567,7 @@ export async function POST(request: Request) {
         crimsonJesterDropChancePercent: config.crimson_jester_drop_chance_percent,
         totalResetCooldownHours: config.total_reset_cooldown_hours,
         crimsonMoonlightCooldownHours: config.crimson_moonlight_cooldown_hours,
+        crimsonMetamorphosisCooldownHours: config.crimson_metamorphosis_cooldown_hours,
       }).name;
       if (!meta.selfActivatable) {
         return NextResponse.json(
@@ -557,7 +584,10 @@ export async function POST(request: Request) {
 
       const sid = account.supporter_id;
       const actionDay = getBrazilDayWindow();
-      const consumesAction = relicKey !== 'shadow_veil' && relicKey !== 'crimson_moonlight';
+      const consumesAction =
+        relicKey !== 'shadow_veil' &&
+        relicKey !== 'crimson_moonlight' &&
+        relicKey !== 'crimson_metamorphosis';
       let currentUsedToday = 0;
       if (consumesAction) {
         const { data: actionState } = await supabaseAdmin
@@ -743,7 +773,7 @@ export async function POST(request: Request) {
           supabaseAdmin
             .from('supporter_grimoire_state')
             .select(
-              'last_cloak_at, last_nullifier_at, last_jester_at, last_eclipse_at, last_pix_blessing_at, last_total_reset_at, last_moonlight_at, active_discount_percent'
+              'last_cloak_at, last_nullifier_at, last_jester_at, last_eclipse_at, last_pix_blessing_at, last_total_reset_at, last_moonlight_at, last_metamorphosis_at, active_discount_percent'
             )
             .eq('owner_id', ownerId)
             .eq('supporter_id', sid)
@@ -784,6 +814,7 @@ export async function POST(request: Request) {
         checkCd('Flor do Eclipse', stateRow?.last_eclipse_at, 7 * 24);
         checkCd('Bênção Carmesim PIX', stateRow?.last_pix_blessing_at, Math.max(0, Number(config.pix_blessing_cooldown_hours ?? 24)));
         checkCd('Luar Carmesim', stateRow?.last_moonlight_at, Math.max(0, Number(config.crimson_moonlight_cooldown_hours ?? 24)));
+        checkCd('Metamorfose Carmesim', stateRow?.last_metamorphosis_at, Math.max(0, Number(config.crimson_metamorphosis_cooldown_hours ?? 48)));
 
         if (activeCooldownNames.length === 0) {
           return NextResponse.json(
@@ -852,6 +883,7 @@ export async function POST(request: Request) {
           last_eclipse_at: null,
           last_pix_blessing_at: null,
           last_moonlight_at: null,
+          last_metamorphosis_at: null,
           last_total_reset_at: nowIso,
           daily_actions_date: actionDay.todayBrt,
           daily_actions_used: currentUsedToday + 1,
@@ -1160,6 +1192,211 @@ export async function POST(request: Request) {
         );
       }
 
+      // 2a-quater) Metamorfose Carmesim (disfarça o próximo ataque ofensivo com a identidade de outro jogador; não consome ação diária)
+      if (relicKey === 'crimson_metamorphosis') {
+        const disguiseTargetId = String(body?.disguise_target_id || body?.target_supporter_id || '').trim();
+        if (!disguiseTargetId) {
+          return NextResponse.json(
+            { error: 'Escolha o jogador cuja identidade você deseja imitar.' },
+            { status: 400 }
+          );
+        }
+        if (disguiseTargetId === sid) {
+          return NextResponse.json(
+            { error: 'Você não pode usar a Metamorfose Carmesim em si mesmo.' },
+            { status: 400 }
+          );
+        }
+
+        const nowMs = Date.now();
+        const nowIso = new Date(nowMs).toISOString();
+        const useInventory = body?.use_inventory !== false;
+
+        const [{ data: wallet }, { data: targetWallet }, { data: stateRow }, { data: targetState }, { data: invRow }] =
+          await Promise.all([
+            supabaseAdmin
+              .from('supporter_points')
+              .select('id, display_nick, balance, total_spent')
+              .eq('owner_id', ownerId)
+              .eq('id', sid)
+              .maybeSingle(),
+            supabaseAdmin
+              .from('supporter_points')
+              .select('id, display_nick')
+              .eq('owner_id', ownerId)
+              .eq('id', disguiseTargetId)
+              .maybeSingle(),
+            supabaseAdmin
+              .from('supporter_grimoire_state')
+              .select(
+                'shadow_veil_armed, disguised_as_supporter_id, disguised_as_nick, last_metamorphosis_at, active_discount_percent'
+              )
+              .eq('owner_id', ownerId)
+              .eq('supporter_id', sid)
+              .maybeSingle(),
+            supabaseAdmin
+              .from('supporter_grimoire_state')
+              .select('cloak_until')
+              .eq('owner_id', ownerId)
+              .eq('supporter_id', disguiseTargetId)
+              .maybeSingle(),
+            supabaseAdmin
+              .from('supporter_relic_inventory')
+              .select('id, quantity')
+              .eq('owner_id', ownerId)
+              .eq('supporter_id', sid)
+              .eq('relic_key', 'crimson_metamorphosis')
+              .maybeSingle(),
+          ]);
+
+        if (!wallet || !targetWallet) {
+          return NextResponse.json(
+            { error: 'Carteira ou jogador alvo não encontrado.' },
+            { status: 404 }
+          );
+        }
+        if (targetState?.cloak_until && Date.parse(targetState.cloak_until) > nowMs) {
+          return NextResponse.json(
+            {
+              error:
+                'Não é possível imitar alguém que está sob o Manto da Invisibilidade Carmesim.',
+            },
+            { status: 400 }
+          );
+        }
+        if (stateRow?.shadow_veil_armed) {
+          return NextResponse.json(
+            {
+              error:
+                'Você já está com o Véu das Sombras armado! Lance seu ataque anônimo antes de armar a Metamorfose Carmesim.',
+            },
+            { status: 400 }
+          );
+        }
+        if (stateRow?.disguised_as_supporter_id) {
+          return NextResponse.json(
+            {
+              error: `Sua Metamorfose Carmesim já está armada como ${
+                stateRow.disguised_as_nick || 'outro jogador'
+              }! Lance seu próximo ataque antes de armar outra.`,
+            },
+            { status: 400 }
+          );
+        }
+
+        const cdHours = Math.max(0, Number(config.crimson_metamorphosis_cooldown_hours ?? 48));
+        if (cdHours > 0 && stateRow?.last_metamorphosis_at) {
+          const nextReady = Date.parse(stateRow.last_metamorphosis_at) + cdHours * 3600_000;
+          if (nextReady > nowMs) {
+            const remH = Math.ceil((nextReady - nowMs) / 3600_000);
+            return NextResponse.json(
+              { error: `Metamorfose Carmesim em recarga! Aguarde mais ~${remH}h para usar novamente.` },
+              { status: 400 }
+            );
+          }
+        }
+
+        let newBalance = Number(wallet.balance || 0);
+        let usedFromBag = false;
+        let discountUsed = 0;
+
+        if (useInventory && invRow && Number(invRow.quantity || 0) > 0) {
+          const { data: decRow } = await supabaseAdmin
+            .from('supporter_relic_inventory')
+            .update({ quantity: Number(invRow.quantity) - 1, updated_at: nowIso })
+            .eq('id', invRow.id)
+            .gt('quantity', 0)
+            .select('id')
+            .maybeSingle();
+          if (!decRow) {
+            return NextResponse.json({ error: 'Item indisponível na mochila.' }, { status: 409 });
+          }
+          usedFromBag = true;
+        } else {
+          const activeDisc = Number(stateRow?.active_discount_percent || 0);
+          const finalCost = applyMerchantDiscount(rule.cost, activeDisc);
+          if (activeDisc > 0 && finalCost < rule.cost) discountUsed = activeDisc;
+          if (newBalance < finalCost) {
+            return NextResponse.json(
+              { error: `Saldo insuficiente! Você precisa de ${finalCost} pontos.` },
+              { status: 400 }
+            );
+          }
+          newBalance = Math.max(0, newBalance - finalCost);
+          await Promise.all([
+            supabaseAdmin
+              .from('supporter_points')
+              .update({
+                balance: newBalance,
+                total_spent: Number(wallet.total_spent || 0) + finalCost,
+                last_activity_at: nowIso,
+              })
+              .eq('id', sid)
+              .eq('owner_id', ownerId),
+            finalCost > 0
+              ? supabaseAdmin.from('points_ledger').insert({
+                  owner_id: ownerId,
+                  supporter_id: sid,
+                  display_nick: wallet.display_nick,
+                  delta: -finalCost,
+                  reason: 'grimoire_activate',
+                  note: `Grimório: ${relicLabel}${discountUsed > 0 ? ` (-${discountUsed}% OFF)` : ''}`.slice(0, 200),
+                  created_at: nowIso,
+                })
+              : Promise.resolve(),
+          ]);
+        }
+
+        const statePatch: Record<string, unknown> = {
+          owner_id: ownerId,
+          supporter_id: sid,
+          disguised_as_supporter_id: targetWallet.id,
+          disguised_as_nick: targetWallet.display_nick,
+          last_metamorphosis_at: nowIso,
+          updated_at: nowIso,
+        };
+        if (discountUsed > 0) statePatch.active_discount_percent = 0;
+
+        await supabaseAdmin
+          .from('supporter_grimoire_state')
+          .upsert(statePatch, { onConflict: 'owner_id,supporter_id' });
+
+        return NextResponse.json(
+          {
+            ok: true,
+            relic_key: 'crimson_metamorphosis',
+            disguised_as_nick: targetWallet.display_nick,
+            new_balance: newBalance,
+            message: `Metamorfose Carmesim armada${
+              usedFromBag ? ' (usada da mochila)' : ''
+            }! Seu próximo ataque ofensivo será atribuído a ${
+              targetWallet.display_nick
+            }. Cuidado com o Espelho de Lycoris!`,
+          },
+          { headers: { 'Cache-Control': 'no-store' } }
+        );
+      }
+
+      // Exclusividade mútua: Véu das Sombras não pode ser armado junto com Metamorfose Carmesim
+      if (relicKey === 'shadow_veil') {
+        const { data: ownState } = await supabaseAdmin
+          .from('supporter_grimoire_state')
+          .select('disguised_as_supporter_id, disguised_as_nick')
+          .eq('owner_id', ownerId)
+          .eq('supporter_id', sid)
+          .maybeSingle();
+        if (ownState?.disguised_as_supporter_id) {
+          return NextResponse.json(
+            {
+              error: `Você já está com a Metamorfose Carmesim armada como ${
+                ownState.disguised_as_nick || 'outro jogador'
+              }! Lance seu ataque antes de ativar o Véu das Sombras.`,
+            },
+            { status: 400 }
+          );
+        }
+      }
+
       const { data: rpcRes, error: rpcErr } = await supabaseAdmin.rpc(
         'activate_grimoire_self_relic',
         {
@@ -1251,12 +1488,26 @@ export async function POST(request: Request) {
         supabaseAdmin
           .from('supporter_grimoire_state')
           .select(
-            'cloak_until, last_nullifier_at, shadow_veil_armed, active_discount_percent, daily_actions_date, daily_actions_used'
+            'cloak_until, last_nullifier_at, shadow_veil_armed, disguised_as_supporter_id, disguised_as_nick, active_discount_percent, daily_actions_date, daily_actions_used'
           )
           .eq('owner_id', ownerId)
           .eq('supporter_id', sid)
           .maybeSingle(),
       ]);
+
+      if (
+        relicKey !== 'crimson_lens' &&
+        attackerState?.disguised_as_supporter_id &&
+        attackerState.disguised_as_supporter_id === targetId
+      ) {
+        return NextResponse.json(
+          {
+            error:
+              'Você não pode atacar a mesma pessoa cujo disfarce de Metamorfose Carmesim está usando!',
+          },
+          { status: 400 }
+        );
+      }
 
       if (targetState?.cloak_until && Date.parse(targetState.cloak_until) > nowMs) {
         return NextResponse.json(
@@ -1431,6 +1682,7 @@ export async function POST(request: Request) {
           fullTargetState?.pix_boost_until && Date.parse(fullTargetState.pix_boost_until) > nowMs
         );
         const tShadowVeil = Boolean(fullTargetState?.shadow_veil_armed);
+        const tMetamorphosisArmed = Boolean(fullTargetState?.disguised_as_supporter_id);
         const tElixir = Boolean(fullTargetState?.elixir_2x_active);
         const tFog = Boolean(fullTargetState?.fog_active);
         const tBloodSeal = Boolean(fullTargetState?.blood_seal_active);
@@ -1468,6 +1720,7 @@ export async function POST(request: Request) {
         if (tBarrierValid) defenseSummaryParts.push('Barreira');
         if (tMirrorValid) defenseSummaryParts.push('Espelho');
         if (tShadowVeil) defenseSummaryParts.push('Véu');
+        if (tMetamorphosisArmed) defenseSummaryParts.push('Metamorfose armada');
         const defenseSummary = defenseSummaryParts.length > 0 ? defenseSummaryParts.join(', ') : 'Nenhuma defesa ativa';
 
         const bagSummary =
@@ -1486,6 +1739,7 @@ export async function POST(request: Request) {
             mirror_armed: tMirrorValid,
             mirror_until: tMirrorValid ? fullTargetState!.mirror_until || null : null,
             shadow_veil_armed: tShadowVeil,
+            metamorphosis_armed: tMetamorphosisArmed,
           },
           target_cooldown_until: targetCooldownUntil,
           can_be_attacked_now: !targetCooldownUntil && !tBarrierValid,
@@ -1677,7 +1931,10 @@ export async function POST(request: Request) {
         if (hasBarrier) removedLabels.push('Barreira de Pétalas');
         if (hasMirror) removedLabels.push('Espelho de Lycoris');
         const isAnonymous = Boolean(attackerState?.shadow_veil_armed);
-        const actorPublicNick = isAnonymous ? 'Sombra Anônima' : attackerWallet.display_nick;
+        const disguisedAsId = attackerState?.disguised_as_supporter_id || null;
+        const disguisedAsNick = attackerState?.disguised_as_nick || null;
+        const actorPublicNick =
+          disguisedAsNick || (isAnonymous ? 'Sombra Anônima' : attackerWallet.display_nick);
 
         const attackerPatch: Record<string, unknown> = {
           owner_id: ownerId,
@@ -1689,6 +1946,10 @@ export async function POST(request: Request) {
         };
         if (attackerHadCloak) attackerPatch.cloak_until = null;
         if (isAnonymous) attackerPatch.shadow_veil_armed = false;
+        if (disguisedAsId) {
+          attackerPatch.disguised_as_supporter_id = null;
+          attackerPatch.disguised_as_nick = null;
+        }
         if (discountUsed > 0) attackerPatch.active_discount_percent = 0;
 
         await Promise.all([
@@ -1715,6 +1976,24 @@ export async function POST(request: Request) {
             detail: `Anulador Sanguinário desfez: ${removedLabels.join(' + ')} (ignorando o Espelho)!`,
             accent_color: '#9F1239',
           }),
+          disguisedAsId || isAnonymous
+            ? supabaseAdmin.from('grimoire_curses').insert({
+                owner_id: ownerId,
+                relic_key: 'blood_nullifier',
+                attacker_supporter_id: sid,
+                attacker_nick: attackerWallet.display_nick,
+                target_supporter_id: targetId,
+                target_nick: targetWallet.display_nick,
+                power_value: 0,
+                status: 'applied',
+                is_anonymous: isAnonymous,
+                is_reflected: false,
+                disguised_as_supporter_id: disguisedAsId,
+                disguised_as_nick: disguisedAsNick,
+                expires_at: nowIso,
+                resolved_at: nowIso,
+              })
+            : Promise.resolve(),
         ]);
 
         return NextResponse.json(
@@ -1726,6 +2005,8 @@ export async function POST(request: Request) {
             message: `ANULADOR SANGUINÁRIO! Defesas de ${targetWallet.display_nick} desfeitas (${removedLabels.join(
               ' + '
             )})! Você já pode lançar outra maldição em seguida.${
+              disguisedAsNick ? ` (Disfarce consumido: atribuído a ${disguisedAsNick}!)` : ''
+            }${
               attackerHadCloak ? ' (Seu Manto da Invisibilidade foi dissipado ao atacar!)' : ''
             }`,
           },

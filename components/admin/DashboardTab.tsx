@@ -1,18 +1,15 @@
 "use client";
 
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
 import {
   Clock,
   MessageSquare,
   Calendar,
   BarChart3,
-  Plus,
   Image as ImageIcon,
   ExternalLink,
   ArrowRight,
-  FileEdit,
-  Globe,
   Sparkles,
   Gift,
   Disc3,
@@ -23,16 +20,35 @@ import {
   ShoppingBag,
   Bell,
   Link2,
+  Link2Off,
   CheckCircle2,
   XCircle,
   Trophy,
   MessageSquareHeart,
   Package,
-  Send,
   RefreshCw,
   KeyRound,
+  BookOpen,
+  Backpack,
+  ScrollText,
+  SlidersHorizontal,
+  ShieldAlert,
+  Ghost,
+  EyeOff,
 } from 'lucide-react';
-import { LycorisPetalIcon } from '@/components/GrimoireIcons';
+import {
+  GrimoireBookIcon,
+  GrimoireRelicIcon,
+  LycorisPetalIcon,
+  LycorisWheelIcon,
+} from '@/components/GrimoireIcons';
+import {
+  GrimoireConfig,
+  GrimoireCurseRecord,
+  GrimoireEventRecord,
+  isValidRelicKey,
+  stripEmojis,
+} from '@/lib/grimoire';
 import {
   AdminModuleKey,
   CommentItem,
@@ -54,7 +70,23 @@ import { AdminPollItem } from './PollsTab';
 import { AdminGiveawayItem } from './GiveawaysTab';
 import { AdminWheelItem } from './WheelTab';
 import { PointsShopFocusSection } from './PointsShopManager';
+import { PointsTabInitialView } from './PointsTab';
+import { GrimoireAdminSubTab } from './GrimoireAdminPanel';
 import { AdminTabKey, api } from './adminApi';
+
+interface DashboardGrimoireEvent extends GrimoireEventRecord {
+  real_actor_nick?: string | null;
+  disguised_as_nick?: string | null;
+  is_secret?: boolean;
+}
+
+interface DashboardGrimoireSummary {
+  config: GrimoireConfig | null;
+  pendingCurses: GrimoireCurseRecord[];
+  recentEvents: DashboardGrimoireEvent[];
+  activeBackpacksCount: number;
+  totalItemsHeld: number;
+}
 
 interface DashboardTabProps {
   events: VRChatEvent[];
@@ -75,11 +107,26 @@ interface DashboardTabProps {
   canAccess: (mod: AdminModuleKey) => boolean;
   onNavigateTab: (tab: AdminTabKey) => void;
   onNavigatePointsSection?: (
-    view: 'wallets' | 'ledger' | 'shop',
-    section?: PointsShopFocusSection | null
+    view: PointsTabInitialView,
+    section?: PointsShopFocusSection | null,
+    grimoireSubTab?: GrimoireAdminSubTab
   ) => void;
+  onNavigateWheelSubTab?: (subTab: 'wheels' | 'prizes') => void;
+  commentsSeenAt?: string | null;
   onReloadDashboard?: () => Promise<void> | void;
   showToast?: (msg: string) => void;
+}
+
+function formatShortTime(iso?: string | null): string {
+  if (!iso) return '';
+  const ts = Date.parse(iso);
+  if (Number.isNaN(ts)) return '';
+  return new Date(ts).toLocaleString('pt-BR', {
+    day: '2-digit',
+    month: '2-digit',
+    hour: '2-digit',
+    minute: '2-digit',
+  });
 }
 
 export default function DashboardTab({
@@ -101,11 +148,22 @@ export default function DashboardTab({
   canAccess,
   onNavigateTab,
   onNavigatePointsSection,
+  onNavigateWheelSubTab,
+  commentsSeenAt = null,
   onReloadDashboard,
   showToast,
 }: DashboardTabProps) {
   const [busyRedemptionId, setBusyRedemptionId] = useState<string | null>(null);
   const [busyAccountId, setBusyAccountId] = useState<string | null>(null);
+  const [reloading, setReloading] = useState(false);
+  const [grimoireSummary, setGrimoireSummary] = useState<DashboardGrimoireSummary>({
+    config: null,
+    pendingCurses: [],
+    recentEvents: [],
+    activeBackpacksCount: 0,
+    totalItemsHeld: 0,
+  });
+  const [grimoireLoaded, setGrimoireLoaded] = useState(false);
 
   const nowMs = Date.now();
 
@@ -119,20 +177,98 @@ export default function DashboardTab({
   const canPoints = canAccess('points');
   const canOverlays = canAccess('overlays');
   const canChatCommands = canAccess('chat_commands');
-  const canGallery = canAccess('gallery');
+
+  useEffect(() => {
+    if (!canPoints) return;
+    let active = true;
+    const loadGrimoire = async () => {
+      try {
+        const res = await api('/api/points/grimoire?events_limit=20');
+        if (!res.ok || !active) return;
+        const json = await res.json();
+        const backpacks = Array.isArray(json?.backpacks) ? json.backpacks : [];
+        let activeBackpacksCount = 0;
+        let totalItemsHeld = 0;
+        for (const bp of backpacks) {
+          const count = Number(bp?.totalItems || 0);
+          if (count > 0) activeBackpacksCount += 1;
+          totalItemsHeld += count;
+        }
+        if (active) {
+          setGrimoireSummary({
+            config: json?.config || null,
+            pendingCurses: Array.isArray(json?.pendingCurses) ? json.pendingCurses : [],
+            recentEvents: Array.isArray(json?.recentEvents) ? json.recentEvents : [],
+            activeBackpacksCount,
+            totalItemsHeld,
+          });
+          setGrimoireLoaded(true);
+        }
+      } catch {
+        // fallback silencioso
+      }
+    };
+    loadGrimoire();
+    return () => {
+      active = false;
+    };
+  }, [canPoints]);
 
   const jumpToPoints = (
-    view: 'wallets' | 'ledger' | 'shop',
-    section: PointsShopFocusSection | null = null
+    view: PointsTabInitialView,
+    section: PointsShopFocusSection | null = null,
+    grimoireSubTab?: GrimoireAdminSubTab
   ) => {
     if (onNavigatePointsSection) {
-      onNavigatePointsSection(view, section);
+      onNavigatePointsSection(view, section, grimoireSubTab);
     } else {
       onNavigateTab('points');
     }
   };
 
-  // Pendências do Sistema de Pontos (Resgates + Vínculos de Carteira)
+  const jumpToWheel = (subTab: 'wheels' | 'prizes') => {
+    if (onNavigateWheelSubTab) {
+      onNavigateWheelSubTab(subTab);
+    } else {
+      onNavigateTab('wheels');
+    }
+  };
+
+  const handleManualReload = async () => {
+    if (!onReloadDashboard || reloading) return;
+    setReloading(true);
+    try {
+      await onReloadDashboard();
+      if (canPoints) {
+        const res = await api('/api/points/grimoire?events_limit=20');
+        if (res.ok) {
+          const json = await res.json();
+          const backpacks = Array.isArray(json?.backpacks) ? json.backpacks : [];
+          let activeBackpacksCount = 0;
+          let totalItemsHeld = 0;
+          for (const bp of backpacks) {
+            const count = Number(bp?.totalItems || 0);
+            if (count > 0) activeBackpacksCount += 1;
+            totalItemsHeld += count;
+          }
+          setGrimoireSummary({
+            config: json?.config || null,
+            pendingCurses: Array.isArray(json?.pendingCurses) ? json.pendingCurses : [],
+            recentEvents: Array.isArray(json?.recentEvents) ? json.recentEvents : [],
+            activeBackpacksCount,
+            totalItemsHeld,
+          });
+          setGrimoireLoaded(true);
+        }
+      }
+    } catch {
+      // ignora oscilação
+    } finally {
+      setReloading(false);
+    }
+  };
+
+  // Pendências de Pontos / Loja
   const pendingRedemptions = useMemo(
     () => (canPoints ? shopRedemptions.filter((r) => r.status === 'pending') : []),
     [canPoints, shopRedemptions]
@@ -143,18 +279,33 @@ export default function DashboardTab({
     [canPoints, supporterAccounts]
   );
 
-  const linkedAccountsCount = useMemo(
-    () => supporterAccounts.filter((a) => a.link_status === 'linked').length,
-    [supporterAccounts]
+  const linkedWalletsCount = useMemo(
+    () => supporterPoints.filter((w) => w.wallet_link_status === 'linked').length,
+    [supporterPoints]
   );
+  const unlinkedWalletsCount = Math.max(0, supporterPoints.length - linkedWalletsCount);
 
-  // Superganhos da Roleta unificados em janelas de 2h aguardando envio
+  // Novos comentários desde a última visita à aba de moderação
+  const newCommentsCount = useMemo(() => {
+    if (!canComments || allComments.length === 0) return 0;
+    if (!commentsSeenAt) return allComments.length;
+    const seenMs = Date.parse(commentsSeenAt);
+    if (Number.isNaN(seenMs)) return allComments.length;
+    return allComments.filter((c) => {
+      const createdMs = Date.parse(c.created_at || '');
+      return !Number.isNaN(createdMs) && createdMs > seenMs;
+    }).length;
+  }, [canComments, allComments, commentsSeenAt]);
+
+  // Superprêmios da Roleta
   const wheelSuperWinStats = useMemo(() => {
-    if (!canWheels) return { totalGroups: 0, pendingGroups: 0, preparingGroups: 0 };
+    if (!canWheels) return { totalGroups: 0, pendingGroups: 0, preparingGroups: 0, recentSpins: 0 };
     let totalGroups = 0;
     let pendingGroups = 0;
     let preparingGroups = 0;
+    let recentSpins = 0;
     for (const w of wheels) {
+      recentSpins += Array.isArray(w.spins) ? w.spins.length : 0;
       const groups = groupSuperWinsByWindow(w.super_wins || [], {
         fallbackDonor: 'Giro Manual',
       });
@@ -164,11 +315,11 @@ export default function DashboardTab({
         else if (g.delivery_status === 'preparing') preparingGroups += 1;
       }
     }
-    return { totalGroups, pendingGroups, preparingGroups };
+    return { totalGroups, pendingGroups, preparingGroups, recentSpins };
   }, [canWheels, wheels]);
 
-  // Próximo evento (prioriza ao vivo, depois próximo futuro; fallback para o mais recente)
-  const nextEvent = (() => {
+  // Próximo evento
+  const nextEvent = useMemo(() => {
     if (!canEvents || events.length === 0) return null;
     const ranked = [...events].sort((a, b) => {
       const rank = { live: 0, upcoming: 1, ended: 2 } as const;
@@ -178,32 +329,33 @@ export default function DashboardTab({
       return (sa.startMs ?? 0) - (sb.startMs ?? 0);
     });
     return ranked[0] || null;
-  })();
-
+  }, [canEvents, events, nowMs]);
   const nextEventWin = nextEvent ? getEventWindowStatus(nextEvent, nowMs) : null;
 
-  // Enquete ativa na Home
-  const activePoll = canPolls
-    ? polls.find(
-        (p) =>
-          p.status !== 'draft' &&
-          (p.effectivelyActive ?? p.active) &&
-          p.show_on_home !== false
-      ) || null
-    : null;
-
-  const leadingOption = (() => {
+  // Enquetes ativas
+  const activePolls = useMemo(
+    () =>
+      canPolls
+        ? polls.filter(
+            (p) =>
+              p.status !== 'draft' &&
+              (p.effectivelyActive ?? p.active) &&
+              p.show_on_home !== false
+          )
+        : [],
+    [canPolls, polls]
+  );
+  const activePoll = activePolls[0] || null;
+  const leadingOption = useMemo(() => {
     if (!activePoll || !activePoll.options || activePoll.options.length === 0) return null;
     return [...activePoll.options].sort((a, b) => (b.votes ?? 0) - (a.votes ?? 0))[0] || null;
-  })();
+  }, [activePoll]);
 
-  // Sorteio aberto mais recente
+  // Sorteios
   const openGiveaways = canGiveaways ? giveaways.filter((g) => g.status === 'open') : [];
   const latestGiveaway = openGiveaways[0] || giveaways[0] || null;
-  const latestWheel = canWheels ? wheels[0] || null : null;
-  const latestPix = canPixMessages ? pixMessages[0] || null : null;
 
-  // Total PIX de hoje
+  // PIX hoje
   const todayPixStats = useMemo(() => {
     if (!canPixMessages) return { count: 0, total: 0 };
     const startOfToday = new Date();
@@ -221,39 +373,30 @@ export default function DashboardTab({
     return { count, total };
   }, [canPixMessages, pixMessages]);
 
+  const latestPix = canPixMessages ? pixMessages[0] || null : null;
   const totalPointsInCirculation = supporterPoints.reduce(
     (acc, s) => acc + (Number(s.balance) || 0),
     0
   );
   const topPointHolder = canPoints ? supporterPoints[0] || null : null;
-  const currencyName = pointsConfig?.currency_name || 'Pétalas';
-
+  const currencyName = pointsConfig?.currency_name || 'Lycoris';
   const activeShopItems = useMemo(
     () => shopItems.filter((it) => it.is_active !== false),
     [shopItems]
   );
-  const wheelSpinItemsCount = useMemo(
-    () => activeShopItems.filter((it) => it.reward_type === 'wheel_spin').length,
-    [activeShopItems]
-  );
-  const variantItemsCount = useMemo(
-    () =>
-      activeShopItems.filter(
-        (it) => it.reward_type !== 'wheel_spin' && Array.isArray(it.variants) && it.variants.length > 0
-      ).length,
-    [activeShopItems]
-  );
-
   const publicShopHref = shopConfig?.shop_key
     ? `/loja-pontos/${encodeURIComponent(shopConfig.shop_key)}`
     : null;
 
-  const hasPriorityAlerts =
+  const hasDynamicAlerts =
     pendingWalletLinks.length > 0 ||
     pendingRedemptions.length > 0 ||
-    wheelSuperWinStats.pendingGroups > 0;
+    wheelSuperWinStats.pendingGroups > 0 ||
+    (canSubmissions && pendingPosts.length > 0) ||
+    (canComments && newCommentsCount > 0) ||
+    (canPolls && activePolls.length > 0);
 
-  // Ações rápidas direto no Dashboard (1 clique)
+  // Ações rápidas 1 clique
   const handleQuickApproveLink = async (acc: SupporterAccountAdminItem) => {
     if (!acc.requested_supporter_id) {
       jumpToPoints('shop', 'accounts');
@@ -335,1103 +478,955 @@ export default function DashboardTab({
     }
   };
 
-  const hasAnyCard =
-    canSubmissions ||
-    canComments ||
-    canEvents ||
-    canPolls ||
-    canGiveaways ||
-    canWheels ||
-    canPixMessages ||
-    canPoints ||
-    canOverlays ||
-    canChatCommands;
+  const shortcuts: Array<{
+    id: string;
+    label: string;
+    icon: React.ReactNode;
+    onClick: () => void;
+    tone: string;
+  }> = [];
+
+  if (canPoints) {
+    shortcuts.push(
+      {
+        id: 'gift',
+        label: 'Presentear Relíquia',
+        icon: <Gift className="w-3.5 h-3.5 shrink-0" />,
+        onClick: () => jumpToPoints('grimoire', null, 'gift'),
+        tone: 'bg-amber-950/50 border-gothic-gold/45 text-gothic-gold hover:bg-amber-900/50',
+      },
+      {
+        id: 'backpacks',
+        label: 'Mochilas',
+        icon: <Backpack className="w-3.5 h-3.5 shrink-0" />,
+        onClick: () => jumpToPoints('grimoire', null, 'backpacks'),
+        tone: 'bg-purple-950/45 border-purple-500/40 text-purple-200 hover:bg-purple-900/50',
+      },
+      {
+        id: 'chronicles',
+        label: 'Crônicas',
+        icon: <ScrollText className="w-3.5 h-3.5 shrink-0" />,
+        onClick: () => jumpToPoints('grimoire', null, 'chronicles'),
+        tone: 'bg-rose-950/45 border-rose-500/40 text-rose-200 hover:bg-rose-900/50',
+      },
+      {
+        id: 'shop_items',
+        label: 'Loja & Catálogo',
+        icon: <ShoppingBag className="w-3.5 h-3.5 shrink-0" />,
+        onClick: () => jumpToPoints('shop', 'catalog'),
+        tone: 'bg-zinc-900/90 border-zinc-700 text-zinc-200 hover:border-lycoris-500/60',
+      },
+      {
+        id: 'checkin',
+        label: 'Check-in & Enigma',
+        icon: <KeyRound className="w-3.5 h-3.5 shrink-0" />,
+        onClick: () => jumpToPoints('checkin'),
+        tone: 'bg-orange-950/45 border-orange-500/40 text-orange-200 hover:bg-orange-900/50',
+      }
+    );
+  }
+  if (canWheels) {
+    shortcuts.push({
+      id: 'wheel_prizes',
+      label: 'Prêmios da Roleta',
+      icon: <Trophy className="w-3.5 h-3.5 shrink-0" />,
+      onClick: () => jumpToWheel('prizes'),
+      tone: 'bg-lycoris-950/55 border-lycoris-500/45 text-lycoris-200 hover:bg-lycoris-900/55',
+    });
+  }
+  if (canPixMessages) {
+    shortcuts.push({
+      id: 'pix_messages',
+      label: 'Mensagens PIX',
+      icon: <Zap className="w-3.5 h-3.5 shrink-0" />,
+      onClick: () => onNavigateTab('pix_messages'),
+      tone: 'bg-emerald-950/45 border-emerald-500/40 text-emerald-200 hover:bg-emerald-900/50',
+    });
+  }
 
   return (
     <div className="space-y-6">
-      {/* CENTRAL DE NOTIFICAÇÕES & PENDÊNCIAS (Vínculos de Carteira, Resgates Pendentes e Superprêmios) */}
-      {hasPriorityAlerts && (
-        <section className="space-y-4">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <div className="flex items-center gap-2">
-              <span className="relative flex h-2.5 w-2.5">
-                <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-lycoris-400 opacity-75" />
-                <span className="relative inline-flex rounded-full h-2.5 w-2.5 bg-lycoris-500" />
-              </span>
-              <h2 className="font-serif text-sm font-bold uppercase tracking-wider text-white flex items-center gap-1.5">
-                <Bell className="w-4 h-4 text-gothic-gold" />
-                Notificações &amp; Pendências
+      {/* Cabeçalho da Visão Geral */}
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h1 className="font-serif text-2xl sm:text-3xl font-black text-white flex items-center gap-2.5">
+            <LycorisPetalIcon className="w-7 h-7 shrink-0" />
+            <span>Central da Lycoris</span>
+          </h1>
+          <p className="text-xs sm:text-sm text-zinc-400 mt-0.5">
+            Resumo ao vivo do Grimório, Loja, Carteiras, PIX e Roletas — com alertas que sobem só
+            quando há novidades.
+          </p>
+        </div>
+
+        <div className="flex items-center gap-2">
+          {publicShopHref && (
+            <Link
+              href={publicShopHref}
+              target="_blank"
+              className="px-3 py-2 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-zinc-700 text-xs font-semibold text-zinc-200 inline-flex items-center gap-1.5 transition-colors"
+            >
+              <ExternalLink className="w-3.5 h-3.5 text-gothic-gold" />
+              <span>Abrir Loja</span>
+            </Link>
+          )}
+          {onReloadDashboard && (
+            <button
+              type="button"
+              onClick={handleManualReload}
+              disabled={reloading}
+              className="px-3 py-2 rounded-xl bg-lycoris-950/70 hover:bg-lycoris-900/70 border border-lycoris-500/45 text-xs font-bold text-lycoris-100 inline-flex items-center gap-1.5 disabled:opacity-50 transition-colors"
+            >
+              <RefreshCw className={`w-3.5 h-3.5 ${reloading ? 'animate-spin' : ''}`} />
+              <span>Atualizar</span>
+            </button>
+          )}
+        </div>
+      </div>
+
+      {/* ================================================================= */}
+      {/* FAIXA 1: ALERTAS DINÂMICOS & ATALHOS RÁPIDOS                      */}
+      {/* ================================================================= */}
+      <section className="space-y-3">
+        {hasDynamicAlerts && (
+          <div className="rounded-3xl bg-gradient-to-br from-rose-950/40 via-zinc-950/95 to-amber-950/25 border border-rose-500/40 p-4 sm:p-5 space-y-3">
+            <div className="flex items-center justify-between gap-2">
+              <h2 className="text-xs font-extrabold uppercase tracking-wider text-rose-200 flex items-center gap-2">
+                <Bell className="w-4 h-4 text-rose-400 animate-pulse shrink-0" />
+                <span>Atenção &amp; Novidades Pendentes</span>
               </h2>
+              <span className="text-[11px] font-mono text-zinc-400">
+                Só aparece quando há ação nova
+              </span>
             </div>
-            <span className="text-[11px] text-zinc-400">
-              Resolva em 1 clique ou abra o atalho direto
-            </span>
-          </div>
 
-          <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-            {/* NOTIFICAÇÕES DE VÍNCULO DE CARTEIRA DE PONTOS */}
-            {canPoints && pendingWalletLinks.length > 0 && (
-              <div className="relative overflow-hidden rounded-2xl bg-gradient-to-br from-lycoris-950/60 via-zinc-950/95 to-zinc-950/95 border border-lycoris-500/50 p-5 space-y-3.5 shadow-[0_0_32px_-12px_rgba(225,29,72,0.45)]">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div className="flex items-center gap-2">
-                    <div className="w-9 h-9 rounded-xl bg-lycoris-950 border border-lycoris-500/50 flex items-center justify-center text-lycoris-300 shrink-0">
-                      <Link2 className="w-4 h-4" />
+            <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-2.5">
+              {pendingWalletLinks.length > 0 && (
+                <button
+                  type="button"
+                  onClick={() => jumpToPoints('shop', 'accounts')}
+                  className="text-left rounded-2xl bg-amber-950/40 hover:bg-amber-950/60 border border-amber-500/50 p-3 flex items-center justify-between gap-3 transition-colors"
+                >
+                  <div className="flex items-center gap-2.5 min-w-0">
+                    <div className="w-9 h-9 rounded-xl bg-amber-900/60 border border-amber-400/50 flex items-center justify-center shrink-0">
+                      <Link2 className="w-4 h-4 text-amber-200" />
                     </div>
-                    <div>
-                      <h3 className="font-serif text-sm font-bold text-white flex items-center gap-2">
-                        Vínculos de Carteira Pendentes
-                        <span className="px-2 py-0.5 rounded-full bg-lycoris-600 text-white text-[10px] font-mono font-extrabold">
-                          {pendingWalletLinks.length}
-                        </span>
-                      </h3>
-                      <p className="text-[11px] text-zinc-400">
-                        Apoiadores aguardando aprovação para conectar a carteira de {currencyName}
+                    <div className="min-w-0">
+                      <p className="text-xs font-bold text-white">Vínculos de carteira</p>
+                      <p className="text-[11px] text-amber-200/90 truncate">
+                        {pendingWalletLinks.length} solicitação(ões) aguardando aprovação
                       </p>
                     </div>
                   </div>
-                </div>
+                  <ArrowRight className="w-4 h-4 text-amber-300 shrink-0" />
+                </button>
+              )}
 
-                <div className="space-y-2 max-h-60 overflow-y-auto pr-0.5">
-                  {pendingWalletLinks.slice(0, 5).map((acc) => {
-                    const isBusy = busyAccountId === acc.id;
-                    return (
-                      <div
-                        key={acc.id}
-                        className="rounded-xl bg-black/55 border border-zinc-800/90 px-3 py-2.5 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2.5 text-xs"
-                      >
-                        <div className="min-w-0 flex-1 space-y-0.5">
-                          <div className="flex flex-wrap items-center gap-1.5">
-                            <span className="font-bold text-white break-words">@{acc.username}</span>
-                            <span className="text-zinc-500">→</span>
-                            <span className="font-semibold text-gothic-gold break-words">
-                              {acc.requested_nick || 'Nick informado'}
-                            </span>
-                          </div>
-                          <div className="flex flex-wrap items-center gap-2 text-[10px] text-zinc-400">
-                            {acc.requested_balance !== null &&
-                            acc.requested_balance !== undefined ? (
-                              <span className="font-mono text-emerald-300 font-semibold">
-                                Saldo: {Number(acc.requested_balance).toLocaleString('pt-BR')}{' '}
-                                {currencyName}
-                              </span>
-                            ) : (
-                              <span className="text-amber-300">
-                                Selecione a carteira manualmente no painel
-                              </span>
-                            )}
-                            <span>•</span>
-                            <span>
-                              {new Date(acc.created_at).toLocaleDateString('pt-BR', {
-                                day: '2-digit',
-                                month: '2-digit',
-                                hour: '2-digit',
-                                minute: '2-digit',
-                              })}
-                            </span>
-                          </div>
-                        </div>
-
-                        <div className="flex items-center justify-end gap-1.5 shrink-0">
-                          <button
-                            type="button"
-                            disabled={isBusy}
-                            onClick={() => handleQuickApproveLink(acc)}
-                            className="px-2.5 py-1.5 rounded-lg bg-emerald-950/80 hover:bg-emerald-900/80 disabled:opacity-45 border border-emerald-500/50 text-emerald-200 text-[11px] font-bold inline-flex items-center gap-1 transition-colors"
-                          >
-                            {isBusy ? (
-                              <RefreshCw className="w-3 h-3 animate-spin" />
-                            ) : (
-                              <CheckCircle2 className="w-3 h-3" />
-                            )}
-                            {acc.requested_supporter_id ? 'Aprovar' : 'Vincular'}
-                          </button>
-                          <button
-                            type="button"
-                            disabled={isBusy}
-                            onClick={() => handleQuickRejectLink(acc)}
-                            title="Recusar pedido de vínculo"
-                            className="p-1.5 rounded-lg bg-zinc-900 hover:bg-red-950/70 disabled:opacity-45 border border-zinc-800 hover:border-red-500/50 text-zinc-400 hover:text-red-300 transition-colors"
-                          >
-                            <XCircle className="w-3.5 h-3.5" />
-                          </button>
-                        </div>
-                      </div>
-                    );
-                  })}
-                </div>
-
-                <div className="pt-2 border-t border-zinc-800/80 flex items-center justify-between text-[11px]">
-                  <span className="text-zinc-500">
-                    {pendingWalletLinks.length > 5
-                      ? `+${pendingWalletLinks.length - 5} outro(s) na fila`
-                      : 'Loja de Pontos › Contas & Vínculos'}
-                  </span>
-                  <button
-                    type="button"
-                    onClick={() => jumpToPoints('shop', 'accounts')}
-                    className="inline-flex items-center gap-1 text-xs font-bold text-lycoris-300 hover:text-lycoris-200 transition-colors"
-                  >
-                    <span>Gerenciar vínculos</span>
-                    <ArrowRight className="w-3.5 h-3.5" />
-                  </button>
-                </div>
-              </div>
-            )}
-
-            {/* ATALHOS PARA RESGATES DO SISTEMA DE PONTOS PENDENTES */}
-            {canPoints && pendingRedemptions.length > 0 && (
-              <div className="relative overflow-hidden rounded-2xl bg-gradient-to-br from-amber-950/45 via-zinc-950/95 to-zinc-950/95 border border-gothic-gold/55 p-5 space-y-3.5 shadow-[0_0_32px_-12px_rgba(218,175,55,0.4)]">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div className="flex items-center gap-2">
-                    <div className="w-9 h-9 rounded-xl bg-amber-950/80 border border-gothic-gold/50 flex items-center justify-center text-gothic-gold shrink-0">
-                      <Package className="w-4 h-4" />
+              {pendingRedemptions.length > 0 && (
+                <button
+                  type="button"
+                  onClick={() => jumpToPoints('shop', 'redemptions')}
+                  className="text-left rounded-2xl bg-purple-950/45 hover:bg-purple-950/65 border border-purple-500/50 p-3 flex items-center justify-between gap-3 transition-colors"
+                >
+                  <div className="flex items-center gap-2.5 min-w-0">
+                    <div className="w-9 h-9 rounded-xl bg-purple-900/60 border border-purple-400/50 flex items-center justify-center shrink-0">
+                      <Package className="w-4 h-4 text-purple-200" />
                     </div>
-                    <div>
-                      <h3 className="font-serif text-sm font-bold text-white flex items-center gap-2">
-                        Resgates Pendentes na Loja
-                        <span className="px-2 py-0.5 rounded-full bg-gothic-gold text-black text-[10px] font-mono font-extrabold">
-                          {pendingRedemptions.length}
-                        </span>
-                      </h3>
-                      <p className="text-[11px] text-zinc-400">
-                        Prêmios resgatados aguardando entrega para os apoiadores
+                    <div className="min-w-0">
+                      <p className="text-xs font-bold text-white">Resgates da Loja</p>
+                      <p className="text-[11px] text-purple-200/90 truncate">
+                        {pendingRedemptions.length} entrega(s) pendente(s)
                       </p>
                     </div>
                   </div>
-                </div>
+                  <ArrowRight className="w-4 h-4 text-purple-300 shrink-0" />
+                </button>
+              )}
 
-                <div className="space-y-2 max-h-60 overflow-y-auto pr-0.5">
-                  {pendingRedemptions.slice(0, 5).map((rec) => {
-                    const isBusy = busyRedemptionId === rec.id;
-                    return (
-                      <div
-                        key={rec.id}
-                        className="rounded-xl bg-black/55 border border-zinc-800/90 px-3 py-2.5 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2.5 text-xs"
-                      >
-                        <div className="min-w-0 flex-1 space-y-0.5">
-                          <div className="flex flex-wrap items-center gap-1.5">
-                            <span className="font-bold text-white break-words">
-                              {rec.supporter_nick}
-                            </span>
-                            <span className="text-zinc-500">→</span>
-                            <span className="font-semibold text-gothic-gold break-words">
-                              {rec.item_name}
-                            </span>
-                            {rec.source === 'self_service' && (
-                              <span className="px-1.5 py-0.5 rounded-full bg-lycoris-950/80 border border-lycoris-500/45 text-lycoris-200 text-[9px] font-bold">
-                                Auto-resgate
-                              </span>
-                            )}
-                          </div>
-                          <div className="flex flex-wrap items-center gap-2 text-[10px] text-zinc-400">
-                            <span className="font-mono text-zinc-300">
-                              -{Number(rec.price_points || 0).toLocaleString('pt-BR')}{' '}
-                              {currencyName}
-                            </span>
-                            <span>•</span>
-                            <span>
-                              {new Date(rec.created_at).toLocaleDateString('pt-BR', {
-                                day: '2-digit',
-                                month: '2-digit',
-                                hour: '2-digit',
-                                minute: '2-digit',
-                              })}
-                            </span>
-                            {rec.note && (
-                              <>
-                                <span>•</span>
-                                <span className="text-zinc-300 italic break-words">
-                                  {rec.note}
-                                </span>
-                              </>
-                            )}
-                          </div>
-                        </div>
-
-                        <div className="flex items-center justify-end gap-1.5 shrink-0">
-                          <button
-                            type="button"
-                            onClick={() => jumpToPoints('shop', 'redemptions')}
-                            title="Abrir Histórico de Resgates para enviar código de resgate"
-                            className="px-2.5 py-1.5 rounded-lg bg-amber-950/70 hover:bg-amber-900/70 border border-gothic-gold/45 text-gothic-gold text-[11px] font-bold inline-flex items-center gap-1 shrink-0 transition-colors"
-                          >
-                            <KeyRound className="w-3 h-3" />
-                            Código
-                          </button>
-                          <button
-                            type="button"
-                            disabled={isBusy}
-                            onClick={() => handleQuickDeliverRedemption(rec)}
-                            className="px-2.5 py-1.5 rounded-lg bg-emerald-950/80 hover:bg-emerald-900/80 disabled:opacity-45 border border-emerald-500/50 text-emerald-200 text-[11px] font-bold inline-flex items-center gap-1 shrink-0 transition-colors"
-                          >
-                            {isBusy ? (
-                              <RefreshCw className="w-3 h-3 animate-spin" />
-                            ) : (
-                              <CheckCircle2 className="w-3 h-3" />
-                            )}
-                            Entregue
-                          </button>
-                        </div>
-                      </div>
-                    );
-                  })}
-                </div>
-
-                <div className="pt-2 border-t border-zinc-800/80 flex items-center justify-between text-[11px]">
-                  <span className="text-zinc-500">
-                    {pendingRedemptions.length > 5
-                      ? `+${pendingRedemptions.length - 5} outro(s) pendente(s)`
-                      : 'Loja de Pontos › Histórico de Resgates'}
-                  </span>
-                  <button
-                    type="button"
-                    onClick={() => jumpToPoints('shop', 'redemptions')}
-                    className="inline-flex items-center gap-1 text-xs font-bold text-gothic-gold hover:text-amber-300 transition-colors"
-                  >
-                    <span>Ver todos os pendentes</span>
-                    <ArrowRight className="w-3.5 h-3.5" />
-                  </button>
-                </div>
-              </div>
-            )}
-
-            {/* SUPERPRÊMIOS DA ROLETA AGUARDANDO ENTREGA (AGRUPADOS POR 2H) */}
-            {canWheels && wheelSuperWinStats.pendingGroups > 0 && (
-              <div className="lg:col-span-2 rounded-2xl bg-gradient-to-r from-cyan-950/35 via-zinc-950/95 to-amber-950/30 border border-cyan-500/40 px-5 py-3.5 flex flex-wrap items-center justify-between gap-3">
-                <div className="flex items-center gap-3 min-w-0">
-                  <div className="w-9 h-9 rounded-xl bg-cyan-950/80 border border-cyan-400/45 flex items-center justify-center text-cyan-200 shrink-0">
-                    <Trophy className="w-4 h-4" />
-                  </div>
-                  <div className="min-w-0">
-                    <p className="text-xs font-bold text-white flex flex-wrap items-center gap-2">
-                      <span>
-                        {wheelSuperWinStats.pendingGroups}{' '}
-                        {wheelSuperWinStats.pendingGroups === 1
-                          ? 'pacote de Superprêmio aguardando envio'
-                          : 'pacotes de Superprêmios aguardando envio'}
-                      </span>
-                      {wheelSuperWinStats.preparingGroups > 0 && (
-                        <span className="px-2 py-0.5 rounded-full bg-sky-950/80 border border-sky-500/40 text-sky-300 text-[10px] font-semibold">
-                          +{wheelSuperWinStats.preparingGroups} em preparo
-                        </span>
-                      )}
-                    </p>
-                    <p className="text-[11px] text-zinc-400">
-                      Ganhos da mesma pessoa em até 2h já estão agrupados em um único pacote na
-                      Wheel of Fortune.
-                    </p>
-                  </div>
-                </div>
+              {wheelSuperWinStats.pendingGroups > 0 && (
                 <button
                   type="button"
-                  onClick={() => onNavigateTab('wheels')}
-                  className="px-3.5 py-2 rounded-xl bg-cyan-950/80 hover:bg-cyan-900/75 border border-cyan-400/50 text-cyan-100 text-xs font-bold inline-flex items-center gap-1.5 shrink-0 transition-colors"
+                  onClick={() => jumpToWheel('prizes')}
+                  className="text-left rounded-2xl bg-rose-950/45 hover:bg-rose-950/65 border border-rose-500/50 p-3 flex items-center justify-between gap-3 transition-colors"
                 >
-                  <span>Atualizar entregas</span>
-                  <ArrowRight className="w-3.5 h-3.5" />
-                </button>
-              </div>
-            )}
-          </div>
-        </section>
-      )}
-
-      {/* Grade de Cards de Resumo (exibe somente módulos ativos para o usuário) */}
-      {hasAnyCard && (
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
-          {/* 1. Loja de Pontos (NOVIDADES: Resgates, Variações, Spin c/ Limite Diário e Feedbacks) */}
-          {canPoints && (
-            <div className="relative overflow-hidden rounded-2xl bg-zinc-950/85 border border-zinc-800/90 hover:border-gothic-gold/55 p-5 backdrop-blur-md flex flex-col justify-between gap-4 transition-all">
-              <div className="pointer-events-none absolute -top-12 -right-12 w-36 h-36 rounded-full bg-gothic-gold/10 blur-2xl" />
-              <div className="relative z-10 space-y-2.5">
-                <div className="flex items-start justify-between gap-3">
-                  <div className="space-y-1 min-w-0 flex-1">
-                    <div className="flex items-center gap-2 flex-wrap">
-                      <span className="text-[11px] font-bold uppercase tracking-wider text-zinc-400">
-                        Loja de Pontos
-                      </span>
-                      {pendingRedemptions.length > 0 ? (
-                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-amber-950/85 border border-gothic-gold/60 text-gothic-gold text-[10px] font-bold uppercase">
-                          <Clock className="w-2.5 h-2.5" />
-                          {pendingRedemptions.length} pendente
-                          {pendingRedemptions.length > 1 ? 's' : ''}
-                        </span>
-                      ) : (
-                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-950/75 border border-emerald-500/40 text-emerald-300 text-[10px] font-bold uppercase">
-                          Resgates em dia
-                        </span>
-                      )}
+                  <div className="flex items-center gap-2.5 min-w-0">
+                    <div className="w-9 h-9 rounded-xl bg-rose-900/60 border border-rose-400/50 flex items-center justify-center shrink-0">
+                      <Trophy className="w-4 h-4 text-rose-200" />
                     </div>
-                    <h3 className="font-serif text-lg font-bold text-white truncate">
-                      {shopConfig?.shop_title || 'Loja de Pontos'}
-                    </h3>
-                    <p className="text-xs text-zinc-400">
-                      <strong className="text-zinc-200">{activeShopItems.length}</strong>{' '}
-                      {activeShopItems.length === 1 ? 'item ativo' : 'itens ativos'}
-                      {variantItemsCount > 0 ? ` • ${variantItemsCount} c/ variações` : ''}
-                      {wheelSpinItemsCount > 0 ? ` • ${wheelSpinItemsCount} giro roleta` : ''}
-                      {' • '}
-                      <strong className="text-zinc-200">{shopFeedbacks.length}</strong>{' '}
-                      {shopFeedbacks.length === 1 ? 'feedback' : 'feedbacks'}
-                    </p>
-                  </div>
-                  <div className="w-10 h-10 rounded-xl bg-amber-950/60 border border-gothic-gold/45 flex items-center justify-center text-gothic-gold shrink-0">
-                    <ShoppingBag className="w-5 h-5" />
-                  </div>
-                </div>
-
-                {/* Mini-atalhos internos da Loja */}
-                <div className="flex flex-wrap gap-1.5 pt-0.5">
-                  <button
-                    type="button"
-                    onClick={() => jumpToPoints('shop', 'redemptions')}
-                    className={`px-2.5 py-1 rounded-lg border text-[11px] font-semibold inline-flex items-center gap-1 transition-colors ${
-                      pendingRedemptions.length > 0
-                        ? 'bg-amber-950/75 hover:bg-amber-900/75 border-gothic-gold/55 text-gothic-gold'
-                        : 'bg-zinc-900 hover:bg-zinc-800 border-zinc-800 text-zinc-300'
-                    }`}
-                  >
-                    <Package className="w-3 h-3" />
-                    Resgates ({pendingRedemptions.length} pend.)
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => jumpToPoints('shop', 'feedbacks')}
-                    className="px-2.5 py-1 rounded-lg bg-zinc-900 hover:bg-zinc-800 border border-zinc-800 text-zinc-300 text-[11px] font-semibold inline-flex items-center gap-1 transition-colors"
-                  >
-                    <MessageSquareHeart className="w-3 h-3 text-lycoris-400" />
-                    Feedbacks ({shopFeedbacks.length})
-                  </button>
-                  {publicShopHref && (
-                    <Link
-                      href={publicShopHref}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="px-2.5 py-1 rounded-lg bg-zinc-900 hover:bg-zinc-800 border border-zinc-800 text-zinc-300 hover:text-white text-[11px] font-semibold inline-flex items-center gap-1 transition-colors"
-                    >
-                      <ExternalLink className="w-3 h-3 text-gothic-gold" />
-                      Ver Loja
-                    </Link>
-                  )}
-                </div>
-              </div>
-
-              <div className="relative z-10 pt-3 border-t border-zinc-800/70 flex items-center justify-between">
-                <span className="text-[11px] text-zinc-500 font-mono truncate">
-                  {shopConfig?.shop_key ? `/loja-pontos/${shopConfig.shop_key}` : 'Loja de Pontos'}
-                </span>
-                <button
-                  type="button"
-                  onClick={() => jumpToPoints('shop', 'catalog')}
-                  className="inline-flex items-center gap-1.5 text-xs font-semibold text-gothic-gold hover:text-amber-300 transition-colors shrink-0"
-                >
-                  <span>Gerenciar loja</span>
-                  <ArrowRight className="w-3.5 h-3.5" />
-                </button>
-              </div>
-            </div>
-          )}
-
-          {/* 2. Sistema de Pontos, Carteiras & Transferências P2P */}
-          {canPoints && (
-            <div className="relative overflow-hidden rounded-2xl bg-zinc-950/85 border border-zinc-800/90 hover:border-gothic-gold/50 p-5 backdrop-blur-md flex flex-col justify-between gap-4 transition-all">
-              <div className="relative z-10 space-y-2.5">
-                <div className="flex items-start justify-between gap-3">
-                  <div className="space-y-1.5 min-w-0 flex-1">
-                    <div className="flex items-center gap-2 flex-wrap">
-                      <span className="text-[11px] font-bold uppercase tracking-wider text-zinc-400">
-                        Sistema de Pontos &amp; Carteiras
-                      </span>
-                      <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-amber-950/80 border border-gothic-gold/40 text-gothic-gold text-[10px] font-bold uppercase">
-                        {supporterPoints.length}{' '}
-                        {supporterPoints.length === 1 ? 'carteira' : 'carteiras'}
-                      </span>
-                      {pendingWalletLinks.length > 0 && (
-                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-lycoris-950/90 border border-lycoris-500/60 text-lycoris-200 text-[10px] font-bold uppercase">
-                          <Bell className="w-2.5 h-2.5" />
-                          {pendingWalletLinks.length} vínculo
-                          {pendingWalletLinks.length > 1 ? 's' : ''}
-                        </span>
-                      )}
+                    <div className="min-w-0">
+                      <p className="text-xs font-bold text-white">Superprêmios da Roleta</p>
+                      <p className="text-[11px] text-rose-200/90 truncate">
+                        {wheelSuperWinStats.pendingGroups} prêmio(s) aguardando envio
+                      </p>
                     </div>
-                    <h3 className="font-serif text-lg font-bold text-gothic-gold truncate flex items-center gap-1.5">
-                      {pointsConfig?.currency_icon_url ? (
-                        <img
-                          src={pointsConfig.currency_icon_url}
-                          alt={currencyName}
-                          className="w-5 h-5 object-contain shrink-0"
-                        />
-                      ) : (
-                        <LycorisPetalIcon className="w-4 h-4" />
-                      )}
-                      <span className="truncate">
-                        {totalPointsInCirculation.toLocaleString('pt-BR')} {currencyName}
-                      </span>
-                    </h3>
-                    <p className="text-xs text-zinc-400 truncate">
-                      {topPointHolder
-                        ? `Líder: ${topPointHolder.display_nick} (${Number(
-                            topPointHolder.balance
-                          ).toLocaleString('pt-BR')})`
-                        : 'Converta PIX em pontos para sua Loja de Pontos.'}
-                      {' • '}
-                      {linkedAccountsCount} conta{linkedAccountsCount === 1 ? '' : 's'} vinculada
-                      {linkedAccountsCount === 1 ? '' : 's'}
-                    </p>
                   </div>
-                  <div className="w-10 h-10 rounded-xl bg-amber-950/60 border border-gothic-gold/40 flex items-center justify-center text-gothic-gold shrink-0">
-                    <Coins className="w-5 h-5" />
-                  </div>
-                </div>
-
-                <div className="flex flex-wrap gap-1.5 pt-0.5">
-                  <button
-                    type="button"
-                    onClick={() => jumpToPoints('shop', 'accounts')}
-                    className={`px-2.5 py-1 rounded-lg border text-[11px] font-semibold inline-flex items-center gap-1 transition-colors ${
-                      pendingWalletLinks.length > 0
-                        ? 'bg-lycoris-950/80 hover:bg-lycoris-900/75 border-lycoris-500/60 text-lycoris-200'
-                        : 'bg-zinc-900 hover:bg-zinc-800 border-zinc-800 text-zinc-300'
-                    }`}
-                  >
-                    <Link2 className="w-3 h-3" />
-                    Vínculos ({pendingWalletLinks.length} pend.)
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => jumpToPoints('shop', 'accounts')}
-                    className="px-2.5 py-1 rounded-lg bg-zinc-900 hover:bg-zinc-800 border border-zinc-800 text-zinc-300 text-[11px] font-semibold inline-flex items-center gap-1 transition-colors"
-                  >
-                    <Send className="w-3 h-3 text-sky-400" />
-                    P2P ({pointsTransfers.length})
-                  </button>
-                </div>
-              </div>
-
-              <div className="relative z-10 pt-3 border-t border-zinc-800/70 flex items-center justify-between">
-                <span className="text-[11px] text-zinc-500">
-                  Funcionalidades &rsaquo; Sistema de Pontos
-                </span>
-                <button
-                  type="button"
-                  onClick={() => jumpToPoints('wallets', null)}
-                  className="inline-flex items-center gap-1.5 text-xs font-semibold text-gothic-gold hover:text-amber-300 transition-colors"
-                >
-                  <span>Gerenciar carteiras</span>
-                  <ArrowRight className="w-3.5 h-3.5" />
+                  <ArrowRight className="w-4 h-4 text-rose-300 shrink-0" />
                 </button>
-              </div>
-            </div>
-          )}
+              )}
 
-          {/* 3. Wheel of Fortune (com status de Superprêmios agrupados 2h) */}
-          {canWheels && (
-            <div className="relative overflow-hidden rounded-2xl bg-zinc-950/85 border border-zinc-800/90 hover:border-gothic-gold/50 p-5 backdrop-blur-md flex flex-col justify-between gap-4 transition-all">
-              <div className="relative z-10 flex items-start justify-between gap-3">
-                <div className="space-y-1.5 min-w-0 flex-1">
-                  <div className="flex items-center gap-2 flex-wrap">
-                    <span className="text-[11px] font-bold uppercase tracking-wider text-zinc-400">
-                      Wheel of Fortune
-                    </span>
-                    {latestWheel?.livepix_enabled && (
-                      <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-950/80 border border-emerald-500/40 text-emerald-300 text-[10px] font-bold uppercase">
-                        LivePix ON
-                      </span>
-                    )}
-                    {wheelSuperWinStats.pendingGroups > 0 && (
-                      <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-amber-950/80 border border-gothic-gold/50 text-gothic-gold text-[10px] font-bold uppercase">
-                        <Trophy className="w-2.5 h-2.5" />
-                        {wheelSuperWinStats.pendingGroups} entrega
-                        {wheelSuperWinStats.pendingGroups > 1 ? 's' : ''} pend.
-                      </span>
-                    )}
-                  </div>
-                  {latestWheel ? (
-                    <>
-                      <h3 className="font-serif text-lg font-bold text-white truncate">
-                        {latestWheel.title}
-                      </h3>
-                      <p className="text-xs text-zinc-400">
-                        {latestWheel.slices.length} fatias • {wheels.length}{' '}
-                        {wheels.length === 1 ? 'roleta' : 'roletas'}
-                        {wheelSuperWinStats.totalGroups > 0
-                          ? ` • ${wheelSuperWinStats.totalGroups} pacote(s) de Superganhos (2h)`
-                          : ''}
-                      </p>
-                    </>
-                  ) : (
-                    <p className="text-sm text-zinc-500 pt-1">
-                      Nenhuma Wheel of Fortune criada ainda.
-                    </p>
-                  )}
-                </div>
-                <div className="w-10 h-10 rounded-xl bg-amber-950/60 border border-gothic-gold/45 flex items-center justify-center text-gothic-gold shrink-0">
-                  <Disc3 className="w-5 h-5" />
-                </div>
-              </div>
-
-              <div className="relative z-10 pt-3 border-t border-zinc-800/70 flex items-center justify-between">
-                <span className="text-[11px] text-zinc-500">
-                  Multi-Giro Gacha • Trava de % • Entregas 2h
-                </span>
-                <button
-                  type="button"
-                  onClick={() => onNavigateTab('wheels')}
-                  className="inline-flex items-center gap-1.5 text-xs font-semibold text-gothic-gold hover:text-amber-300 transition-colors shrink-0"
-                >
-                  <span>Gerenciar roletas</span>
-                  <ArrowRight className="w-3.5 h-3.5" />
-                </button>
-              </div>
-            </div>
-          )}
-
-          {/* 4. Mensagens PIX (com resumo de hoje + filtro de intervalo) */}
-          {canPixMessages && (
-            <div className="relative overflow-hidden rounded-2xl bg-zinc-950/85 border border-zinc-800/90 hover:border-emerald-500/45 p-5 backdrop-blur-md flex flex-col justify-between gap-4 transition-all">
-              <div className="relative z-10 flex items-start justify-between gap-3">
-                <div className="space-y-1.5 min-w-0 flex-1">
-                  <div className="flex items-center gap-2 flex-wrap">
-                    <span className="text-[11px] font-bold uppercase tracking-wider text-zinc-400">
-                      Mensagens PIX
-                    </span>
-                    <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-950/80 border border-emerald-500/40 text-emerald-300 text-[10px] font-bold uppercase">
-                      {pixMessages.length} {pixMessages.length === 1 ? 'registro' : 'registros'}
-                    </span>
-                    {todayPixStats.count > 0 && (
-                      <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-amber-950/75 border border-gothic-gold/45 text-gothic-gold text-[10px] font-mono font-bold">
-                        Hoje: R$ {todayPixStats.total.toFixed(2).replace('.', ',')}
-                      </span>
-                    )}
-                  </div>
-                  {latestPix ? (
-                    <>
-                      <h3 className="font-serif text-lg font-bold text-white truncate">
-                        {latestPix.sender_nick}
-                        {latestPix.amount_brl != null
-                          ? ` • R$ ${Number(latestPix.amount_brl).toFixed(2).replace('.', ',')}`
-                          : ''}
-                      </h3>
-                      <p className="text-xs text-zinc-400 truncate">
-                        {latestPix.message || '(Apoio sem mensagem de texto)'}
-                      </p>
-                    </>
-                  ) : (
-                    <p className="text-sm text-zinc-500 pt-1">
-                      Nenhuma mensagem PIX registrada ainda.
-                    </p>
-                  )}
-                </div>
-                <div className="w-10 h-10 rounded-xl bg-emerald-950/60 border border-emerald-500/40 flex items-center justify-center text-emerald-400 shrink-0">
-                  <Zap className="w-5 h-5" />
-                </div>
-              </div>
-
-              <div className="relative z-10 pt-3 border-t border-zinc-800/70 flex items-center justify-between">
-                <span className="text-[11px] text-zinc-500">
-                  Filtro por intervalo de datas e exportação CSV
-                </span>
-                <button
-                  type="button"
-                  onClick={() => onNavigateTab('pix_messages')}
-                  className="inline-flex items-center gap-1.5 text-xs font-semibold text-emerald-300 hover:text-emerald-200 transition-colors shrink-0"
-                >
-                  <span>Ver mensagens</span>
-                  <ArrowRight className="w-3.5 h-3.5" />
-                </button>
-              </div>
-            </div>
-          )}
-
-          {/* 5. Fotos aguardando aprovação */}
-          {canSubmissions && (
-            <div className="relative overflow-hidden rounded-2xl bg-zinc-950/85 border border-zinc-800/90 hover:border-lycoris-600/50 p-5 backdrop-blur-md flex flex-col justify-between gap-4 transition-all">
-              <div className="pointer-events-none absolute -top-12 -right-12 w-32 h-32 rounded-full bg-lycoris-600/10 blur-2xl" />
-              <div className="relative z-10 flex items-start justify-between gap-3">
-                <div className="space-y-1">
-                  <span className="text-[11px] font-bold uppercase tracking-wider text-zinc-400">
-                    Fotos aguardando aprovação
-                  </span>
-                  <div className="flex items-baseline gap-2.5">
-                    <span className="font-serif text-3xl sm:text-4xl font-bold text-white">
-                      {pendingPosts.length}
-                    </span>
-                    <span
-                      className={`text-xs font-semibold ${
-                        pendingPosts.length > 0 ? 'text-amber-300' : 'text-emerald-400'
-                      }`}
-                    >
-                      {pendingPosts.length > 0 ? 'pendentes de revisão' : 'tudo em dia'}
-                    </span>
-                  </div>
-                </div>
-                <div className="w-10 h-10 rounded-xl bg-lycoris-950/80 border border-lycoris-700/50 flex items-center justify-center text-lycoris-400 shrink-0">
-                  <Clock className="w-5 h-5" />
-                </div>
-              </div>
-
-              <div className="relative z-10 pt-3 border-t border-zinc-800/70 flex items-center justify-between">
-                <span className="text-[11px] text-zinc-500">Galeria &rsaquo; Aprovar Fotos</span>
+              {canSubmissions && pendingPosts.length > 0 && (
                 <button
                   type="button"
                   onClick={() => onNavigateTab('submissions')}
-                  className="inline-flex items-center gap-1.5 text-xs font-semibold text-lycoris-400 hover:text-lycoris-300 transition-colors"
+                  className="text-left rounded-2xl bg-sky-950/45 hover:bg-sky-950/65 border border-sky-500/50 p-3 flex items-center justify-between gap-3 transition-colors"
                 >
-                  <span>Revisar fila</span>
-                  <ArrowRight className="w-3.5 h-3.5" />
-                </button>
-              </div>
-            </div>
-          )}
-
-          {/* 6. Comentários na moderação */}
-          {canComments && (
-            <div className="relative overflow-hidden rounded-2xl bg-zinc-950/85 border border-zinc-800/90 hover:border-gothic-gold/45 p-5 backdrop-blur-md flex flex-col justify-between gap-4 transition-all">
-              <div className="pointer-events-none absolute -top-12 -right-12 w-32 h-32 rounded-full bg-gothic-gold/10 blur-2xl" />
-              <div className="relative z-10 flex items-start justify-between gap-3">
-                <div className="space-y-1">
-                  <span className="text-[11px] font-bold uppercase tracking-wider text-zinc-400">
-                    Comentários na moderação
-                  </span>
-                  <div className="flex items-baseline gap-2.5">
-                    <span className="font-serif text-3xl sm:text-4xl font-bold text-white">
-                      {allComments.length}
-                    </span>
-                    <span className="text-xs text-zinc-400">
-                      {allComments.length === 1
-                        ? 'comentário registrado'
-                        : 'comentários registrados'}
-                    </span>
+                  <div className="flex items-center gap-2.5 min-w-0">
+                    <div className="w-9 h-9 rounded-xl bg-sky-900/60 border border-sky-400/50 flex items-center justify-center shrink-0">
+                      <ImageIcon className="w-4 h-4 text-sky-200" />
+                    </div>
+                    <div className="min-w-0">
+                      <p className="text-xs font-bold text-white">Fotos para aprovar</p>
+                      <p className="text-[11px] text-sky-200/90 truncate">
+                        {pendingPosts.length} envio(s) na fila de moderação
+                      </p>
+                    </div>
                   </div>
-                </div>
-                <div className="w-10 h-10 rounded-xl bg-amber-950/60 border border-gothic-gold/40 flex items-center justify-center text-gothic-gold shrink-0">
-                  <MessageSquare className="w-5 h-5" />
-                </div>
-              </div>
+                  <ArrowRight className="w-4 h-4 text-sky-300 shrink-0" />
+                </button>
+              )}
 
-              <div className="relative z-10 pt-3 border-t border-zinc-800/70 flex items-center justify-between">
-                <span className="text-[11px] text-zinc-500">Galeria &rsaquo; Moderação</span>
+              {canComments && newCommentsCount > 0 && (
                 <button
                   type="button"
                   onClick={() => onNavigateTab('comments')}
-                  className="inline-flex items-center gap-1.5 text-xs font-semibold text-gothic-gold hover:text-amber-300 transition-colors"
+                  className="text-left rounded-2xl bg-emerald-950/45 hover:bg-emerald-950/65 border border-emerald-500/50 p-3 flex items-center justify-between gap-3 transition-colors"
                 >
-                  <span>Abrir moderação</span>
-                  <ArrowRight className="w-3.5 h-3.5" />
-                </button>
-              </div>
-            </div>
-          )}
-
-          {/* 7. Próximo evento */}
-          {canEvents && (
-            <div className="relative overflow-hidden rounded-2xl bg-zinc-950/85 border border-zinc-800/90 hover:border-lycoris-600/50 p-5 backdrop-blur-md flex flex-col justify-between gap-4 transition-all">
-              <div className="relative z-10 flex items-start justify-between gap-3">
-                <div className="space-y-1.5 min-w-0 flex-1">
-                  <div className="flex items-center gap-2 flex-wrap">
-                    <span className="text-[11px] font-bold uppercase tracking-wider text-zinc-400">
-                      Próximo Evento
-                    </span>
-                    {nextEvent &&
-                      (nextEvent.status === 'draft' ? (
-                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-amber-950/80 border border-amber-500/50 text-amber-300 text-[10px] font-bold uppercase">
-                          <FileEdit className="w-2.5 h-2.5" /> Rascunho
-                        </span>
-                      ) : (
-                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-950/70 border border-emerald-500/40 text-emerald-300 text-[10px] font-bold uppercase">
-                          <Globe className="w-2.5 h-2.5" /> Publicado
-                        </span>
-                      ))}
-                  </div>
-
-                  {nextEvent ? (
-                    <>
-                      <h3 className="font-serif text-lg font-bold text-white truncate">
-                        {nextEvent.title}
-                      </h3>
-                      <p className="text-xs text-zinc-400">
-                        {nextEvent.date} • {nextEventWin?.timeRangeLabel || nextEvent.time}
+                  <div className="flex items-center gap-2.5 min-w-0">
+                    <div className="w-9 h-9 rounded-xl bg-emerald-900/60 border border-emerald-400/50 flex items-center justify-center shrink-0">
+                      <MessageSquare className="w-4 h-4 text-emerald-200" />
+                    </div>
+                    <div className="min-w-0">
+                      <p className="text-xs font-bold text-white">Novos comentários</p>
+                      <p className="text-[11px] text-emerald-200/90 truncate">
+                        {newCommentsCount} comentário(s) desde sua última visita
                       </p>
-                    </>
-                  ) : (
-                    <p className="text-sm text-zinc-500 pt-1">Nenhum evento cadastrado ainda.</p>
-                  )}
-                </div>
-                <div className="w-10 h-10 rounded-xl bg-lycoris-950/80 border border-lycoris-700/50 flex items-center justify-center text-lycoris-400 shrink-0">
-                  <Calendar className="w-5 h-5" />
-                </div>
-              </div>
-
-              <div className="relative z-10 pt-3 border-t border-zinc-800/70 flex items-center justify-between">
-                <span className="text-[11px] text-zinc-500">
-                  {events.length} {events.length === 1 ? 'evento no total' : 'eventos no total'}
-                </span>
-                <button
-                  type="button"
-                  onClick={() => onNavigateTab('events')}
-                  className="inline-flex items-center gap-1.5 text-xs font-semibold text-lycoris-400 hover:text-lycoris-300 transition-colors"
-                >
-                  <span>Gerenciar eventos</span>
-                  <ArrowRight className="w-3.5 h-3.5" />
+                    </div>
+                  </div>
+                  <ArrowRight className="w-4 h-4 text-emerald-300 shrink-0" />
                 </button>
-              </div>
-            </div>
-          )}
+              )}
 
-          {/* 8. Enquete ativa na Home */}
-          {canPolls && (
-            <div className="relative overflow-hidden rounded-2xl bg-zinc-950/85 border border-zinc-800/90 hover:border-emerald-500/45 p-5 backdrop-blur-md flex flex-col justify-between gap-4 transition-all">
-              <div className="relative z-10 space-y-2.5">
-                <div className="flex items-start justify-between gap-3">
-                  <div className="space-y-1 min-w-0 flex-1">
-                    <div className="flex items-center gap-2">
-                      <span className="text-[11px] font-bold uppercase tracking-wider text-zinc-400">
-                        Enquete ativa na Home
-                      </span>
-                      {activePoll && (
-                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-950/80 border border-emerald-500/40 text-emerald-300 text-[10px] font-bold uppercase">
-                          <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" />
-                          Ativa
-                        </span>
-                      )}
-                    </div>
-                    {activePoll ? (
-                      <h3 className="font-serif text-lg font-bold text-white truncate">
-                        {activePoll.title}
-                      </h3>
-                    ) : (
-                      <p className="text-sm text-zinc-500 pt-1">
-                        Nenhuma enquete ativa na página inicial.
-                      </p>
-                    )}
-                  </div>
-                  <div className="w-10 h-10 rounded-xl bg-emerald-950/60 border border-emerald-500/40 flex items-center justify-center text-emerald-300 shrink-0">
-                    <BarChart3 className="w-5 h-5" />
-                  </div>
-                </div>
-
-                {activePoll && leadingOption && (
-                  <div className="space-y-1">
-                    <div className="flex items-center justify-between text-[11px]">
-                      <span className="text-zinc-300 truncate">
-                        Líder: <strong className="text-white">{leadingOption.label}</strong>
-                      </span>
-                      <span className="font-mono text-zinc-400 shrink-0">
-                        {leadingOption.percentage ?? 0}% • {activePoll.totalVotes ?? 0}{' '}
-                        {(activePoll.totalVotes ?? 0) === 1 ? 'voto' : 'votos'}
-                      </span>
-                    </div>
-                    <div className="h-2 rounded-full bg-zinc-900 overflow-hidden border border-zinc-800">
-                      <div
-                        className="h-full rounded-full bg-gradient-to-r from-lycoris-600 to-lycoris-400 transition-all duration-500"
-                        style={{ width: `${leadingOption.percentage ?? 0}%` }}
-                      />
-                    </div>
-                  </div>
-                )}
-              </div>
-
-              <div className="relative z-10 pt-3 border-t border-zinc-800/70 flex items-center justify-between">
-                <span className="text-[11px] text-zinc-500">
-                  Funcionalidades &rsaquo; Enquete / Votação
-                </span>
+              {canPolls && activePolls.length > 0 && (
                 <button
                   type="button"
                   onClick={() => onNavigateTab('polls')}
-                  className="inline-flex items-center gap-1.5 text-xs font-semibold text-emerald-300 hover:text-emerald-200 transition-colors"
+                  className="text-left rounded-2xl bg-indigo-950/45 hover:bg-indigo-950/65 border border-indigo-500/50 p-3 flex items-center justify-between gap-3 transition-colors"
                 >
-                  <span>Gerenciar enquetes</span>
-                  <ArrowRight className="w-3.5 h-3.5" />
-                </button>
-              </div>
-            </div>
-          )}
-
-          {/* 9. Sorteios & Giveaways */}
-          {canGiveaways && (
-            <div className="relative overflow-hidden rounded-2xl bg-zinc-950/85 border border-zinc-800/90 hover:border-gothic-gold/50 p-5 backdrop-blur-md flex flex-col justify-between gap-4 transition-all">
-              <div className="relative z-10 flex items-start justify-between gap-3">
-                <div className="space-y-1.5 min-w-0 flex-1">
-                  <div className="flex items-center gap-2 flex-wrap">
-                    <span className="text-[11px] font-bold uppercase tracking-wider text-zinc-400">
-                      Sorteios &amp; Roleta OBS
-                    </span>
-                    {openGiveaways.length > 0 && (
-                      <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-950/80 border border-emerald-500/40 text-emerald-300 text-[10px] font-bold uppercase">
-                        <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" />
-                        {openGiveaways.length} aberto{openGiveaways.length > 1 ? 's' : ''}
-                      </span>
-                    )}
-                  </div>
-                  {latestGiveaway ? (
-                    <>
-                      <h3 className="font-serif text-lg font-bold text-white truncate">
-                        {latestGiveaway.title}
-                      </h3>
-                      <p className="text-xs text-zinc-400">
-                        {latestGiveaway.eligible_count ?? 0}{' '}
-                        {(latestGiveaway.eligible_count ?? 0) === 1
-                          ? 'participante elegível'
-                          : 'participantes elegíveis'}
+                  <div className="flex items-center gap-2.5 min-w-0">
+                    <div className="w-9 h-9 rounded-xl bg-indigo-900/60 border border-indigo-400/50 flex items-center justify-center shrink-0">
+                      <BarChart3 className="w-4 h-4 text-indigo-200" />
+                    </div>
+                    <div className="min-w-0">
+                      <p className="text-xs font-bold text-white">Enquete ativa na Home</p>
+                      <p className="text-[11px] text-indigo-200/90 truncate">
+                        {activePoll?.title || `${activePolls.length} enquete(s) aberta(s)`}
                       </p>
-                    </>
-                  ) : (
-                    <p className="text-sm text-zinc-500 pt-1">Nenhum sorteio criado ainda.</p>
-                  )}
-                </div>
-                <div className="w-10 h-10 rounded-xl bg-amber-950/60 border border-gothic-gold/45 flex items-center justify-center text-gothic-gold shrink-0">
-                  <Gift className="w-5 h-5" />
-                </div>
-              </div>
-
-              <div className="relative z-10 pt-3 border-t border-zinc-800/70 flex items-center justify-between">
-                <span className="text-[11px] text-zinc-500">
-                  Giro dramático com suspense • Anti-clone
-                </span>
-                <button
-                  type="button"
-                  onClick={() => onNavigateTab('giveaways')}
-                  className="inline-flex items-center gap-1.5 text-xs font-semibold text-gothic-gold hover:text-amber-300 transition-colors"
-                >
-                  <span>Gerenciar sorteios</span>
-                  <ArrowRight className="w-3.5 h-3.5" />
+                    </div>
+                  </div>
+                  <ArrowRight className="w-4 h-4 text-indigo-300 shrink-0" />
                 </button>
-              </div>
+              )}
             </div>
-          )}
 
-          {/* 10. Galeria de Overlays OBS */}
-          {canOverlays && (
-            <div className="relative overflow-hidden rounded-2xl bg-zinc-950/85 border border-zinc-800/90 hover:border-lycoris-500/50 p-5 backdrop-blur-md flex flex-col justify-between gap-4 transition-all">
-              <div className="relative z-10 flex items-start justify-between gap-3">
-                <div className="space-y-1.5 min-w-0 flex-1">
-                  <span className="text-[11px] font-bold uppercase tracking-wider text-zinc-400">
-                    Galeria de Overlays OBS
-                  </span>
-                  <h3 className="font-serif text-lg font-bold text-white truncate">
-                    Metas, Timer, Alertas &amp; Widgets
-                  </h3>
-                  <p className="text-xs text-zinc-400">
-                    Personalize cores ao vivo, simule PIX com nome/valor e copie links OBS.
+            {/* Ações rápidas inline para vínculos e resgates pendentes */}
+            {(pendingWalletLinks.length > 0 || pendingRedemptions.length > 0) && (
+              <div className="grid grid-cols-1 lg:grid-cols-2 gap-2.5 pt-2 border-t border-zinc-800/70">
+                {pendingWalletLinks.slice(0, 2).map((acc) => (
+                  <div
+                    key={acc.id}
+                    className="rounded-xl bg-black/55 border border-amber-500/30 px-3 py-2 flex flex-wrap items-center justify-between gap-2 text-xs"
+                  >
+                    <div className="min-w-0">
+                      <span className="font-bold text-white">@{acc.username}</span>
+                      <span className="text-zinc-400 ml-1.5">
+                        pede vínculo com{' '}
+                        <strong className="text-gothic-gold">
+                          {acc.requested_nick || 'nova carteira'}
+                        </strong>
+                      </span>
+                    </div>
+                    <div className="flex items-center gap-1.5 shrink-0">
+                      <button
+                        type="button"
+                        disabled={busyAccountId === acc.id}
+                        onClick={() => handleQuickApproveLink(acc)}
+                        className="px-2.5 py-1 rounded-lg bg-emerald-950 hover:bg-emerald-900 border border-emerald-500/45 text-emerald-200 text-[11px] font-bold inline-flex items-center gap-1 disabled:opacity-50"
+                      >
+                        <CheckCircle2 className="w-3 h-3" /> Aprovar
+                      </button>
+                      <button
+                        type="button"
+                        disabled={busyAccountId === acc.id}
+                        onClick={() => handleQuickRejectLink(acc)}
+                        className="px-2.5 py-1 rounded-lg bg-rose-950 hover:bg-rose-900 border border-rose-500/45 text-rose-200 text-[11px] font-bold inline-flex items-center gap-1 disabled:opacity-50"
+                      >
+                        <XCircle className="w-3 h-3" /> Recusar
+                      </button>
+                    </div>
+                  </div>
+                ))}
+
+                {pendingRedemptions.slice(0, 2).map((rec) => (
+                  <div
+                    key={rec.id}
+                    className="rounded-xl bg-black/55 border border-purple-500/30 px-3 py-2 flex flex-wrap items-center justify-between gap-2 text-xs"
+                  >
+                    <div className="min-w-0">
+                      <span className="font-bold text-white">{rec.supporter_nick}</span>
+                      <span className="text-zinc-400 ml-1.5">
+                        resgatou <strong className="text-purple-200">{rec.item_name}</strong>
+                      </span>
+                    </div>
+                    <button
+                      type="button"
+                      disabled={busyRedemptionId === rec.id}
+                      onClick={() => handleQuickDeliverRedemption(rec)}
+                      className="px-2.5 py-1 rounded-lg bg-emerald-950 hover:bg-emerald-900 border border-emerald-500/45 text-emerald-200 text-[11px] font-bold inline-flex items-center gap-1 disabled:opacity-50 shrink-0"
+                    >
+                      <CheckCircle2 className="w-3 h-3" /> Marcar entregue
+                    </button>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        )}
+
+        {/* Atalhos rápidos */}
+        {shortcuts.length > 0 && (
+          <div className="flex flex-wrap items-center gap-2">
+            {shortcuts.map((s) => (
+              <button
+                key={s.id}
+                type="button"
+                onClick={s.onClick}
+                className={`px-3 py-2 rounded-xl border text-xs font-bold inline-flex items-center gap-1.5 transition-colors ${s.tone}`}
+              >
+                {s.icon}
+                <span>{s.label}</span>
+              </button>
+            ))}
+          </div>
+        )}
+      </section>
+
+      {/* ================================================================= */}
+      {/* FAIXA 2: 5 CARDS DE DESTAQUE PRINCIPAIS                           */}
+      {/* ================================================================= */}
+      <section className="grid grid-cols-1 lg:grid-cols-2 xl:grid-cols-3 gap-4">
+        {/* 1. Grimório da Lycoris (Card Completo) */}
+        {canPoints && (
+          <div className="lg:col-span-2 rounded-3xl bg-gradient-to-br from-[#160b16] via-zinc-950/95 to-lycoris-950/40 border border-lycoris-500/45 p-5 flex flex-col justify-between gap-4 shadow-[0_0_40px_-20px_rgba(225,29,72,0.5)]">
+            <div className="space-y-4">
+              <div className="flex flex-wrap items-start justify-between gap-3">
+                <div className="flex items-center gap-3 min-w-0">
+                  <div className="w-12 h-12 rounded-2xl overflow-hidden border border-lycoris-500/50 bg-black shrink-0">
+                    <GrimoireBookIcon className="w-full h-full object-cover" />
+                  </div>
+                  <div className="min-w-0">
+                    <h2 className="font-serif text-lg font-black text-white flex flex-wrap items-center gap-2">
+                      <span>Grimório da Lycoris</span>
+                      <span
+                        className={`px-2 py-0.5 rounded-full border text-[10px] font-sans font-bold ${
+                          grimoireSummary.config?.is_enabled
+                            ? 'bg-emerald-950/80 border-emerald-500/50 text-emerald-300'
+                            : 'bg-zinc-900 border-zinc-700 text-zinc-400'
+                        }`}
+                      >
+                        {grimoireLoaded
+                          ? grimoireSummary.config?.is_enabled
+                            ? 'Ativo'
+                            : 'Pausado'
+                          : 'Carregando...'}
+                      </span>
+                    </h2>
+                    <p className="text-xs text-zinc-400 mt-0.5">
+                      Visão de Mestre: maldições, baú de check-in, eventos aleatórios e mochilas.
+                    </p>
+                  </div>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+                <div className="rounded-2xl bg-black/50 border border-rose-500/30 p-3">
+                  <p className="text-[10px] uppercase tracking-wider text-rose-300/80 font-bold flex items-center gap-1">
+                    <ShieldAlert className="w-3 h-3 shrink-0" />
+                    Pairando
+                  </p>
+                  <p className="text-xl font-mono font-black text-white mt-0.5">
+                    {grimoireSummary.pendingCurses.length}
                   </p>
                 </div>
-                <div className="w-10 h-10 rounded-xl bg-lycoris-950/70 border border-lycoris-600/50 flex items-center justify-center text-gothic-gold shrink-0">
-                  <Layers className="w-5 h-5" />
-                </div>
-              </div>
-
-              <div className="relative z-10 pt-3 border-t border-zinc-800/70 flex items-center justify-between">
-                <span className="text-[11px] text-zinc-500">
-                  Funcionalidades &rsaquo; Galeria de Overlays
-                </span>
-                <button
-                  type="button"
-                  onClick={() => onNavigateTab('overlays')}
-                  className="inline-flex items-center gap-1.5 text-xs font-semibold text-gothic-gold hover:text-amber-300 transition-colors"
-                >
-                  <span>Abrir galeria</span>
-                  <ArrowRight className="w-3.5 h-3.5" />
-                </button>
-              </div>
-            </div>
-          )}
-
-          {/* 11. Comandos de Chat (TikTok Live) */}
-          {canChatCommands && (
-            <div className="relative overflow-hidden rounded-2xl bg-zinc-950/85 border border-zinc-800/90 hover:border-pink-500/50 p-5 backdrop-blur-md flex flex-col justify-between gap-4 transition-all">
-              <div className="relative z-10 flex items-start justify-between gap-3">
-                <div className="space-y-1.5 min-w-0 flex-1">
-                  <span className="text-[11px] font-bold uppercase tracking-wider text-zinc-400">
-                    Comandos de Chat
-                  </span>
-                  <h3 className="font-serif text-lg font-bold text-white truncate">
-                    !pontos &amp; !rank no Chat da Live
-                  </h3>
-                  <p className="text-xs text-zinc-400">
-                    Configure gatilhos do chat, cooldown anti-spam, tempo na tela e teste no OBS.
+                <div className="rounded-2xl bg-black/50 border border-amber-500/30 p-3">
+                  <p className="text-[10px] uppercase tracking-wider text-gothic-gold/90 font-bold flex items-center gap-1">
+                    <Gift className="w-3 h-3 shrink-0" />
+                    Baú Check-in
+                  </p>
+                  <p className="text-xs font-bold text-white mt-1.5">
+                    {grimoireSummary.config?.checkin_drop_enabled
+                      ? `A cada ${grimoireSummary.config.checkin_drop_every_days}d`
+                      : 'Desativado'}
                   </p>
                 </div>
-                <div className="w-10 h-10 rounded-xl bg-pink-950/70 border border-pink-600/50 flex items-center justify-center text-pink-300 shrink-0">
-                  <Terminal className="w-5 h-5" />
+                <div className="rounded-2xl bg-black/50 border border-purple-500/30 p-3">
+                  <p className="text-[10px] uppercase tracking-wider text-purple-300/90 font-bold flex items-center gap-1">
+                    <Sparkles className="w-3 h-3 shrink-0" />
+                    Eventos
+                  </p>
+                  <p className="text-xs font-bold text-white mt-1.5">
+                    {grimoireSummary.config?.random_events_enabled
+                      ? `${grimoireSummary.config.random_events_chance_percent}% chance`
+                      : 'Desativados'}
+                  </p>
+                </div>
+                <div className="rounded-2xl bg-black/50 border border-sky-500/30 p-3">
+                  <p className="text-[10px] uppercase tracking-wider text-sky-300/90 font-bold flex items-center gap-1">
+                    <Backpack className="w-3 h-3 shrink-0" />
+                    Mochilas
+                  </p>
+                  <p className="text-xl font-mono font-black text-white mt-0.5">
+                    {grimoireSummary.activeBackpacksCount}
+                    <span className="text-[10px] text-zinc-400 font-normal ml-1">
+                      ({grimoireSummary.totalItemsHeld} itens)
+                    </span>
+                  </p>
                 </div>
               </div>
 
-              <div className="relative z-10 pt-3 border-t border-zinc-800/70 flex items-center justify-between">
-                <span className="text-[11px] text-zinc-500">
-                  Funcionalidades &rsaquo; Comandos de Chat
-                </span>
-                <button
-                  type="button"
-                  onClick={() => onNavigateTab('chat_commands')}
-                  className="inline-flex items-center gap-1.5 text-xs font-semibold text-gothic-gold hover:text-amber-300 transition-colors"
-                >
-                  <span>Configurar comandos</span>
-                  <ArrowRight className="w-3.5 h-3.5" />
-                </button>
+              {/* Últimas 3 crônicas (Visão Master) */}
+              <div className="space-y-1.5">
+                <p className="text-[10px] uppercase tracking-wider font-bold text-zinc-400 flex items-center gap-1.5">
+                  <ScrollText className="w-3.5 h-3.5 text-gothic-gold" />
+                  <span>Últimas 3 crônicas (Visão de Mestre)</span>
+                </p>
+                {grimoireSummary.recentEvents.length === 0 ? (
+                  <p className="text-xs text-zinc-500 bg-black/40 border border-zinc-800/80 rounded-xl px-3 py-2.5">
+                    Nenhuma crônica recente registrada no Grimório.
+                  </p>
+                ) : (
+                  <div className="space-y-1.5">
+                    {grimoireSummary.recentEvents.slice(0, 3).map((ev) => (
+                      <div
+                        key={ev.id}
+                        className="rounded-xl bg-black/55 border border-zinc-800/90 px-3 py-2 flex items-start gap-2.5 text-[11px]"
+                      >
+                        <span className="w-6 h-6 rounded-md overflow-hidden border border-zinc-700/80 bg-zinc-950 shrink-0 flex items-center justify-center mt-0.5">
+                          {isValidRelicKey(ev.relic_key) ? (
+                            <GrimoireRelicIcon
+                              relicKey={ev.relic_key}
+                              className="w-full h-full object-cover"
+                            />
+                          ) : (
+                            <BookOpen className="w-3.5 h-3.5 text-gothic-gold" />
+                          )}
+                        </span>
+                        <div className="min-w-0 flex-1">
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            {ev.is_secret && (
+                              <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-purple-950/90 border border-purple-400/50 text-purple-200 text-[9px] font-bold">
+                                <EyeOff className="w-2.5 h-2.5" /> Secreto
+                              </span>
+                            )}
+                            {ev.real_actor_nick && (
+                              <span
+                                className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded border text-[9px] font-bold ${
+                                  ev.disguised_as_nick
+                                    ? 'bg-rose-950/90 border-rose-400/50 text-rose-200'
+                                    : 'bg-indigo-950/90 border-indigo-400/50 text-indigo-200'
+                                }`}
+                              >
+                                <Ghost className="w-2.5 h-2.5" />
+                                {ev.disguised_as_nick
+                                  ? `Real: ${ev.real_actor_nick} (como ${ev.disguised_as_nick})`
+                                  : `Real: ${ev.real_actor_nick}`}
+                              </span>
+                            )}
+                            <span className="font-semibold text-white truncate">
+                              {stripEmojis(ev.headline)}
+                            </span>
+                          </div>
+                        </div>
+                        <span className="text-[10px] font-mono text-zinc-500 shrink-0">
+                          {formatShortTime(ev.created_at)}
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                )}
               </div>
             </div>
-          )}
-        </div>
-      )}
 
-      {/* Bloco Compacto de Ações Rápidas (somente módulos liberados para a conta) */}
-      <div className="rounded-2xl bg-zinc-950/85 border border-zinc-800/90 p-5 backdrop-blur-md space-y-3">
-        <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-zinc-300">
-          <Sparkles className="w-3.5 h-3.5 text-gothic-gold" />
-          <span>Ações Rápidas</span>
-        </div>
+            <div className="flex flex-wrap gap-1.5 pt-3 border-t border-zinc-800/80">
+              {(
+                [
+                  { id: 'rules', label: 'Regras', icon: SlidersHorizontal },
+                  { id: 'relics', label: 'Relíquias', icon: Sparkles },
+                  { id: 'gift', label: 'Presentear', icon: Gift },
+                  { id: 'chronicles', label: 'Crônicas', icon: ScrollText },
+                  { id: 'backpacks', label: 'Mochilas', icon: Backpack },
+                ] as const
+              ).map(({ id, label, icon: Icon }) => (
+                <button
+                  key={id}
+                  type="button"
+                  onClick={() => jumpToPoints('grimoire', null, id)}
+                  className="px-2.5 py-1.5 rounded-xl bg-zinc-900/90 hover:bg-lycoris-950/70 border border-zinc-800 hover:border-lycoris-500/50 text-[11px] font-bold text-zinc-200 inline-flex items-center gap-1 transition-colors"
+                >
+                  <Icon className="w-3 h-3 text-lycoris-400" />
+                  <span>{label}</span>
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
 
-        <div className="flex flex-wrap gap-2.5">
-          {canPoints && (
-            <>
+        {/* 2. Sistema de Pontos & Carteiras (Total Lycoris) */}
+        {canPoints && (
+          <div className="rounded-3xl bg-zinc-950/90 border border-amber-500/35 p-5 flex flex-col justify-between gap-4">
+            <div className="space-y-3">
+              <div className="flex items-start justify-between gap-2">
+                <div>
+                  <h2 className="font-serif text-lg font-black text-white flex items-center gap-2">
+                    <Coins className="w-5 h-5 text-gothic-gold shrink-0" />
+                    <span>Pontos &amp; Carteiras</span>
+                  </h2>
+                  <p className="text-xs text-zinc-400 mt-0.5">
+                    Saldo em circulação e gestão de apoiadores.
+                  </p>
+                </div>
+                <span className="px-2 py-0.5 rounded-full bg-amber-950/70 border border-gothic-gold/40 text-[10px] font-bold text-gothic-gold">
+                  {currencyName}
+                </span>
+              </div>
+
+              <div className="rounded-2xl bg-black/55 border border-gothic-gold/30 p-3.5">
+                <p className="text-[10px] uppercase tracking-wider font-bold text-zinc-400">
+                  Total de {currencyName} em circulação
+                </p>
+                <p className="text-2xl font-mono font-black text-gothic-gold mt-0.5">
+                  {totalPointsInCirculation.toLocaleString('pt-BR')}
+                </p>
+                {topPointHolder && (
+                  <p className="text-[11px] text-zinc-400 mt-1 truncate">
+                    Líder: <strong className="text-white">{topPointHolder.display_nick}</strong> (
+                    {Number(topPointHolder.balance || 0).toLocaleString('pt-BR')})
+                  </p>
+                )}
+              </div>
+
+              <div className="grid grid-cols-2 gap-2 text-xs">
+                <div className="rounded-xl bg-black/45 border border-zinc-800 px-3 py-2">
+                  <span className="text-[10px] text-zinc-400 flex items-center gap-1">
+                    <Link2 className="w-3 h-3 text-emerald-400" /> Vinculadas
+                  </span>
+                  <span className="font-mono font-black text-emerald-300 text-base">
+                    {linkedWalletsCount}
+                  </span>
+                </div>
+                <div className="rounded-xl bg-black/45 border border-zinc-800 px-3 py-2">
+                  <span className="text-[10px] text-zinc-400 flex items-center gap-1">
+                    <Link2Off className="w-3 h-3 text-rose-400" /> Sem vínculo
+                  </span>
+                  <span className="font-mono font-black text-rose-300 text-base">
+                    {unlinkedWalletsCount}
+                  </span>
+                </div>
+              </div>
+
+              <div className="text-[11px] text-zinc-400 flex flex-wrap items-center gap-x-3 gap-y-1">
+                <span>
+                  Check-in:{' '}
+                  <strong className={pointsConfig?.checkin_enabled ? 'text-emerald-300' : 'text-zinc-500'}>
+                    {pointsConfig?.checkin_enabled ? 'Ativo' : 'Pausado'}
+                  </strong>
+                </span>
+                <span>
+                  Enigma:{' '}
+                  <strong className={pointsConfig?.checkin_secret_enabled ? 'text-amber-300' : 'text-zinc-500'}>
+                    {pointsConfig?.checkin_secret_enabled ? 'Travado' : 'Livre'}
+                  </strong>
+                </span>
+              </div>
+            </div>
+
+            <div className="flex flex-wrap gap-2 pt-3 border-t border-zinc-800/80">
               <button
                 type="button"
-                onClick={() => jumpToPoints('shop', 'redemptions')}
-                className={`px-4 py-2.5 rounded-xl border text-xs font-bold inline-flex items-center gap-2 transition-all ${
-                  pendingRedemptions.length > 0
-                    ? 'bg-amber-950/70 hover:bg-amber-900/75 border-gothic-gold/65 text-gothic-gold shadow-[0_0_20px_-8px_rgba(218,175,55,0.65)]'
-                    : 'bg-zinc-900 hover:bg-zinc-800 border-zinc-700 text-zinc-200'
-                }`}
+                onClick={() => jumpToPoints('wallets')}
+                className="flex-1 px-3 py-2 rounded-xl bg-amber-950/60 hover:bg-amber-900/60 border border-gothic-gold/45 text-xs font-bold text-gothic-gold inline-flex items-center justify-center gap-1.5"
               >
-                <Package className="w-3.5 h-3.5" />
-                Resgates Pendentes
-                {pendingRedemptions.length > 0 && (
-                  <span className="px-1.5 py-0.5 rounded-full bg-gothic-gold text-black text-[10px] font-mono font-extrabold leading-none">
+                <span>Gerenciar Carteiras</span>
+                <ArrowRight className="w-3.5 h-3.5" />
+              </button>
+              <button
+                type="button"
+                onClick={() => jumpToPoints('ledger')}
+                className="px-3 py-2 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-zinc-700 text-xs font-semibold text-zinc-200"
+              >
+                Extrato
+              </button>
+            </div>
+          </div>
+        )}
+
+        {/* 3. Loja de Pontos */}
+        {canPoints && (
+          <div className="rounded-3xl bg-zinc-950/90 border border-purple-500/35 p-5 flex flex-col justify-between gap-4">
+            <div className="space-y-3">
+              <div className="flex items-start justify-between gap-2">
+                <div>
+                  <h2 className="font-serif text-lg font-black text-white flex items-center gap-2">
+                    <ShoppingBag className="w-5 h-5 text-purple-300 shrink-0" />
+                    <span>Loja de Pontos</span>
+                  </h2>
+                  <p className="text-xs text-zinc-400 mt-0.5">
+                    Catálogo, entregas, contas e feedbacks.
+                  </p>
+                </div>
+                <span
+                  className={`px-2 py-0.5 rounded-full border text-[10px] font-bold ${
+                    shopConfig?.is_active
+                      ? 'bg-emerald-950/80 border-emerald-500/45 text-emerald-300'
+                      : 'bg-zinc-900 border-zinc-700 text-zinc-400'
+                  }`}
+                >
+                  {shopConfig?.is_active ? 'Online' : 'Pausada'}
+                </span>
+              </div>
+
+              <div className="grid grid-cols-2 gap-2 text-xs">
+                <div className="rounded-xl bg-black/50 border border-zinc-800 p-2.5">
+                  <p className="text-[10px] text-zinc-400">Itens ativos</p>
+                  <p className="text-lg font-mono font-black text-white">{activeShopItems.length}</p>
+                </div>
+                <div className="rounded-xl bg-black/50 border border-zinc-800 p-2.5">
+                  <p className="text-[10px] text-zinc-400">Resgates pendentes</p>
+                  <p className={`text-lg font-mono font-black ${pendingRedemptions.length > 0 ? 'text-purple-300' : 'text-zinc-300'}`}>
                     {pendingRedemptions.length}
-                  </span>
-                )}
-              </button>
-
-              <button
-                type="button"
-                onClick={() => jumpToPoints('shop', 'accounts')}
-                className={`px-4 py-2.5 rounded-xl border text-xs font-bold inline-flex items-center gap-2 transition-all ${
-                  pendingWalletLinks.length > 0
-                    ? 'bg-lycoris-950/80 hover:bg-lycoris-900/80 border-lycoris-500/70 text-lycoris-100 shadow-[0_0_20px_-8px_rgba(225,29,72,0.7)]'
-                    : 'bg-zinc-900 hover:bg-zinc-800 border-zinc-700 text-zinc-200'
-                }`}
-              >
-                <Link2 className="w-3.5 h-3.5 text-lycoris-400" />
-                Vínculos de Carteira
-                {pendingWalletLinks.length > 0 && (
-                  <span className="px-1.5 py-0.5 rounded-full bg-lycoris-500 text-white text-[10px] font-mono font-extrabold leading-none">
+                  </p>
+                </div>
+                <div className="rounded-xl bg-black/50 border border-zinc-800 p-2.5">
+                  <p className="text-[10px] text-zinc-400">Vínculos pendentes</p>
+                  <p className={`text-lg font-mono font-black ${pendingWalletLinks.length > 0 ? 'text-amber-300' : 'text-zinc-300'}`}>
                     {pendingWalletLinks.length}
-                  </span>
-                )}
-              </button>
+                  </p>
+                </div>
+                <div className="rounded-xl bg-black/50 border border-zinc-800 p-2.5">
+                  <p className="text-[10px] text-zinc-400 flex items-center gap-1">
+                    <MessageSquareHeart className="w-3 h-3 text-rose-400" /> Feedbacks
+                  </p>
+                  <p className="text-lg font-mono font-black text-white">{shopFeedbacks.length}</p>
+                </div>
+              </div>
+              {pointsTransfers.length > 0 && (
+                <p className="text-[11px] text-zinc-400">
+                  {pointsTransfers.length} transferência(s) P2P recente(s) registradas.
+                </p>
+              )}
+            </div>
 
+            <div className="flex flex-wrap gap-1.5 pt-3 border-t border-zinc-800/80">
               <button
                 type="button"
                 onClick={() => jumpToPoints('shop', 'catalog')}
-                className="px-4 py-2.5 rounded-xl bg-amber-950/45 hover:bg-amber-900/60 border border-gothic-gold/45 text-gothic-gold text-xs font-semibold inline-flex items-center gap-2 transition-all"
+                className="px-2.5 py-1.5 rounded-xl bg-purple-950/60 hover:bg-purple-900/60 border border-purple-500/45 text-[11px] font-bold text-purple-200"
               >
-                <ShoppingBag className="w-3.5 h-3.5" />
-                Loja de Pontos
+                Catálogo
               </button>
-
+              <button
+                type="button"
+                onClick={() => jumpToPoints('shop', 'redemptions')}
+                className="px-2.5 py-1.5 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-zinc-700 text-[11px] font-semibold text-zinc-200"
+              >
+                Histórico
+              </button>
+              <button
+                type="button"
+                onClick={() => jumpToPoints('shop', 'accounts')}
+                className="px-2.5 py-1.5 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-zinc-700 text-[11px] font-semibold text-zinc-200"
+              >
+                Contas
+              </button>
               <button
                 type="button"
                 onClick={() => jumpToPoints('shop', 'feedbacks')}
-                className="px-4 py-2.5 rounded-xl bg-lycoris-950/45 hover:bg-lycoris-900/60 border border-lycoris-500/45 text-lycoris-200 text-xs font-semibold inline-flex items-center gap-2 transition-all"
+                className="px-2.5 py-1.5 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-zinc-700 text-[11px] font-semibold text-zinc-200"
               >
-                <MessageSquareHeart className="w-3.5 h-3.5 text-gothic-gold" />
-                Feedbacks de Prêmios
+                Feedbacks
               </button>
-            </>
+            </div>
+          </div>
+        )}
+
+        {/* 4. Mensagens PIX */}
+        {canPixMessages && (
+          <div className="rounded-3xl bg-zinc-950/90 border border-emerald-500/35 p-5 flex flex-col justify-between gap-4">
+            <div className="space-y-3">
+              <div className="flex items-start justify-between gap-2">
+                <div>
+                  <h2 className="font-serif text-lg font-black text-white flex items-center gap-2">
+                    <Zap className="w-5 h-5 text-emerald-400 shrink-0" />
+                    <span>Mensagens PIX</span>
+                  </h2>
+                  <p className="text-xs text-zinc-400 mt-0.5">
+                    Apoios LivePix recebidos hoje e histórico.
+                  </p>
+                </div>
+                <span className="px-2 py-0.5 rounded-full bg-emerald-950/75 border border-emerald-500/40 text-[10px] font-mono font-bold text-emerald-300">
+                  {pixMessages.length} total
+                </span>
+              </div>
+
+              <div className="grid grid-cols-2 gap-2">
+                <div className="rounded-xl bg-black/55 border border-emerald-500/25 p-3">
+                  <p className="text-[10px] text-zinc-400">PIX hoje</p>
+                  <p className="text-xl font-mono font-black text-white">{todayPixStats.count}</p>
+                </div>
+                <div className="rounded-xl bg-black/55 border border-emerald-500/25 p-3">
+                  <p className="text-[10px] text-zinc-400">Arrecadado hoje</p>
+                  <p className="text-lg font-mono font-black text-emerald-300">
+                    R$ {todayPixStats.total.toFixed(2).replace('.', ',')}
+                  </p>
+                </div>
+              </div>
+
+              {latestPix ? (
+                <div className="rounded-2xl bg-black/50 border border-zinc-800 p-3 space-y-1">
+                  <div className="flex items-center justify-between gap-2 text-xs">
+                    <span className="font-bold text-white truncate">{latestPix.sender_nick}</span>
+                    <span className="font-mono font-bold text-emerald-300 shrink-0">
+                      {latestPix.amount_brl != null
+                        ? `R$ ${Number(latestPix.amount_brl).toFixed(2).replace('.', ',')}`
+                        : 'PIX'}
+                    </span>
+                  </div>
+                  {latestPix.message && (
+                    <p className="text-[11px] text-zinc-400 line-clamp-2">{latestPix.message}</p>
+                  )}
+                  <p className="text-[10px] font-mono text-zinc-500">
+                    {formatShortTime(latestPix.created_at)}
+                  </p>
+                </div>
+              ) : (
+                <p className="text-xs text-zinc-500 bg-black/40 border border-zinc-800 rounded-xl p-3">
+                  Nenhuma mensagem PIX recebida ainda.
+                </p>
+              )}
+            </div>
+
+            <button
+              type="button"
+              onClick={() => onNavigateTab('pix_messages')}
+              className="w-full px-3 py-2 rounded-xl bg-emerald-950/60 hover:bg-emerald-900/60 border border-emerald-500/45 text-xs font-bold text-emerald-200 inline-flex items-center justify-center gap-1.5"
+            >
+              <span>Ver todas as mensagens PIX</span>
+              <ArrowRight className="w-3.5 h-3.5" />
+            </button>
+          </div>
+        )}
+
+        {/* 5. Wheel of Spin */}
+        {canWheels && (
+          <div className="rounded-3xl bg-zinc-950/90 border border-lycoris-500/35 p-5 flex flex-col justify-between gap-4">
+            <div className="space-y-3">
+              <div className="flex items-start justify-between gap-2">
+                <div>
+                  <h2 className="font-serif text-lg font-black text-white flex items-center gap-2">
+                    <LycorisWheelIcon className="w-6 h-6 rounded-lg shrink-0" />
+                    <span>Wheel of Spin</span>
+                  </h2>
+                  <p className="text-xs text-zinc-400 mt-0.5">
+                    Roletas ativas, giros e entregas de prêmios.
+                  </p>
+                </div>
+                <span className="px-2 py-0.5 rounded-full bg-lycoris-950/80 border border-lycoris-500/45 text-[10px] font-mono font-bold text-lycoris-200">
+                  {wheels.length} roleta(s)
+                </span>
+              </div>
+
+              <div className="grid grid-cols-3 gap-2 text-center">
+                <div className="rounded-xl bg-black/50 border border-zinc-800 p-2.5">
+                  <p className="text-[10px] text-zinc-400">Pendentes</p>
+                  <p
+                    className={`text-lg font-mono font-black ${
+                      wheelSuperWinStats.pendingGroups > 0 ? 'text-rose-300' : 'text-zinc-300'
+                    }`}
+                  >
+                    {wheelSuperWinStats.pendingGroups}
+                  </p>
+                </div>
+                <div className="rounded-xl bg-black/50 border border-zinc-800 p-2.5">
+                  <p className="text-[10px] text-zinc-400">Preparo</p>
+                  <p className="text-lg font-mono font-black text-amber-300">
+                    {wheelSuperWinStats.preparingGroups}
+                  </p>
+                </div>
+                <div className="rounded-xl bg-black/50 border border-zinc-800 p-2.5">
+                  <p className="text-[10px] text-zinc-400">Giros</p>
+                  <p className="text-lg font-mono font-black text-white">
+                    {wheelSuperWinStats.recentSpins}
+                  </p>
+                </div>
+              </div>
+            </div>
+
+            <div className="flex gap-2 pt-3 border-t border-zinc-800/80">
+              <button
+                type="button"
+                onClick={() => jumpToWheel('wheels')}
+                className="flex-1 px-3 py-2 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-zinc-700 text-xs font-semibold text-zinc-200 inline-flex items-center justify-center gap-1.5"
+              >
+                <Disc3 className="w-3.5 h-3.5 text-lycoris-400" />
+                <span>Roletas</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => jumpToWheel('prizes')}
+                className="flex-1 px-3 py-2 rounded-xl bg-lycoris-950/70 hover:bg-lycoris-900/70 border border-lycoris-500/45 text-xs font-bold text-lycoris-100 inline-flex items-center justify-center gap-1.5"
+              >
+                <Trophy className="w-3.5 h-3.5 text-gothic-gold" />
+                <span>Prêmios</span>
+              </button>
+            </div>
+          </div>
+        )}
+      </section>
+
+      {/* ================================================================= */}
+      {/* FAIXA 3: COMUNIDADE & SITE (compacto / mais apagado sem novidade) */}
+      {/* ================================================================= */}
+      <section className="space-y-2.5">
+        <h2 className="text-[11px] font-extrabold uppercase tracking-wider text-zinc-500 px-1">
+          Comunidade &amp; Site
+        </h2>
+        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-7 gap-2.5">
+          {canSubmissions && (
+            <button
+              type="button"
+              onClick={() => onNavigateTab('submissions')}
+              className={`rounded-2xl border p-3 text-left transition-all ${
+                pendingPosts.length > 0
+                  ? 'bg-sky-950/40 border-sky-500/55 text-white'
+                  : 'bg-zinc-950/60 border-zinc-800/80 text-zinc-400 opacity-70 hover:opacity-100 hover:border-zinc-700'
+              }`}
+            >
+              <ImageIcon className="w-4 h-4 mb-1.5 text-sky-400" />
+              <p className="text-xs font-bold truncate">Fotos</p>
+              <p className="text-[11px] font-mono">
+                {pendingPosts.length > 0 ? `${pendingPosts.length} pendente(s)` : 'Tudo em dia'}
+              </p>
+            </button>
+          )}
+
+          {canComments && (
+            <button
+              type="button"
+              onClick={() => onNavigateTab('comments')}
+              className={`rounded-2xl border p-3 text-left transition-all ${
+                newCommentsCount > 0
+                  ? 'bg-emerald-950/40 border-emerald-500/55 text-white'
+                  : 'bg-zinc-950/60 border-zinc-800/80 text-zinc-400 opacity-70 hover:opacity-100 hover:border-zinc-700'
+              }`}
+            >
+              <MessageSquare className="w-4 h-4 mb-1.5 text-emerald-400" />
+              <p className="text-xs font-bold truncate">Comentários</p>
+              <p className="text-[11px] font-mono">
+                {newCommentsCount > 0 ? `${newCommentsCount} novo(s)` : `${allComments.length} total`}
+              </p>
+            </button>
+          )}
+
+          {canPolls && (
+            <button
+              type="button"
+              onClick={() => onNavigateTab('polls')}
+              className={`rounded-2xl border p-3 text-left transition-all ${
+                activePolls.length > 0
+                  ? 'bg-indigo-950/40 border-indigo-500/55 text-white'
+                  : 'bg-zinc-950/60 border-zinc-800/80 text-zinc-400 opacity-70 hover:opacity-100 hover:border-zinc-700'
+              }`}
+            >
+              <BarChart3 className="w-4 h-4 mb-1.5 text-indigo-400" />
+              <p className="text-xs font-bold truncate">Enquetes</p>
+              <p className="text-[11px] font-mono truncate">
+                {activePoll
+                  ? leadingOption
+                    ? `Líder: ${leadingOption.label}`
+                    : 'Ativa na Home'
+                  : 'Nenhuma ativa'}
+              </p>
+            </button>
           )}
 
           {canEvents && (
             <button
               type="button"
               onClick={() => onNavigateTab('events')}
-              className="px-4 py-2.5 rounded-xl bg-lycoris-600/20 hover:bg-lycoris-600/35 border border-lycoris-500/50 text-lycoris-200 text-xs font-semibold inline-flex items-center gap-2 transition-all"
+              className={`rounded-2xl border p-3 text-left transition-all ${
+                nextEventWin?.status === 'live'
+                  ? 'bg-rose-950/40 border-rose-500/55 text-white'
+                  : 'bg-zinc-950/60 border-zinc-800/80 text-zinc-400 opacity-70 hover:opacity-100 hover:border-zinc-700'
+              }`}
             >
-              <Plus className="w-3.5 h-3.5 text-lycoris-400" />
-              Novo Evento
+              <Calendar className="w-4 h-4 mb-1.5 text-rose-400" />
+              <p className="text-xs font-bold truncate">Eventos</p>
+              <p className="text-[11px] font-mono truncate">
+                {nextEventWin?.status === 'live'
+                  ? 'Ao vivo agora'
+                  : nextEvent
+                  ? nextEvent.title
+                  : `${events.length} total`}
+              </p>
             </button>
           )}
-          {canPolls && (
-            <button
-              type="button"
-              onClick={() => onNavigateTab('polls')}
-              className="px-4 py-2.5 rounded-xl bg-amber-950/50 hover:bg-amber-900/60 border border-gothic-gold/45 text-gothic-gold text-xs font-semibold inline-flex items-center gap-2 transition-all"
-            >
-              <BarChart3 className="w-3.5 h-3.5" />
-              Nova Enquete
-            </button>
-          )}
+
           {canGiveaways && (
             <button
               type="button"
               onClick={() => onNavigateTab('giveaways')}
-              className="px-4 py-2.5 rounded-xl bg-amber-950/40 hover:bg-amber-900/55 border border-gothic-gold/45 text-gothic-gold text-xs font-semibold inline-flex items-center gap-2 transition-all"
+              className={`rounded-2xl border p-3 text-left transition-all ${
+                openGiveaways.length > 0
+                  ? 'bg-amber-950/35 border-amber-500/45 text-white'
+                  : 'bg-zinc-950/60 border-zinc-800/80 text-zinc-400 opacity-70 hover:opacity-100 hover:border-zinc-700'
+              }`}
             >
-              <Gift className="w-3.5 h-3.5" />
-              Novo Sorteio
+              <Gift className="w-4 h-4 mb-1.5 text-gothic-gold" />
+              <p className="text-xs font-bold truncate">Sorteios</p>
+              <p className="text-[11px] font-mono truncate">
+                {openGiveaways.length > 0
+                  ? `${openGiveaways.length} aberto(s)`
+                  : latestGiveaway
+                  ? latestGiveaway.title
+                  : 'Nenhum aberto'}
+              </p>
             </button>
           )}
-          {canWheels && (
-            <button
-              type="button"
-              onClick={() => onNavigateTab('wheels')}
-              className="px-4 py-2.5 rounded-xl bg-lycoris-950/50 hover:bg-lycoris-900/60 border border-lycoris-500/50 text-lycoris-200 text-xs font-semibold inline-flex items-center gap-2 transition-all"
-            >
-              <Disc3 className="w-3.5 h-3.5 text-gothic-gold" />
-              Wheel of Fortune
-            </button>
-          )}
-          {canPixMessages && (
-            <button
-              type="button"
-              onClick={() => onNavigateTab('pix_messages')}
-              className="px-4 py-2.5 rounded-xl bg-emerald-950/50 hover:bg-emerald-900/60 border border-emerald-500/45 text-emerald-200 text-xs font-semibold inline-flex items-center gap-2 transition-all"
-            >
-              <Zap className="w-3.5 h-3.5 text-emerald-400" />
-              Mensagens PIX
-            </button>
-          )}
+
           {canOverlays && (
             <button
               type="button"
               onClick={() => onNavigateTab('overlays')}
-              className="px-4 py-2.5 rounded-xl bg-lycoris-950/50 hover:bg-lycoris-900/60 border border-lycoris-500/50 text-lycoris-200 text-xs font-semibold inline-flex items-center gap-2 transition-all"
+              className="rounded-2xl border p-3 text-left transition-all bg-zinc-950/60 border-zinc-800/80 text-zinc-400 opacity-70 hover:opacity-100 hover:border-zinc-700"
             >
-              <Layers className="w-3.5 h-3.5 text-gothic-gold" />
-              Galeria de Overlays
+              <Layers className="w-4 h-4 mb-1.5 text-purple-400" />
+              <p className="text-xs font-bold truncate">Overlays OBS</p>
+              <p className="text-[11px] font-mono">Galeria ao vivo</p>
             </button>
           )}
-          {canGallery && (
+
+          {canChatCommands && (
             <button
               type="button"
-              onClick={() => onNavigateTab('gallery')}
-              className="px-4 py-2.5 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-zinc-700 text-zinc-200 text-xs font-semibold inline-flex items-center gap-2 transition-all"
+              onClick={() => onNavigateTab('chat_commands')}
+              className="rounded-2xl border p-3 text-left transition-all bg-zinc-950/60 border-zinc-800/80 text-zinc-400 opacity-70 hover:opacity-100 hover:border-zinc-700"
             >
-              <ImageIcon className="w-3.5 h-3.5 text-rose-300" />
-              Adicionar Foto
+              <Terminal className="w-4 h-4 mb-1.5 text-zinc-300" />
+              <p className="text-xs font-bold truncate">Chat Bot</p>
+              <p className="text-[11px] font-mono">Comandos</p>
             </button>
           )}
-          {canPoints && publicShopHref && (
-            <Link
-              href={publicShopHref}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="px-4 py-2.5 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-gothic-gold/40 hover:border-gothic-gold text-gothic-gold text-xs font-semibold inline-flex items-center gap-2 transition-all"
-            >
-              <ExternalLink className="w-3.5 h-3.5" />
-              Abrir Loja Pública
-            </Link>
-          )}
-          <Link
-            href="/"
-            target="_blank"
-            rel="noopener noreferrer"
-            className="px-4 py-2.5 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-zinc-800 hover:border-zinc-600 text-zinc-300 hover:text-white text-xs font-semibold inline-flex items-center gap-2 transition-all"
-          >
-            <ExternalLink className="w-3.5 h-3.5 text-zinc-400" />
-            Ver Site Público
-          </Link>
         </div>
-      </div>
+      </section>
     </div>
   );
 }

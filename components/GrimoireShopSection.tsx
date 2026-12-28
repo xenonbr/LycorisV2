@@ -154,17 +154,21 @@ function classifyPersonalEvent(
   }
 
   if (
-    (isActor && ['reflected', 'purified', 'seal_broken'].includes(ev.event_type)) ||
-    (isTarget && ['blocked', 'purified'].includes(ev.event_type)) ||
+    (isActor && ['reflected', 'purified', 'seal_broken', 'freeze_saved'].includes(ev.event_type)) ||
+    (isTarget && ['blocked', 'purified', 'freeze_saved'].includes(ev.event_type)) ||
     (isActor &&
       ev.event_type === 'buff' &&
-      ['petal_barrier', 'lycoris_mirror'].includes(ev.relic_key))
+      ['petal_barrier', 'lycoris_mirror', 'crimson_cloak', 'shadow_veil', 'freeze_saved'].includes(
+        ev.relic_key
+      ))
   ) {
     return {
       role: 'defense',
       badge:
         ev.event_type === 'reflected'
           ? 'Seu revide'
+          : ev.event_type === 'freeze_saved'
+          ? 'Congelado / Salvo'
           : ev.event_type === 'purified'
           ? isTarget
             ? 'Salvo por aliado'
@@ -199,6 +203,7 @@ interface LensReconReport {
     mirror_armed: boolean;
     mirror_until: string | null;
     shadow_veil_armed: boolean;
+    metamorphosis_armed?: boolean;
   };
   target_cooldown_until: string | null;
   can_be_attacked_now: boolean;
@@ -1022,6 +1027,7 @@ export default function GrimoireShopSection({
       pushCooldown(st.last_jester_at, c.crimson_jester_cooldown_hours);
       pushCooldown(st.last_total_reset_at, c.total_reset_cooldown_hours);
       pushCooldown(st.last_moonlight_at, c.crimson_moonlight_cooldown_hours);
+      pushCooldown(st.last_metamorphosis_at, c.crimson_metamorphosis_cooldown_hours);
       pushCooldown(st.last_eclipse_at, 7 * 24);
     }
     for (const cur of grimoire.outgoingCurses || []) pushIso(cur.expires_at);
@@ -1299,6 +1305,7 @@ export default function GrimoireShopSection({
     crimsonJesterDropChancePercent: cfg.crimson_jester_drop_chance_percent,
     totalResetCooldownHours: cfg.total_reset_cooldown_hours,
     crimsonMoonlightCooldownHours: cfg.crimson_moonlight_cooldown_hours,
+    crimsonMetamorphosisCooldownHours: cfg.crimson_metamorphosis_cooldown_hours,
   };
 
   const activeResettableCooldownsCount = (() => {
@@ -1314,6 +1321,10 @@ export default function GrimoireShopSection({
     check(state.last_eclipse_at, 7 * 24);
     check(state.last_pix_blessing_at, Math.max(0, Number(cfg.pix_blessing_cooldown_hours ?? 24)));
     check(state.last_moonlight_at, Math.max(0, Number(cfg.crimson_moonlight_cooldown_hours ?? 24)));
+    check(
+      state.last_metamorphosis_at,
+      Math.max(0, Number(cfg.crimson_metamorphosis_cooldown_hours ?? 48))
+    );
     return count;
   })();
 
@@ -1417,6 +1428,22 @@ export default function GrimoireShopSection({
     }
     if (key === 'shadow_veil' && state.shadow_veil_armed) {
       return { status: 'active', label: 'Ativa — Próximo ataque' };
+    }
+    if (key === 'crimson_metamorphosis') {
+      if (state.disguised_as_supporter_id && state.disguised_as_nick) {
+        return { status: 'active', label: `Disfarçado de ${state.disguised_as_nick}` };
+      }
+      if (state.last_metamorphosis_at && cfg.crimson_metamorphosis_cooldown_hours > 0) {
+        const endMs =
+          Date.parse(state.last_metamorphosis_at) +
+          cfg.crimson_metamorphosis_cooldown_hours * 3600_000;
+        if (endMs > nowMs) {
+          return {
+            status: 'cooldown',
+            label: `Em recarga — ${formatCountdown(new Date(endMs).toISOString(), nowMs)}`,
+          };
+        }
+      }
     }
     if (key === 'eclipse_flower' && state.last_eclipse_at) {
       const endMs = Date.parse(state.last_eclipse_at) + 7 * 24 * 3600_000;
@@ -1561,6 +1588,26 @@ export default function GrimoireShopSection({
   const handleConfirmCast = async () => {
     if (!castingRelic || !selectedTargetId) return;
     const relic = castingRelic;
+    if (relic === 'crimson_metamorphosis') {
+      const res = await callGrimoireAction('use:crimson_metamorphosis', {
+        action: 'activate_self',
+        relic_key: 'crimson_metamorphosis',
+        disguise_target_id: selectedTargetId,
+        use_inventory: true,
+      });
+      if (res) {
+        fireFx({
+          relicKey: 'crimson_metamorphosis',
+          title: 'Metamorfose Carmesim!',
+          subtitle: String(
+            res.message || 'Seu próximo ataque ofensivo será atribuído ao alvo escolhido!'
+          ),
+        });
+        setCastingRelic(null);
+        setTargetSearch('');
+      }
+      return;
+    }
     const res = await callGrimoireAction(`cast:${relic}`, {
       action: 'cast_curse',
       relic_key: relic,
@@ -1730,6 +1777,15 @@ export default function GrimoireShopSection({
                   className="w-5 h-5 rounded-full object-cover shrink-0 ring-1 ring-purple-400/60"
                 />
                 <span>Véu Armado</span>
+              </span>
+            )}
+            {state?.disguised_as_nick && (
+              <span className="pl-1.5 pr-2.5 py-1 rounded-full bg-rose-950/90 border border-rose-400/65 text-rose-100 font-bold inline-flex items-center gap-1.5">
+                <GrimoireRelicIcon
+                  relicKey="crimson_metamorphosis"
+                  className="w-5 h-5 rounded-full object-cover shrink-0 ring-1 ring-rose-400/60"
+                />
+                <span>Disfarce: {state.disguised_as_nick}</span>
               </span>
             )}
             {activeDiscountPct > 0 && (
@@ -1991,7 +2047,11 @@ export default function GrimoireShopSection({
                           {item.instantCurse && (
                             <span className="px-1.5 py-0.5 rounded bg-amber-950/85 border border-amber-500/50 text-amber-200 text-[9px] font-extrabold uppercase inline-flex items-center gap-0.5">
                               <Zap className="w-2.5 h-2.5 shrink-0" />
-                              {item.key === 'crimson_lens' ? 'Secreta' : 'Instantâneo'}
+                              {item.key === 'crimson_lens'
+                                ? 'Secreta'
+                                : item.key === 'crimson_metamorphosis'
+                                ? 'Disfarce'
+                                : 'Instantâneo'}
                             </span>
                           )}
                         </div>
@@ -2014,7 +2074,7 @@ export default function GrimoireShopSection({
                           <Hourglass className="w-3.5 h-3.5 shrink-0" />
                           <span className="font-mono">{liveStatus.label}</span>
                         </button>
-                      ) : actionsLimitReached ? (
+                      ) : actionsLimitReached && item.key !== 'crimson_metamorphosis' ? (
                         <button
                           type="button"
                           disabled
@@ -2044,7 +2104,11 @@ export default function GrimoireShopSection({
                           ) : (
                             <GrimoireSwordsIcon className="w-4 h-4 shrink-0" />
                           )}
-                          {owned > 0
+                          {item.key === 'crimson_metamorphosis'
+                            ? owned > 0
+                              ? 'Escolher Disfarce (Usar da Mochila)'
+                              : 'Escolher Disfarce'
+                            : owned > 0
                             ? 'Escolher Alvo (Usar da Mochila)'
                             : item.key === 'crimson_lens'
                             ? 'Escolher Alvo & Investigar'
@@ -2893,29 +2957,29 @@ export default function GrimoireShopSection({
               ) : (
                 <div className="space-y-3">
                   {/* Mini-placar pessoal */}
-                  <div className="grid grid-cols-3 gap-2 text-center">
-                    <div className="rounded-xl bg-rose-950/35 border border-rose-500/35 px-2.5 py-2">
-                      <p className="text-[10px] text-rose-300/90 font-semibold inline-flex items-center justify-center gap-1">
+                  <div className="grid grid-cols-3 gap-1.5 sm:gap-2 text-center">
+                    <div className="min-w-0 overflow-hidden flex flex-col items-center justify-between gap-1 rounded-xl bg-rose-950/35 border border-rose-500/35 px-1.5 sm:px-2.5 py-2">
+                      <p className="text-[10px] leading-tight text-center text-rose-300/90 font-semibold inline-flex items-center justify-center gap-1 whitespace-normal break-words">
                         <AlertTriangle className="w-3 h-3 shrink-0" />
-                        Contra você
+                        <span>Contra você</span>
                       </p>
                       <p className="text-base font-black font-mono text-white">
                         {personalStats.targeted}
                       </p>
                     </div>
-                    <div className="rounded-xl bg-amber-950/30 border border-amber-500/30 px-2.5 py-2">
-                      <p className="text-[10px] text-amber-200/90 font-semibold inline-flex items-center justify-center gap-1">
+                    <div className="min-w-0 overflow-hidden flex flex-col items-center justify-between gap-1 rounded-xl bg-amber-950/30 border border-amber-500/30 px-1.5 sm:px-2.5 py-2">
+                      <p className="text-[10px] leading-tight text-center text-amber-200/90 font-semibold inline-flex items-center justify-center gap-1 whitespace-normal break-words">
                         <GrimoireSwordsIcon className="w-3.5 h-3.5 shrink-0" />
-                        Lançados
+                        <span>Lançados</span>
                       </p>
                       <p className="text-base font-black font-mono text-white">
                         {personalStats.attacks}
                       </p>
                     </div>
-                    <div className="rounded-xl bg-sky-950/30 border border-sky-500/30 px-2.5 py-2">
-                      <p className="text-[10px] text-sky-200/90 font-semibold inline-flex items-center justify-center gap-1">
+                    <div className="min-w-0 overflow-hidden flex flex-col items-center justify-between gap-1 rounded-xl bg-sky-950/30 border border-sky-500/30 px-1.5 sm:px-2.5 py-2">
+                      <p className="text-[10px] leading-tight text-center text-sky-200/90 font-semibold inline-flex items-center justify-center gap-1 whitespace-normal break-words">
                         <GrimoireShieldIcon className="w-3.5 h-3.5 shrink-0" />
-                        Defesas/Revides
+                        <span>Defesas / Revides</span>
                       </p>
                       <p className="text-base font-black font-mono text-white">
                         {personalStats.defenses}
@@ -3214,41 +3278,44 @@ export default function GrimoireShopSection({
 
               <div className="p-5 space-y-3">
                 {/* Seletor rápido de qual maldição lançar (útil ao contra-atacar direto das Crônicas) */}
-                {curseRelics.length > 1 && (
-                  <div className="flex flex-wrap gap-1.5">
-                    {curseRelics.map((c) => {
-                      const active = castingRelic === c.key;
-                      const cOwned = Number(inv[c.key] || 0);
-                      const cRule = cfg.relics_settings[c.key];
-                      const cFinal = applyMerchantDiscount(cRule.cost, activeDiscountPct);
-                      return (
-                        <button
-                          key={c.key}
-                          type="button"
-                          onClick={() => setCastingRelic(c.key)}
-                          className={`px-2.5 py-1.5 rounded-xl border text-[11px] font-bold inline-flex items-center gap-1.5 transition-all ${
-                            active
-                              ? 'bg-rose-950/85 border-rose-400 text-white shadow'
-                              : 'bg-zinc-950 border-zinc-800 text-zinc-400 hover:text-white hover:border-zinc-600'
-                          }`}
-                        >
-                          <span className="w-4 h-4 rounded overflow-hidden shrink-0">
-                            <GrimoireRelicIcon
-                              relicKey={c.key}
-                              className="w-full h-full object-cover"
-                            />
-                          </span>
-                          <span>{c.name.split(' ')[0]}</span>
-                          <span className="text-[10px] font-mono text-gothic-gold">
-                            {cOwned > 0 ? `(${cOwned}x)` : `${cFinal}`}
-                          </span>
-                        </button>
-                      );
-                    })}
-                  </div>
-                )}
+                {castingRelic !== 'crimson_metamorphosis' &&
+                  curseRelics.filter((c) => c.key !== 'crimson_metamorphosis').length > 1 && (
+                    <div className="flex flex-wrap gap-1.5">
+                      {curseRelics
+                        .filter((c) => c.key !== 'crimson_metamorphosis')
+                        .map((c) => {
+                          const active = castingRelic === c.key;
+                          const cOwned = Number(inv[c.key] || 0);
+                          const cRule = cfg.relics_settings[c.key];
+                          const cFinal = applyMerchantDiscount(cRule.cost, activeDiscountPct);
+                          return (
+                            <button
+                              key={c.key}
+                              type="button"
+                              onClick={() => setCastingRelic(c.key)}
+                              className={`px-2.5 py-1.5 rounded-xl border text-[11px] font-bold inline-flex items-center gap-1.5 transition-all ${
+                                active
+                                  ? 'bg-rose-950/85 border-rose-400 text-white shadow'
+                                  : 'bg-zinc-950 border-zinc-800 text-zinc-400 hover:text-white hover:border-zinc-600'
+                              }`}
+                            >
+                              <span className="w-4 h-4 rounded overflow-hidden shrink-0">
+                                <GrimoireRelicIcon
+                                  relicKey={c.key}
+                                  className="w-full h-full object-cover"
+                                />
+                              </span>
+                              <span>{c.name.split(' ')[0]}</span>
+                              <span className="text-[10px] font-mono text-gothic-gold">
+                                {cOwned > 0 ? `(${cOwned}x)` : `${cFinal}`}
+                              </span>
+                            </button>
+                          );
+                        })}
+                    </div>
+                  )}
 
-                {cloakActive && (
+                {cloakActive && castingRelic !== 'crimson_metamorphosis' && (
                   <div className="text-xs text-violet-100 bg-violet-950/70 border border-violet-400/60 rounded-xl p-2.5 font-semibold flex items-start gap-2">
                     <GrimoireRelicIcon
                       relicKey="crimson_cloak"
@@ -3262,7 +3329,7 @@ export default function GrimoireShopSection({
                   </div>
                 )}
 
-                {state?.shadow_veil_armed && (
+                {state?.shadow_veil_armed && castingRelic !== 'crimson_metamorphosis' && (
                   <div className="text-xs text-purple-200 bg-purple-950/60 border border-purple-400/50 rounded-xl p-2.5 font-semibold flex items-start gap-2">
                     <GrimoireRelicIcon
                       relicKey="shadow_veil"
@@ -3276,7 +3343,37 @@ export default function GrimoireShopSection({
                   </div>
                 )}
 
-                {castingRelic === 'crimson_lens' ? (
+                {state?.disguised_as_nick && castingRelic !== 'crimson_metamorphosis' && (
+                  <div className="text-xs text-rose-100 bg-rose-950/65 border border-rose-400/55 rounded-xl p-2.5 font-semibold flex items-start gap-2">
+                    <GrimoireRelicIcon
+                      relicKey="crimson_metamorphosis"
+                      className="w-4 h-4 rounded-sm object-cover shrink-0 mt-0.5"
+                    />
+                    <span>
+                      <strong>Metamorfose armada como {state.disguised_as_nick}!</strong>{' '}
+                      {castingRelic === 'crimson_lens'
+                        ? 'A Lupa Carmesim é secreta e NÃO consome seu disfarce.'
+                        : `Seu ataque será atribuído a ${state.disguised_as_nick} (se o alvo usar Espelho de Lycoris, a fraude é revelada e volta em você!).`}
+                    </span>
+                  </div>
+                )}
+
+                {castingRelic === 'crimson_metamorphosis' ? (
+                  <p className="text-xs text-rose-100 bg-rose-950/55 border border-rose-400/50 rounded-xl p-3 flex items-start gap-2">
+                    <GrimoireRelicIcon
+                      relicKey="crimson_metamorphosis"
+                      className="w-4 h-4 rounded-sm object-cover shrink-0 mt-0.5"
+                    />
+                    <span>
+                      <strong>Disfarce Estratégico — Metamorfose Carmesim!</strong> Escolha um
+                      jogador para assumir a identidade dele. Seu próximo ataque ofensivo (Maldição,
+                      Mãos Leves ou Anulador) será atribuído a ele — a Lupa Carmesim não gasta o
+                      disfarce. <strong>Não consome ação diária</strong>, mas se o alvo usar o{' '}
+                      <strong>Espelho de Lycoris</strong>, o disfarce se estilhaça e o golpe volta
+                      em você!
+                    </span>
+                  </p>
+                ) : castingRelic === 'crimson_lens' ? (
                   <p className="text-xs text-rose-100 bg-rose-950/55 border border-rose-400/50 rounded-xl p-3 flex items-start gap-2">
                     <GrimoireRelicIcon
                       relicKey="crimson_lens"
@@ -3318,7 +3415,9 @@ export default function GrimoireShopSection({
                     <span>
                       A maldição ficará <strong>pairando por {cfg.defense_window_hours}h</strong>{' '}
                       sobre o alvo{' '}
-                      {state?.shadow_veil_armed
+                      {state?.disguised_as_nick
+                        ? `(disfarçado de ${state.disguised_as_nick}!).`
+                        : state?.shadow_veil_armed
                         ? '(oculto pelo Véu das Sombras!).'
                         : '(seu nick ficará visível!).'}{' '}
                       Se o rival tiver um <strong>Espelho de Lycoris</strong>, o golpe volta em
@@ -3333,7 +3432,11 @@ export default function GrimoireShopSection({
                     type="text"
                     value={targetSearch}
                     onChange={(e) => setTargetSearch(e.target.value)}
-                    placeholder="Buscar nick do rival..."
+                    placeholder={
+                      castingRelic === 'crimson_metamorphosis'
+                        ? 'Buscar jogador para imitar...'
+                        : 'Buscar nick do rival...'
+                    }
                     className="w-full pl-9 pr-3 py-2.5 rounded-xl bg-black border border-zinc-700 text-xs text-white focus:border-lycoris-500 focus:outline-none"
                   />
                 </div>
@@ -3346,18 +3449,33 @@ export default function GrimoireShopSection({
                   ) : (
                     availableTargets.map((t) => {
                       const active = selectedTargetId === t.id;
+                      const blockedByDisguise =
+                        castingRelic !== 'crimson_metamorphosis' &&
+                        castingRelic !== 'crimson_lens' &&
+                        Boolean(state?.disguised_as_supporter_id) &&
+                        state?.disguised_as_supporter_id === t.id;
                       return (
                         <button
                           key={t.id}
                           type="button"
+                          disabled={blockedByDisguise}
                           onClick={() => setSelectedTargetId(t.id)}
                           className={`w-full px-3.5 py-2.5 rounded-xl border text-left flex items-center justify-between gap-2 transition-colors ${
-                            active
+                            blockedByDisguise
+                              ? 'bg-zinc-950/60 border-zinc-800/60 text-zinc-600 cursor-not-allowed'
+                              : active
                               ? 'bg-rose-950/75 border-rose-400 text-white'
                               : 'bg-zinc-950/90 border-zinc-800 text-zinc-300 hover:border-zinc-600'
                           }`}
                         >
-                          <span className="text-xs font-bold truncate">{t.display_nick}</span>
+                          <span className="text-xs font-bold truncate inline-flex items-center gap-1.5">
+                            <span>{t.display_nick}</span>
+                            {blockedByDisguise && (
+                              <span className="px-1.5 py-0.5 rounded bg-rose-950/70 border border-rose-500/40 text-[9px] text-rose-300 font-bold shrink-0">
+                                Disfarce ativo
+                              </span>
+                            )}
+                          </span>
                           <span className="text-[11px] font-mono text-gothic-gold shrink-0">
                             {t.balance.toLocaleString('pt-BR')} {currencyName}
                           </span>
@@ -3388,6 +3506,8 @@ export default function GrimoireShopSection({
                     )}
                     {busyKey
                       ? 'Executando...'
+                      : castingRelic === 'crimson_metamorphosis'
+                      ? 'Confirmar Disfarce!'
                       : castingRelic === 'crimson_lens'
                       ? 'Confirmar Inspeção!'
                       : castingRelic === 'blood_nullifier'
@@ -3577,7 +3697,8 @@ export default function GrimoireShopSection({
                           Date.parse(reconModal.defenses.mirror_until) > nowMs)
                     );
                     const veilOn = Boolean(reconModal.defenses.shadow_veil_armed);
-                    if (!barrierOn && !mirrorOn && !veilOn) {
+                    const metaOn = Boolean(reconModal.defenses.metamorphosis_armed);
+                    if (!barrierOn && !mirrorOn && !veilOn && !metaOn) {
                       return (
                         <p className="rounded-xl bg-emerald-950/35 border border-emerald-500/35 px-3 py-2 text-emerald-200 font-semibold">
                           Nenhuma defesa ativa detectada! Alvo desprotegido.
@@ -3616,6 +3737,15 @@ export default function GrimoireShopSection({
                           <span className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl bg-indigo-950/75 border border-indigo-400/55 text-indigo-200 font-bold">
                             <GrimoireRelicIcon relicKey="shadow_veil" className="w-4 h-4 rounded object-cover" />
                             Véu das Sombras armado
+                          </span>
+                        )}
+                        {metaOn && (
+                          <span className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl bg-rose-950/75 border border-rose-400/55 text-rose-200 font-bold">
+                            <GrimoireRelicIcon
+                              relicKey="crimson_metamorphosis"
+                              className="w-4 h-4 rounded object-cover"
+                            />
+                            Metamorfose armada
                           </span>
                         )}
                       </div>

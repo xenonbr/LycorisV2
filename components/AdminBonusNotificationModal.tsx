@@ -2,7 +2,7 @@
 
 import React, { useEffect } from 'react';
 import { createPortal } from 'react-dom';
-import { AlertTriangle, Coins, Gift, Sparkles, Tag, X } from 'lucide-react';
+import { AlertTriangle, ArrowDownLeft, Coins, RotateCcw, Sparkles, Tag, X } from 'lucide-react';
 import { AdminWalletNotification } from '@/lib/types';
 import { GRIMOIRE_RELIC_MAP, isValidRelicKey, stripEmojis } from '@/lib/grimoire';
 import { GrimoireRelicIcon, LycorisGiftIcon } from './GrimoireIcons';
@@ -81,21 +81,49 @@ export default function AdminBonusNotificationModal({
 
   if (!isVisible || typeof document === 'undefined') return null;
 
-  const hasPositive = notifications.some(
+  const hasAdminPositive = notifications.some(
     (n) => n.kind === 'points_bonus' || n.kind === 'relic_gift' || n.kind === 'ticket_gift'
   );
   const hasNegative = notifications.some((n) => n.kind === 'points_deduct');
+  const hasTransfer = notifications.some((n) => n.kind === 'transfer_received');
+  const hasRefund = notifications.some((n) => n.kind === 'shop_refund');
+  const hasAdminAny = hasAdminPositive || hasNegative;
 
-  const headerTitle =
-    hasPositive && hasNegative
-      ? 'Novidades na sua Carteira'
-      : hasNegative
-      ? 'Ajuste na sua Carteira'
-      : notifications.length > 1
-      ? 'Bonificações Recebidas!'
-      : 'Bonificação Recebida!';
+  const onlyTransfers = hasTransfer && !hasRefund && !hasAdminAny;
+  const onlyRefunds = hasRefund && !hasTransfer && !hasAdminAny;
+  const isMixed = [hasAdminAny, hasTransfer, hasRefund].filter(Boolean).length > 1;
 
-  const headerAccent = hasNegative && !hasPositive ? '#F43F5E' : '#DAAF37';
+  const eyebrowLabel = onlyTransfers
+    ? 'Transferência entre Jogadores'
+    : onlyRefunds
+    ? 'Atualização da Loja'
+    : isMixed
+    ? 'Atualização da Carteira'
+    : 'Aviso do Administrador';
+
+  const headerTitle = onlyTransfers
+    ? notifications.length > 1
+      ? 'Transferências Recebidas!'
+      : 'Pontos Recebidos!'
+    : onlyRefunds
+    ? notifications.length > 1
+      ? 'Resgates Estornados'
+      : 'Resgate Estornado'
+    : isMixed || (hasAdminPositive && hasNegative)
+    ? 'Novidades na sua Carteira'
+    : hasNegative
+    ? 'Ajuste na sua Carteira'
+    : notifications.length > 1
+    ? 'Bonificações Recebidas!'
+    : 'Bonificação Recebida!';
+
+  const headerAccent = onlyTransfers
+    ? '#10B981'
+    : onlyRefunds
+    ? '#38BDF8'
+    : hasNegative && !hasAdminPositive && !hasTransfer && !hasRefund
+    ? '#F43F5E'
+    : '#DAAF37';
 
   return createPortal(
     <div
@@ -116,12 +144,20 @@ export default function AdminBonusNotificationModal({
           <div className="flex items-center gap-3 min-w-0">
             <span
               className={`w-11 h-11 rounded-2xl border flex items-center justify-center shrink-0 ${
-                hasNegative && !hasPositive
+                onlyTransfers
+                  ? 'bg-emerald-950/85 border-emerald-500/60 text-emerald-300'
+                  : onlyRefunds
+                  ? 'bg-sky-950/85 border-sky-500/60 text-sky-300'
+                  : hasNegative && !hasAdminPositive && !hasTransfer && !hasRefund
                   ? 'bg-rose-950/80 border-rose-500/60 text-rose-300'
                   : 'bg-amber-950/80 border-gothic-gold/60 text-gothic-gold'
               }`}
             >
-              {hasNegative && !hasPositive ? (
+              {onlyTransfers ? (
+                <ArrowDownLeft className="w-5 h-5" />
+              ) : onlyRefunds ? (
+                <RotateCcw className="w-5 h-5" />
+              ) : hasNegative && !hasAdminPositive && !hasTransfer && !hasRefund ? (
                 <AlertTriangle className="w-5 h-5" />
               ) : (
                 <LycorisGiftIcon className="w-7 h-7" />
@@ -129,8 +165,8 @@ export default function AdminBonusNotificationModal({
             </span>
             <div className="min-w-0">
               <p className="text-[10px] font-black uppercase tracking-wider text-zinc-400 flex items-center gap-1">
-                <Sparkles className="w-3 h-3 text-gothic-gold" />
-                Aviso do Administrador
+                <Sparkles className="w-3 h-3 text-gothic-gold shrink-0" />
+                {eyebrowLabel}
               </p>
               <h3 className="font-serif text-base sm:text-lg font-black text-white leading-tight">
                 {headerTitle}
@@ -154,6 +190,8 @@ export default function AdminBonusNotificationModal({
             const isDeduct = n.kind === 'points_deduct';
             const isTicket = n.kind === 'ticket_gift';
             const isRelic = n.kind === 'relic_gift';
+            const isTransfer = n.kind === 'transfer_received';
+            const isRefund = n.kind === 'shop_refund';
             const relicMeta =
               n.relic_key && isValidRelicKey(n.relic_key)
                 ? GRIMOIRE_RELIC_MAP[n.relic_key]
@@ -165,6 +203,8 @@ export default function AdminBonusNotificationModal({
                 className={`rounded-2xl border p-3.5 flex items-start gap-3 ${
                   isDeduct
                     ? 'bg-rose-950/35 border-rose-500/45'
+                    : isRefund
+                    ? 'bg-sky-950/35 border-sky-500/45'
                     : isTicket || isRelic
                     ? 'bg-amber-950/30 border-gothic-gold/45'
                     : 'bg-emerald-950/35 border-emerald-500/45'
@@ -174,6 +214,8 @@ export default function AdminBonusNotificationModal({
                   className={`w-10 h-10 rounded-xl border flex items-center justify-center overflow-hidden shrink-0 ${
                     isDeduct
                       ? 'bg-rose-950/90 border-rose-500/50 text-rose-300'
+                      : isRefund
+                      ? 'bg-sky-950/90 border-sky-500/50 text-sky-300'
                       : isTicket || isRelic
                       ? 'bg-black border-gothic-gold/50 text-gothic-gold'
                       : 'bg-emerald-950/90 border-emerald-500/50 text-emerald-300'
@@ -186,6 +228,10 @@ export default function AdminBonusNotificationModal({
                     />
                   ) : isTicket ? (
                     <Tag className="w-4 h-4 text-gothic-gold" />
+                  ) : isTransfer ? (
+                    <ArrowDownLeft className="w-4 h-4 text-emerald-300" />
+                  ) : isRefund ? (
+                    <RotateCcw className="w-4 h-4 text-sky-300" />
                   ) : isDeduct ? (
                     <AlertTriangle className="w-4 h-4" />
                   ) : (
@@ -196,26 +242,32 @@ export default function AdminBonusNotificationModal({
                 <div className="min-w-0 flex-1 space-y-1">
                   <div className="flex flex-wrap items-center justify-between gap-1.5">
                     <span className="text-xs font-extrabold text-white">{stripEmojis(n.title)}</span>
-                    {n.points_delta !== 0 ? (
-                      <span
-                        className={`px-2 py-0.5 rounded-full text-[11px] font-mono font-black border ${
-                          n.points_delta > 0
-                            ? 'bg-emerald-950/90 border-emerald-400/55 text-emerald-300'
-                            : 'bg-rose-950/90 border-rose-400/55 text-rose-300'
-                        }`}
-                      >
-                        {n.points_delta > 0 ? '+' : ''}
-                        {n.points_delta.toLocaleString('pt-BR')} {currencyName}
-                      </span>
-                    ) : isTicket && n.discount_percent ? (
-                      <span className="px-2 py-0.5 rounded-full text-[11px] font-mono font-black bg-amber-950/90 border border-gothic-gold/60 text-gothic-gold">
-                        {n.quantity && n.quantity > 1 ? `${n.quantity}x ` : ''}-{n.discount_percent}% OFF
-                      </span>
-                    ) : isRelic ? (
-                      <span className="px-2 py-0.5 rounded-full text-[11px] font-mono font-black bg-amber-950/90 border border-gothic-gold/60 text-gothic-gold">
-                        +{n.quantity || 1}x {relicMeta?.shortName || 'Relíquia'}
-                      </span>
-                    ) : null}
+                    <div className="flex flex-wrap items-center gap-1">
+                      {n.points_delta !== 0 && (
+                        <span
+                          className={`px-2 py-0.5 rounded-full text-[11px] font-mono font-black border ${
+                            n.points_delta > 0
+                              ? isRefund
+                                ? 'bg-sky-950/90 border-sky-400/55 text-sky-200'
+                                : 'bg-emerald-950/90 border-emerald-400/55 text-emerald-300'
+                              : 'bg-rose-950/90 border-rose-400/55 text-rose-300'
+                          }`}
+                        >
+                          {n.points_delta > 0 ? '+' : ''}
+                          {n.points_delta.toLocaleString('pt-BR')} {currencyName}
+                        </span>
+                      )}
+                      {(isTicket || isRefund) && n.discount_percent ? (
+                        <span className="px-2 py-0.5 rounded-full text-[11px] font-mono font-black bg-amber-950/90 border border-gothic-gold/60 text-gothic-gold">
+                          {isTicket && n.quantity && n.quantity > 1 ? `${n.quantity}x ` : ''}-
+                          {n.discount_percent}% OFF{isRefund ? ' devolvido' : ''}
+                        </span>
+                      ) : isRelic ? (
+                        <span className="px-2 py-0.5 rounded-full text-[11px] font-mono font-black bg-amber-950/90 border border-gothic-gold/60 text-gothic-gold">
+                          +{n.quantity || 1}x {relicMeta?.shortName || 'Relíquia'}
+                        </span>
+                      ) : null}
+                    </div>
                   </div>
                   {n.message && (
                     <p className="text-xs text-zinc-200 leading-snug">{stripEmojis(n.message)}</p>

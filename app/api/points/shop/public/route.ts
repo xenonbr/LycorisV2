@@ -18,6 +18,7 @@ function normalizeLookup(str: string): string {
 
 function buildLookupResult(
   allSupporters: {
+    id?: string;
     display_nick: string;
     nick_normalized?: string | null;
     balance: number | null;
@@ -25,7 +26,8 @@ function buildLookupResult(
     total_spent: number | null;
     pix_count: number | null;
   }[],
-  nickQuery: string
+  nickQuery: string,
+  cloakedSet: Set<string> = new Set()
 ) {
   if (!nickQuery) return null;
   const normQ = normalizeLookup(nickQuery);
@@ -36,18 +38,23 @@ function buildLookupResult(
     total_earned: number;
     total_spent: number;
     pix_count: number;
+    balance_hidden?: boolean;
   }[] = [];
 
-  allSupporters.forEach((s, idx) => {
+  let visibleRank = 0;
+  allSupporters.forEach((s) => {
+    const isHidden = Boolean(s.id && cloakedSet.has(String(s.id)));
+    if (!isHidden) visibleRank += 1;
     const normName = normalizeLookup(s.display_nick || s.nick_normalized || '');
     if (normQ && (normName === normQ || normName.includes(normQ))) {
       matches.push({
-        rank: idx + 1,
+        rank: isHidden ? 0 : visibleRank,
         display_nick: s.display_nick,
-        balance: Number(s.balance || 0),
-        total_earned: Number(s.total_earned || 0),
-        total_spent: Number(s.total_spent || 0),
-        pix_count: Number(s.pix_count || 0),
+        balance: isHidden ? 0 : Number(s.balance || 0),
+        total_earned: isHidden ? 0 : Number(s.total_earned || 0),
+        total_spent: isHidden ? 0 : Number(s.total_spent || 0),
+        pix_count: isHidden ? 0 : Number(s.pix_count || 0),
+        balance_hidden: isHidden,
       });
     }
   });
@@ -56,7 +63,7 @@ function buildLookupResult(
     const aExact = normalizeLookup(a.display_nick) === normQ ? 0 : 1;
     const bExact = normalizeLookup(b.display_nick) === normQ ? 0 : 1;
     if (aExact !== bExact) return aExact - bExact;
-    return a.rank - b.rank;
+    return (a.rank || 999999) - (b.rank || 999999);
   });
 
   return {
@@ -132,6 +139,7 @@ export async function GET(request: Request) {
         items: [],
         feedbacks: [],
         ranking: [],
+        cloakedRanking: [],
         streakRanking: [],
         streakActiveCount: 0,
         walletDirectory: [],
@@ -233,24 +241,37 @@ export async function GET(request: Request) {
     );
     const { data: liteCloakedRows } = await supabaseAdmin
       .from('supporter_grimoire_state')
-      .select('supporter_id')
+      .select('supporter_id, cloak_until')
       .eq('owner_id', ownerId)
-      .gt('cloak_until', new Date().toISOString());
+      .gt('cloak_until', new Date().toISOString())
+      .order('cloak_until', { ascending: true });
     const liteCloakedSet = new Set((liteCloakedRows || []).map((r) => String(r.supporter_id)));
+    const cloakedRanking = shopConfig.show_ranking
+      ? (liteCloakedRows || []).map((_, idx) => ({
+          rank: 0,
+          display_nick: '???',
+          balance: 0,
+          balance_hidden: true,
+          total_earned: 0,
+          pix_count: 0,
+          is_nitro_booster: false,
+          cloak_slot: idx + 1,
+        }))
+      : [];
 
     const ranking = shopConfig.show_ranking
-      ? allSupporters.slice(0, 20).map((s, idx) => {
-          const hidden = liteCloakedSet.has(String(s.id));
-          return {
+      ? allSupporters
+          .filter((s) => !liteCloakedSet.has(String(s.id)))
+          .slice(0, 20)
+          .map((s, idx) => ({
             rank: idx + 1,
-            display_nick: hidden ? '???' : s.display_nick,
-            balance: hidden ? 0 : Number(s.balance || 0),
-            balance_hidden: hidden,
-            total_earned: hidden ? 0 : Number(s.total_earned || 0),
-            pix_count: hidden ? 0 : Number(s.pix_count || 0),
-            is_nitro_booster: hidden ? false : Boolean(s.is_nitro_booster),
-          };
-        })
+            display_nick: s.display_nick,
+            balance: Number(s.balance || 0),
+            balance_hidden: false,
+            total_earned: Number(s.total_earned || 0),
+            pix_count: Number(s.pix_count || 0),
+            is_nitro_booster: Boolean(s.is_nitro_booster),
+          }))
       : [];
 
     const streakRanking = pointsConfig.checkin_enabled
@@ -264,7 +285,7 @@ export async function GET(request: Request) {
         }))
       : [];
 
-    const lookupResult = buildLookupResult(allSupporters, nickQuery);
+    const lookupResult = buildLookupResult(allSupporters, nickQuery, liteCloakedSet);
 
     let superWins: {
       id: string;
@@ -354,7 +375,7 @@ export async function GET(request: Request) {
     supabaseAdmin
       .from('points_shop_items')
       .select(
-        'id, name, description, price_points, image_url, badge_label, stock, daily_limit, variants, reward_type, wheel_id, spin_count, is_active, sort_order'
+        'id, name, description, price_points, image_url, badge_label, stock, daily_limit, variants, reward_type, wheel_id, spin_count, is_active, sort_order, allow_merchant_seal'
       )
       .eq('owner_id', ownerId)
       .eq('is_active', true)
@@ -411,80 +432,43 @@ export async function GET(request: Request) {
 
   const { data: fullCloakedRows } = await supabaseAdmin
     .from('supporter_grimoire_state')
-    .select('supporter_id')
+    .select('supporter_id, cloak_until')
     .eq('owner_id', ownerId)
-    .gt('cloak_until', new Date().toISOString());
+    .gt('cloak_until', new Date().toISOString())
+    .order('cloak_until', { ascending: true });
   const fullCloakedSet = new Set((fullCloakedRows || []).map((r) => String(r.supporter_id)));
 
-  // Ranking Top 20 público (sem expor IDs sensíveis)
-  const ranking = shopConfig.show_ranking
-    ? allSupporters.slice(0, 20).map((s, idx) => {
-        const hidden = fullCloakedSet.has(String(s.id));
-        return {
-          rank: idx + 1,
-          display_nick: hidden ? '???' : s.display_nick,
-          balance: hidden ? 0 : Number(s.balance || 0),
-          balance_hidden: hidden,
-          total_earned: hidden ? 0 : Number(s.total_earned || 0),
-          pix_count: hidden ? 0 : Number(s.pix_count || 0),
-          is_nitro_booster: hidden ? false : Boolean(s.is_nitro_booster),
-        };
-      })
+  const cloakedRanking = shopConfig.show_ranking
+    ? (fullCloakedRows || []).map((_, idx) => ({
+        rank: 0,
+        display_nick: '???',
+        balance: 0,
+        balance_hidden: true,
+        total_earned: 0,
+        pix_count: 0,
+        is_nitro_booster: false,
+        cloak_slot: idx + 1,
+      }))
     : [];
 
-  // Consulta de pontos por nick (opcional)
-  let lookupResult: {
-    found: boolean;
-    query: string;
-    matches: {
-      rank: number;
-      display_nick: string;
-      balance: number;
-      total_earned: number;
-      total_spent: number;
-      pix_count: number;
-    }[];
-  } | null = null;
-
-  if (nickQuery) {
-    const normQ = normalizeLookup(nickQuery);
-    const matches: {
-      rank: number;
-      display_nick: string;
-      balance: number;
-      total_earned: number;
-      total_spent: number;
-      pix_count: number;
-    }[] = [];
-
-    allSupporters.forEach((s, idx) => {
-      const normName = normalizeLookup(s.display_nick || s.nick_normalized || '');
-      if (normQ && (normName === normQ || normName.includes(normQ))) {
-        matches.push({
+  // Ranking Top 20 público (renumerado continuamente sem deixar buracos dos invisíveis)
+  const ranking = shopConfig.show_ranking
+    ? allSupporters
+        .filter((s) => !fullCloakedSet.has(String(s.id)))
+        .slice(0, 20)
+        .map((s, idx) => ({
           rank: idx + 1,
           display_nick: s.display_nick,
           balance: Number(s.balance || 0),
+          balance_hidden: false,
           total_earned: Number(s.total_earned || 0),
-          total_spent: Number(s.total_spent || 0),
           pix_count: Number(s.pix_count || 0),
-        });
-      }
-    });
+          is_nitro_booster: Boolean(s.is_nitro_booster),
+        }))
+    : [];
 
-    // Prioriza match exato primeiro
-    matches.sort((a, b) => {
-      const aExact = normalizeLookup(a.display_nick) === normQ ? 0 : 1;
-      const bExact = normalizeLookup(b.display_nick) === normQ ? 0 : 1;
-      if (aExact !== bExact) return aExact - bExact;
-      return a.rank - b.rank;
-    });
-
-    lookupResult = {
-      found: matches.length > 0,
-      query: nickQuery,
-      matches: matches.slice(0, 5),
-    };
-  }
+  // Consulta de pontos por nick (opcional, ocultando quem está sob Manto da Invisibilidade)
+  const lookupResult = buildLookupResult(allSupporters, nickQuery, fullCloakedSet);
 
   // Roletas públicas desta conta (sem segredos/tokens)
   const ownerWheels = wheelsRes.data || [];
@@ -598,6 +582,7 @@ export async function GET(request: Request) {
       reward_type: isWheel ? 'wheel_spin' : 'item',
       wheel_id: it.wheel_id || null,
       spin_count: Number(it.spin_count || 1),
+      allow_merchant_seal: it.allow_merchant_seal !== false,
       wheel_title: it.wheel_id ? wheelMap.get(it.wheel_id) || null : null,
       daily_limit: dailyLimit,
       daily_used_today: usedToday,
@@ -666,6 +651,7 @@ export async function GET(request: Request) {
       items: enrichedItems,
       feedbacks: feedbacksRes.data || [],
       ranking,
+      cloakedRanking,
       streakRanking,
       streakActiveCount: pointsConfig.checkin_enabled ? streakData.totalActiveCount : 0,
       walletDirectory,
