@@ -355,22 +355,30 @@ export default function DashboardTab({
   const openGiveaways = canGiveaways ? giveaways.filter((g) => g.status === 'open') : [];
   const latestGiveaway = openGiveaways[0] || giveaways[0] || null;
 
-  // PIX hoje
-  const todayPixStats = useMemo(() => {
-    if (!canPixMessages) return { count: 0, total: 0 };
-    const startOfToday = new Date();
-    startOfToday.setHours(0, 0, 0, 0);
-    const startMs = startOfToday.getTime();
-    let count = 0;
-    let total = 0;
+  // PIX hoje e neste mês
+  const pixStats = useMemo(() => {
+    if (!canPixMessages) return { todayCount: 0, todayTotal: 0, monthCount: 0, monthTotal: 0 };
+    const now = new Date();
+    const startOfToday = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
+    const startOfMonth = new Date(now.getFullYear(), now.getMonth(), 1).getTime();
+    let todayCount = 0;
+    let todayTotal = 0;
+    let monthCount = 0;
+    let monthTotal = 0;
     for (const m of pixMessages) {
       const ts = Date.parse(m.created_at);
-      if (!Number.isNaN(ts) && ts >= startMs) {
-        count += 1;
-        total += m.amount_brl != null ? Number(m.amount_brl) : 0;
+      if (Number.isNaN(ts)) continue;
+      const amount = m.amount_brl != null ? Number(m.amount_brl) : 0;
+      if (ts >= startOfMonth) {
+        monthCount += 1;
+        monthTotal += amount;
+      }
+      if (ts >= startOfToday) {
+        todayCount += 1;
+        todayTotal += amount;
       }
     }
-    return { count, total };
+    return { todayCount, todayTotal, monthCount, monthTotal };
   }, [canPixMessages, pixMessages]);
 
   const latestPix = canPixMessages ? pixMessages[0] || null : null;
@@ -1169,7 +1177,7 @@ export default function DashboardTab({
                     <span>Mensagens PIX</span>
                   </h2>
                   <p className="text-xs text-zinc-400 mt-0.5">
-                    Apoios LivePix recebidos hoje e histórico.
+                    Apoios LivePix de hoje, do mês e mais recente.
                   </p>
                 </div>
                 <span className="px-2 py-0.5 rounded-full bg-emerald-950/75 border border-emerald-500/40 text-[10px] font-mono font-bold text-emerald-300">
@@ -1178,14 +1186,30 @@ export default function DashboardTab({
               </div>
 
               <div className="grid grid-cols-2 gap-2">
-                <div className="rounded-xl bg-black/55 border border-emerald-500/25 p-3">
-                  <p className="text-[10px] text-zinc-400">PIX hoje</p>
-                  <p className="text-xl font-mono font-black text-white">{todayPixStats.count}</p>
-                </div>
-                <div className="rounded-xl bg-black/55 border border-emerald-500/25 p-3">
+                <div className="rounded-xl bg-black/55 border border-emerald-500/25 p-3 min-w-0">
                   <p className="text-[10px] text-zinc-400">Arrecadado hoje</p>
-                  <p className="text-lg font-mono font-black text-emerald-300">
-                    R$ {todayPixStats.total.toFixed(2).replace('.', ',')}
+                  <p className="text-base sm:text-lg font-mono font-black text-white truncate">
+                    R${' '}
+                    {pixStats.todayTotal.toLocaleString('pt-BR', {
+                      minimumFractionDigits: 2,
+                      maximumFractionDigits: 2,
+                    })}
+                  </p>
+                  <p className="text-[10px] font-mono text-zinc-500 mt-0.5">
+                    {pixStats.todayCount} PIX
+                  </p>
+                </div>
+                <div className="rounded-xl bg-black/55 border border-emerald-500/25 p-3 min-w-0">
+                  <p className="text-[10px] text-zinc-400">Arrecadado neste mês</p>
+                  <p className="text-base sm:text-lg font-mono font-black text-emerald-300 truncate">
+                    R${' '}
+                    {pixStats.monthTotal.toLocaleString('pt-BR', {
+                      minimumFractionDigits: 2,
+                      maximumFractionDigits: 2,
+                    })}
+                  </p>
+                  <p className="text-[10px] font-mono text-emerald-400/70 mt-0.5">
+                    {pixStats.monthCount} PIX
                   </p>
                 </div>
               </div>
