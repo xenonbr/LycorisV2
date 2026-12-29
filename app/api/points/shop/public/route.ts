@@ -18,8 +18,15 @@ function normalizeLookup(str: string): string {
 
 type WheelSliceLike = {
   label?: string | null;
+  bg_image_url?: string | null;
   image_url?: string | null;
 };
+
+function getSliceImg(sl?: WheelSliceLike | null): string | null {
+  if (!sl) return null;
+  const raw = sl.bg_image_url || sl.image_url;
+  return typeof raw === 'string' && raw.trim() ? raw.trim() : null;
+}
 
 function resolveSliceImageUrl(
   wheelSlices: WheelSliceLike[] | undefined | null,
@@ -28,21 +35,36 @@ function resolveSliceImageUrl(
 ): string | null {
   if (!Array.isArray(wheelSlices) || wheelSlices.length === 0) return null;
   const normLabel = normalizeLookup(String(sliceLabel || ''));
+  const compactLabel = normLabel.replace(/[^a-z0-9]/g, '');
+
   if (normLabel) {
     const byLabel = wheelSlices.find(
-      (sl) => sl && sl.image_url && normalizeLookup(String(sl.label || '')) === normLabel
+      (sl) => getSliceImg(sl) && normalizeLookup(String(sl.label || '')) === normLabel
     );
-    if (byLabel?.image_url) return String(byLabel.image_url);
+    const url = getSliceImg(byLabel);
+    if (url) return url;
   }
+
   if (
     typeof sliceIndex === 'number' &&
     Number.isInteger(sliceIndex) &&
     sliceIndex >= 0 &&
     sliceIndex < wheelSlices.length
   ) {
-    const byIdx = wheelSlices[sliceIndex];
-    if (byIdx?.image_url) return String(byIdx.image_url);
+    const byIdx = getSliceImg(wheelSlices[sliceIndex]);
+    if (byIdx) return byIdx;
   }
+
+  if (compactLabel.length >= 3) {
+    const byCompact = wheelSlices.find((sl) => {
+      if (!getSliceImg(sl)) return false;
+      const c = normalizeLookup(String(sl.label || '')).replace(/[^a-z0-9]/g, '');
+      return c === compactLabel;
+    });
+    const url = getSliceImg(byCompact);
+    if (url) return url;
+  }
+
   return null;
 }
 
