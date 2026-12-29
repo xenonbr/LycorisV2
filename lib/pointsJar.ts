@@ -218,12 +218,81 @@ export async function getPublicJarSummary(
     // Nicks permanecem 100% anônimos no pop-up público
     recent_entries: (entriesRes.data || []).map((e) => ({
       id: String(e.id),
-      source: (e.source === 'manual_deposit' ? 'manual_deposit' : 'expired_wallet') as
-        | 'expired_wallet'
-        | 'manual_deposit',
+      source: (e.source === 'manual_deposit'
+        ? 'manual_deposit'
+        : e.source === 'grimoire_encounter'
+        ? 'grimoire_encounter'
+        : 'expired_wallet') as 'expired_wallet' | 'manual_deposit' | 'grimoire_encounter',
       points_added: Math.max(0, Number(e.points_added || 0)),
       created_at: String(e.created_at),
     })),
     recent_breaks: (breaksRes.data || []) as PointsJarBreakRecord[],
   };
+}
+
+export interface DepositJarResult {
+  ok: boolean;
+  skipped?: string;
+  jar_name?: string;
+  points_added?: number;
+  new_current_points?: number;
+  break_target_points?: number;
+  auto_break_result?: any;
+  error?: string;
+}
+
+export async function depositPointsToJar(params: {
+  ownerId: string;
+  points: number;
+  source?: 'expired_wallet' | 'manual_deposit' | 'grimoire_encounter';
+  sourceNick?: string | null;
+  note?: string;
+  currencyName: string;
+}): Promise<DepositJarResult> {
+  if (!isSupabaseConfigured || !supabaseAdmin) {
+    return { ok: false, skipped: 'unconfigured' };
+  }
+  const cleanOwner = String(params.ownerId || 'master').trim() || 'master';
+  const cleanPoints = Math.round(Number(params.points || 0));
+  if (!Number.isFinite(cleanPoints) || cleanPoints <= 0) {
+    return { ok: false, skipped: 'invalid_amount' };
+  }
+  const cleanCurrency = (params.currencyName || 'Lycoris').trim() || 'Lycoris';
+  const cleanSource = params.source || 'grimoire_encounter';
+
+  const { data, error } = await supabaseAdmin.rpc('deposit_to_points_jar', {
+    p_owner_id: cleanOwner,
+    p_points: cleanPoints,
+    p_source: cleanSource,
+    p_source_nick: params.sourceNick ? String(params.sourceNick).trim().slice(0, 80) : null,
+    p_note: params.note ? String(params.note).trim().slice(0, 160) : '',
+    p_currency_name: cleanCurrency,
+  });
+
+  if (error) {
+    return { ok: false, error: error.message };
+  }
+
+  const res = (data || { ok: false }) as DepositJarResult;
+  if (res.ok) {
+    const added = Number(res.points_added || cleanPoints);
+    const breakResult = res.auto_break_result;
+    const broke = Boolean(breakResult && breakResult.ok);
+
+    void broadcastPointsUpdate(cleanOwner);
+    if (broke) {
+      void broadcastJarEvent(cleanOwner, {
+        kind: 'break',
+        ...breakResult,
+      });
+    } else if (added > 0) {
+      void broadcastJarEvent(cleanOwner, {
+        kind: 'fill',
+        points_added: added,
+        current_points: Number(res.new_current_points || 0),
+      });
+    }
+  }
+
+  return res;
 }

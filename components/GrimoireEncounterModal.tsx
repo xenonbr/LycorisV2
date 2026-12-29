@@ -14,8 +14,10 @@ import {
   Backpack,
   ChevronRight,
   Film,
+  FlaskConical,
 } from 'lucide-react';
 import { GrimoireEntityPortrait, GrimoireEntityKey, GrimoireRelicIcon } from './GrimoireIcons';
+import { JarBreakCelebration } from './LycorisJarVisual';
 import { GRIMOIRE_RELIC_MAP, isValidRelicKey } from '@/lib/grimoire';
 import {
   EncounterScenePhase,
@@ -57,6 +59,10 @@ export interface EncounterResolveResult {
   rewardRelicKey: string | null;
   rewardDiscountPercent: number;
   rewardBuff: string | null;
+  jarPointsAdded?: number;
+  jarName?: string | null;
+  jarBroke?: boolean;
+  jarBreakResult?: JarBreakCelebration | null;
   summary: string;
   entityKey: GrimoireEntityKey;
   entityName: string;
@@ -544,6 +550,30 @@ export default function GrimoireEncounterModal({
                     <div className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-purple-950/80 border border-purple-400/50 text-xs text-purple-200 font-bold">
                       <Zap className="w-3.5 h-3.5 text-purple-300 shrink-0" />
                       <span>{BUFF_LABELS[result.rewardBuff] || result.rewardBuff}</span>
+                    </div>
+                  )}
+
+                  {(result.jarPointsAdded || 0) > 0 && (
+                    <div className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-rose-950/75 border border-rose-400/50 text-xs text-rose-100 font-bold">
+                      <FlaskConical className="w-3.5 h-3.5 text-lycoris-300 shrink-0" />
+                      <span>
+                        +{Number(result.jarPointsAdded).toLocaleString('pt-BR')} {currencyName} foram
+                        para {result.jarName || 'o Jarro'}
+                      </span>
+                    </div>
+                  )}
+
+                  {result.jarBroke && result.jarBreakResult && (
+                    <div className="w-full rounded-xl bg-gradient-to-r from-amber-950/85 via-rose-950/85 to-amber-950/85 border border-gothic-gold/65 px-3.5 py-2.5 text-center space-y-0.5">
+                      <p className="text-[11px] font-black uppercase tracking-wider text-gothic-gold inline-flex items-center gap-1.5">
+                        <Sparkles className="w-3.5 h-3.5 shrink-0" />
+                        <span>Esta jogada quebrou {result.jarBreakResult.jar_name || result.jarName || 'o Jarro'}!</span>
+                      </p>
+                      <p className="text-[11px] font-semibold text-amber-100">
+                        +{Number(result.jarBreakResult.points_per_recipient || 0).toLocaleString('pt-BR')}{' '}
+                        {currencyName} distribuídos igualmente para{' '}
+                        {Number(result.jarBreakResult.recipients_count || 0)} carteiras vinculadas!
+                      </p>
                     </div>
                   )}
                 </div>

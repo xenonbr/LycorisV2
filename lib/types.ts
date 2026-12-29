@@ -433,7 +433,7 @@ export interface PointsJarConfig {
 export interface PointsJarEntry {
   id: string;
   owner_id?: string;
-  source: 'expired_wallet' | 'manual_deposit';
+  source: 'expired_wallet' | 'manual_deposit' | 'grimoire_encounter';
   source_nick?: string | null;
   points_added: number;
   note: string;
@@ -478,7 +478,7 @@ export interface PublicPointsJarSummary {
   last_break_at: string | null;
   recent_entries: Array<{
     id: string;
-    source: 'expired_wallet' | 'manual_deposit';
+    source: 'expired_wallet' | 'manual_deposit' | 'grimoire_encounter';
     points_added: number;
     created_at: string;
   }>;

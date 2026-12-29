@@ -9,7 +9,12 @@ export type GrimoireEntityKey =
   | 'crimson_raven';
 
 export type EncounterRarity = 'common' | 'rare' | 'legendary';
-export type EncounterContextTag = 'recent_attack' | 'high_streak' | 'has_bag_items';
+export type EncounterContextTag =
+  | 'recent_attack'
+  | 'high_streak'
+  | 'has_bag_items'
+  | 'jar_active'
+  | 'jar_high';
 export type EncounterScenePhase = 'idle' | 'win' | 'loss';
 
 export type EncounterBuffReward =
@@ -22,10 +27,11 @@ export interface EncounterOutcomeDef {
   key: string;
   weight: number;
   pointsDelta: number; // valor base (escalado pelo multiplicador do admin)
+  jarBonusPoints?: number; // pontos bônus injetados direto no Jarro (sem descontar do jogador)
   grantRelicKey?: GrimoireRelicKey;
   grantDiscountPercent?: number;
   grantBuff?: EncounterBuffReward;
-  summary: string; // suporta {player}, {currency}, {points}, {lastAttacker}
+  summary: string; // suporta {player}, {currency}, {points}, {lastAttacker}, {jarName}
   isPositive: boolean;
 }
 
@@ -1469,6 +1475,354 @@ export const GRIMOIRE_ENCOUNTER_CATALOG: GrimoireEncounterDef[] = [
       },
     ],
   },
+  // ======================== JARRO DAS LAMENTAÇÕES (4 eventos dinâmicos) ========================
+  {
+    key: 'jar_crimson_offering',
+    entityKey: 'blood_altar',
+    entityName: 'Altar Carmesim',
+    title: 'Oferenda ao Jarro',
+    rarity: 'rare',
+    contextTag: 'jar_active',
+    narrative:
+      'Diante do Altar Carmesim, {jarName} pulsa como um coração de vidro. As raízes sussurram o nome de {player}. "Deposite um pouco da sua chama no frasco comum. O que repousa ali voltará multiplicado à comunidade — e o altar responde a quem oferece primeiro."',
+    options: [
+      {
+        key: 'offer_points',
+        label: 'Ofertar 60 {currency} diretamente ao {jarName}',
+        hint: 'Alimenta o {jarName} com 100% da oferenda em troca de relíquia, Selo ou buff garantido',
+        minBalance: 60,
+        outcomes: [
+          {
+            key: 'offering_mirror',
+            weight: 30,
+            pointsDelta: -60,
+            grantRelicKey: 'lycoris_mirror',
+            summary:
+              'As raízes selaram os {points} {currency} dentro do {jarName} e entregaram 1x Espelho de Lycoris a {player}!',
+            isPositive: true,
+          },
+          {
+            key: 'offering_barrier',
+            weight: 30,
+            pointsDelta: -60,
+            grantRelicKey: 'petal_barrier',
+            summary:
+              'A oferenda de {points} {currency} desceu para {jarName} e o altar concedeu 1x Barreira de Pétalas a {player}!',
+            isPositive: true,
+          },
+          {
+            key: 'offering_discount',
+            weight: 25,
+            pointsDelta: -60,
+            grantDiscountPercent: 20,
+            summary:
+              '{player} alimentou o {jarName} com {points} {currency} e recebeu 1x Selo do Mercador (20% OFF)!',
+            isPositive: true,
+          },
+          {
+            key: 'offering_blessed_barrier',
+            weight: 15,
+            pointsDelta: -60,
+            grantBuff: 'barrier_6h',
+            summary:
+              'A essência de {points} {currency} repousou no {jarName}, envolvendo {player} com Barreira de Pétalas por 6h!',
+            isPositive: true,
+          },
+        ],
+      },
+      {
+        key: 'touch_rim',
+        label: 'Apenas tocar a borda do vidro',
+        hint: 'Risco leve: pode colher uma centelha ou ceder algumas pétalas ao {jarName}',
+        outcomes: [
+          {
+            key: 'rim_blessing',
+            weight: 55,
+            pointsDelta: 45,
+            summary:
+              'O vidro aqueceu sob os dedos de {player}, liberando +{points} {currency} em brilho sereno!',
+            isPositive: true,
+          },
+          {
+            key: 'rim_pull',
+            weight: 45,
+            pointsDelta: -35,
+            summary:
+              'Uma corrente fria puxou {points} {currency} de {player} para dentro do {jarName}.',
+            isPositive: false,
+          },
+        ],
+      },
+      {
+        key: 'decline',
+        label: 'Reverenciar e recuar sem ofertar',
+        hint: 'Opção segura',
+        isSafeDecline: true,
+        outcomes: [
+          {
+            key: 'safe_leave',
+            weight: 100,
+            pointsDelta: 0,
+            summary: '{player} afastou-se em silêncio enquanto {jarName} continuava a vibrar.',
+            isPositive: true,
+          },
+        ],
+      },
+    ],
+  },
+  {
+    key: 'jar_pressure_crack',
+    entityKey: 'queen_pratus',
+    entityName: 'Rainha Carmesim Pratus',
+    title: 'Fissura da Pressão',
+    rarity: 'legendary',
+    contextTag: 'jar_high',
+    narrative:
+      'Trincas douradas cruzam o vidro do {jarName}, prestes a estourar. A Rainha Carmesim Pratus surge entre névoas rubras e sorri de canto. "O frasco mal suporta tantos ecos, {player}. Desfere um golpe na fissura para apressar a colheita... ou recua enquanto ainda é seguro."',
+    options: [
+      {
+        key: 'strike_crack',
+        label: 'Golpear a fissura dourada do {jarName}',
+        hint: 'Alto risco: pode injetar bônus no jarro e premiar {player}, ou derramar pontos nele',
+        minBalance: 50,
+        outcomes: [
+          {
+            key: 'crack_surge',
+            weight: 55,
+            pointsDelta: 95,
+            jarBonusPoints: 140,
+            summary:
+              'O impacto ressoou pelo jardim! {player} recebeu +{points} {currency} e a fissura injetou bônus direto no {jarName}!',
+            isPositive: true,
+          },
+          {
+            key: 'crack_relic',
+            weight: 15,
+            pointsDelta: 60,
+            jarBonusPoints: 200,
+            grantRelicKey: 'petal_barrier',
+            summary:
+              'A fenda explodiu em luz real! {player} ganhou +{points} {currency}, 1x Barreira de Pétalas e energizou ainda mais o {jarName}!',
+            isPositive: true,
+          },
+          {
+            key: 'crack_recoil',
+            weight: 30,
+            pointsDelta: -85,
+            summary:
+              'O vidro rebateu o golpe e sugou {points} {currency} de {player} para dentro do {jarName}!',
+            isPositive: false,
+          },
+        ],
+      },
+      {
+        key: 'observe_crack',
+        label: 'Estudar as trincas com cautela',
+        hint: 'Risco moderado: pequena recompensa e pressão extra no {jarName}',
+        outcomes: [
+          {
+            key: 'observe_gain',
+            weight: 70,
+            pointsDelta: 35,
+            jarBonusPoints: 50,
+            summary:
+              '{player} selou uma runa suave: +{points} {currency} recebidos e energia extra enviada ao {jarName}.',
+            isPositive: true,
+          },
+          {
+            key: 'observe_drain',
+            weight: 30,
+            pointsDelta: -20,
+            summary:
+              'Um estalo inesperado levou {points} {currency} de {player} para o interior do {jarName}.',
+            isPositive: false,
+          },
+        ],
+      },
+      {
+        key: 'decline',
+        label: 'Não provocar a fissura agora',
+        hint: 'Opção segura',
+        isSafeDecline: true,
+        outcomes: [
+          {
+            key: 'safe_leave',
+            weight: 100,
+            pointsDelta: 0,
+            summary: '{player} deixou o {jarName} repousar até que sua hora chegue.',
+            isPositive: true,
+          },
+        ],
+      },
+    ],
+  },
+  {
+    key: 'jar_echo_lamentations',
+    entityKey: 'eclipse_shadow',
+    entityName: 'Sombra do Eclipse',
+    title: 'Eco das Lamentações',
+    rarity: 'common',
+    contextTag: 'jar_active',
+    narrative:
+      'Sob a fenda lunar, a Sombra do Eclipse ergue um sino mudo conectado ao {jarName}. "Ouves os sussurros das carteiras esquecidas, {player}? Console os ecos com calma... ou firme um pacto arriscado que engorda o frasco se a tua sorte quebrar."',
+    options: [
+      {
+        key: 'console_echoes',
+        label: 'Acalmar os ecos com uma prece breve',
+        hint: 'Escolha serena: recompensa segura em {currency} ou Elixir Carmesim',
+        outcomes: [
+          {
+            key: 'echo_calm_points',
+            weight: 75,
+            pointsDelta: 55,
+            summary:
+              'Os sussurros descansaram em paz e deixaram +{points} {currency} para {player}.',
+            isPositive: true,
+          },
+          {
+            key: 'echo_calm_elixir',
+            weight: 25,
+            pointsDelta: 20,
+            grantBuff: 'elixir_2x',
+            summary:
+              'As vozes abençoaram {player} com +{points} {currency} e ativaram o Elixir Carmesim (2x no próximo check-in)!',
+            isPositive: true,
+          },
+        ],
+      },
+      {
+        key: 'risky_pact',
+        label: 'Firmar o pacto das sombras',
+        hint: 'Alto risco: grande ganho ou véu sombrio; na derrota, os pontos vão para o {jarName}',
+        minBalance: 40,
+        outcomes: [
+          {
+            key: 'pact_win',
+            weight: 45,
+            pointsDelta: 145,
+            summary:
+              'O eclipse se abriu em favor de {player}, entregando +{points} {currency}!',
+            isPositive: true,
+          },
+          {
+            key: 'pact_veil',
+            weight: 15,
+            pointsDelta: 50,
+            grantBuff: 'shadow_veil',
+            summary:
+              'A sombra sorriu para {player}: +{points} {currency} e Véu das Sombras armado para o próximo ataque!',
+            isPositive: true,
+          },
+          {
+            key: 'pact_loss',
+            weight: 40,
+            pointsDelta: -75,
+            summary:
+              'O pacto se rompeu e arrastou {points} {currency} de {player} direto para dentro do {jarName}!',
+            isPositive: false,
+          },
+        ],
+      },
+      {
+        key: 'decline',
+        label: 'Ignorar o sino do eclipse',
+        hint: 'Opção segura',
+        isSafeDecline: true,
+        outcomes: [
+          {
+            key: 'safe_leave',
+            weight: 100,
+            pointsDelta: 0,
+            summary: '{player} manteve os ouvidos cerrados até os ecos se dissiparem.',
+            isPositive: true,
+          },
+        ],
+      },
+    ],
+  },
+  {
+    key: 'jar_ash_angler',
+    entityKey: 'petal_merchant',
+    entityName: 'O Mercador das Pétalas',
+    title: 'Pescador de Cinzas',
+    rarity: 'rare',
+    contextTag: 'jar_active',
+    narrative:
+      'O Mercador das Pétalas gira uma haste fina de prata acima do gargalo de {jarName}, nunca tocando o fundo. "Não se rouba do frasco sagrado, {player}. Mas às vezes uma centelha transborda pela borda. Quer tentar pescar o brilho que escapa?"',
+    options: [
+      {
+        key: 'fish_spark',
+        label: 'Lançar o fio de prata na borda do {jarName}',
+        hint: 'Nunca drena o jarro: sucesso colhe a centelha excedente; falha alimenta o {jarName}',
+        minBalance: 50,
+        outcomes: [
+          {
+            key: 'spark_catch',
+            weight: 48,
+            pointsDelta: 130,
+            summary:
+              'Mão firme! {player} pescou uma centelha que transbordava e ganhou +{points} {currency} sem reduzir o {jarName}!',
+            isPositive: true,
+          },
+          {
+            key: 'spark_ticket',
+            weight: 14,
+            pointsDelta: 65,
+            grantDiscountPercent: 25,
+            summary:
+              'Além de +{points} {currency} da centelha solta, o Mercador premiou {player} com um Selo (25% OFF)!',
+            isPositive: true,
+          },
+          {
+            key: 'spark_slip',
+            weight: 38,
+            pointsDelta: -80,
+            summary:
+              'O fio escorregou e o redemoinho puxou {points} {currency} de {player} para o fundo do {jarName}!',
+            isPositive: false,
+          },
+        ],
+      },
+      {
+        key: 'small_spark',
+        label: 'Colher apenas a névoa superficial',
+        hint: 'Risco baixo: centelha modesta sem tocar o saldo do {jarName}',
+        outcomes: [
+          {
+            key: 'mist_win',
+            weight: 65,
+            pointsDelta: 45,
+            summary:
+              '{player} recolheu a bruma brilhante acima da tampa: +{points} {currency}!',
+            isPositive: true,
+          },
+          {
+            key: 'mist_loss',
+            weight: 35,
+            pointsDelta: -30,
+            summary:
+              'A bruma se fechou rápido demais e levou {points} {currency} de {player} para o {jarName}.',
+            isPositive: false,
+          },
+        ],
+      },
+      {
+        key: 'decline',
+        label: 'Devolver a haste ao Mercador',
+        hint: 'Opção segura',
+        isSafeDecline: true,
+        outcomes: [
+          {
+            key: 'safe_leave',
+            weight: 100,
+            pointsDelta: 0,
+            summary: '{player} preferiu deixar o brilho excedente repousar no {jarName}.',
+            isPositive: true,
+          },
+        ],
+      },
+    ],
+  },
 ];
 
 export const GRIMOIRE_ENCOUNTER_MAP: Record<string, GrimoireEncounterDef> =
@@ -1482,6 +1836,7 @@ export function interpolateEncounterText(
     streak?: number;
     lastAttacker?: string;
     points?: number;
+    jarName?: string;
   }
 ): string {
   return template
@@ -1489,6 +1844,7 @@ export function interpolateEncounterText(
     .replace(/\{currency\}/g, vars.currency)
     .replace(/\{streak\}/g, String(vars.streak ?? 0))
     .replace(/\{lastAttacker\}/g, vars.lastAttacker || 'um rival das sombras')
+    .replace(/\{jarName\}/g, vars.jarName || 'Jarro das Lamentações')
     .replace(/\{points\}/g, Math.abs(vars.points ?? 0).toLocaleString('pt-BR'));
 }
 

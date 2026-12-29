@@ -1,9 +1,10 @@
 "use client";
 
-import React, { useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import {
   Clock,
+  Compass,
   FlaskConical,
   Link2,
   Sparkles,
@@ -22,6 +23,98 @@ export interface JarBreakCelebration {
   points_per_recipient?: number;
   remainder_points?: number;
   trigger_mode?: 'auto' | 'manual';
+}
+
+type MotionPermState = 'unknown' | 'granted' | 'denied';
+type MotionEventWithPerm = { requestPermission?: () => Promise<'granted' | 'denied'> };
+
+let iosMotionState: MotionPermState = 'unknown';
+const iosMotionListeners = new Set<(state: MotionPermState) => void>();
+
+function notifyIosMotionState(next: MotionPermState) {
+  iosMotionState = next;
+  iosMotionListeners.forEach((fn) => fn(next));
+}
+
+function needsIosMotionApi(): boolean {
+  if (typeof window === 'undefined') return false;
+  const doe = (window as unknown as { DeviceOrientationEvent?: MotionEventWithPerm })
+    .DeviceOrientationEvent;
+  const dme = (window as unknown as { DeviceMotionEvent?: MotionEventWithPerm })
+    .DeviceMotionEvent;
+  return (
+    typeof doe?.requestPermission === 'function' ||
+    typeof dme?.requestPermission === 'function'
+  );
+}
+
+/**
+ * Solicita permissão de sensores no iOS (Safari / PWA).
+ * IMPORTANTE: precisa ser chamada de forma síncrona dentro de um gesto de toque/clique
+ * antes de qualquer `await`.
+ */
+export function requestJarMotionPermission(): Promise<'granted' | 'denied' | 'unsupported'> {
+  if (typeof window === 'undefined') return Promise.resolve('unsupported');
+  const doe = (window as unknown as { DeviceOrientationEvent?: MotionEventWithPerm })
+    .DeviceOrientationEvent;
+  const dme = (window as unknown as { DeviceMotionEvent?: MotionEventWithPerm })
+    .DeviceMotionEvent;
+  const hasOri = typeof doe?.requestPermission === 'function';
+  const hasMot = typeof dme?.requestPermission === 'function';
+
+  if (!hasOri && !hasMot) {
+    return Promise.resolve('unsupported');
+  }
+  if (iosMotionState === 'granted') {
+    return Promise.resolve('granted');
+  }
+
+  const reqs: Array<Promise<'granted' | 'denied'>> = [];
+  if (hasOri && doe?.requestPermission) {
+    try {
+      reqs.push(doe.requestPermission());
+    } catch {
+      // ignora erro síncrono
+    }
+  }
+  if (hasMot && dme?.requestPermission) {
+    try {
+      reqs.push(dme.requestPermission());
+    } catch {
+      // ignora erro síncrono
+    }
+  }
+
+  if (reqs.length === 0) {
+    notifyIosMotionState('denied');
+    return Promise.resolve('denied');
+  }
+
+  return Promise.allSettled(reqs).then((results) => {
+    const anyGranted = results.some(
+      (r) => r.status === 'fulfilled' && r.value === 'granted'
+    );
+    const next: MotionPermState = anyGranted ? 'granted' : 'denied';
+    notifyIosMotionState(next);
+    return next;
+  });
+}
+
+export function useIosMotionPermissionNeeded(): boolean {
+  const [needed, setNeeded] = useState(false);
+
+  useEffect(() => {
+    const sync = () => {
+      setNeeded(needsIosMotionApi() && iosMotionState !== 'granted');
+    };
+    sync();
+    iosMotionListeners.add(sync);
+    return () => {
+      iosMotionListeners.delete(sync);
+    };
+  }, []);
+
+  return needed;
 }
 
 const FLOAT_FLOWERS = [
@@ -59,25 +152,58 @@ const BURST_ITEMS = [
   { x: '14px', y: '86px', rot: '165deg', kind: 'shard' as const, size: 14, delay: '0.05s' },
 ];
 
+const clampNum = (v: number, min: number, max: number) => Math.max(min, Math.min(max, v));
+
+function buildWavePaths(
+  surfaceY: number,
+  slopePx: number,
+  waveAmp: number,
+  phase: number,
+  crestOnly = false
+): string {
+  const segs = 12;
+  const pts: string[] = [];
+  for (let i = 0; i <= segs; i++) {
+    const t = i / segs;
+    const x = t * 160;
+    const tiltOffset = (t - 0.5) * slopePx * 2;
+    const ripple =
+      Math.sin(t * Math.PI * 2.2 + phase) * waveAmp +
+      Math.cos(t * Math.PI * 4.1 - phase * 1.45) * (waveAmp * 0.36);
+    const y = clampNum(surfaceY + tiltOffset + ripple, 4, 198);
+    pts.push(`${i === 0 ? 'M' : 'L'} ${x.toFixed(1)} ${y.toFixed(1)}`);
+  }
+  if (crestOnly) return pts.join(' ');
+  return `${pts.join(' ')} L 160 205 L 0 205 Z`;
+}
+
 export function LycorisJarGraphic({
   fillPercent,
   animationPhase = 'idle',
   currencyIconUrl,
   size = 'lg',
   animKey = 0,
+  interactive,
 }: {
   fillPercent: number;
   animationPhase?: JarAnimationPhase;
   currencyIconUrl?: string | null;
   size?: 'sm' | 'md' | 'lg';
   animKey?: number;
+  interactive?: boolean;
 }) {
   const clampedPct = Math.max(0, Math.min(100, Number.isFinite(fillPercent) ? fillPercent : 0));
+  const isInteractive = interactive ?? size !== 'sm';
   const iconSrc = currencyIconUrl?.trim() || '/icons/lycoris-petal.webp';
   const showCracks = clampedPct >= 80 || animationPhase === 'breaking';
   const isNearFull = clampedPct >= 85;
   const visibleFlowersCount =
-    clampedPct <= 0 ? 0 : Math.min(FLOAT_FLOWERS.length, Math.max(1, Math.ceil((clampedPct / 100) * FLOAT_FLOWERS.length)));
+    clampedPct <= 0
+      ? 0
+      : Math.min(
+          FLOAT_FLOWERS.length,
+          Math.max(1, Math.ceil((clampedPct / 100) * FLOAT_FLOWERS.length))
+        );
 
   const dims =
     size === 'sm'
@@ -87,6 +213,254 @@ export function LycorisJarGraphic({
       : 'w-44 h-56 sm:w-48 sm:h-60';
 
   const liquidHeightPct = clampedPct <= 0 ? 0 : Math.max(8, Math.min(92, clampedPct * 0.88 + 4));
+  const baseSurfaceY = 200 - (liquidHeightPct / 100) * 200;
+
+  const gradSuffix = size === 'sm' ? 'sm' : size === 'md' ? 'md' : 'lg';
+  const frontGradId = `lycoris-jar-front-${gradSuffix}`;
+  const backGradId = `lycoris-jar-back-${gradSuffix}`;
+
+  const backWaveRef = useRef<SVGPathElement | null>(null);
+  const frontWaveRef = useRef<SVGPathElement | null>(null);
+  const crestRef = useRef<SVGPathElement | null>(null);
+  const flowerWrapRefs = useRef<Array<HTMLDivElement | null>>([]);
+  const jarBodyRef = useRef<HTMLDivElement | null>(null);
+
+  const physicsRef = useRef({
+    targetTilt: 0,
+    tiltDeg: 0,
+    tiltVel: 0,
+    sloshDeg: 0,
+    sloshVel: 0,
+    agitation: 0,
+    swirlAngle: 0,
+    phase: 0,
+    lastVibeAt: 0,
+    gravX: 0,
+    gravY: 0,
+    hasGrav: false,
+    reducedMotion: false,
+    surfaceY: baseSurfaceY,
+  });
+
+  physicsRef.current.surfaceY = baseSurfaceY;
+
+  const injectImpulse = useCallback((strength = 1, side?: number) => {
+    const p = physicsRef.current;
+    if (p.reducedMotion) return;
+    const dir = side !== undefined ? side : Math.random() > 0.5 ? 1 : -1;
+    p.sloshVel += dir * (48 * strength);
+    p.agitation = Math.min(1, p.agitation + 0.58 * strength);
+    p.swirlAngle += dir * (45 * strength);
+  }, []);
+
+  useEffect(() => {
+    if (animationPhase === 'filling') {
+      injectImpulse(0.95);
+    } else if (animationPhase === 'breaking') {
+      injectImpulse(1.35);
+    }
+  }, [animationPhase, animKey, injectImpulse]);
+
+  useEffect(() => {
+    if (!isInteractive || liquidHeightPct <= 0 || typeof window === 'undefined') return;
+
+    const p = physicsRef.current;
+    const mq =
+      typeof window.matchMedia === 'function'
+        ? window.matchMedia('(prefers-reduced-motion: reduce)')
+        : null;
+    p.reducedMotion = Boolean(mq?.matches);
+
+    const onMotionPref = () => {
+      p.reducedMotion = Boolean(mq?.matches);
+    };
+    if (mq) {
+      if (typeof mq.addEventListener === 'function') mq.addEventListener('change', onMotionPref);
+      else mq.addListener(onMotionPref);
+    }
+
+    const onOrientation = (ev: DeviceOrientationEvent) => {
+      if (p.reducedMotion) return;
+      const gamma = typeof ev.gamma === 'number' && Number.isFinite(ev.gamma) ? ev.gamma : 0;
+      const beta = typeof ev.beta === 'number' && Number.isFinite(ev.beta) ? ev.beta : 0;
+      const screenAngle =
+        typeof window.screen?.orientation?.angle === 'number'
+          ? window.screen.orientation.angle
+          : typeof (window as unknown as { orientation?: number }).orientation === 'number'
+          ? Number((window as unknown as { orientation?: number }).orientation)
+          : 0;
+
+      let rawTilt = gamma;
+      if (screenAngle === 90) rawTilt = -beta;
+      else if (screenAngle === -90 || screenAngle === 270) rawTilt = beta;
+      else if (screenAngle === 180) rawTilt = -gamma;
+
+      // Mantém a superfície do líquido nivelada conforme a gravidade ao inclinar o celular
+      p.targetTilt = clampNum(-rawTilt * 0.78, -34, 34);
+    };
+
+    const onMotion = (ev: DeviceMotionEvent) => {
+      if (p.reducedMotion) return;
+      let ax = 0;
+      let ay = 0;
+      if (ev.acceleration && ev.acceleration.x !== null && ev.acceleration.y !== null) {
+        ax = Number(ev.acceleration.x || 0);
+        ay = Number(ev.acceleration.y || 0);
+      } else if (ev.accelerationIncludingGravity) {
+        const rawX = Number(ev.accelerationIncludingGravity.x || 0);
+        const rawY = Number(ev.accelerationIncludingGravity.y || 0);
+        if (!p.hasGrav) {
+          p.gravX = rawX;
+          p.gravY = rawY;
+          p.hasGrav = true;
+        }
+        p.gravX = 0.84 * p.gravX + 0.16 * rawX;
+        p.gravY = 0.84 * p.gravY + 0.16 * rawY;
+        ax = rawX - p.gravX;
+        ay = rawY - p.gravY;
+      }
+
+      const mag = Math.hypot(ax, ay);
+      if (mag > 2.2) {
+        const clampedAx = clampNum(ax, -22, 22);
+        p.sloshVel += -clampedAx * 5.2;
+        p.agitation = Math.min(1, p.agitation + Math.min(0.42, (mag - 2) * 0.045));
+        p.swirlAngle += clampedAx * 2.4;
+
+        if (mag > 11 && typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function') {
+          const now = Date.now();
+          if (now - p.lastVibeAt >= 500) {
+            p.lastVibeAt = now;
+            try {
+              navigator.vibrate(16);
+            } catch {
+              // iOS ou navegador sem suporte a vibração
+            }
+          }
+        }
+      }
+    };
+
+    let sensorsBound = false;
+    const attachSensors = () => {
+      if (sensorsBound) return;
+      if (needsIosMotionApi() && iosMotionState !== 'granted') return;
+      sensorsBound = true;
+      window.addEventListener('deviceorientation', onOrientation, true);
+      window.addEventListener('devicemotion', onMotion, true);
+    };
+
+    attachSensors();
+    const onPermChange = (state: MotionPermState) => {
+      if (state === 'granted') attachSensors();
+    };
+    iosMotionListeners.add(onPermChange);
+
+    let rafId = 0;
+    let lastTs = performance.now();
+
+    const tick = (now: number) => {
+      if (document.hidden) {
+        lastTs = now;
+        rafId = window.requestAnimationFrame(tick);
+        return;
+      }
+      const dt = Math.min(0.05, Math.max(0.004, (now - lastTs) / 1000));
+      lastTs = now;
+
+      // Mola amortecida para inclinação + onda de inércia (slosh)
+      const tiltForce = (p.targetTilt - p.tiltDeg) * 28 - p.tiltVel * 7.2;
+      p.tiltVel += tiltForce * dt;
+      p.tiltDeg = clampNum(p.tiltDeg + p.tiltVel * dt, -36, 36);
+
+      const sloshForce = -p.sloshDeg * 34 - p.sloshVel * 3.4;
+      p.sloshVel += sloshForce * dt;
+      p.sloshDeg = clampNum(p.sloshDeg + p.sloshVel * dt, -28, 28);
+
+      p.agitation = Math.max(0, p.agitation - dt * 0.65);
+      p.phase += dt * (p.reducedMotion ? 0.9 : 2.1 + p.agitation * 5.2);
+      p.swirlAngle *= Math.pow(0.28, dt);
+
+      const totalTiltDeg = p.reducedMotion ? 0 : clampNum(p.tiltDeg + p.sloshDeg, -38, 38);
+      const slopePx = Math.tan((totalTiltDeg * Math.PI) / 180) * 68;
+      const frontAmp = p.reducedMotion ? 2 : 3.4 + p.agitation * 10.5;
+      const backAmp = p.reducedMotion ? 1.8 : 2.8 + p.agitation * 8.2;
+
+      if (backWaveRef.current) {
+        backWaveRef.current.setAttribute(
+          'd',
+          buildWavePaths(p.surfaceY - 2, slopePx * 0.88, backAmp, p.phase * 0.86 + 1.9)
+        );
+      }
+      if (frontWaveRef.current) {
+        frontWaveRef.current.setAttribute(
+          'd',
+          buildWavePaths(p.surfaceY, slopePx, frontAmp, p.phase)
+        );
+      }
+      if (crestRef.current) {
+        crestRef.current.setAttribute(
+          'd',
+          buildWavePaths(p.surfaceY, slopePx, frontAmp, p.phase, true)
+        );
+      }
+
+      const count = flowerWrapRefs.current.length;
+      for (let i = 0; i < count; i++) {
+        const el = flowerWrapRefs.current[i];
+        if (!el) continue;
+        if (p.reducedMotion) {
+          el.style.transform = 'translate3d(0,0,0)';
+          continue;
+        }
+        const swirlWave = Math.sin(p.phase * 1.15 + i * 1.35);
+        const swirlLift = Math.cos(p.phase * 0.95 + i * 1.7);
+        const shiftX = totalTiltDeg * (0.42 + (i % 3) * 0.14) + swirlWave * (1.6 + p.agitation * 11);
+        const shiftY = -Math.abs(totalTiltDeg) * 0.08 + swirlLift * (1 + p.agitation * 7.5);
+        const rot = p.swirlAngle * (i % 2 === 0 ? 1 : -1) * (0.55 + (i % 3) * 0.25) + totalTiltDeg * 0.4;
+        el.style.transform = `translate3d(${shiftX.toFixed(1)}px, ${shiftY.toFixed(1)}px, 0) rotate(${rot.toFixed(1)}deg)`;
+      }
+
+      rafId = window.requestAnimationFrame(tick);
+    };
+
+    rafId = window.requestAnimationFrame(tick);
+
+    return () => {
+      window.cancelAnimationFrame(rafId);
+      iosMotionListeners.delete(onPermChange);
+      if (sensorsBound) {
+        window.removeEventListener('deviceorientation', onOrientation, true);
+        window.removeEventListener('devicemotion', onMotion, true);
+      }
+      if (mq) {
+        if (typeof mq.removeEventListener === 'function') mq.removeEventListener('change', onMotionPref);
+        else mq.removeListener(onMotionPref);
+      }
+    };
+  }, [isInteractive, liquidHeightPct]);
+
+  const handlePointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (!isInteractive || e.pointerType !== 'mouse' || !jarBodyRef.current) return;
+    const rect = jarBodyRef.current.getBoundingClientRect();
+    if (rect.width <= 0) return;
+    const relX = (e.clientX - rect.left) / rect.width - 0.5;
+    physicsRef.current.targetTilt = clampNum(relX * 28, -14, 14);
+  };
+
+  const handlePointerLeave = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (e.pointerType !== 'mouse') return;
+    physicsRef.current.targetTilt = 0;
+  };
+
+  const handleJarClick = () => {
+    if (!isInteractive) return;
+    injectImpulse(1.0);
+  };
+
+  const initialBackPath = buildWavePaths(baseSurfaceY - 2, 0, 2.8, 1.9);
+  const initialFrontPath = buildWavePaths(baseSurfaceY, 0, 3.4, 0);
+  const initialCrestPath = buildWavePaths(baseSurfaceY, 0, 3.4, 0, true);
 
   return (
     <div
@@ -198,7 +572,14 @@ export function LycorisJarGraphic({
 
         {/* Corpo transparente do jarro */}
         <div
+          ref={jarBodyRef}
+          onPointerMove={handlePointerMove}
+          onPointerLeave={handlePointerLeave}
+          onClick={handleJarClick}
+          title={isInteractive ? 'Incline o celular ou clique para balançar o líquido' : undefined}
           className={`relative w-full flex-1 -mt-0.5 rounded-t-[40%] rounded-b-[28%] border-2 overflow-hidden bg-gradient-to-br from-white/10 via-zinc-950/35 to-rose-950/20 backdrop-blur-[2px] shadow-[inset_0_0_26px_rgba(255,255,255,0.12),0_12px_36px_-10px_rgba(225,29,72,0.55)] transition-all duration-500 ${
+            isInteractive ? 'cursor-pointer' : ''
+          } ${
             animationPhase === 'breaking'
               ? 'border-amber-300/90 opacity-80'
               : isNearFull
@@ -206,35 +587,69 @@ export function LycorisJarGraphic({
               : 'border-white/35'
           }`}
         >
-          {/* Líquido / névoa carmesim proporcional ao % */}
-          <div
-            style={{ height: `${liquidHeightPct}%` }}
-            className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-rose-900/90 via-lycoris-600/65 to-rose-400/35 transition-all duration-700"
-          >
-            {/* Superfície luminosa */}
-            <div className="absolute inset-x-0 top-0 h-2 bg-gradient-to-r from-transparent via-rose-200/70 to-transparent blur-[1px]" />
-          </div>
+          {/* Líquido carmesim com 2 camadas de onda SVG (física giroscópio/acelerômetro) */}
+          {liquidHeightPct > 0 && (
+            <svg
+              viewBox="0 0 160 200"
+              preserveAspectRatio="none"
+              className="pointer-events-none absolute inset-0 w-full h-full"
+            >
+              <defs>
+                <linearGradient id={backGradId} x1="0" y1="0" x2="0" y2="1">
+                  <stop offset="0%" stopColor="#FB7185" stopOpacity="0.38" />
+                  <stop offset="55%" stopColor="#E11D48" stopOpacity="0.52" />
+                  <stop offset="100%" stopColor="#4C0519" stopOpacity="0.82" />
+                </linearGradient>
+                <linearGradient id={frontGradId} x1="0" y1="0" x2="0" y2="1">
+                  <stop offset="0%" stopColor="#FDA4AF" stopOpacity="0.52" />
+                  <stop offset="28%" stopColor="#E11D48" stopOpacity="0.72" />
+                  <stop offset="100%" stopColor="#881337" stopOpacity="0.95" />
+                </linearGradient>
+              </defs>
+              <path ref={backWaveRef} d={initialBackPath} fill={`url(#${backGradId})`} />
+              <path ref={frontWaveRef} d={initialFrontPath} fill={`url(#${frontGradId})`} />
+              <path
+                ref={crestRef}
+                d={initialCrestPath}
+                fill="none"
+                stroke="rgba(255,228,230,0.68)"
+                strokeWidth="2.4"
+                strokeLinecap="round"
+              />
+            </svg>
+          )}
 
-          {/* Flores Lycoris flutuando dentro do jarro */}
+          {/* Flores Lycoris flutuando dentro do jarro (wrappers recebem física sem colidir com CSS float) */}
           <div className="pointer-events-none absolute inset-0 z-10 overflow-hidden">
             {FLOAT_FLOWERS.slice(0, visibleFlowersCount).map((fl, idx) => (
-              // eslint-disable-next-line @next/next/no-img-element
-              <img
+              <div
                 key={idx}
-                src={iconSrc}
-                alt=""
-                style={
-                  {
-                    width: size === 'sm' ? Math.max(12, fl.size - 8) : fl.size,
-                    height: size === 'sm' ? Math.max(12, fl.size - 8) : fl.size,
-                    left: fl.left,
-                    bottom: `${Math.min(liquidHeightPct - 8, fl.bottomBase)}%`,
-                    animationDelay: fl.delay,
-                    '--float-dur': fl.dur,
-                  } as React.CSSProperties
-                }
-                className="lycoris-jar-float absolute -translate-x-1/2 object-contain opacity-95 drop-shadow-[0_0_6px_rgba(244,63,94,0.8)]"
-              />
+                ref={(el) => {
+                  flowerWrapRefs.current[idx] = el;
+                }}
+                style={{
+                  left: fl.left,
+                  bottom: `${Math.max(4, Math.min(liquidHeightPct - 8, fl.bottomBase))}%`,
+                  marginLeft: -(size === 'sm' ? Math.max(12, fl.size - 8) : fl.size) / 2,
+                  willChange: isInteractive ? 'transform' : undefined,
+                }}
+                className="absolute"
+              >
+                {/* eslint-disable-next-line @next/next/no-img-element */}
+                <img
+                  src={iconSrc}
+                  alt=""
+                  style={
+                    {
+                      width: size === 'sm' ? Math.max(12, fl.size - 8) : fl.size,
+                      height: size === 'sm' ? Math.max(12, fl.size - 8) : fl.size,
+                      animationDelay: fl.delay,
+                      '--float-dur': fl.dur,
+                    } as React.CSSProperties
+                  }
+                  className="lycoris-jar-float object-contain opacity-95 drop-shadow-[0_0_6px_rgba(244,63,94,0.8)]"
+                />
+              </div>
             ))}
           </div>
 
@@ -333,6 +748,7 @@ export function LycorisJarModal({
   onClose: () => void;
 }) {
   const [animKey, setAnimKey] = useState(0);
+  const iosMotionNeeded = useIosMotionPermissionNeeded();
 
   useEffect(() => {
     if (animationPhase !== 'idle') {
@@ -356,16 +772,16 @@ export function LycorisJarModal({
     >
       <div className="relative w-full max-w-2xl max-h-[90vh] flex flex-col rounded-3xl bg-gradient-to-b from-[#170911] via-[#0c0a12] to-[#08070b] border border-lycoris-500/45 shadow-[0_0_65px_-12px_rgba(225,29,72,0.55)] overflow-hidden">
         {/* Cabeçalho */}
-        <div className="px-5 py-4 border-b border-zinc-800/90 flex items-center justify-between gap-3">
-          <div className="flex items-center gap-2.5 min-w-0">
-            <div className="w-9 h-9 rounded-xl bg-lycoris-950/90 border border-lycoris-500/50 flex items-center justify-center shrink-0">
+        <div className="px-5 py-4 border-b border-zinc-800/90 flex items-start justify-between gap-3">
+          <div className="flex items-start gap-2.5 min-w-0">
+            <div className="w-9 h-9 rounded-xl bg-lycoris-950/90 border border-lycoris-500/50 flex items-center justify-center shrink-0 mt-0.5">
               <FlaskConical className="w-4 h-4 text-lycoris-300" />
             </div>
             <div className="min-w-0">
-              <h3 className="font-serif text-lg sm:text-xl font-black text-white truncate">
+              <h3 className="font-serif text-base sm:text-xl font-black text-white leading-snug break-words">
                 {jar.jar_name}
               </h3>
-              <p className="text-[11px] text-zinc-400 truncate">
+              <p className="text-[11px] text-zinc-400 leading-snug mt-0.5">
                 Reciclagem de carteiras sem vínculo ({jar.inactivity_days}+ dias inativas)
               </p>
             </div>
@@ -410,14 +826,28 @@ export function LycorisJarModal({
                 size="lg"
                 animKey={animKey}
               />
-              <button
-                type="button"
-                onClick={onTriggerFillPreview}
-                className="px-3 py-1.5 rounded-full bg-zinc-900/90 hover:bg-lycoris-950/80 border border-lycoris-500/40 text-[11px] font-bold text-lycoris-200 inline-flex items-center gap-1.5 transition-colors"
-              >
-                <Sparkles className="w-3 h-3 text-gothic-gold" />
-                <span>Ver flores entrando</span>
-              </button>
+              <div className="flex flex-wrap items-center justify-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={onTriggerFillPreview}
+                  className="px-3 py-1.5 rounded-full bg-zinc-900/90 hover:bg-lycoris-950/80 border border-lycoris-500/40 text-[11px] font-bold text-lycoris-200 inline-flex items-center gap-1.5 transition-colors"
+                >
+                  <Sparkles className="w-3 h-3 text-gothic-gold" />
+                  <span>Ver flores entrando</span>
+                </button>
+                {iosMotionNeeded && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      void requestJarMotionPermission();
+                    }}
+                    className="px-2.5 py-1.5 rounded-full bg-zinc-900/90 hover:bg-zinc-800 border border-zinc-700 text-[11px] font-semibold text-zinc-200 inline-flex items-center gap-1 transition-colors"
+                  >
+                    <Compass className="w-3 h-3 text-lycoris-300" />
+                    <span>Ativar sensor</span>
+                  </button>
+                )}
+              </div>
             </div>
 
             <div className="sm:col-span-7 space-y-3">
@@ -521,6 +951,8 @@ export function LycorisJarModal({
                       <span className="text-zinc-300 truncate">
                         {entry.source === 'manual_deposit'
                           ? 'Bônus especial da live'
+                          : entry.source === 'grimoire_encounter'
+                          ? 'Oferenda perdida no Grimório'
                           : 'Carteira não resgatada reciclada'}
                       </span>
                       <span className="font-mono font-bold text-rose-300 shrink-0">

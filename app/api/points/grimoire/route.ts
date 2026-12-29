@@ -11,6 +11,7 @@ import {
   formatGrimoireRelicCopy,
 } from '@/lib/grimoire';
 import { GRIMOIRE_ENCOUNTER_CATALOG, GRIMOIRE_ENCOUNTER_MAP } from '@/lib/grimoireEvents';
+import { getJarConfigReadOnly } from '@/lib/pointsJar';
 
 export const dynamic = 'force-dynamic';
 
@@ -723,12 +724,38 @@ export async function POST(request: Request) {
         return NextResponse.json({ error: 'Apoiador não encontrado nesta loja.' }, { status: 404 });
       }
 
-      const chosenDef =
-        requestedEventKey && requestedEventKey !== 'random' && GRIMOIRE_ENCOUNTER_MAP[requestedEventKey]
+      const jarCfg = await getJarConfigReadOnly(ownerId).catch(() => null);
+      const jarEnabled = Boolean(jarCfg?.enabled);
+
+      const requestedDef =
+        requestedEventKey && requestedEventKey !== 'random'
           ? GRIMOIRE_ENCOUNTER_MAP[requestedEventKey]
-          : GRIMOIRE_ENCOUNTER_CATALOG[
-              Math.floor(Math.random() * GRIMOIRE_ENCOUNTER_CATALOG.length)
-            ];
+          : null;
+
+      if (
+        requestedDef &&
+        (requestedDef.contextTag === 'jar_active' || requestedDef.contextTag === 'jar_high') &&
+        !jarEnabled
+      ) {
+        return NextResponse.json(
+          {
+            error:
+              'Ative o Jarro em Sistema de Pontos → Jarro antes de enviar um chamado temático do Jarro.',
+          },
+          { status: 400 }
+        );
+      }
+
+      const randomPool = jarEnabled
+        ? GRIMOIRE_ENCOUNTER_CATALOG
+        : GRIMOIRE_ENCOUNTER_CATALOG.filter(
+            (e) => e.contextTag !== 'jar_active' && e.contextTag !== 'jar_high'
+          );
+
+      const chosenDef =
+        requestedDef ||
+        randomPool[Math.floor(Math.random() * Math.max(1, randomPool.length))] ||
+        GRIMOIRE_ENCOUNTER_CATALOG[0];
 
       // Expira qualquer chamado pendente anterior deste apoiador para o novo entrar imediatamente
       await supabaseAdmin

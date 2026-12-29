@@ -4,6 +4,7 @@ import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   AlertTriangle,
   Clock,
+  Compass,
   FlaskConical,
   History,
   Plus,
@@ -19,7 +20,12 @@ import {
   PointsJarConfig,
   PointsJarEntry,
 } from '@/lib/types';
-import { LycorisJarGraphic, JarAnimationPhase } from '@/components/LycorisJarVisual';
+import {
+  LycorisJarGraphic,
+  JarAnimationPhase,
+  requestJarMotionPermission,
+  useIosMotionPermissionNeeded,
+} from '@/components/LycorisJarVisual';
 import { api } from './adminApi';
 
 interface JarAdminPayload {
@@ -46,6 +52,7 @@ export default function PointsJarAdminPanel({
   onPointsChanged?: () => void;
 }) {
   const [data, setData] = useState<JarAdminPayload | null>(null);
+  const iosMotionNeeded = useIosMotionPermissionNeeded();
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [sweeping, setSweeping] = useState(false);
@@ -326,6 +333,18 @@ export default function PointsJarAdminPanel({
               >
                 Testar quebra
               </button>
+              {iosMotionNeeded && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    void requestJarMotionPermission();
+                  }}
+                  className="px-2.5 py-1 rounded-lg bg-zinc-900 hover:bg-zinc-800 border border-zinc-700 text-[11px] font-semibold text-zinc-200 inline-flex items-center gap-1"
+                >
+                  <Compass className="w-3 h-3 text-lycoris-300" />
+                  <span>Ativar sensor</span>
+                </button>
+              )}
             </div>
           </div>
 
@@ -656,10 +675,17 @@ export default function PointsJarAdminPanel({
                     <p className="font-bold text-white truncate">
                       {entry.source === 'manual_deposit'
                         ? entry.note || 'Depósito manual'
+                        : entry.source === 'grimoire_encounter'
+                        ? entry.source_nick || 'Jogador do Grimório'
                         : entry.source_nick || 'Carteira reciclada'}
                     </p>
                     <p className="text-[10px] text-zinc-400">
-                      {entry.source === 'manual_deposit' ? 'Bônus manual' : 'Expirada sem vínculo'} •{' '}
+                      {entry.source === 'manual_deposit'
+                        ? 'Bônus manual'
+                        : entry.source === 'grimoire_encounter'
+                        ? entry.note || 'Evento do Grimório'
+                        : 'Expirada sem vínculo'}{' '}
+                      •{' '}
                       {new Date(entry.created_at).toLocaleString('pt-BR', {
                         day: '2-digit',
                         month: '2-digit',

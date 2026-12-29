@@ -58,6 +58,7 @@ import {
   JarBreakCelebration,
   LycorisJarMiniIcon,
   LycorisJarModal,
+  requestJarMotionPermission,
 } from './LycorisJarVisual';
 import { applyShopMerchantDiscount } from '@/lib/grimoire';
 import {
@@ -264,7 +265,13 @@ export default function PointsShopPublicClient({ shopKey }: { shopKey: string })
   const [copiedNick, setCopiedNick] = useState(false);
   const [pendingEncounter, setPendingEncounter] = useState<ActiveEncounterPayload | null>(null);
   const [encounterModalOpen, setEncounterModalOpen] = useState(false);
+  const encounterModalOpenRef = useRef(false);
+  const pendingJarBreakRef = useRef<JarBreakCelebration | null>(null);
   const initialEncounterCheckedRef = useRef(false);
+
+  useEffect(() => {
+    encounterModalOpenRef.current = encounterModalOpen;
+  }, [encounterModalOpen]);
   const [dismissedNotifIds, setDismissedNotifIds] = useState<string[]>([]);
   const [dismissingNotifs, setDismissingNotifs] = useState(false);
 
@@ -692,14 +699,18 @@ export default function PointsShopPublicClient({ shopKey }: { shopKey: string })
               if (walletAuthenticatedRef.current) {
                 void fetchWalletMe();
               }
-              setJarBreakCelebration(payload);
-              setJarAnimPhase('breaking');
-              setJarModalOpen(true);
-              if (jarAnimTimerRef.current) window.clearTimeout(jarAnimTimerRef.current);
-              jarAnimTimerRef.current = window.setTimeout(() => {
-                setJarAnimPhase('idle');
-                jarAnimTimerRef.current = null;
-              }, 3600);
+              if (encounterModalOpenRef.current) {
+                pendingJarBreakRef.current = payload;
+              } else {
+                setJarBreakCelebration(payload);
+                setJarAnimPhase('breaking');
+                setJarModalOpen(true);
+                if (jarAnimTimerRef.current) window.clearTimeout(jarAnimTimerRef.current);
+                jarAnimTimerRef.current = window.setTimeout(() => {
+                  setJarAnimPhase('idle');
+                  jarAnimTimerRef.current = null;
+                }, 3600);
+              }
             } else if (payload.kind === 'fill') {
               scheduleRefresh(true);
               setJarAnimPhase('filling');
@@ -1425,9 +1436,26 @@ export default function PointsShopPublicClient({ shopKey }: { shopKey: string })
           encounter={pendingEncounter}
           shopKey={shopKey}
           currencyName={currency.currency_name}
-          onClose={() => setEncounterModalOpen(false)}
-          onResolved={async () => {
+          onClose={() => {
+            setEncounterModalOpen(false);
+            if (pendingJarBreakRef.current) {
+              const queued = pendingJarBreakRef.current;
+              pendingJarBreakRef.current = null;
+              setJarBreakCelebration(queued);
+              setJarAnimPhase('breaking');
+              setJarModalOpen(true);
+              if (jarAnimTimerRef.current) window.clearTimeout(jarAnimTimerRef.current);
+              jarAnimTimerRef.current = window.setTimeout(() => {
+                setJarAnimPhase('idle');
+                jarAnimTimerRef.current = null;
+              }, 3600);
+            }
+          }}
+          onResolved={async (result) => {
             setPendingEncounter(null);
+            if (result?.jarBroke && result.jarBreakResult) {
+              pendingJarBreakRef.current = result.jarBreakResult;
+            }
             await Promise.all([
               fetchWalletMe(),
               fetchGrimoire(),
@@ -3286,7 +3314,8 @@ export default function PointsShopPublicClient({ shopKey }: { shopKey: string })
           walletMe?.authenticated &&
             walletMe.wallet &&
             unreadAdminNotifications.length > 0 &&
-            !encounterModalOpen
+            !encounterModalOpen &&
+            !jarModalOpen
         )}
         notifications={unreadAdminNotifications}
         currencyName={currency.currency_name}
@@ -3300,6 +3329,7 @@ export default function PointsShopPublicClient({ shopKey }: { shopKey: string })
         <button
           type="button"
           onClick={() => {
+            void requestJarMotionPermission();
             setJarBreakCelebration(null);
             setJarModalOpen(true);
             if ((data.jar?.current_points || 0) > 0) {

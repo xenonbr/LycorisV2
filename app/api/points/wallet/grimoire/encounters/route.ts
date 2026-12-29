@@ -4,6 +4,11 @@ import { resolveAuthenticatedSupporter, resolveShopConfigByKey } from '@/lib/sup
 import { getOrCreateGrimoireConfig } from '@/lib/grimoire';
 import { getOrCreatePointsConfig } from '@/lib/points';
 import {
+  depositPointsToJar,
+  getEffectiveJarName,
+  getJarConfigReadOnly,
+} from '@/lib/pointsJar';
+import {
   EncounterOutcomeDef,
   GRIMOIRE_ENCOUNTER_CATALOG,
   GRIMOIRE_ENCOUNTER_MAP,
@@ -53,7 +58,8 @@ function formatEncounterForClient(
   def: GrimoireEncounterDef,
   currencyName: string,
   multiplier: number,
-  currentBalance: number
+  currentBalance: number,
+  jarName: string
 ) {
   const ctx = (row.context_data || {}) as Record<string, unknown>;
   const vars = {
@@ -61,6 +67,7 @@ function formatEncounterForClient(
     currency: currencyName,
     streak: Number(ctx.streak || 0),
     lastAttacker: typeof ctx.lastAttacker === 'string' ? ctx.lastAttacker : 'um rival das sombras',
+    jarName: jarName || (typeof ctx.jarName === 'string' ? ctx.jarName : 'Jarro das Lamentações'),
   };
 
   return {
@@ -114,10 +121,11 @@ export async function GET(request: Request) {
     }
 
     const ownerId = shop.owner_id;
-    const [config, account, pointsCfg] = await Promise.all([
+    const [config, account, pointsCfg, jarCfg] = await Promise.all([
       getOrCreateGrimoireConfig(ownerId),
       resolveAuthenticatedSupporter(request, ownerId),
       getOrCreatePointsConfig(ownerId),
+      getJarConfigReadOnly(ownerId).catch(() => null),
     ]);
 
     if (!account || !account.supporter_id) {
@@ -136,6 +144,12 @@ export async function GET(request: Request) {
 
     const supporterId = account.supporter_id;
     const currencyName = String(pointsCfg?.currency_name || 'Lycoris');
+    const jarEnabled = Boolean(jarCfg?.enabled);
+    const jarFillPercent =
+      jarCfg && jarCfg.break_target_points > 0
+        ? Math.min(100, Math.round((jarCfg.current_points / jarCfg.break_target_points) * 100))
+        : 0;
+    const jarName = getEffectiveJarName(jarCfg?.jar_name, currencyName);
     const nowIso = new Date().toISOString();
 
     // 1) Expira encontros vencidos deste usuário
@@ -189,7 +203,8 @@ export async function GET(request: Request) {
               def,
               currencyName,
               mult,
-              currentBalance
+              currentBalance,
+              jarName
             ),
           },
           { headers: { 'Cache-Control': 'no-store' } }
@@ -249,9 +264,14 @@ export async function GET(request: Request) {
       );
     }
 
-    // 5) Monta contexto real do jogador (ofensiva, ataques recentes, itens na mochila)
+    // 5) Monta contexto real do jogador (ofensiva, ataques recentes, itens na mochila e status do Jarro)
     const disabledSet = new Set(config.random_events_disabled_keys || []);
-    const enabledCatalog = GRIMOIRE_ENCOUNTER_CATALOG.filter((e) => !disabledSet.has(e.key));
+    const enabledCatalog = GRIMOIRE_ENCOUNTER_CATALOG.filter((e) => {
+      if (disabledSet.has(e.key)) return false;
+      if (e.contextTag === 'jar_active' && !jarEnabled) return false;
+      if (e.contextTag === 'jar_high' && (!jarEnabled || jarFillPercent < 70)) return false;
+      return true;
+    });
     if (enabledCatalog.length === 0) {
       return NextResponse.json(
         { enabled: true, encounter: null },
@@ -302,6 +322,8 @@ export async function GET(request: Request) {
       if (def.contextTag === 'recent_attack' && !hasRecentAttack) continue;
       if (def.contextTag === 'high_streak' && currentStreak < 3) continue;
       if (def.contextTag === 'has_bag_items' && !hasBagItems) continue;
+      if (def.contextTag === 'jar_active' && !jarEnabled) continue;
+      if (def.contextTag === 'jar_high' && (!jarEnabled || jarFillPercent < 70)) continue;
 
       let w = def.rarity === 'legendary' ? 2 : def.rarity === 'rare' ? 4 : 6;
       if (def.contextTag) w += 4; // destaque narrativo quando combina com o contexto
@@ -328,6 +350,7 @@ export async function GET(request: Request) {
       streak: currentStreak,
       lastAttacker,
       hasBagItems,
+      jarName,
     };
 
     const { data: inserted, error: insertErr } = await supabaseAdmin
@@ -362,7 +385,8 @@ export async function GET(request: Request) {
           chosenDef,
           currencyName,
           mult,
-          currentBalance
+          currentBalance,
+          jarName
         ),
       },
       { headers: { 'Cache-Control': 'no-store' } }
@@ -404,9 +428,10 @@ export async function POST(request: Request) {
     }
 
     const supporterId = account.supporter_id;
-    const [config, pointsCfg, { data: enc }, { data: wallet }] = await Promise.all([
+    const [config, pointsCfg, jarCfg, { data: enc }, { data: wallet }] = await Promise.all([
       getOrCreateGrimoireConfig(ownerId),
       getOrCreatePointsConfig(ownerId),
+      getJarConfigReadOnly(ownerId).catch(() => null),
       supabaseAdmin
         .from('grimoire_encounters')
         .select('*')
@@ -454,6 +479,7 @@ export async function POST(request: Request) {
 
     const mult = Number(config.random_events_points_multiplier || 1);
     const currencyName = String(pointsCfg?.currency_name || 'Lycoris');
+    const jarName = getEffectiveJarName(jarCfg?.jar_name, currencyName);
     const currentBalance = Number(wallet.balance || 0);
     const minRequired =
       option.minBalance && option.minBalance > 0
@@ -480,6 +506,12 @@ export async function POST(request: Request) {
     // Proteção absoluta: saldo NUNCA fica negativo (trava em 0)
     const appliedDelta = rawDelta < 0 ? -Math.min(currentBalance, Math.abs(rawDelta)) : rawDelta;
     const nextBalance = Math.max(0, currentBalance + appliedDelta);
+    const lostPoints = appliedDelta < 0 ? Math.abs(appliedDelta) : 0;
+    const bonusJarPoints =
+      outcome.jarBonusPoints && outcome.jarBonusPoints > 0
+        ? scaleEncounterPoints(outcome.jarBonusPoints, mult)
+        : 0;
+    const totalToJar = lostPoints + bonusJarPoints;
 
     const ctx = (enc.context_data || {}) as Record<string, unknown>;
     const summaryText = interpolateEncounterText(outcome.summary, {
@@ -488,6 +520,7 @@ export async function POST(request: Request) {
       streak: Number(ctx.streak || 0),
       lastAttacker:
         typeof ctx.lastAttacker === 'string' ? ctx.lastAttacker : 'um rival das sombras',
+      jarName,
       points: Math.abs(appliedDelta !== 0 ? appliedDelta : rawDelta),
     });
 
@@ -544,6 +577,33 @@ export async function POST(request: Request) {
           created_at: new Date().toISOString(),
         }),
       ]);
+    }
+
+    // 1b) Redireciona 100% das perdas e bônus temáticos para o Jarro (se ativo)
+    let jarDeposit: Awaited<ReturnType<typeof depositPointsToJar>> | null = null;
+    let jarBroke = false;
+    let finalBalance = nextBalance;
+    if (totalToJar > 0 && jarCfg?.enabled) {
+      jarDeposit = await depositPointsToJar({
+        ownerId,
+        points: totalToJar,
+        source: 'grimoire_encounter',
+        sourceNick: wallet.display_nick,
+        note: `${def.title} (${def.entityName})`.slice(0, 140),
+        currencyName,
+      });
+      jarBroke = Boolean(jarDeposit?.auto_break_result?.ok);
+      if (jarBroke) {
+        const { data: refreshedWallet } = await supabaseAdmin
+          .from('supporter_points')
+          .select('balance')
+          .eq('owner_id', ownerId)
+          .eq('id', supporterId)
+          .maybeSingle();
+        if (refreshedWallet && Number.isFinite(Number(refreshedWallet.balance))) {
+          finalBalance = Number(refreshedWallet.balance);
+        }
+      }
     }
 
     // 2) Concede relíquia na mochila (se houver)
@@ -607,9 +667,17 @@ export async function POST(request: Request) {
         .upsert(statePatch, { onConflict: 'owner_id,supporter_id' });
     }
 
+    const jarDisplayName = jarDeposit?.jar_name || jarName;
+
     // 5) Registra nas Crônicas Globais & Pessoais (exceto recusa neutra sem efeito)
     if (!option.isSafeDecline) {
       const entityAccent = GRIMOIRE_ENTITY_META[def.entityKey].accent;
+      const jarSuffix =
+        jarDeposit?.ok && totalToJar > 0
+          ? ` • +${totalToJar.toLocaleString('pt-BR')} ${currencyName} foram para ${jarDisplayName}${
+              jarBroke ? ' e quebraram o jarro!' : '.'
+            }`
+          : '';
       await supabaseAdmin.from('grimoire_events').insert({
         owner_id: ownerId,
         event_type: 'encounter',
@@ -617,7 +685,7 @@ export async function POST(request: Request) {
         actor_nick: wallet.display_nick,
         target_nick: def.entityName,
         headline: `${wallet.display_nick} • ${def.title} (${def.entityName})`,
-        detail: summaryText,
+        detail: `${summaryText}${jarSuffix}`,
         accent_color: entityAccent,
       });
     }
@@ -628,10 +696,14 @@ export async function POST(request: Request) {
         isPositive: outcome.isPositive,
         isSafeDecline: Boolean(option.isSafeDecline),
         pointsDelta: appliedDelta,
-        newBalance: nextBalance,
+        newBalance: finalBalance,
         rewardRelicKey: outcome.grantRelicKey || null,
         rewardDiscountPercent: outcome.grantDiscountPercent || 0,
         rewardBuff: outcome.grantBuff || null,
+        jarPointsAdded: jarDeposit?.ok ? totalToJar : 0,
+        jarName: jarDisplayName,
+        jarBroke,
+        jarBreakResult: jarBroke ? jarDeposit?.auto_break_result : null,
         summary: summaryText,
         entityKey: def.entityKey,
         entityName: def.entityName,
