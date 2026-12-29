@@ -601,6 +601,9 @@ export function PendingCurseAlertBanner({
   const activeDiscountPct = Number(grimoire.state?.active_discount_percent || 0);
   const mirrorCost = applyMerchantDiscount(mirrorRule?.cost ?? 0, activeDiscountPct);
   const barrierCost = applyMerchantDiscount(barrierRule?.cost ?? 0, activeDiscountPct);
+  const dailyLimit = Number(grimoire.config.daily_attack_limit || 0);
+  const actionsUsedToday = Number(grimoire.actionsUsedToday ?? grimoire.attacksUsedToday ?? 0);
+  const actionsLimitReached = dailyLimit > 0 && actionsUsedToday >= dailyLimit;
   const lastHit = grimoire.recentResolvedAgainstMe?.[0] || null;
   const canVengeanceLastHit = Boolean(
     lastHit &&
@@ -674,8 +677,13 @@ export function PendingCurseAlertBanner({
               {mirrorRule?.enabled && (
                 <button
                   type="button"
-                  disabled={Boolean(busyAction)}
+                  disabled={Boolean(busyAction) || actionsLimitReached}
                   onClick={() => onRespondCurse(curse.id, 'reflect')}
+                  title={
+                    actionsLimitReached
+                      ? `Limite diário de ações atingido (${actionsUsedToday}/${dailyLimit}). Renova à 00h BRT ou use Luar Carmesim.`
+                      : undefined
+                  }
                   className="flex-1 sm:flex-none min-w-[180px] justify-center px-4 py-2.5 rounded-xl bg-gradient-to-r from-sky-600 to-cyan-600 hover:brightness-110 disabled:opacity-50 text-white text-xs font-extrabold inline-flex items-center gap-1.5 shadow-lg transition-all"
                 >
                   <GrimoireRelicIcon
@@ -684,6 +692,8 @@ export function PendingCurseAlertBanner({
                   />
                   {reflectBusy
                     ? 'Revidando...'
+                    : actionsLimitReached
+                    ? `Sem ações hoje (${actionsUsedToday}/${dailyLimit})`
                     : mirrorQty > 0
                     ? `REVIDAR c/ Espelho (Mochila: ${mirrorQty})`
                     : activeDiscountPct > 0
@@ -694,8 +704,13 @@ export function PendingCurseAlertBanner({
               {barrierRule?.enabled && (
                 <button
                   type="button"
-                  disabled={Boolean(busyAction)}
+                  disabled={Boolean(busyAction) || actionsLimitReached}
                   onClick={() => onRespondCurse(curse.id, 'purify')}
+                  title={
+                    actionsLimitReached
+                      ? `Limite diário de ações atingido (${actionsUsedToday}/${dailyLimit}). Renova à 00h BRT ou use Luar Carmesim.`
+                      : undefined
+                  }
                   className="flex-1 sm:flex-none min-w-[165px] justify-center px-4 py-2.5 rounded-xl bg-emerald-700/90 hover:bg-emerald-600 disabled:opacity-50 text-white text-xs font-extrabold inline-flex items-center gap-1.5 shadow-lg transition-all"
                 >
                   <GrimoireRelicIcon
@@ -704,6 +719,8 @@ export function PendingCurseAlertBanner({
                   />
                   {purifyBusy
                     ? 'Purificando...'
+                    : actionsLimitReached
+                    ? `Sem ações (${actionsUsedToday}/${dailyLimit})`
                     : barrierQty > 0
                     ? `Purificar (Mochila: ${barrierQty})`
                     : activeDiscountPct > 0
@@ -712,6 +729,12 @@ export function PendingCurseAlertBanner({
                 </button>
               )}
             </div>
+            {actionsLimitReached && (
+              <p className="text-[11px] text-amber-200/90 bg-amber-950/50 border border-amber-500/35 rounded-xl px-3 py-2">
+                Você atingiu seu limite diário de ações ({actionsUsedToday}/{dailyLimit}). Revidar e
+                Purificar ficam disponíveis novamente à 00h BRT ou ao usar <strong>Luar Carmesim</strong>.
+              </p>
+            )}
           </div>
         );
       })}
@@ -755,15 +778,22 @@ export function PendingCurseAlertBanner({
             {barrierRule?.enabled && (
               <button
                 type="button"
-                disabled={Boolean(busyAction)}
+                disabled={Boolean(busyAction) || actionsLimitReached}
                 onClick={() => onRespondCurse(null, 'purify')}
+                title={
+                  actionsLimitReached
+                    ? `Limite diário atingido (${actionsUsedToday}/${dailyLimit}). Use Luar Carmesim ou pague o pedágio.`
+                    : undefined
+                }
                 className="px-4 py-2 rounded-xl bg-emerald-700 hover:bg-emerald-600 disabled:opacity-50 text-white text-xs font-extrabold inline-flex items-center gap-1.5"
               >
                 <GrimoireRelicIcon
                   relicKey="petal_barrier"
                   className="w-4 h-4 rounded object-cover shrink-0"
                 />
-                {barrierQty > 0
+                {actionsLimitReached
+                  ? `Purificar indisponível (${actionsUsedToday}/${dailyLimit})`
+                  : barrierQty > 0
                   ? `Purificar (Mochila: ${barrierQty})`
                   : activeDiscountPct > 0
                   ? `Purificar (${barrierCost} ${currencyName} • -${activeDiscountPct}%)`
@@ -771,6 +801,12 @@ export function PendingCurseAlertBanner({
               </button>
             )}
           </div>
+          {actionsLimitReached && (
+            <p className="text-[11px] text-amber-200/90">
+              Limite diário atingido ({actionsUsedToday}/{dailyLimit}): pagar o pedágio continua
+              livre; purificar renova à 00h BRT ou com <strong>Luar Carmesim</strong>.
+            </p>
+          )}
         </div>
       )}
 
@@ -790,11 +826,18 @@ export function PendingCurseAlertBanner({
           {barrierRule?.enabled && (
             <button
               type="button"
-              disabled={Boolean(busyAction)}
+              disabled={Boolean(busyAction) || actionsLimitReached}
               onClick={() => onRespondCurse(null, 'purify')}
-              className="px-3 py-1.5 rounded-lg bg-emerald-700 hover:bg-emerald-600 text-white text-[11px] font-bold"
+              title={
+                actionsLimitReached
+                  ? `Limite diário atingido (${actionsUsedToday}/${dailyLimit}). Renova à 00h BRT ou use Luar Carmesim.`
+                  : undefined
+              }
+              className="px-3 py-1.5 rounded-lg bg-emerald-700 hover:bg-emerald-600 disabled:opacity-50 text-white text-[11px] font-bold"
             >
-              {barrierQty > 0
+              {actionsLimitReached
+                ? `Sem ações hoje (${actionsUsedToday}/${dailyLimit})`
+                : barrierQty > 0
                 ? `Purificar (Mochila: ${barrierQty})`
                 : activeDiscountPct > 0
                 ? `Purificar (${barrierCost} ${currencyName} • -${activeDiscountPct}%)`
@@ -914,6 +957,11 @@ export default function GrimoireShopSection({
 
   const [chroniclesScope, setChroniclesScope] = useState<'personal' | 'garden'>('garden');
   const [personalFilter, setPersonalFilter] = useState<'all' | 'targeted' | 'mine'>('all');
+  const [personalVisibleCount, setPersonalVisibleCount] = useState(5);
+  const [gardenVisibleCount, setGardenVisibleCount] = useState(5);
+  useEffect(() => {
+    setPersonalVisibleCount(5);
+  }, [personalFilter]);
   const [busyKey, setBusyKey] = useState<string | null>(null);
   const [feedback, setFeedback] = useState<{ type: 'success' | 'error'; text: string } | null>(
     null
@@ -2996,8 +3044,9 @@ export default function GrimoireShopSection({
                         : 'Nenhum registro encontrado neste filtro.'}
                     </div>
                   ) : (
-                    <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
-                      {filteredPersonalEvents.slice(0, 24).map((ev) => {
+                    <div className="space-y-3">
+                      <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
+                        {filteredPersonalEvents.slice(0, personalVisibleCount).map((ev) => {
                         const pMeta = classifyPersonalEvent(ev, normMyNick);
                         const evTs = Date.parse(ev.created_at);
                         const isNewThisVisit =
@@ -3119,6 +3168,31 @@ export default function GrimoireShopSection({
                           </div>
                         );
                       })}
+                      </div>
+                      {(filteredPersonalEvents.length > personalVisibleCount ||
+                        personalVisibleCount > 5) && (
+                        <div className="flex flex-wrap items-center justify-center gap-2 pt-1">
+                          {filteredPersonalEvents.length > personalVisibleCount && (
+                            <button
+                              type="button"
+                              onClick={() => setPersonalVisibleCount((c) => c + 5)}
+                              className="px-4 py-1.5 rounded-full bg-zinc-900 hover:bg-zinc-800 border border-lycoris-500/40 text-xs font-bold text-white transition-colors"
+                            >
+                              Ver mais (+5) — {filteredPersonalEvents.length - personalVisibleCount} restante
+                              {filteredPersonalEvents.length - personalVisibleCount === 1 ? '' : 's'}
+                            </button>
+                          )}
+                          {personalVisibleCount > 5 && (
+                            <button
+                              type="button"
+                              onClick={() => setPersonalVisibleCount(5)}
+                              className="px-3.5 py-1.5 rounded-full bg-black/60 hover:bg-zinc-900 border border-zinc-700 text-xs font-semibold text-zinc-300 transition-colors"
+                            >
+                              Mostrar menos
+                            </button>
+                          )}
+                        </div>
+                      )}
                     </div>
                   )}
                 </div>
@@ -3135,98 +3209,123 @@ export default function GrimoireShopSection({
                   maldição!
                 </div>
               ) : (
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
-                  {liveEvents.slice(0, 12).map((ev) => {
-                    const involvesMe =
-                      Boolean(normMyNick) &&
-                      (normalizeNick(ev.actor_nick) === normMyNick ||
-                        normalizeNick(ev.target_nick) === normMyNick);
-                    const ptsBadge = extractChroniclePointsBadge(ev, currencyName);
-                    const showActorChip = Boolean(ev.actor_nick?.trim());
-                    const showTargetChip =
-                      Boolean(ev.target_nick?.trim()) &&
-                      ev.event_type !== 'encounter' &&
-                      normalizeNick(ev.target_nick) !== normalizeNick(ev.actor_nick);
-                    const hlNames = [
-                      ev.actor_nick,
-                      ev.event_type !== 'encounter' ? ev.target_nick : null,
-                    ];
+                <div className="space-y-3">
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
+                    {liveEvents.slice(0, gardenVisibleCount).map((ev) => {
+                      const involvesMe =
+                        Boolean(normMyNick) &&
+                        (normalizeNick(ev.actor_nick) === normMyNick ||
+                          normalizeNick(ev.target_nick) === normMyNick);
+                      const ptsBadge = extractChroniclePointsBadge(ev, currencyName);
+                      const showActorChip = Boolean(ev.actor_nick?.trim());
+                      const showTargetChip =
+                        Boolean(ev.target_nick?.trim()) &&
+                        ev.event_type !== 'encounter' &&
+                        normalizeNick(ev.target_nick) !== normalizeNick(ev.actor_nick);
+                      const hlNames = [
+                        ev.actor_nick,
+                        ev.event_type !== 'encounter' ? ev.target_nick : null,
+                      ];
 
-                    return (
-                      <div
-                        key={ev.id}
-                        style={{ borderColor: `${ev.accent_color || '#E11D48'}45` }}
-                        className={`rounded-2xl border p-3 flex items-start gap-2.5 ${
-                          involvesMe ? 'bg-lycoris-950/30' : 'bg-black/55'
-                        }`}
-                      >
-                        <span className="w-9 h-9 rounded-xl bg-zinc-900 border border-zinc-800 flex items-center justify-center overflow-hidden shrink-0">
-                          {ev.event_type === 'encounter' ? (
-                            <GrimoireEntityPortrait
-                              entityKey={ev.relic_key}
-                              className="w-full h-full object-cover"
-                            />
-                          ) : (
-                            <GrimoireRelicIcon
-                              relicKey={ev.relic_key}
-                              className="w-full h-full object-cover"
-                            />
-                          )}
-                        </span>
-                        <div className="min-w-0 flex-1 space-y-1">
-                          <div className="flex flex-wrap items-center justify-between gap-1.5">
-                            <div className="flex flex-wrap items-center gap-1 min-w-0">
-                              {showActorChip && (
-                                <span className="px-2 py-0.5 rounded-md bg-amber-950/75 border border-gothic-gold/50 text-gothic-gold text-[11px] font-extrabold max-w-[160px] truncate">
-                                  {ev.actor_nick}
-                                </span>
-                              )}
-                              {showTargetChip && (
-                                <>
-                                  <span className="text-zinc-500 text-[11px] font-bold">→</span>
-                                  <span className="px-2 py-0.5 rounded-md bg-rose-950/70 border border-rose-500/45 text-rose-200 text-[11px] font-extrabold max-w-[160px] truncate">
-                                    {ev.target_nick}
+                      return (
+                        <div
+                          key={ev.id}
+                          style={{ borderColor: `${ev.accent_color || '#E11D48'}45` }}
+                          className={`rounded-2xl border p-3 flex items-start gap-2.5 ${
+                            involvesMe ? 'bg-lycoris-950/30' : 'bg-black/55'
+                          }`}
+                        >
+                          <span className="w-9 h-9 rounded-xl bg-zinc-900 border border-zinc-800 flex items-center justify-center overflow-hidden shrink-0">
+                            {ev.event_type === 'encounter' ? (
+                              <GrimoireEntityPortrait
+                                entityKey={ev.relic_key}
+                                className="w-full h-full object-cover"
+                              />
+                            ) : (
+                              <GrimoireRelicIcon
+                                relicKey={ev.relic_key}
+                                className="w-full h-full object-cover"
+                              />
+                            )}
+                          </span>
+                          <div className="min-w-0 flex-1 space-y-1">
+                            <div className="flex flex-wrap items-center justify-between gap-1.5">
+                              <div className="flex flex-wrap items-center gap-1 min-w-0">
+                                {showActorChip && (
+                                  <span className="px-2 py-0.5 rounded-md bg-amber-950/75 border border-gothic-gold/50 text-gothic-gold text-[11px] font-extrabold max-w-[160px] truncate">
+                                    {ev.actor_nick}
                                   </span>
-                                </>
-                              )}
-                              {involvesMe && (
-                                <span className="px-1.5 py-0.5 rounded-full bg-lycoris-600/30 border border-lycoris-500/50 text-lycoris-200 text-[9px] font-bold shrink-0">
-                                  Você
+                                )}
+                                {showTargetChip && (
+                                  <>
+                                    <span className="text-zinc-500 text-[11px] font-bold">→</span>
+                                    <span className="px-2 py-0.5 rounded-md bg-rose-950/70 border border-rose-500/45 text-rose-200 text-[11px] font-extrabold max-w-[160px] truncate">
+                                      {ev.target_nick}
+                                    </span>
+                                  </>
+                                )}
+                                {involvesMe && (
+                                  <span className="px-1.5 py-0.5 rounded-full bg-lycoris-600/30 border border-lycoris-500/50 text-lycoris-200 text-[9px] font-bold shrink-0">
+                                    Você
+                                  </span>
+                                )}
+                              </div>
+                              {ptsBadge && (
+                                <span
+                                  className={`px-2 py-0.5 rounded-full border text-[10px] font-mono font-black shrink-0 ${
+                                    ptsBadge.positive
+                                      ? 'bg-emerald-950/90 border-emerald-400/60 text-emerald-300'
+                                      : 'bg-rose-950/90 border-rose-400/60 text-rose-300'
+                                  }`}
+                                >
+                                  {ptsBadge.label}
                                 </span>
                               )}
                             </div>
-                            {ptsBadge && (
-                              <span
-                                className={`px-2 py-0.5 rounded-full border text-[10px] font-mono font-black shrink-0 ${
-                                  ptsBadge.positive
-                                    ? 'bg-emerald-950/90 border-emerald-400/60 text-emerald-300'
-                                    : 'bg-rose-950/90 border-rose-400/60 text-rose-300'
-                                }`}
-                              >
-                                {ptsBadge.label}
-                              </span>
-                            )}
-                          </div>
-                          <p className="text-xs font-bold text-white leading-snug">
-                            {renderHighlightedChronicleText(ev.headline, hlNames)}
-                          </p>
-                          {ev.detail && (
-                            <p className="text-[11px] text-zinc-300 leading-snug">
-                              {renderHighlightedChronicleText(ev.detail, hlNames)}
+                            <p className="text-xs font-bold text-white leading-snug">
+                              {renderHighlightedChronicleText(ev.headline, hlNames)}
                             </p>
-                          )}
-                          <p className="text-[10px] font-mono text-zinc-500">
-                            {new Date(ev.created_at).toLocaleString('pt-BR', {
-                              day: '2-digit',
-                              month: '2-digit',
-                              hour: '2-digit',
-                              minute: '2-digit',
-                            })}
-                          </p>
+                            {ev.detail && (
+                              <p className="text-[11px] text-zinc-300 leading-snug">
+                                {renderHighlightedChronicleText(ev.detail, hlNames)}
+                              </p>
+                            )}
+                            <p className="text-[10px] font-mono text-zinc-500">
+                              {new Date(ev.created_at).toLocaleString('pt-BR', {
+                                day: '2-digit',
+                                month: '2-digit',
+                                hour: '2-digit',
+                                minute: '2-digit',
+                              })}
+                            </p>
+                          </div>
                         </div>
-                      </div>
-                    );
-                  })}
+                      );
+                    })}
+                  </div>
+                  {(liveEvents.length > gardenVisibleCount || gardenVisibleCount > 5) && (
+                    <div className="flex flex-wrap items-center justify-center gap-2 pt-1">
+                      {liveEvents.length > gardenVisibleCount && (
+                        <button
+                          type="button"
+                          onClick={() => setGardenVisibleCount((c) => c + 5)}
+                          className="px-4 py-1.5 rounded-full bg-zinc-900 hover:bg-zinc-800 border border-lycoris-500/40 text-xs font-bold text-white transition-colors"
+                        >
+                          Ver mais (+5) — {liveEvents.length - gardenVisibleCount} restante
+                          {liveEvents.length - gardenVisibleCount === 1 ? '' : 's'}
+                        </button>
+                      )}
+                      {gardenVisibleCount > 5 && (
+                        <button
+                          type="button"
+                          onClick={() => setGardenVisibleCount(5)}
+                          className="px-3.5 py-1.5 rounded-full bg-black/60 hover:bg-zinc-900 border border-zinc-700 text-xs font-semibold text-zinc-300 transition-colors"
+                        >
+                          Mostrar menos
+                        </button>
+                      )}
+                    </div>
+                  )}
                 </div>
               )}
             </>

@@ -16,6 +16,36 @@ function normalizeLookup(str: string): string {
     .trim();
 }
 
+type WheelSliceLike = {
+  label?: string | null;
+  image_url?: string | null;
+};
+
+function resolveSliceImageUrl(
+  wheelSlices: WheelSliceLike[] | undefined | null,
+  sliceLabel?: string | null,
+  sliceIndex?: number | null
+): string | null {
+  if (!Array.isArray(wheelSlices) || wheelSlices.length === 0) return null;
+  const normLabel = normalizeLookup(String(sliceLabel || ''));
+  if (normLabel) {
+    const byLabel = wheelSlices.find(
+      (sl) => sl && sl.image_url && normalizeLookup(String(sl.label || '')) === normLabel
+    );
+    if (byLabel?.image_url) return String(byLabel.image_url);
+  }
+  if (
+    typeof sliceIndex === 'number' &&
+    Number.isInteger(sliceIndex) &&
+    sliceIndex >= 0 &&
+    sliceIndex < wheelSlices.length
+  ) {
+    const byIdx = wheelSlices[sliceIndex];
+    if (byIdx?.image_url) return String(byIdx.image_url);
+  }
+  return null;
+}
+
 function buildLookupResult(
   allSupporters: {
     id?: string;
@@ -229,7 +259,7 @@ export async function GET(request: Request) {
       shopConfig.show_super_wins
         ? supabaseAdmin
             .from('wheel_configs')
-            .select('id, title')
+            .select('id, title, slices')
             .eq('created_by_id', ownerId)
         : Promise.resolve({ data: [] }),
       getStreakRankForOwner(ownerId, { rankLimit: 50, historyLimit: 1 }),
@@ -291,6 +321,7 @@ export async function GET(request: Request) {
       id: string;
       donor_name: string;
       slice_label: string;
+      slice_image_url: string | null;
       prize_tier: 'legendary' | 'diamond' | 'gold' | 'bronze';
       delivery_status: 'pending' | 'preparing' | 'shipped' | 'delivered';
       delivery_updated_at: string | null;
@@ -299,31 +330,49 @@ export async function GET(request: Request) {
     }[] = [];
 
     if (shopConfig.show_super_wins) {
-      const ownerWheels = (wheelsRes.data || []) as { id: string; title: string }[];
-      const wheelMap = new Map<string, string>(ownerWheels.map((w) => [w.id, w.title]));
+      const ownerWheels = (wheelsRes.data || []) as {
+        id: string;
+        title: string;
+        slices?: WheelSliceLike[] | null;
+      }[];
+      const wheelMap = new Map<string, { title: string; slices: WheelSliceLike[] }>(
+        ownerWheels.map((w) => [
+          w.id,
+          { title: w.title, slices: Array.isArray(w.slices) ? w.slices : [] },
+        ])
+      );
       const wheelIds = ownerWheels.map((w) => w.id);
       if (wheelIds.length > 0) {
         const { data: spins } = await supabaseAdmin
           .from('wheel_spins')
           .select(
-            'id, wheel_id, donor_name, slice_label, prize_tier, delivery_status, delivery_updated_at, external_event_id, created_at'
+            'id, wheel_id, donor_name, slice_index, slice_label, prize_tier, delivery_status, delivery_updated_at, external_event_id, created_at'
           )
           .in('wheel_id', wheelIds)
           .in('prize_tier', ['legendary', 'diamond', 'gold', 'bronze'])
           .order('created_at', { ascending: false })
           .limit(80);
 
-        superWins = (spins || []).map((sp) => ({
-          id: sp.id,
-          donor_name: sp.donor_name || 'Giro na Live',
-          slice_label: sp.slice_label,
-          prize_tier: sp.prize_tier as 'legendary' | 'diamond' | 'gold' | 'bronze',
-          delivery_status:
-            (sp.delivery_status as 'pending' | 'preparing' | 'shipped' | 'delivered') || 'pending',
-          delivery_updated_at: sp.delivery_updated_at || null,
-          wheel_title: wheelMap.get(sp.wheel_id) || 'Wheel of Fortune',
-          created_at: sp.created_at,
-        }));
+        superWins = (spins || []).map((sp) => {
+          const wInfo = wheelMap.get(sp.wheel_id);
+          return {
+            id: sp.id,
+            donor_name: sp.donor_name || 'Giro na Live',
+            slice_label: sp.slice_label,
+            slice_image_url: resolveSliceImageUrl(
+              wInfo?.slices,
+              sp.slice_label,
+              typeof sp.slice_index === 'number' ? sp.slice_index : null
+            ),
+            prize_tier: sp.prize_tier as 'legendary' | 'diamond' | 'gold' | 'bronze',
+            delivery_status:
+              (sp.delivery_status as 'pending' | 'preparing' | 'shipped' | 'delivered') ||
+              'pending',
+            delivery_updated_at: sp.delivery_updated_at || null,
+            wheel_title: wInfo?.title || 'Wheel of Fortune',
+            created_at: sp.created_at,
+          };
+        });
       }
     }
 
@@ -483,6 +532,9 @@ export async function GET(request: Request) {
   const wheelMap = new Map<string, string>(
     publicWheels.map((w) => [w.id, w.title])
   );
+  const wheelSlicesMap = new Map<string, WheelSliceLike[]>(
+    publicWheels.map((w) => [w.id, w.slices as WheelSliceLike[]])
+  );
   const wheelIds = publicWheels.map((w) => w.id);
 
   // Últimos ganhadores de Superprêmios + últimos giros recentes (APENAS das roletas deste owner_id)
@@ -490,6 +542,7 @@ export async function GET(request: Request) {
     id: string;
     donor_name: string;
     slice_label: string;
+    slice_image_url: string | null;
     prize_tier: 'legendary' | 'diamond' | 'gold' | 'bronze';
     delivery_status: 'pending' | 'preparing' | 'shipped' | 'delivered';
     delivery_updated_at: string | null;
@@ -517,7 +570,7 @@ export async function GET(request: Request) {
         ? supabaseAdmin
             .from('wheel_spins')
             .select(
-              'id, wheel_id, donor_name, slice_label, prize_tier, delivery_status, delivery_updated_at, external_event_id, created_at'
+              'id, wheel_id, donor_name, slice_index, slice_label, prize_tier, delivery_status, delivery_updated_at, external_event_id, created_at'
             )
             .in('wheel_id', wheelIds)
             .in('prize_tier', ['legendary', 'diamond', 'gold', 'bronze'])
@@ -540,6 +593,11 @@ export async function GET(request: Request) {
       id: sp.id,
       donor_name: sp.donor_name || 'Giro na Live',
       slice_label: sp.slice_label,
+      slice_image_url: resolveSliceImageUrl(
+        wheelSlicesMap.get(sp.wheel_id),
+        sp.slice_label,
+        typeof sp.slice_index === 'number' ? sp.slice_index : null
+      ),
       prize_tier: sp.prize_tier as 'legendary' | 'diamond' | 'gold' | 'bronze',
       delivery_status:
         (sp.delivery_status as 'pending' | 'preparing' | 'shipped' | 'delivered') || 'pending',

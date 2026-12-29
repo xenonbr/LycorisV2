@@ -1,6 +1,7 @@
 import { supabaseAdmin, isSupabaseConfigured } from '@/lib/supabase';
 import { DEFAULT_BLOCKED_WORDS } from '@/lib/moderation';
 import { pickWeightedSliceIndex } from '@/lib/wheelMath';
+import { pruneOldWheelSpins } from '@/lib/wheelPrune';
 import { DEFAULT_OVERLAY_THEME, WheelSlice } from '@/lib/types';
 import { readStorageJsonCached } from '@/lib/storageJsonCache';
 
@@ -221,6 +222,7 @@ export async function dispatchLivePixToOverlays(params: {
             amount_brl: amount,
             status: 'queued',
           });
+          void pruneOldWheelSpins(ownerId);
         }
       }
     } else if (params.isTest) {

@@ -211,8 +211,15 @@ export async function GET(request: Request) {
     .order('created_at', { ascending: false })
     .limit(12);
 
+  const centralWorkerEnabled = Boolean(
+    process.env.TIKTOK_WORKER_URL?.trim() && process.env.TIKTOK_WORKER_SECRET?.trim()
+  );
+
   return NextResponse.json({
-    integration,
+    integration: {
+      ...integration,
+      central_worker_enabled: centralWorkerEnabled,
+    },
     recentEvents: recentEvents || [],
   });
 }
@@ -292,14 +299,21 @@ export async function POST(request: Request) {
     });
   }
 
-  // 2) Conectar na live via Micro-Worker online
+  // 2) Conectar na live via Micro-Worker online (central ou customizado por conta)
   if (action === 'connect') {
     const tiktokUsername = normalizeUsername(
       typeof body.tiktok_username === 'string' ? body.tiktok_username : current.tiktok_username
     );
-    const workerUrl = normalizeWorkerUrl(
-      typeof body.worker_url === 'string' ? body.worker_url : current.worker_url
-    );
+    const customInputUrl =
+      typeof body.worker_url === 'string' ? body.worker_url.trim() : current.worker_url;
+    const globalWorkerUrl = (process.env.TIKTOK_WORKER_URL || '').trim();
+    const globalWorkerSecret = (process.env.TIKTOK_WORKER_SECRET || '').trim();
+    const centralWorkerEnabled = Boolean(globalWorkerUrl && globalWorkerSecret);
+
+    const usingCustomWorker = Boolean(customInputUrl);
+    const rawEffectiveUrl = usingCustomWorker ? customInputUrl : globalWorkerUrl;
+    const workerUrl = rawEffectiveUrl ? normalizeWorkerUrl(rawEffectiveUrl) : '';
+    const effectiveSecret = usingCustomWorker ? current.worker_secret : globalWorkerSecret;
 
     if (!tiktokUsername) {
       return NextResponse.json(
@@ -309,17 +323,27 @@ export async function POST(request: Request) {
     }
     if (!workerUrl || !(await assertSafeWorkerUrlForFetch(workerUrl))) {
       return NextResponse.json(
-        { error: 'URL do Micro-Worker inválida ou não permitida. Use uma URL pública HTTPS válida (Railway, Render ou Koyeb).' },
+        {
+          error: centralWorkerEnabled
+            ? 'URL customizada do Micro-Worker inválida. Deixe em branco para usar o servidor central.'
+            : 'O servidor central de conexão TikTok ainda não foi configurado (TIKTOK_WORKER_URL / TIKTOK_WORKER_SECRET). Configure na Vercel ou informe uma URL própria em Avançado.',
+        },
+        { status: 400 }
+      );
+    }
+    if (!effectiveSecret) {
+      return NextResponse.json(
+        { error: 'WORKER_SECRET não configurado para o servidor TikTok.' },
         { status: 400 }
       );
     }
 
-    // Salva username + worker_url atualizados antes de chamar o worker
+    // Salva username + worker_url customizada (se houver) antes de chamar o worker
     await supabaseAdmin
       .from('tiktok_integrations')
       .update({
         tiktok_username: tiktokUsername,
-        worker_url: workerUrl,
+        ...(typeof body.worker_url === 'string' ? { worker_url: usingCustomWorker ? workerUrl : '' } : {}),
         connection_status: 'connecting',
         last_error: null,
         updated_at: new Date().toISOString(),
@@ -337,7 +361,7 @@ export async function POST(request: Request) {
         redirect: 'error',
         headers: {
           'Content-Type': 'application/json',
-          'x-worker-secret': current.worker_secret,
+          'x-worker-secret': effectiveSecret,
         },
         body: JSON.stringify({
           owner_id: ownerId,
@@ -372,7 +396,7 @@ export async function POST(request: Request) {
           .single();
 
         return NextResponse.json(
-          { error: errMsg, integration: updated },
+          { error: errMsg, integration: updated ? { ...updated, central_worker_enabled: centralWorkerEnabled } : null },
           { status: 400 }
         );
       }
@@ -393,13 +417,13 @@ export async function POST(request: Request) {
       return NextResponse.json({
         ok: true,
         roomId: workerData?.roomId || null,
-        integration: updated,
+        integration: updated ? { ...updated, central_worker_enabled: centralWorkerEnabled } : null,
       });
     } catch (err) {
       const errMsg =
         err instanceof Error && err.name === 'AbortError'
-          ? 'Tempo esgotado ao contactar o Micro-Worker. Ele pode estar acordando (tente novamente em 5s).'
-          : 'Não foi possível alcançar a URL do Micro-Worker. Confira se está online.';
+          ? 'Tempo esgotado ao contactar o servidor TikTok. Ele pode estar acordando (tente novamente em 5s).'
+          : 'Não foi possível alcançar o servidor TikTok. Confira se o serviço está online.';
       const { data: updated } = await supabaseAdmin
         .from('tiktok_integrations')
         .update({
@@ -412,22 +436,32 @@ export async function POST(request: Request) {
         .select('*')
         .single();
 
-      return NextResponse.json({ error: errMsg, integration: updated }, { status: 502 });
+      return NextResponse.json(
+        { error: errMsg, integration: updated ? { ...updated, central_worker_enabled: centralWorkerEnabled } : null },
+        { status: 502 }
+      );
     }
   }
 
   // 3) Desconectar da live
   if (action === 'disconnect') {
-    if (current.worker_url && (await assertSafeWorkerUrlForFetch(current.worker_url))) {
+    const globalWorkerUrl = (process.env.TIKTOK_WORKER_URL || '').trim();
+    const globalWorkerSecret = (process.env.TIKTOK_WORKER_SECRET || '').trim();
+    const centralWorkerEnabled = Boolean(globalWorkerUrl && globalWorkerSecret);
+    const usingCustomWorker = Boolean(current.worker_url);
+    const effectiveUrl = usingCustomWorker ? current.worker_url : globalWorkerUrl;
+    const effectiveSecret = usingCustomWorker ? current.worker_secret : globalWorkerSecret;
+
+    if (effectiveUrl && effectiveSecret && (await assertSafeWorkerUrlForFetch(effectiveUrl))) {
       try {
         const controller = new AbortController();
         const timeout = setTimeout(() => controller.abort(), 8000);
-        await fetch(`${current.worker_url}/disconnect`, {
+        await fetch(`${effectiveUrl}/disconnect`, {
           method: 'POST',
           redirect: 'error',
           headers: {
             'Content-Type': 'application/json',
-            'x-worker-secret': current.worker_secret,
+            'x-worker-secret': effectiveSecret,
           },
           body: JSON.stringify({ owner_id: ownerId }),
           signal: controller.signal,
@@ -450,7 +484,10 @@ export async function POST(request: Request) {
       .select('*')
       .single();
 
-    return NextResponse.json({ ok: true, integration: updated });
+    return NextResponse.json({
+      ok: true,
+      integration: updated ? { ...updated, central_worker_enabled: centralWorkerEnabled } : null,
+    });
   }
 
   // 4) Testar comando no Overlay OBS (sem precisar estar em live!)

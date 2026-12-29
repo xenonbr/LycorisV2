@@ -30,6 +30,8 @@ import {
   Coins,
   Copy,
   ExternalLink,
+  ChevronLeft,
+  ChevronRight,
 } from 'lucide-react';
 import { supabase } from '@/lib/supabase';
 import {
@@ -170,6 +172,7 @@ interface PublicShopData {
     id: string;
     donor_name: string;
     slice_label: string;
+    slice_image_url?: string | null;
     prize_tier: 'legendary' | 'diamond' | 'gold' | 'bronze';
     delivery_status?: WheelDeliveryStatus | null;
     delivery_updated_at?: string | null;
@@ -225,6 +228,17 @@ export default function PointsShopPublicClient({ shopKey }: { shopKey: string })
   const [redeemToast, setRedeemToast] = useState<string | null>(null);
   const [lightboxFeedback, setLightboxFeedback] = useState<PublicShopFeedback | null>(null);
   const [showAllFeedbacksModal, setShowAllFeedbacksModal] = useState(false);
+  const [superWinLightbox, setSuperWinLightbox] = useState<{
+    label: string;
+    imageUrl: string;
+    tier: 'legendary' | 'diamond' | 'gold' | 'bronze';
+    donorName: string;
+    count: number;
+    wheelTitle?: string;
+    timeLabel?: string;
+  } | null>(null);
+  const [showAllSuperWinsModal, setShowAllSuperWinsModal] = useState(false);
+  const feedbackCarouselRef = useRef<HTMLDivElement | null>(null);
   const pwaStatus = usePwaInstallStatus();
   const [pwaPopupOpen, setPwaPopupOpen] = useState(false);
   const [grimoire, setGrimoire] = useState<GrimoirePayload | null>(null);
@@ -409,9 +423,11 @@ export default function PointsShopPublicClient({ shopKey }: { shopKey: string })
     setCatalogPage(1);
   }, [catalogSearch, selectedCategory, catalogSort, onlyAffordable]);
 
-  const anyFeedbackOverlayOpen = Boolean(lightboxFeedback || showAllFeedbacksModal);
+  const anyFeedbackOverlayOpen = Boolean(
+    lightboxFeedback || showAllFeedbacksModal || superWinLightbox || showAllSuperWinsModal
+  );
 
-  // Trava o scroll da página por trás (desktop + mobile/iOS) quando a galeria ou foto de depoimento estiver aberta
+  // Trava o scroll da página por trás (desktop + mobile/iOS) quando a galeria ou foto de depoimento/superprêmio estiver aberta
   useEffect(() => {
     if (!anyFeedbackOverlayOpen || typeof window === 'undefined' || typeof document === 'undefined') {
       return;
@@ -470,16 +486,33 @@ export default function PointsShopPublicClient({ shopKey }: { shopKey: string })
     if (!anyFeedbackOverlayOpen || typeof window === 'undefined') return;
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
-        if (lightboxFeedback) {
+        if (superWinLightbox) {
+          setSuperWinLightbox(null);
+        } else if (lightboxFeedback) {
           setLightboxFeedback(null);
+        } else if (showAllSuperWinsModal) {
+          setShowAllSuperWinsModal(false);
         } else {
           setShowAllFeedbacksModal(false);
         }
+        return;
+      }
+      if (lightboxFeedback && (e.key === 'ArrowLeft' || e.key === 'ArrowRight')) {
+        const list = data?.feedbacks || [];
+        if (list.length <= 1) return;
+        const idx = list.findIndex((f) => f.id === lightboxFeedback.id);
+        if (idx === -1) return;
+        e.preventDefault();
+        const nextIdx =
+          e.key === 'ArrowRight'
+            ? (idx + 1) % list.length
+            : (idx - 1 + list.length) % list.length;
+        setLightboxFeedback(list[nextIdx]);
       }
     };
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [anyFeedbackOverlayOpen, lightboxFeedback]);
+  }, [anyFeedbackOverlayOpen, lightboxFeedback, superWinLightbox, showAllSuperWinsModal, data?.feedbacks]);
 
   const trackRankChanges = useCallback((nextRanking: PublicShopData['ranking']) => {
     const nextMap = new Map<string, number>();
@@ -1619,14 +1652,16 @@ export default function PointsShopPublicClient({ shopKey }: { shopKey: string })
 
             {/* Últimos Ganhadores de Superprêmios */}
             {shop.show_super_wins && (
-              <div className="rounded-3xl bg-zinc-950/90 border border-gothic-gold/30 p-6 space-y-4 backdrop-blur-xl">
+              <div className="rounded-3xl bg-zinc-950/90 border border-gothic-gold/30 p-5 sm:p-6 space-y-4 backdrop-blur-xl">
                 <div className="flex flex-wrap items-center justify-between gap-2">
-                  <h2 className="font-serif text-xl font-bold text-white flex items-center gap-2">
-                    <LycorisTrophyIcon className="w-6 h-6" />
-                    Últimos Superprêmios
-                  </h2>
+                  <div className="flex items-center gap-2 min-w-0">
+                    <h2 className="font-serif text-xl font-bold text-white flex items-center gap-2 truncate">
+                      <LycorisTrophyIcon className="w-6 h-6 shrink-0" />
+                      <span>Últimos Superprêmios</span>
+                    </h2>
+                  </div>
 
-                  <div className="flex flex-wrap items-center gap-1">
+                  <div className="flex flex-wrap items-center gap-1.5">
                     {(
                       [
                         { id: 'all', label: 'Todos', icon: null },
@@ -1667,6 +1702,15 @@ export default function PointsShopPublicClient({ shopKey }: { shopKey: string })
                         {f.icon ? f.icon : f.label}
                       </button>
                     ))}
+                    {groupedSuperWins.length > 0 && (
+                      <button
+                        type="button"
+                        onClick={() => setShowAllSuperWinsModal(true)}
+                        className="px-2.5 py-1 rounded-lg bg-amber-950/70 hover:bg-amber-900/70 border border-gothic-gold/45 text-[11px] font-bold text-gothic-gold transition-colors"
+                      >
+                        Ver todos
+                      </button>
+                    )}
                   </div>
                 </div>
 
@@ -1675,8 +1719,8 @@ export default function PointsShopPublicClient({ shopKey }: { shopKey: string })
                     Nenhum ganhador de Superprêmio registrado neste filtro ainda.
                   </p>
                 ) : (
-                  <div className="space-y-2 max-h-[440px] overflow-y-auto pr-1">
-                    {filteredSuperWinGroups.map((group) => {
+                  <div className="space-y-3 max-h-[500px] overflow-y-auto pr-1">
+                    {filteredSuperWinGroups.slice(0, 10).map((group) => {
                       const meta = tierMeta[group.highestTier] || tierMeta.gold;
                       const TierIcon = meta.Icon;
                       const deliveryStatus = group.delivery_status || 'pending';
@@ -1709,12 +1753,16 @@ export default function PointsShopPublicClient({ shopKey }: { shopKey: string })
                       return (
                         <div
                           key={group.id}
-                          className="rounded-xl bg-zinc-900/65 border border-zinc-800/85 px-3.5 py-2.5 space-y-2 text-xs"
+                          className="rounded-2xl bg-zinc-900/60 border border-zinc-800/85 p-3 space-y-2.5 text-xs"
                         >
                           <div className="flex flex-wrap items-center justify-between gap-2">
                             <div className="flex items-center gap-2 min-w-0">
                               <span
-                                className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full border text-[10px] font-bold shrink-0 ${meta.cls}`}
+                                className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full border text-[10px] font-bold shrink-0 ${
+                                  group.highestTier === 'legendary'
+                                    ? 'lycoris-legendary-badge border-white/60 text-white'
+                                    : meta.cls
+                                }`}
                               >
                                 <TierIcon className="w-3 h-3" />
                                 {meta.label}
@@ -1730,24 +1778,90 @@ export default function PointsShopPublicClient({ shopKey }: { shopKey: string })
                             </div>
                           </div>
 
-                          {/* Todos os prêmios ganhos por esta pessoa na janela de 2h */}
-                          <div className="flex flex-wrap gap-1.5">
+                          {/* Mini-cards visuais com foto dos prêmios ganhos */}
+                          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                             {group.prizes.map((p) => {
                               const pMeta = tierMeta[p.tier] || tierMeta.gold;
                               const PIcon = pMeta.Icon;
+                              const isLegendary = p.tier === 'legendary';
+                              const cardBorderCls = isLegendary
+                                ? 'border-white/55 shadow-[0_0_20px_-6px_rgba(236,72,153,0.55)] bg-gradient-to-br from-fuchsia-950/35 via-zinc-950/90 to-cyan-950/35'
+                                : p.tier === 'diamond'
+                                ? 'border-cyan-400/55 shadow-[0_0_18px_-8px_rgba(34,211,238,0.55)] bg-gradient-to-br from-cyan-950/30 via-zinc-950/90 to-zinc-950/90'
+                                : p.tier === 'gold'
+                                ? 'border-gothic-gold/55 shadow-[0_0_16px_-8px_rgba(218,175,55,0.45)] bg-gradient-to-br from-amber-950/25 via-zinc-950/90 to-zinc-950/90'
+                                : 'border-orange-500/45 bg-gradient-to-br from-orange-950/20 via-zinc-950/90 to-zinc-950/90';
+                              const timeWindow = formatSuperWinTimeWindow(
+                                group.earliestAt,
+                                group.latestAt
+                              );
+
                               return (
-                                <span
+                                <div
                                   key={p.key}
-                                  className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-lg border text-[11px] font-semibold ${pMeta.pillCls}`}
+                                  className={`group flex items-center gap-2.5 rounded-xl border p-2 transition-all ${cardBorderCls}`}
                                 >
-                                  <PIcon className="w-3 h-3 shrink-0" />
-                                  {p.count > 1 && (
-                                    <span className="font-mono font-extrabold text-white">
-                                      {p.count}×
-                                    </span>
+                                  {p.image_url ? (
+                                    <button
+                                      type="button"
+                                      onClick={() =>
+                                        setSuperWinLightbox({
+                                          label: p.label,
+                                          imageUrl: p.image_url!,
+                                          tier: p.tier,
+                                          donorName: group.donor_name,
+                                          count: p.count,
+                                          wheelTitle: group.wheel_titles.join(', '),
+                                          timeLabel: timeWindow,
+                                        })
+                                      }
+                                      className="relative w-12 h-12 rounded-lg overflow-hidden bg-black/70 border border-white/15 shrink-0 focus:outline-none hover:ring-2 hover:ring-gothic-gold/70 transition-all"
+                                      title={`Ampliar foto de ${p.label}`}
+                                    >
+                                      <img
+                                        src={p.image_url}
+                                        alt={p.label}
+                                        className="w-full h-full object-cover group-hover:scale-105 transition-transform"
+                                      />
+                                      <span className="absolute bottom-0.5 right-0.5 p-0.5 rounded bg-black/70 text-zinc-200 opacity-80 group-hover:opacity-100">
+                                        <ZoomIn className="w-2.5 h-2.5" />
+                                      </span>
+                                    </button>
+                                  ) : (
+                                    <div
+                                      className={`w-12 h-12 rounded-lg border flex items-center justify-center shrink-0 ${
+                                        isLegendary
+                                          ? 'lycoris-legendary-badge border-white/50 text-white'
+                                          : pMeta.cls
+                                      }`}
+                                    >
+                                      <PIcon className="w-6 h-6" />
+                                    </div>
                                   )}
-                                  <span className="truncate max-w-[190px]">{p.label}</span>
-                                </span>
+
+                                  <div className="min-w-0 flex-1 space-y-0.5">
+                                    <div className="flex items-center gap-1.5 min-w-0">
+                                      <p className="font-bold text-white text-[11px] leading-tight truncate">
+                                        {p.label}
+                                      </p>
+                                      {p.count > 1 && (
+                                        <span className="px-1.5 py-0.5 rounded bg-black/70 border border-gothic-gold/50 text-[10px] font-mono font-black text-gothic-gold shrink-0">
+                                          {p.count}×
+                                        </span>
+                                      )}
+                                    </div>
+                                    <span
+                                      className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full border text-[9px] font-black uppercase tracking-wider ${
+                                        isLegendary
+                                          ? 'lycoris-legendary-badge border-white/50 text-white'
+                                          : pMeta.cls
+                                      }`}
+                                    >
+                                      <PIcon className="w-2.5 h-2.5" />
+                                      {pMeta.label}
+                                    </span>
+                                  </div>
+                                </div>
                               );
                             })}
                           </div>
@@ -1766,6 +1880,18 @@ export default function PointsShopPublicClient({ shopKey }: { shopKey: string })
                         </div>
                       );
                     })}
+
+                    {filteredSuperWinGroups.length > 10 && (
+                      <div className="flex justify-center pt-1">
+                        <button
+                          type="button"
+                          onClick={() => setShowAllSuperWinsModal(true)}
+                          className="px-4 py-1.5 rounded-full bg-zinc-900 hover:bg-zinc-800 border border-gothic-gold/45 text-[11px] font-bold text-gothic-gold"
+                        >
+                          Ver todos os {filteredSuperWinGroups.length} registros
+                        </button>
+                      </div>
+                    )}
                   </div>
                 )}
               </div>
@@ -1776,11 +1902,18 @@ export default function PointsShopPublicClient({ shopKey }: { shopKey: string })
         {/* Feedbacks de Prêmios Recebidos (Roleta & Loja) */}
         {shop.show_feedbacks !== false && (data.feedbacks?.length ?? 0) > 0 && (() => {
           const allFeedbacks = data.feedbacks || [];
-          const visibleFeedbacks = allFeedbacks.slice(0, 6);
-          const remainingCount = Math.max(0, allFeedbacks.length - visibleFeedbacks.length);
+          const scrollCarousel = (dir: 'prev' | 'next') => {
+            const el = feedbackCarouselRef.current;
+            if (!el) return;
+            const amount = Math.max(260, Math.round(el.clientWidth * 0.85));
+            el.scrollBy({
+              left: dir === 'next' ? amount : -amount,
+              behavior: 'smooth',
+            });
+          };
 
           return (
-            <section className="rounded-3xl bg-zinc-950/90 border border-gothic-gold/30 p-6 sm:p-7 space-y-5 backdrop-blur-xl">
+            <section className="rounded-3xl bg-zinc-950/90 border border-gothic-gold/30 p-5 sm:p-7 space-y-4 backdrop-blur-xl">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div>
                   <h2 className="font-serif text-xl sm:text-2xl font-bold text-white flex items-center gap-2">
@@ -1788,22 +1921,54 @@ export default function PointsShopPublicClient({ shopKey }: { shopKey: string })
                     Feedbacks de Prêmios Recebidos
                   </h2>
                   <p className="text-xs text-zinc-400 mt-0.5">
-                    Confira fotos e depoimentos da galera que ganhou na roleta e recebeu seus prêmios!
+                    Arraste para o lado ou toque em uma foto para abrir em tela cheia.
                   </p>
                 </div>
-                <span className="px-2.5 py-1 rounded-full bg-zinc-900/90 border border-gothic-gold/35 text-[11px] font-mono text-gothic-gold font-bold">
-                  {allFeedbacks.length}{' '}
-                  {allFeedbacks.length === 1 ? 'registro' : 'registros'}
-                </span>
+                <div className="flex items-center gap-2">
+                  <span className="px-2.5 py-1 rounded-full bg-zinc-900/90 border border-gothic-gold/35 text-[11px] font-mono text-gothic-gold font-bold">
+                    {allFeedbacks.length}{' '}
+                    {allFeedbacks.length === 1 ? 'registro' : 'registros'}
+                  </span>
+                  {allFeedbacks.length > 1 && (
+                    <div className="hidden sm:flex items-center gap-1">
+                      <button
+                        type="button"
+                        aria-label="Feedbacks anteriores"
+                        onClick={() => scrollCarousel('prev')}
+                        className="p-1.5 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-zinc-700 hover:border-gothic-gold/50 text-zinc-200 transition-colors"
+                      >
+                        <ChevronLeft className="w-4 h-4" />
+                      </button>
+                      <button
+                        type="button"
+                        aria-label="Próximos feedbacks"
+                        onClick={() => scrollCarousel('next')}
+                        className="p-1.5 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-zinc-700 hover:border-gothic-gold/50 text-zinc-200 transition-colors"
+                      >
+                        <ChevronRight className="w-4 h-4" />
+                      </button>
+                    </div>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => setShowAllFeedbacksModal(true)}
+                    className="px-3 py-1.5 rounded-xl bg-amber-950/70 hover:bg-amber-900/70 border border-gothic-gold/45 text-[11px] font-bold text-gothic-gold transition-colors"
+                  >
+                    Ver todos
+                  </button>
+                </div>
               </div>
 
-              <div className="flex flex-wrap justify-center gap-4">
-                {visibleFeedbacks.map((fb) => {
+              <div
+                ref={feedbackCarouselRef}
+                className="flex gap-3.5 overflow-x-auto snap-x snap-mandatory pb-2 -mx-1 px-1"
+              >
+                {allFeedbacks.map((fb) => {
                   const fbBadge =
                     fb.prize_tier === 'legendary'
                       ? {
                           label: 'Legendary',
-                          cls: 'lycoris-legendary-badge border-white/60',
+                          cls: 'lycoris-legendary-badge border-white/60 text-white',
                           Icon: Crown,
                         }
                       : fb.prize_tier === 'diamond'
@@ -1836,7 +2001,7 @@ export default function PointsShopPublicClient({ shopKey }: { shopKey: string })
                   return (
                     <div
                       key={fb.id}
-                      className="group w-full sm:w-[calc(50%-0.5rem)] lg:w-[calc(33.333%-0.7rem)] rounded-2xl bg-zinc-900/70 border border-zinc-800/90 hover:border-gothic-gold/55 overflow-hidden flex flex-col justify-between transition-all hover:shadow-[0_0_26px_-10px_rgba(218,175,55,0.45)]"
+                      className="group snap-start shrink-0 w-[82%] sm:w-[calc(50%-0.5rem)] lg:w-[calc(33.333%-0.65rem)] rounded-2xl bg-zinc-900/70 border border-zinc-800/90 hover:border-gothic-gold/55 overflow-hidden flex flex-col justify-between transition-all hover:shadow-[0_0_26px_-10px_rgba(218,175,55,0.45)]"
                     >
                       <div>
                         <button
@@ -1870,7 +2035,7 @@ export default function PointsShopPublicClient({ shopKey }: { shopKey: string })
                             <span className="font-semibold text-gothic-gold">{fb.prize_name}</span>
                           </div>
                           {fb.comment && (
-                            <p className="text-xs text-zinc-300 leading-relaxed italic">
+                            <p className="text-xs text-zinc-300 leading-relaxed italic line-clamp-3">
                               “{fb.comment}”
                             </p>
                           )}
@@ -1893,20 +2058,6 @@ export default function PointsShopPublicClient({ shopKey }: { shopKey: string })
                   );
                 })}
               </div>
-
-              {remainingCount > 0 && (
-                <div className="flex justify-center pt-1">
-                  <button
-                    type="button"
-                    onClick={() => setShowAllFeedbacksModal(true)}
-                    className="px-5 py-2.5 rounded-2xl bg-gradient-to-r from-amber-600/25 via-gothic-gold/20 to-lycoris-600/25 hover:from-amber-600/40 hover:to-lycoris-600/40 border border-gothic-gold/50 text-gothic-gold hover:text-white text-xs sm:text-sm font-bold inline-flex items-center gap-2 shadow-[0_0_25px_-10px_rgba(218,175,55,0.45)] transition-all"
-                  >
-                    <MessageSquareHeart className="w-4 h-4" />
-                    Ver mais (+{remainingCount}{' '}
-                    {remainingCount === 1 ? 'feedback' : 'feedbacks'})
-                  </button>
-                </div>
-              )}
             </section>
           );
         })()}
@@ -2594,52 +2745,311 @@ export default function PointsShopPublicClient({ shopKey }: { shopKey: string })
           document.body
         )}
 
-      {/* Lightbox para ampliar foto/print de Feedback */}
+      {/* Lightbox para ampliar foto/print de Feedback (navegável com setas e teclado) */}
       {lightboxFeedback &&
+        typeof document !== 'undefined' &&
+        (() => {
+          const allFb = data.feedbacks || [];
+          const fbIdx = allFb.findIndex((f) => f.id === lightboxFeedback.id);
+          const canNav = allFb.length > 1 && fbIdx !== -1;
+          const goPrev = () => {
+            if (!canNav) return;
+            setLightboxFeedback(allFb[(fbIdx - 1 + allFb.length) % allFb.length]);
+          };
+          const goNext = () => {
+            if (!canNav) return;
+            setLightboxFeedback(allFb[(fbIdx + 1) % allFb.length]);
+          };
+
+          return createPortal(
+            <div
+              role="dialog"
+              aria-modal="true"
+              className="fixed inset-0 z-[120] flex items-center justify-center p-4 bg-black/85 backdrop-blur-md overscroll-none touch-none"
+              onClick={(e) => {
+                if (e.target === e.currentTarget) setLightboxFeedback(null);
+              }}
+            >
+              <div className="relative w-full max-w-2xl max-h-[90vh] overflow-y-auto overscroll-contain touch-pan-y rounded-3xl bg-[#0b0b12] border border-gothic-gold/45 shadow-[0_0_55px_rgba(218,175,55,0.28)] p-4 sm:p-5 space-y-3">
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex flex-wrap items-center gap-1.5 text-sm min-w-0">
+                    <MessageSquareHeart className="w-4 h-4 text-gothic-gold shrink-0" />
+                    <span className="font-bold text-white truncate">
+                      {lightboxFeedback.winner_nick}
+                    </span>
+                    <span className="text-zinc-500">→</span>
+                    <span className="font-semibold text-gothic-gold truncate">
+                      {lightboxFeedback.prize_name}
+                    </span>
+                    {canNav && (
+                      <span className="text-[11px] font-mono text-zinc-400 ml-1">
+                        ({fbIdx + 1}/{allFb.length})
+                      </span>
+                    )}
+                  </div>
+                  <button
+                    type="button"
+                    aria-label="Fechar feedback"
+                    onClick={() => setLightboxFeedback(null)}
+                    className="p-1.5 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-zinc-700 text-zinc-300 hover:text-white shrink-0"
+                  >
+                    <X className="w-4 h-4" />
+                  </button>
+                </div>
+
+                <div className="relative rounded-2xl overflow-hidden bg-black/75 border border-zinc-800 flex items-center justify-center max-h-[68vh]">
+                  {canNav && (
+                    <button
+                      type="button"
+                      aria-label="Feedback anterior"
+                      onClick={goPrev}
+                      className="absolute left-2.5 top-1/2 -translate-y-1/2 z-10 p-2 rounded-full bg-black/75 hover:bg-zinc-900 border border-white/20 text-white shadow-lg transition-colors"
+                    >
+                      <ChevronLeft className="w-5 h-5" />
+                    </button>
+                  )}
+                  <img
+                    src={lightboxFeedback.image_url}
+                    alt={`${lightboxFeedback.winner_nick} - ${lightboxFeedback.prize_name}`}
+                    className="max-h-[68vh] w-auto max-w-full object-contain"
+                  />
+                  {canNav && (
+                    <button
+                      type="button"
+                      aria-label="Próximo feedback"
+                      onClick={goNext}
+                      className="absolute right-2.5 top-1/2 -translate-y-1/2 z-10 p-2 rounded-full bg-black/75 hover:bg-zinc-900 border border-white/20 text-white shadow-lg transition-colors"
+                    >
+                      <ChevronRight className="w-5 h-5" />
+                    </button>
+                  )}
+                </div>
+
+                {lightboxFeedback.comment && (
+                  <p className="text-sm text-zinc-200 italic text-center px-2">
+                    “{lightboxFeedback.comment}”
+                  </p>
+                )}
+
+                {canNav && (
+                  <div className="flex items-center justify-center gap-3 pt-1">
+                    <button
+                      type="button"
+                      onClick={goPrev}
+                      className="px-3.5 py-1.5 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-zinc-700 text-xs font-semibold text-zinc-200 inline-flex items-center gap-1"
+                    >
+                      <ChevronLeft className="w-3.5 h-3.5" />
+                      Anterior
+                    </button>
+                    <button
+                      type="button"
+                      onClick={goNext}
+                      className="px-3.5 py-1.5 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-zinc-700 text-xs font-semibold text-zinc-200 inline-flex items-center gap-1"
+                    >
+                      Próximo
+                      <ChevronRight className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+                )}
+              </div>
+            </div>,
+            document.body
+          );
+        })()}
+
+      {/* Lightbox para ampliar foto do Prêmio em Últimos Superprêmios */}
+      {superWinLightbox &&
         typeof document !== 'undefined' &&
         createPortal(
           <div
             role="dialog"
             aria-modal="true"
-            className="fixed inset-0 z-[120] flex items-center justify-center p-4 bg-black/85 backdrop-blur-md overscroll-none touch-none"
+            className="fixed inset-0 z-[125] flex items-center justify-center p-4 bg-black/85 backdrop-blur-md overscroll-none touch-none"
             onClick={(e) => {
-              if (e.target === e.currentTarget) setLightboxFeedback(null);
+              if (e.target === e.currentTarget) setSuperWinLightbox(null);
             }}
           >
-            <div className="relative w-full max-w-2xl max-h-[90vh] overflow-y-auto overscroll-contain touch-pan-y rounded-3xl bg-[#0b0b12] border border-gothic-gold/45 shadow-[0_0_55px_rgba(218,175,55,0.28)] p-4 sm:p-5 space-y-3">
+            <div className="relative w-full max-w-lg max-h-[90vh] overflow-y-auto overscroll-contain touch-pan-y rounded-3xl bg-[#0b0b12] border border-gothic-gold/45 shadow-[0_0_55px_rgba(218,175,55,0.28)] p-4 sm:p-5 space-y-3">
               <div className="flex items-center justify-between gap-2">
-                <div className="flex flex-wrap items-center gap-1.5 text-sm min-w-0">
-                  <MessageSquareHeart className="w-4 h-4 text-gothic-gold shrink-0" />
-                  <span className="font-bold text-white truncate">
-                    {lightboxFeedback.winner_nick}
-                  </span>
-                  <span className="text-zinc-500">→</span>
-                  <span className="font-semibold text-gothic-gold truncate">
-                    {lightboxFeedback.prize_name}
-                  </span>
+                <div className="min-w-0">
+                  <p className="text-sm font-bold text-white truncate">
+                    {superWinLightbox.count > 1 ? `${superWinLightbox.count}× ` : ''}
+                    {superWinLightbox.label}
+                  </p>
+                  <p className="text-[11px] text-zinc-400 truncate">
+                    Ganhador: <strong className="text-gothic-gold">{superWinLightbox.donorName}</strong>
+                    {superWinLightbox.wheelTitle ? ` • ${superWinLightbox.wheelTitle}` : ''}
+                  </p>
                 </div>
                 <button
                   type="button"
-                  onClick={() => setLightboxFeedback(null)}
+                  aria-label="Fechar foto do prêmio"
+                  onClick={() => setSuperWinLightbox(null)}
                   className="p-1.5 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-zinc-700 text-zinc-300 hover:text-white shrink-0"
                 >
                   <X className="w-4 h-4" />
                 </button>
               </div>
-
-              <div className="rounded-2xl overflow-hidden bg-black/75 border border-zinc-800 flex items-center justify-center max-h-[68vh]">
+              <div className="rounded-2xl overflow-hidden bg-black/75 border border-zinc-800 flex items-center justify-center max-h-[65vh]">
                 <img
-                  src={lightboxFeedback.image_url}
-                  alt={`${lightboxFeedback.winner_nick} - ${lightboxFeedback.prize_name}`}
-                  className="max-h-[68vh] w-auto max-w-full object-contain"
+                  src={superWinLightbox.imageUrl}
+                  alt={superWinLightbox.label}
+                  className="max-h-[65vh] w-auto max-w-full object-contain"
                 />
               </div>
-
-              {lightboxFeedback.comment && (
-                <p className="text-sm text-zinc-200 italic text-center px-2">
-                  “{lightboxFeedback.comment}”
+              {superWinLightbox.timeLabel && (
+                <p className="text-[11px] font-mono text-zinc-500 text-center">
+                  {superWinLightbox.timeLabel}
                 </p>
               )}
+            </div>
+          </div>,
+          document.body
+        )}
+
+      {/* Modal Fullscreen: Todos os Superprêmios */}
+      {showAllSuperWinsModal &&
+        typeof document !== 'undefined' &&
+        createPortal(
+          <div
+            role="dialog"
+            aria-modal="true"
+            className="fixed inset-0 z-[115] flex items-center justify-center p-3 sm:p-6 bg-black/85 backdrop-blur-md overscroll-none"
+            onClick={(e) => {
+              if (e.target === e.currentTarget) setShowAllSuperWinsModal(false);
+            }}
+          >
+            <div className="w-full max-w-5xl max-h-[90vh] flex flex-col rounded-3xl bg-[#0b0b12] border border-gothic-gold/45 shadow-[0_0_60px_rgba(218,175,55,0.22)] overflow-hidden">
+              <div className="px-5 py-4 border-b border-zinc-800 flex flex-wrap items-center justify-between gap-3">
+                <div className="flex items-center gap-2">
+                  <LycorisTrophyIcon className="w-6 h-6 shrink-0" />
+                  <h3 className="font-serif text-lg sm:text-xl font-bold text-white">
+                    Todos os Superprêmios ({filteredSuperWinGroups.length})
+                  </h3>
+                </div>
+                <div className="flex flex-wrap items-center gap-1.5">
+                  {(
+                    [
+                      { id: 'all', label: 'Todos' },
+                      { id: 'legendary', label: 'Legendary' },
+                      { id: 'diamond', label: 'Diamond' },
+                      { id: 'gold', label: 'Ouro' },
+                      { id: 'bronze', label: 'Bronze' },
+                    ] as const
+                  ).map((f) => (
+                    <button
+                      key={f.id}
+                      type="button"
+                      onClick={() => setTierFilter(f.id)}
+                      className={`px-2.5 py-1 rounded-lg border text-[11px] font-bold transition-colors ${
+                        tierFilter === f.id
+                          ? 'bg-lycoris-600 border-lycoris-500 text-white'
+                          : 'bg-zinc-900 border-zinc-800 text-zinc-400 hover:text-white'
+                      }`}
+                    >
+                      {f.label}
+                    </button>
+                  ))}
+                  <button
+                    type="button"
+                    aria-label="Fechar todos os superprêmios"
+                    onClick={() => setShowAllSuperWinsModal(false)}
+                    className="p-1.5 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-zinc-700 text-zinc-300 hover:text-white ml-1"
+                  >
+                    <X className="w-4 h-4" />
+                  </button>
+                </div>
+              </div>
+
+              <div className="p-4 sm:p-6 overflow-y-auto overscroll-contain grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3.5">
+                {filteredSuperWinGroups.length === 0 ? (
+                  <p className="col-span-full text-center text-xs text-zinc-400 py-10">
+                    Nenhum superprêmio encontrado nesta raridade.
+                  </p>
+                ) : (
+                  filteredSuperWinGroups.map((group) => {
+                    const meta = tierMeta[group.highestTier] || tierMeta.gold;
+                    const TierIcon = meta.Icon;
+                    const timeWindow = formatSuperWinTimeWindow(group.earliestAt, group.latestAt);
+                    return (
+                      <div
+                        key={group.id}
+                        className="rounded-2xl bg-zinc-900/70 border border-zinc-800 p-3.5 space-y-2.5 text-xs"
+                      >
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="font-bold text-white truncate">{group.donor_name}</span>
+                          <span
+                            className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full border text-[10px] font-bold shrink-0 ${
+                              group.highestTier === 'legendary'
+                                ? 'lycoris-legendary-badge border-white/60 text-white'
+                                : meta.cls
+                            }`}
+                          >
+                            <TierIcon className="w-3 h-3" />
+                            {meta.label}
+                          </span>
+                        </div>
+                        <div className="space-y-1.5">
+                          {group.prizes.map((p) => {
+                            const pMeta = tierMeta[p.tier] || tierMeta.gold;
+                            const PIcon = pMeta.Icon;
+                            return (
+                              <div
+                                key={p.key}
+                                className="flex items-center gap-2 rounded-xl bg-black/50 border border-zinc-800/80 p-1.5"
+                              >
+                                {p.image_url ? (
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      setSuperWinLightbox({
+                                        label: p.label,
+                                        imageUrl: p.image_url!,
+                                        tier: p.tier,
+                                        donorName: group.donor_name,
+                                        count: p.count,
+                                        wheelTitle: group.wheel_titles.join(', '),
+                                        timeLabel: timeWindow,
+                                      })
+                                    }
+                                    className="w-10 h-10 rounded-lg overflow-hidden bg-black border border-white/15 shrink-0"
+                                  >
+                                    <img
+                                      src={p.image_url}
+                                      alt={p.label}
+                                      className="w-full h-full object-cover"
+                                    />
+                                  </button>
+                                ) : (
+                                  <div
+                                    className={`w-10 h-10 rounded-lg border flex items-center justify-center shrink-0 ${
+                                      p.tier === 'legendary'
+                                        ? 'lycoris-legendary-badge border-white/50 text-white'
+                                        : pMeta.cls
+                                    }`}
+                                  >
+                                    <PIcon className="w-5 h-5" />
+                                  </div>
+                                )}
+                                <div className="min-w-0 flex-1">
+                                  <p className="font-bold text-white text-[11px] truncate">
+                                    {p.count > 1 ? `${p.count}× ` : ''}
+                                    {p.label}
+                                  </p>
+                                  <p className="text-[10px] text-zinc-500 truncate">
+                                    {group.wheel_titles.join(', ')}
+                                  </p>
+                                </div>
+                              </div>
+                            );
+                          })}
+                        </div>
+                        <p className="text-[10px] font-mono text-zinc-500">{timeWindow}</p>
+                      </div>
+                    );
+                  })
+                )}
+              </div>
             </div>
           </div>,
           document.body

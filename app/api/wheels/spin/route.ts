@@ -3,6 +3,7 @@ import { supabaseAdmin, isSupabaseConfigured } from '@/lib/supabase';
 import { resolveAdminSession, forbiddenMaster } from '@/lib/auth';
 import { getSlicePrizeTier, pickWeightedSliceIndex } from '@/lib/wheelMath';
 import { applyWheelPointsForSpin } from '@/lib/points';
+import { pruneOldWheelSpins } from '@/lib/wheelPrune';
 import { WheelSlice } from '@/lib/types';
 
 export const dynamic = 'force-dynamic';
@@ -46,6 +47,15 @@ export async function POST(request: Request) {
     if (action === 'clear_history') {
       await supabaseAdmin.from('wheel_spins').delete().eq('wheel_id', wheel_id);
       return NextResponse.json({ cleared: true });
+    }
+
+    if (action === 'clear_common_history') {
+      await supabaseAdmin
+        .from('wheel_spins')
+        .delete()
+        .eq('wheel_id', wheel_id)
+        .is('prize_tier', null);
+      return NextResponse.json({ clearedCommon: true });
     }
 
     if (action === 'clear_super_wins') {
@@ -256,6 +266,8 @@ export async function POST(request: Request) {
         quantity: spinsCount,
       });
 
+      void pruneOldWheelSpins(ownerId);
+
       return NextResponse.json(
         {
           spin: insertedSpins[0],
@@ -316,6 +328,8 @@ export async function POST(request: Request) {
         { status: 500 }
       );
     }
+
+    void pruneOldWheelSpins(ownerId);
 
     return NextResponse.json(
       { spin: insertedSpins[0], spins: insertedSpins, count: insertedSpins.length },

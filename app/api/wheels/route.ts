@@ -83,7 +83,7 @@ export async function GET(request: Request) {
 
       for (const s of recentSpins || []) {
         if (!spinsByWheel[s.wheel_id]) spinsByWheel[s.wheel_id] = [];
-        if (spinsByWheel[s.wheel_id].length < 50) {
+        if (spinsByWheel[s.wheel_id].length < 100) {
           spinsByWheel[s.wheel_id].push(s);
         }
       }

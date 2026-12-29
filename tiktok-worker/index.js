@@ -13,6 +13,10 @@ const ALLOWED_WEBHOOK_ORIGIN = (process.env.ALLOWED_WEBHOOK_ORIGIN || '').trim()
 
 // Mapa multi-tenant: 1 conexão ativa por owner_id
 const activeConnections = new Map();
+const manualDisconnectOwners = new Set();
+const reconnectTimers = new Map();
+const lastErrorByOwner = new Map();
+const RECONNECT_DELAYS_MS = [5000, 15000, 30000, 30000, 30000];
 
 function safeEqual(a, b) {
   const ba = Buffer.from(String(a || ''));
@@ -73,7 +77,19 @@ async function notifyWebhook(webhookUrl, payload) {
   }
 }
 
-function cleanupOwner(ownerId) {
+function clearReconnectTimer(ownerId) {
+  const timer = reconnectTimers.get(ownerId);
+  if (timer) {
+    clearTimeout(timer);
+    reconnectTimers.delete(ownerId);
+  }
+}
+
+function cleanupOwner(ownerId, { markManual = false } = {}) {
+  if (markManual) {
+    manualDisconnectOwners.add(ownerId);
+  }
+  clearReconnectTimer(ownerId);
   const existing = activeConnections.get(ownerId);
   if (existing) {
     try {
@@ -85,10 +101,147 @@ function cleanupOwner(ownerId) {
   }
 }
 
+async function openConnection({ ownerId, username, webhookUrl, attempt = 0 }) {
+  const options = {
+    enableExtendedGiftInfo: false,
+    ...(EULER_API_KEY ? { signApiKey: EULER_API_KEY } : {}),
+  };
+
+  const conn = new TikTokLiveConnection(username, options);
+  const state = await conn.connect();
+  const roomId = state?.roomId || null;
+
+  lastErrorByOwner.delete(ownerId);
+  activeConnections.set(ownerId, { conn, username, webhookUrl, roomId });
+
+  conn.on('chat', (data) => {
+    const comment = String(data?.comment || '').trim();
+    if (!comment.startsWith('!')) return;
+
+    notifyWebhook(webhookUrl, {
+      type: 'chat',
+      uniqueId: data?.uniqueId || data?.user?.uniqueId || '',
+      nickname: data?.nickname || data?.user?.nickname || '',
+      profilePictureUrl:
+        data?.profilePictureUrl || data?.user?.profilePicture?.url?.[0] || null,
+      comment,
+    });
+  });
+
+  conn.on('streamEnd', () => {
+    cleanupOwner(ownerId, { markManual: true });
+    lastErrorByOwner.set(ownerId, 'A live do TikTok foi encerrada.');
+    notifyWebhook(webhookUrl, {
+      type: 'status',
+      status: 'offline',
+      error: 'A live do TikTok foi encerrada.',
+    });
+  });
+
+  conn.on('disconnected', () => {
+    if (activeConnections.get(ownerId)?.conn !== conn) return;
+    activeConnections.delete(ownerId);
+
+    if (manualDisconnectOwners.has(ownerId)) {
+      return;
+    }
+
+    if (attempt < RECONNECT_DELAYS_MS.length) {
+      const delay = RECONNECT_DELAYS_MS[attempt];
+      const msg = `Conexão instável com @${username}. Tentando reconectar (${attempt + 1}/${RECONNECT_DELAYS_MS.length})...`;
+      lastErrorByOwner.set(ownerId, msg);
+      notifyWebhook(webhookUrl, {
+        type: 'status',
+        status: 'reconnecting',
+        error: msg,
+      });
+
+      clearReconnectTimer(ownerId);
+      const timer = setTimeout(async () => {
+        reconnectTimers.delete(ownerId);
+        if (manualDisconnectOwners.has(ownerId)) return;
+        try {
+          const nextState = await openConnection({
+            ownerId,
+            username,
+            webhookUrl,
+            attempt: attempt + 1,
+          });
+          notifyWebhook(webhookUrl, {
+            type: 'status',
+            status: 'connected',
+            roomId: nextState?.roomId || null,
+          });
+        } catch (err) {
+          const rawMsg = String(err?.message || err || 'Erro ao reconectar.');
+          const isOffline = /not\s*live|offline|user_not_found|room_id|LIVE has ended/i.test(rawMsg);
+          lastErrorByOwner.set(ownerId, rawMsg);
+          if (isOffline || attempt + 1 >= RECONNECT_DELAYS_MS.length) {
+            notifyWebhook(webhookUrl, {
+              type: 'status',
+              status: isOffline ? 'offline' : 'disconnected',
+              error: isOffline
+                ? `@${username} encerrou a live ou está offline.`
+                : `Não foi possível reconectar em @${username}: ${rawMsg}`,
+            });
+          } else {
+            const nextDelay = RECONNECT_DELAYS_MS[attempt + 1] || 30000;
+            const retryMsg = `Reconectando em @${username} (${attempt + 2}/${RECONNECT_DELAYS_MS.length})...`;
+            lastErrorByOwner.set(ownerId, retryMsg);
+            notifyWebhook(webhookUrl, {
+              type: 'status',
+              status: 'reconnecting',
+              error: retryMsg,
+            });
+            const retryTimer = setTimeout(() => {
+              reconnectTimers.delete(ownerId);
+              if (manualDisconnectOwners.has(ownerId)) return;
+              openConnection({ ownerId, username, webhookUrl, attempt: attempt + 2 })
+                .then((ns) =>
+                  notifyWebhook(webhookUrl, {
+                    type: 'status',
+                    status: 'connected',
+                    roomId: ns?.roomId || null,
+                  })
+                )
+                .catch(() =>
+                  notifyWebhook(webhookUrl, {
+                    type: 'status',
+                    status: 'disconnected',
+                    error: `Conexão com @${username} perdida.`,
+                  })
+                );
+            }, nextDelay);
+            reconnectTimers.set(ownerId, retryTimer);
+          }
+        }
+      }, delay);
+      reconnectTimers.set(ownerId, timer);
+      return;
+    }
+
+    lastErrorByOwner.set(ownerId, `Conexão com @${username} perdida.`);
+    notifyWebhook(webhookUrl, {
+      type: 'status',
+      status: 'disconnected',
+      error: `Conexão com @${username} perdida.`,
+    });
+  });
+
+  conn.on('error', (err) => {
+    const msg = String(err?.message || err || 'Erro na conexão TikTok');
+    lastErrorByOwner.set(ownerId, msg);
+    console.error(`[${ownerId}/@${username}] erro:`, msg);
+  });
+
+  return { roomId };
+}
+
 app.get('/health', (_req, res) => {
   res.json({
     ok: true,
     active_streams: activeConnections.size,
+    reconnecting: reconnectTimers.size,
   });
 });
 
@@ -97,8 +250,10 @@ app.get('/status', checkAuth, (req, res) => {
   const entry = activeConnections.get(ownerId);
   res.json({
     connected: Boolean(entry),
+    reconnecting: reconnectTimers.has(ownerId),
     tiktok_username: entry?.username || null,
     roomId: entry?.roomId || null,
+    last_error: lastErrorByOwner.get(ownerId) || null,
   });
 });
 
@@ -117,64 +272,18 @@ app.post('/connect', checkAuth, async (req, res) => {
     return res.status(400).json({ error: 'webhook_url inválida ou não permitida.' });
   }
 
-  cleanupOwner(ownerId);
-
-  const options = {
-    enableExtendedGiftInfo: false,
-    ...(EULER_API_KEY ? { signApiKey: EULER_API_KEY } : {}),
-  };
-
-  const conn = new TikTokLiveConnection(username, options);
+  manualDisconnectOwners.delete(ownerId);
+  cleanupOwner(ownerId, { markManual: false });
 
   try {
-    const state = await conn.connect();
-    const roomId = state?.roomId || null;
-
-    activeConnections.set(ownerId, { conn, username, webhookUrl, roomId });
-
-    conn.on('chat', (data) => {
-      const comment = String(data?.comment || '').trim();
-      if (!comment.startsWith('!')) return;
-
-      notifyWebhook(webhookUrl, {
-        type: 'chat',
-        uniqueId: data?.uniqueId || data?.user?.uniqueId || '',
-        nickname: data?.nickname || data?.user?.nickname || '',
-        profilePictureUrl:
-          data?.profilePictureUrl || data?.user?.profilePicture?.url?.[0] || null,
-        comment,
-      });
-    });
-
-    conn.on('streamEnd', () => {
-      cleanupOwner(ownerId);
-      notifyWebhook(webhookUrl, {
-        type: 'status',
-        status: 'offline',
-        error: 'A live do TikTok foi encerrada.',
-      });
-    });
-
-    conn.on('disconnected', () => {
-      if (activeConnections.get(ownerId)?.conn === conn) {
-        activeConnections.delete(ownerId);
-        notifyWebhook(webhookUrl, {
-          type: 'status',
-          status: 'disconnected',
-        });
-      }
-    });
-
-    conn.on('error', (err) => {
-      console.error(`[${ownerId}/@${username}] erro:`, err?.message || err);
-    });
-
+    const { roomId } = await openConnection({ ownerId, username, webhookUrl, attempt: 0 });
     return res.json({ ok: true, roomId, tiktok_username: username });
   } catch (err) {
-    cleanupOwner(ownerId);
+    cleanupOwner(ownerId, { markManual: true });
     const rawMsg = String(err?.message || err || 'Erro ao conectar na live.');
     const isOffline =
       /not\s*live|offline|user_not_found|room_id|LIVE has ended/i.test(rawMsg);
+    lastErrorByOwner.set(ownerId, rawMsg);
     return res.status(isOffline ? 404 : 500).json({
       offline: isOffline,
       error: isOffline
@@ -186,7 +295,8 @@ app.post('/connect', checkAuth, async (req, res) => {
 
 app.post('/disconnect', checkAuth, (req, res) => {
   const ownerId = String(req.body?.owner_id || '').trim();
-  cleanupOwner(ownerId);
+  cleanupOwner(ownerId, { markManual: true });
+  lastErrorByOwner.delete(ownerId);
   res.json({ ok: true });
 });
 

@@ -19,6 +19,27 @@ function compactLookup(str: string): string {
   return normalizeLookup(str).replace(/[^a-z0-9]/g, '');
 }
 
+const viewerCooldownMap = new Map<string, number>();
+
+function checkAndTouchViewerCooldown(ownerId: string, viewerKey: string, cooldownSec: number): number {
+  if (cooldownSec <= 0 || !viewerKey) return 0;
+  const now = Date.now();
+  // Limpeza leve de chaves antigas para evitar crescimento indefinido em memória
+  if (viewerCooldownMap.size > 2000) {
+    for (const [k, ts] of viewerCooldownMap.entries()) {
+      if (now - ts > 600_000) viewerCooldownMap.delete(k);
+    }
+  }
+  const mapKey = `${ownerId}:${viewerKey}`;
+  const prev = viewerCooldownMap.get(mapKey) || 0;
+  const elapsedSec = (now - prev) / 1000;
+  if (prev > 0 && elapsedSec < cooldownSec) {
+    return Math.ceil(cooldownSec - elapsedSec);
+  }
+  viewerCooldownMap.set(mapKey, now);
+  return 0;
+}
+
 export async function POST(request: Request) {
   if (!isSupabaseConfigured || !supabaseAdmin) {
     return NextResponse.json({ error: 'Supabase não configurado.' }, { status: 503 });
@@ -53,7 +74,7 @@ export async function POST(request: Request) {
   const body = await request.json().catch(() => ({}));
   const type = String(body?.type || 'chat');
 
-  // Atualização de status enviada pelo Micro-Worker (ex: live caiu / desconectou)
+  // Atualização de status enviada pelo Micro-Worker (ex: live caiu / reconectando / desconectou)
   if (type === 'status') {
     const status = String(body?.status || 'disconnected');
     const isConnected = status === 'connected';
@@ -106,16 +127,15 @@ export async function POST(request: Request) {
     return NextResponse.json({ ok: true, ignored: 'not_a_command' });
   }
 
-  // Cooldown anti-spam por conta
-  if (cmds.cooldown_sec > 0 && integration.last_event_at) {
-    const elapsedSec = (Date.now() - new Date(integration.last_event_at).getTime()) / 1000;
-    if (elapsedSec < cmds.cooldown_sec) {
-      return NextResponse.json({
-        ok: true,
-        ignored: 'cooldown',
-        remaining_sec: Math.ceil(cmds.cooldown_sec - elapsedSec),
-      });
-    }
+  // Cooldown anti-spam POR ESPECTADOR (um !pontos não trava o chat inteiro!)
+  const viewerKey = normalizeLookup(uniqueId || nickname || '');
+  const remainingSec = checkAndTouchViewerCooldown(ownerId, viewerKey, cmds.cooldown_sec);
+  if (remainingSec > 0) {
+    return NextResponse.json({
+      ok: true,
+      ignored: 'cooldown',
+      remaining_sec: remainingSec,
+    });
   }
 
   let matchedNick: string | null = null;

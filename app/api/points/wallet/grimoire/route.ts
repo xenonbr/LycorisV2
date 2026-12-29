@@ -2081,7 +2081,7 @@ export async function POST(request: Request) {
       return NextResponse.json(res, { headers: { 'Cache-Control': 'no-store' } });
     }
 
-    // 5) Responder a uma maldição pairando (Revidar com Espelho / Purificar / Quebrar Selo) — SEMPRE LIVRE
+    // 5) Responder a uma maldição pairando (Revidar com Espelho / Purificar consomem 1 ação; Pagar Pedágio do Selo continua livre)
     if (action === 'respond_curse') {
       const responseAction = String(body?.response_action || '').trim();
       const curseId = body?.curse_id ? String(body.curse_id).trim() : null;
@@ -2102,6 +2102,35 @@ export async function POST(request: Request) {
         );
       }
 
+      const sid = account.supporter_id;
+      const consumesAction = responseAction === 'reflect' || responseAction === 'purify';
+      const actionDay = getBrazilDayWindow();
+      let currentUsedToday = 0;
+
+      if (consumesAction) {
+        const { data: actionState } = await supabaseAdmin
+          .from('supporter_grimoire_state')
+          .select('daily_actions_date, daily_actions_used, last_nullifier_at')
+          .eq('owner_id', ownerId)
+          .eq('supporter_id', sid)
+          .maybeSingle();
+        currentUsedToday = await getUnifiedActionsUsedToday(
+          ownerId,
+          sid,
+          actionState,
+          actionDay.todayBrt,
+          actionDay.startBrtUtc
+        );
+        if (currentUsedToday >= config.daily_attack_limit) {
+          return NextResponse.json(
+            {
+              error: `Você atingiu o limite diário de ${config.daily_attack_limit} ações no Grimório hoje (renova à 00h BRT). Guarde uma ação ou use o Luar Carmesim para se defender!`,
+            },
+            { status: 400 }
+          );
+        }
+      }
+
       const { data: rpcRes, error: rpcErr } = await supabaseAdmin.rpc('respond_grimoire_curse', {
         p_owner_id: ownerId,
         p_account_id: account.id,
@@ -2118,6 +2147,9 @@ export async function POST(request: Request) {
           { error: stripEmojis(res?.error) || 'Não foi possível concluir a defesa.' },
           { status: 400 }
         );
+      }
+      if (consumesAction) {
+        await recordUnifiedDailyAction(ownerId, sid, actionDay.todayBrt, currentUsedToday + 1);
       }
       if (res.message) res.message = stripEmojis(res.message);
       return NextResponse.json(res, { headers: { 'Cache-Control': 'no-store' } });

@@ -41,6 +41,26 @@ export default function PointsRankOverlayClient({ widgetId }: { widgetId: string
   const [notFound, setNotFound] = useState(false);
   const [tiktokEvent, setTiktokEvent] = useState<TikTokOverlayEvent | null>(null);
   const tiktokTimerRef = useRef<number | null>(null);
+  const tiktokQueueRef = useRef<TikTokOverlayEvent[]>([]);
+  const tiktokPlayingRef = useRef<boolean>(false);
+
+  const playNextTikTokEvent = useCallback(() => {
+    const next = tiktokQueueRef.current.shift() || null;
+    if (!next) {
+      tiktokPlayingRef.current = false;
+      setTiktokEvent(null);
+      return;
+    }
+    tiktokPlayingRef.current = true;
+    setTiktokEvent(next);
+    const durationMs = Math.max(3, Math.min(120, Number(next.display_sec) || 10)) * 1000;
+    if (tiktokTimerRef.current) {
+      window.clearTimeout(tiktokTimerRef.current);
+    }
+    tiktokTimerRef.current = window.setTimeout(() => {
+      playNextTikTokEvent();
+    }, durationMs);
+  }, []);
 
   const fetchWidget = useCallback(async () => {
     try {
@@ -89,15 +109,14 @@ export default function PointsRankOverlayClient({ widgetId }: { widgetId: string
       .on('broadcast', { event: 'tiktok-command' }, (msg) => {
         const ev = (msg?.payload || null) as TikTokOverlayEvent | null;
         if (!ev) return;
-        setTiktokEvent(ev);
         fetchWidget();
-        if (tiktokTimerRef.current) {
-          window.clearTimeout(tiktokTimerRef.current);
+        // Evita acumular fila gigante durante rajadas no chat
+        if (tiktokQueueRef.current.length < 15) {
+          tiktokQueueRef.current.push(ev);
         }
-        const durationMs = Math.max(3, Math.min(120, Number(ev.display_sec) || 10)) * 1000;
-        tiktokTimerRef.current = window.setTimeout(() => {
-          setTiktokEvent(null);
-        }, durationMs);
+        if (!tiktokPlayingRef.current) {
+          playNextTikTokEvent();
+        }
       })
       .subscribe();
 
@@ -106,8 +125,10 @@ export default function PointsRankOverlayClient({ widgetId }: { widgetId: string
       if (tiktokTimerRef.current) {
         window.clearTimeout(tiktokTimerRef.current);
       }
+      tiktokQueueRef.current = [];
+      tiktokPlayingRef.current = false;
     };
-  }, [ownerId, fetchWidget]);
+  }, [ownerId, fetchWidget, playNextTikTokEvent]);
 
   const isPeriodicVisible = usePeriodicVisibility(widget?.theme_config, Boolean(tiktokEvent));
 

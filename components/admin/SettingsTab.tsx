@@ -55,6 +55,7 @@ export default function SettingsTab({
   const [tiktokConnecting, setTiktokConnecting] = useState(false);
   const [copiedTikTokKey, setCopiedTikTokKey] = useState<'secret' | 'webhook' | null>(null);
   const [showWorkerGuide, setShowWorkerGuide] = useState(false);
+  const [showAdvancedWorker, setShowAdvancedWorker] = useState(false);
 
   const loadTikTokConfig = useCallback(async () => {
     try {
@@ -462,7 +463,15 @@ export default function SettingsTab({
                 {tiktokConfig?.is_connected || tiktokConfig?.connection_status === 'connected' ? (
                   <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-emerald-950/85 border border-emerald-500/50 text-emerald-300 text-[10px] font-bold uppercase">
                     <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" />
-                    Conectado na Live
+                    Ao vivo
+                  </span>
+                ) : tiktokConfig?.connection_status === 'reconnecting' ? (
+                  <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-amber-950/85 border border-amber-500/50 text-amber-300 text-[10px] font-bold uppercase">
+                    Reconectando...
+                  </span>
+                ) : tiktokConfig?.connection_status === 'connecting' ? (
+                  <span className="px-2.5 py-0.5 rounded-full bg-sky-950/80 border border-sky-500/40 text-sky-300 text-[10px] font-bold uppercase">
+                    Conectando...
                   </span>
                 ) : tiktokConfig?.connection_status === 'offline' ? (
                   <span className="px-2.5 py-0.5 rounded-full bg-amber-950/80 border border-amber-500/40 text-amber-300 text-[10px] font-bold uppercase">
@@ -470,17 +479,18 @@ export default function SettingsTab({
                   </span>
                 ) : tiktokConfig?.connection_status === 'error' ? (
                   <span className="px-2.5 py-0.5 rounded-full bg-red-950/80 border border-red-500/40 text-red-300 text-[10px] font-bold uppercase">
-                    Erro na Conexão
+                    Erro
                   </span>
                 ) : (
                   <span className="px-2.5 py-0.5 rounded-full bg-zinc-900 border border-zinc-700 text-zinc-400 text-[10px] font-bold uppercase">
-                    Desconectado
+                    Offline
                   </span>
                 )}
               </div>
               <p className="text-xs text-zinc-400 mt-0.5">
-                Conecte a conta da sua live do TikTok via Micro-Worker online para alimentar a aba{' '}
-                <strong className="text-zinc-200">Comandos de Chat</strong> e seus overlays OBS.
+                Digite apenas o <strong className="text-zinc-200">@usuário</strong> da sua live do
+                TikTok (estilo TikFinity) para conectar o chat aos{' '}
+                <strong className="text-zinc-200">Comandos de Chat</strong> e overlays OBS.
               </p>
             </div>
           </div>
@@ -510,7 +520,11 @@ export default function SettingsTab({
             ) : (
               <button
                 type="button"
-                disabled={tiktokConnecting || !tiktokUsername.trim() || !tiktokWorkerUrl.trim()}
+                disabled={
+                  tiktokConnecting ||
+                  !tiktokUsername.trim() ||
+                  (!tiktokConfig?.central_worker_enabled && !tiktokWorkerUrl.trim())
+                }
                 onClick={handleConnectTikTok}
                 className="px-3.5 py-2 rounded-xl bg-gradient-to-r from-pink-600 to-rose-600 hover:brightness-110 disabled:opacity-40 text-white text-xs font-bold inline-flex items-center gap-1.5 shadow-md"
               >
@@ -528,160 +542,184 @@ export default function SettingsTab({
           </div>
         )}
 
-        {/* Conta TikTok + URL do Micro-Worker Online */}
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-          <div>
-            <label className="block text-xs font-semibold text-zinc-300 mb-1.5">
-              @Usuário do TikTok (conta da live)
-            </label>
-            <div className="relative">
-              <span className="absolute left-3.5 top-1/2 -translate-y-1/2 text-xs font-mono text-pink-400">
-                @
-              </span>
-              <input
-                type="text"
-                placeholder="seu_usuario_tiktok"
-                value={tiktokUsername}
-                onChange={(e) => setTiktokUsername(e.target.value.replace(/^@+/, ''))}
-                className="w-full pl-7 pr-3.5 py-2.5 text-xs font-mono rounded-xl bg-zinc-900 border border-zinc-800 text-white placeholder-zinc-600 focus:outline-none focus:border-pink-500"
-              />
-            </div>
-          </div>
-
-          <div>
-            <label className="block text-xs font-semibold text-zinc-300 mb-1.5 flex items-center gap-1.5">
-              <Globe className="w-3.5 h-3.5 text-cyan-400" />
-              URL do Micro-Worker Online (Railway / Render / Koyeb)
-            </label>
+        {/* Campo principal simplificado: apenas @usuário */}
+        <div className="space-y-2">
+          <label className="block text-xs font-semibold text-zinc-300">
+            @Usuário do TikTok (conta da live)
+          </label>
+          <div className="relative max-w-md">
+            <span className="absolute left-3.5 top-1/2 -translate-y-1/2 text-xs font-mono text-pink-400">
+              @
+            </span>
             <input
-              type="url"
-              placeholder="https://lycoris-tiktok-worker.up.railway.app"
-              value={tiktokWorkerUrl}
-              onChange={(e) => setTiktokWorkerUrl(e.target.value)}
-              className="w-full px-3.5 py-2.5 text-xs font-mono rounded-xl bg-zinc-900 border border-zinc-800 text-white placeholder-zinc-600 focus:outline-none focus:border-cyan-500"
+              type="text"
+              placeholder="seu_usuario_tiktok"
+              value={tiktokUsername}
+              onChange={(e) => setTiktokUsername(e.target.value.replace(/^@+/, ''))}
+              className="w-full pl-7 pr-3.5 py-2.5 text-xs font-mono rounded-xl bg-zinc-900 border border-zinc-800 text-white placeholder-zinc-600 focus:outline-none focus:border-pink-500"
             />
           </div>
+          {!tiktokLoading && tiktokConfig && (
+            <p className="text-[11px] text-zinc-500">
+              {tiktokConfig.central_worker_enabled
+                ? 'Servidor central ativo — não é necessário preencher URL nem chaves.'
+                : 'Dica: configure TIKTOK_WORKER_URL e TIKTOK_WORKER_SECRET na Vercel para conectar apenas com o @usuário, ou abra Avançado (Contingência) abaixo.'}
+            </p>
+          )}
         </div>
 
-        {/* Credenciais do Micro-Worker + Webhook */}
+        {/* Acordeão Avançado (Contingência): Micro-Worker próprio + TikFinity Webhook */}
         {!tiktokLoading && tiktokConfig && (
-          <div className="rounded-xl bg-zinc-900/70 border border-zinc-800 p-4 space-y-3">
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-              <div className="space-y-1.5">
-                <span className="text-[11px] font-bold text-cyan-300 block">
-                  WORKER_SECRET (variável de ambiente no Railway / Render)
-                </span>
-                <div className="flex items-center gap-2">
-                  <input
-                    readOnly
-                    value={tiktokConfig.worker_secret}
-                    className="flex-1 px-2.5 py-1.5 text-[11px] font-mono rounded-lg bg-black/60 border border-zinc-800 text-zinc-300 truncate"
-                  />
-                  <button
-                    type="button"
-                    onClick={() =>
-                      copyText(
-                        tiktokConfig.worker_secret,
-                        'WORKER_SECRET copiado!',
-                        'secret'
-                      )
-                    }
-                    className="px-2.5 py-1.5 rounded-lg bg-cyan-950/60 hover:bg-cyan-900/70 border border-cyan-600/50 text-cyan-200 text-[11px] font-semibold inline-flex items-center gap-1 shrink-0"
-                  >
-                    {copiedTikTokKey === 'secret' ? (
-                      <>
-                        <Check className="w-3 h-3" /> Copiado
-                      </>
-                    ) : (
-                      <>
-                        <Copy className="w-3 h-3" /> Copiar
-                      </>
-                    )}
-                  </button>
-                </div>
-              </div>
-
-              <div className="space-y-1.5">
-                <span className="text-[11px] font-bold text-pink-300 block">
-                  URL Webhook TikTok (usada pelo Worker ou TikFinity Web)
-                </span>
-                <div className="flex items-center gap-2">
-                  <input
-                    readOnly
-                    value={
-                      origin
-                        ? `${origin}/api/tiktok/webhook?owner=${encodeURIComponent(
-                            tiktokConfig.owner_id
-                          )}&token=${tiktokConfig.webhook_token}`
-                        : ''
-                    }
-                    className="flex-1 px-2.5 py-1.5 text-[11px] font-mono rounded-lg bg-black/60 border border-zinc-800 text-zinc-300 truncate"
-                  />
-                  <button
-                    type="button"
-                    onClick={() =>
-                      copyText(
-                        `${origin}/api/tiktok/webhook?owner=${encodeURIComponent(
-                          tiktokConfig.owner_id
-                        )}&token=${tiktokConfig.webhook_token}`,
-                        'URL Webhook TikTok copiada!',
-                        'webhook'
-                      )
-                    }
-                    className="px-2.5 py-1.5 rounded-lg bg-pink-950/60 hover:bg-pink-900/70 border border-pink-600/50 text-pink-200 text-[11px] font-semibold inline-flex items-center gap-1 shrink-0"
-                  >
-                    {copiedTikTokKey === 'webhook' ? (
-                      <>
-                        <Check className="w-3 h-3" /> Copiado
-                      </>
-                    ) : (
-                      <>
-                        <Copy className="w-3 h-3" /> Copiar
-                      </>
-                    )}
-                  </button>
-                </div>
-              </div>
-            </div>
-
-            {/* Guia rápido dobrável para subir o micro-worker */}
-            <div className="pt-1 border-t border-zinc-800/80">
-              <button
-                type="button"
-                onClick={() => setShowWorkerGuide((v) => !v)}
-                className="text-[11px] font-semibold text-zinc-400 hover:text-white inline-flex items-center gap-1.5"
-              >
-                {showWorkerGuide ? (
-                  <ChevronUp className="w-3.5 h-3.5 text-pink-400" />
-                ) : (
-                  <ChevronDown className="w-3.5 h-3.5 text-pink-400" />
-                )}
-                Como subir o Micro-Worker online em 2 minutos (pasta tiktok-worker do repositório)
-              </button>
-              {showWorkerGuide && (
-                <ol className="mt-2.5 space-y-1.5 text-[11px] text-zinc-400 list-decimal list-inside leading-relaxed bg-black/40 rounded-lg p-3 border border-zinc-800/80">
-                  <li>
-                    Crie um serviço gratuito no <strong className="text-zinc-200">Railway</strong>,{' '}
-                    <strong className="text-zinc-200">Render</strong> ou{' '}
-                    <strong className="text-zinc-200">Koyeb</strong> conectando seu repositório{' '}
-                    <code className="text-pink-300">LycorisV2</code> e definindo o{' '}
-                    <strong className="text-zinc-200">Root Directory</strong> como{' '}
-                    <code className="text-cyan-300">tiktok-worker</code>.
-                  </li>
-                  <li>
-                    Adicione a variável de ambiente{' '}
-                    <code className="text-cyan-300">WORKER_SECRET</code> com o valor copiado acima.
-                  </li>
-                  <li>
-                    Copie a URL gerada (ex:{' '}
-                    <code className="text-zinc-300">https://seu-worker.up.railway.app</code>), cole
-                    no campo <strong>URL do Micro-Worker Online</strong> acima, salve e clique em{' '}
-                    <strong className="text-pink-300">Conectar na Live</strong> quando estiver ao
-                    vivo!
-                  </li>
-                </ol>
+          <div className="rounded-xl bg-zinc-900/60 border border-zinc-800 overflow-hidden">
+            <button
+              type="button"
+              onClick={() => setShowAdvancedWorker((v) => !v)}
+              className="w-full px-4 py-3 flex items-center justify-between gap-2 text-xs font-semibold text-zinc-300 hover:text-white hover:bg-zinc-900/90 transition-colors"
+            >
+              <span className="inline-flex items-center gap-2">
+                <Globe className="w-3.5 h-3.5 text-cyan-400" />
+                Avançado (Contingência — Worker próprio / Webhook TikFinity)
+              </span>
+              {showAdvancedWorker ? (
+                <ChevronUp className="w-4 h-4 text-zinc-400" />
+              ) : (
+                <ChevronDown className="w-4 h-4 text-zinc-400" />
               )}
-            </div>
+            </button>
+
+            {showAdvancedWorker && (
+              <div className="px-4 pb-4 pt-2 border-t border-zinc-800/80 space-y-4">
+                <div>
+                  <label className="block text-xs font-semibold text-zinc-300 mb-1.5 flex items-center gap-1.5">
+                    <Globe className="w-3.5 h-3.5 text-cyan-400" />
+                    URL do Micro-Worker próprio (opcional — sobrescreve o central)
+                  </label>
+                  <input
+                    type="url"
+                    placeholder="https://lycoris-tiktok-worker.up.railway.app"
+                    value={tiktokWorkerUrl}
+                    onChange={(e) => setTiktokWorkerUrl(e.target.value)}
+                    className="w-full px-3.5 py-2.5 text-xs font-mono rounded-xl bg-black/50 border border-zinc-800 text-white placeholder-zinc-600 focus:outline-none focus:border-cyan-500"
+                  />
+                </div>
+
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                  <div className="space-y-1.5">
+                    <span className="text-[11px] font-bold text-cyan-300 block">
+                      WORKER_SECRET (worker próprio no Railway / Render)
+                    </span>
+                    <div className="flex items-center gap-2">
+                      <input
+                        readOnly
+                        value={tiktokConfig.worker_secret}
+                        className="flex-1 px-2.5 py-1.5 text-[11px] font-mono rounded-lg bg-black/60 border border-zinc-800 text-zinc-300 truncate"
+                      />
+                      <button
+                        type="button"
+                        onClick={() =>
+                          copyText(
+                            tiktokConfig.worker_secret,
+                            'WORKER_SECRET copiado!',
+                            'secret'
+                          )
+                        }
+                        className="px-2.5 py-1.5 rounded-lg bg-cyan-950/60 hover:bg-cyan-900/70 border border-cyan-600/50 text-cyan-200 text-[11px] font-semibold inline-flex items-center gap-1 shrink-0"
+                      >
+                        {copiedTikTokKey === 'secret' ? (
+                          <>
+                            <Check className="w-3 h-3" /> Copiado
+                          </>
+                        ) : (
+                          <>
+                            <Copy className="w-3 h-3" /> Copiar
+                          </>
+                        )}
+                      </button>
+                    </div>
+                  </div>
+
+                  <div className="space-y-1.5">
+                    <span className="text-[11px] font-bold text-pink-300 block">
+                      URL Webhook TikTok (compatível com TikFinity Web)
+                    </span>
+                    <div className="flex items-center gap-2">
+                      <input
+                        readOnly
+                        value={
+                          origin
+                            ? `${origin}/api/tiktok/webhook?owner=${encodeURIComponent(
+                                tiktokConfig.owner_id
+                              )}&token=${tiktokConfig.webhook_token}`
+                            : ''
+                        }
+                        className="flex-1 px-2.5 py-1.5 text-[11px] font-mono rounded-lg bg-black/60 border border-zinc-800 text-zinc-300 truncate"
+                      />
+                      <button
+                        type="button"
+                        onClick={() =>
+                          copyText(
+                            `${origin}/api/tiktok/webhook?owner=${encodeURIComponent(
+                              tiktokConfig.owner_id
+                            )}&token=${tiktokConfig.webhook_token}`,
+                            'URL Webhook TikTok copiada!',
+                            'webhook'
+                          )
+                        }
+                        className="px-2.5 py-1.5 rounded-lg bg-pink-950/60 hover:bg-pink-900/70 border border-pink-600/50 text-pink-200 text-[11px] font-semibold inline-flex items-center gap-1 shrink-0"
+                      >
+                        {copiedTikTokKey === 'webhook' ? (
+                          <>
+                            <Check className="w-3 h-3" /> Copiado
+                          </>
+                        ) : (
+                          <>
+                            <Copy className="w-3 h-3" /> Copiar
+                          </>
+                        )}
+                      </button>
+                    </div>
+                  </div>
+                </div>
+
+                {/* Guia rápido dobrável para subir o micro-worker */}
+                <div className="pt-1 border-t border-zinc-800/80">
+                  <button
+                    type="button"
+                    onClick={() => setShowWorkerGuide((v) => !v)}
+                    className="text-[11px] font-semibold text-zinc-400 hover:text-white inline-flex items-center gap-1.5"
+                  >
+                    {showWorkerGuide ? (
+                      <ChevronUp className="w-3.5 h-3.5 text-pink-400" />
+                    ) : (
+                      <ChevronDown className="w-3.5 h-3.5 text-pink-400" />
+                    )}
+                    Como subir o Micro-Worker online (pasta tiktok-worker do repositório)
+                  </button>
+                  {showWorkerGuide && (
+                    <ol className="mt-2.5 space-y-1.5 text-[11px] text-zinc-400 list-decimal list-inside leading-relaxed bg-black/40 rounded-lg p-3 border border-zinc-800/80">
+                      <li>
+                        Crie um serviço no <strong className="text-zinc-200">Railway</strong>,{' '}
+                        <strong className="text-zinc-200">Render</strong> ou{' '}
+                        <strong className="text-zinc-200">Koyeb</strong> conectando{' '}
+                        <code className="text-pink-300">LycorisV2</code> com{' '}
+                        <strong className="text-zinc-200">Root Directory</strong> ={' '}
+                        <code className="text-cyan-300">tiktok-worker</code>.
+                      </li>
+                      <li>
+                        Configure <code className="text-cyan-300">WORKER_SECRET</code>,{' '}
+                        <code className="text-cyan-300">ALLOWED_WEBHOOK_ORIGIN</code> e (recomendado){' '}
+                        <code className="text-cyan-300">EULER_API_KEY</code>.
+                      </li>
+                      <li>
+                        Para usar como servidor central de todas as contas, adicione{' '}
+                        <code className="text-pink-300">TIKTOK_WORKER_URL</code> e{' '}
+                        <code className="text-pink-300">TIKTOK_WORKER_SECRET</code> na Vercel.
+                      </li>
+                    </ol>
+                  )}
+                </div>
+              </div>
+            )}
           </div>
         )}
 

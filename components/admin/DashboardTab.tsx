@@ -35,6 +35,7 @@ import {
   ShieldAlert,
   Ghost,
   EyeOff,
+  History,
 } from 'lucide-react';
 import {
   GrimoireBookIcon,
@@ -111,7 +112,7 @@ interface DashboardTabProps {
     section?: PointsShopFocusSection | null,
     grimoireSubTab?: GrimoireAdminSubTab
   ) => void;
-  onNavigateWheelSubTab?: (subTab: 'wheels' | 'prizes') => void;
+  onNavigateWheelSubTab?: (subTab: 'wheels' | 'prizes' | 'history') => void;
   commentsSeenAt?: string | null;
   onReloadDashboard?: () => Promise<void> | void;
   showToast?: (msg: string) => void;
@@ -226,7 +227,7 @@ export default function DashboardTab({
     }
   };
 
-  const jumpToWheel = (subTab: 'wheels' | 'prizes') => {
+  const jumpToWheel = (subTab: 'wheels' | 'prizes' | 'history') => {
     if (onNavigateWheelSubTab) {
       onNavigateWheelSubTab(subTab);
     } else {
@@ -1294,11 +1295,11 @@ export default function DashboardTab({
               </div>
             </div>
 
-            <div className="flex gap-2 pt-3 border-t border-zinc-800/80">
+            <div className="flex flex-wrap gap-2 pt-3 border-t border-zinc-800/80">
               <button
                 type="button"
                 onClick={() => jumpToWheel('wheels')}
-                className="flex-1 px-3 py-2 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-zinc-700 text-xs font-semibold text-zinc-200 inline-flex items-center justify-center gap-1.5"
+                className="flex-1 min-w-[90px] px-3 py-2 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-zinc-700 text-xs font-semibold text-zinc-200 inline-flex items-center justify-center gap-1.5"
               >
                 <Disc3 className="w-3.5 h-3.5 text-lycoris-400" />
                 <span>Roletas</span>
@@ -1306,10 +1307,18 @@ export default function DashboardTab({
               <button
                 type="button"
                 onClick={() => jumpToWheel('prizes')}
-                className="flex-1 px-3 py-2 rounded-xl bg-lycoris-950/70 hover:bg-lycoris-900/70 border border-lycoris-500/45 text-xs font-bold text-lycoris-100 inline-flex items-center justify-center gap-1.5"
+                className="flex-1 min-w-[90px] px-3 py-2 rounded-xl bg-lycoris-950/70 hover:bg-lycoris-900/70 border border-lycoris-500/45 text-xs font-bold text-lycoris-100 inline-flex items-center justify-center gap-1.5"
               >
                 <Trophy className="w-3.5 h-3.5 text-gothic-gold" />
                 <span>Prêmios</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => jumpToWheel('history')}
+                className="flex-1 min-w-[95px] px-3 py-2 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-zinc-700 text-xs font-semibold text-zinc-200 inline-flex items-center justify-center gap-1.5"
+              >
+                <History className="w-3.5 h-3.5 text-sky-400" />
+                <span>Histórico</span>
               </button>
             </div>
           </div>

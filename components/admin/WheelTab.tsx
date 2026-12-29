@@ -453,7 +453,7 @@ interface WheelTabProps {
   wheels: AdminWheelItem[];
   setWheels: React.Dispatch<React.SetStateAction<AdminWheelItem[]>>;
   pixIntegration?: PixIntegrationConfig | null;
-  initialSubTab?: 'wheels' | 'prizes';
+  initialSubTab?: 'wheels' | 'prizes' | 'history';
   focusNonce?: number;
   onOpenSettings: () => void;
   onReload: () => Promise<void> | void;
@@ -504,13 +504,35 @@ export default function WheelTab({
   const [obsHideIdle, setObsHideIdle] = useState(false);
   const [draggedIdx, setDraggedIdx] = useState<number | null>(null);
   const [dragOverIdx, setDragOverIdx] = useState<number | null>(null);
-  const [activeSubTab, setActiveSubTab] = useState<'wheels' | 'prizes'>(initialSubTab || 'wheels');
+  const [activeSubTab, setActiveSubTab] = useState<'wheels' | 'prizes' | 'history'>(
+    initialSubTab || 'wheels'
+  );
 
   useEffect(() => {
     if (focusNonce > 0 && initialSubTab) {
       setActiveSubTab(initialSubTab);
     }
   }, [initialSubTab, focusNonce]);
+
+  // Filtros e paginação da aba Histórico de Giros (100 mais recentes globalmente)
+  const [historySearch, setHistorySearch] = useState('');
+  const [historyWheelFilter, setHistoryWheelFilter] = useState<string>('all');
+  const [historyOriginFilter, setHistoryOriginFilter] = useState<
+    'all' | 'livepix' | 'shop_redeem' | 'admin_gift' | 'manual' | 'test'
+  >('all');
+  const [historyRarityFilter, setHistoryRarityFilter] = useState<
+    'all' | 'common' | 'bronze' | 'gold' | 'diamond' | 'legendary'
+  >('all');
+  const [historyPeriodFilter, setHistoryPeriodFilter] = useState<'all' | 'today' | '7d' | '30d'>(
+    'all'
+  );
+  const [historyPage, setHistoryPage] = useState(1);
+  const [historyRefreshing, setHistoryRefreshing] = useState(false);
+  const [clearingCommon, setClearingCommon] = useState(false);
+
+  useEffect(() => {
+    setHistoryPage(1);
+  }, [historySearch, historyWheelFilter, historyOriginFilter, historyRarityFilter, historyPeriodFilter]);
   const [superWinFilter, setSuperWinFilter] = useState<'all' | 'legendary' | 'diamond' | 'gold' | 'bronze'>('all');
   const [superWinArchiveTab, setSuperWinArchiveTab] = useState<'active' | 'archived'>('active');
   const [prizeWheelFilter, setPrizeWheelFilter] = useState<string>('all');
@@ -1253,11 +1275,76 @@ export default function WheelTab({
       .slice(0, 50);
   }, [giftSupporters, giftSearch]);
 
+  const allHistorySpins = useMemo(() => {
+    const merged: Array<WheelSpinRecord & { wheel_title: string; wheel_accent: string }> = [];
+    for (const w of wheels) {
+      for (const sp of w.spins || []) {
+        merged.push({
+          ...sp,
+          wheel_title: w.title,
+          wheel_accent: w.accent_color || '#E11D48',
+        });
+      }
+    }
+    merged.sort((a, b) => Date.parse(b.created_at) - Date.parse(a.created_at));
+    return merged.slice(0, 100);
+  }, [wheels]);
+
+  const handleRefreshHistory = async () => {
+    setHistoryRefreshing(true);
+    try {
+      await refreshWheels();
+      showToast('Histórico de giros atualizado.');
+    } catch {
+      showToast('Erro ao atualizar histórico.');
+    } finally {
+      setHistoryRefreshing(false);
+    }
+  };
+
+  const handleClearCommonHistory = async () => {
+    const targetWheelIds =
+      historyWheelFilter !== 'all'
+        ? [historyWheelFilter]
+        : Array.from(new Set(allHistorySpins.filter((s) => !s.prize_tier).map((s) => s.wheel_id)));
+    if (targetWheelIds.length === 0) {
+      showToast('Não há giros comuns para limpar.');
+      return;
+    }
+    const label =
+      historyWheelFilter !== 'all'
+        ? 'os giros comuns desta roleta'
+        : `os giros comuns de ${targetWheelIds.length} roleta(s)`;
+    if (
+      !confirm(
+        `Limpar ${label}? Superprêmios (Bronze, Ouro, Diamante e Legendary) NÃO serão apagados.`
+      )
+    ) {
+      return;
+    }
+    setClearingCommon(true);
+    try {
+      for (const wid of targetWheelIds) {
+        await api('/api/wheels/spin', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ wheel_id: wid, action: 'clear_common_history' }),
+        });
+      }
+      await refreshWheels();
+      showToast('Giros comuns removidos. Superprêmios preservados.');
+    } catch {
+      showToast('Erro ao limpar giros comuns.');
+    } finally {
+      setClearingCommon(false);
+    }
+  };
+
   return (
     <div className="space-y-6">
-      {/* Sub-abas do módulo Wheel of Spin: Roletas vs Prêmios */}
+      {/* Sub-abas do módulo Wheel of Spin: Roletas, Prêmios e Histórico de Giros */}
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="inline-flex items-center gap-1.5 p-1 rounded-2xl bg-zinc-950/90 border border-zinc-800">
+        <div className="inline-flex flex-wrap items-center gap-1.5 p-1 rounded-2xl bg-zinc-950/90 border border-zinc-800">
           <button
             type="button"
             onClick={() => setActiveSubTab('wheels')}
@@ -1292,6 +1379,27 @@ export default function WheelTab({
                 {unifiedPrizeGroups.kpis.pending}
               </span>
             )}
+          </button>
+          <button
+            type="button"
+            onClick={() => setActiveSubTab('history')}
+            className={`inline-flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-bold transition-all ${
+              activeSubTab === 'history'
+                ? 'bg-sky-600 text-white shadow'
+                : 'text-zinc-400 hover:text-white'
+            }`}
+          >
+            <History className="w-4 h-4" />
+            <span>Histórico de Giros</span>
+            <span
+              className={`px-1.5 py-0.5 rounded-full text-[10px] font-mono font-black leading-none ${
+                activeSubTab === 'history'
+                  ? 'bg-zinc-950/60 text-sky-100'
+                  : 'bg-zinc-800 text-zinc-300'
+              }`}
+            >
+              {allHistorySpins.length}
+            </span>
           </button>
         </div>
       </div>
@@ -2868,6 +2976,338 @@ export default function WheelTab({
                 })}
               </div>
             )}
+          </div>
+        );
+      })()}
+
+      {/* SUB-ABA EXCLUSIVA: HISTÓRICO DE GIROS (auditoria dos 100 giros mais recentes) */}
+      {activeSubTab === 'history' && (() => {
+        const searchNorm = historySearch
+          .normalize('NFD')
+          .replace(/[\u0300-\u036f]/g, '')
+          .toLowerCase()
+          .trim();
+
+        const nowMs = Date.now();
+        const startOfToday = new Date();
+        startOfToday.setHours(0, 0, 0, 0);
+        const todayMs = startOfToday.getTime();
+
+        const filtered = allHistorySpins.filter((sp) => {
+          if (historyWheelFilter !== 'all' && sp.wheel_id !== historyWheelFilter) return false;
+          if (historyOriginFilter !== 'all' && sp.trigger_source !== historyOriginFilter) return false;
+          if (historyRarityFilter === 'common' && sp.prize_tier) return false;
+          if (
+            historyRarityFilter !== 'all' &&
+            historyRarityFilter !== 'common' &&
+            sp.prize_tier !== historyRarityFilter
+          ) {
+            return false;
+          }
+          if (historyPeriodFilter !== 'all') {
+            const ts = Date.parse(sp.created_at);
+            if (!Number.isFinite(ts)) return false;
+            if (historyPeriodFilter === 'today' && ts < todayMs) return false;
+            if (historyPeriodFilter === '7d' && nowMs - ts > 7 * 86_400_000) return false;
+            if (historyPeriodFilter === '30d' && nowMs - ts > 30 * 86_400_000) return false;
+          }
+          if (searchNorm) {
+            const hay = `${sp.donor_name || ''} ${sp.slice_label || ''} ${sp.wheel_title || ''}`
+              .normalize('NFD')
+              .replace(/[\u0300-\u036f]/g, '')
+              .toLowerCase();
+            if (!hay.includes(searchNorm)) return false;
+          }
+          return true;
+        });
+
+        const pageSize = 25;
+        const totalPages = Math.max(1, Math.ceil(filtered.length / pageSize));
+        const safePage = Math.min(historyPage, totalPages);
+        const pageItems = filtered.slice((safePage - 1) * pageSize, safePage * pageSize);
+
+        const originBadge = (src: WheelSpinRecord['trigger_source']) => {
+          if (src === 'livepix') {
+            return (
+              <span className="px-2 py-0.5 rounded-md bg-emerald-950/85 border border-emerald-500/45 text-[10px] font-bold text-emerald-300">
+                LivePix
+              </span>
+            );
+          }
+          if (src === 'shop_redeem') {
+            return (
+              <span className="px-2 py-0.5 rounded-md bg-lycoris-950/85 border border-lycoris-500/45 text-[10px] font-bold text-lycoris-200">
+                Resgate Loja
+              </span>
+            );
+          }
+          if (src === 'admin_gift') {
+            return (
+              <span className="px-2 py-0.5 rounded-md bg-purple-950/85 border border-purple-500/45 text-[10px] font-bold text-purple-200">
+                Presente Adm
+              </span>
+            );
+          }
+          if (src === 'test') {
+            return (
+              <span className="px-2 py-0.5 rounded-md bg-amber-950/85 border border-amber-500/45 text-[10px] font-bold text-amber-300">
+                Teste
+              </span>
+            );
+          }
+          return (
+            <span className="px-2 py-0.5 rounded-md bg-zinc-900 border border-zinc-700 text-[10px] font-bold text-zinc-300">
+              Manual
+            </span>
+          );
+        };
+
+        const rarityBadge = (tier?: WheelSpinRecord['prize_tier']) => {
+          if (tier === 'legendary') {
+            return (
+              <span className="lycoris-legendary-badge px-2 py-0.5 rounded-full text-[10px] font-black uppercase tracking-wider text-white">
+                Legendary
+              </span>
+            );
+          }
+          if (tier === 'diamond') {
+            return (
+              <span className="px-2 py-0.5 rounded-full bg-cyan-950/85 border border-cyan-400/55 text-[10px] font-black uppercase text-cyan-200">
+                Diamante
+              </span>
+            );
+          }
+          if (tier === 'gold') {
+            return (
+              <span className="px-2 py-0.5 rounded-full bg-amber-950/85 border border-gothic-gold/60 text-[10px] font-black uppercase text-gothic-gold">
+                Ouro
+              </span>
+            );
+          }
+          if (tier === 'bronze') {
+            return (
+              <span className="px-2 py-0.5 rounded-full bg-orange-950/85 border border-orange-500/50 text-[10px] font-black uppercase text-orange-300">
+                Bronze
+              </span>
+            );
+          }
+          return (
+            <span className="px-2 py-0.5 rounded-full bg-zinc-900 border border-zinc-700 text-[10px] font-semibold text-zinc-400">
+              Comum
+            </span>
+          );
+        };
+
+        return (
+          <div className="space-y-4">
+            <div className="rounded-3xl bg-zinc-950/90 border border-zinc-800 p-4 sm:p-5 space-y-4">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <div>
+                  <h3 className="font-serif text-lg font-black text-white flex items-center gap-2">
+                    <History className="w-5 h-5 text-sky-400" />
+                    Histórico de Giros
+                    <span className="px-2 py-0.5 rounded-full bg-sky-950/75 border border-sky-500/40 text-[11px] font-mono font-bold text-sky-200">
+                      {allHistorySpins.length}/100
+                    </span>
+                  </h3>
+                  <p className="text-xs text-zinc-400 mt-0.5">
+                    Últimos 100 giros somando todas as suas roletas. A poda automática remove apenas os
+                    mais antigos e nunca apaga superprêmios pendentes de entrega.
+                  </p>
+                </div>
+                <div className="flex flex-wrap items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={handleRefreshHistory}
+                    disabled={historyRefreshing}
+                    className="px-3 py-2 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-zinc-700 text-xs font-bold text-zinc-200 inline-flex items-center gap-1.5 disabled:opacity-50"
+                  >
+                    <RefreshCw className={`w-3.5 h-3.5 ${historyRefreshing ? 'animate-spin' : ''}`} />
+                    <span>Atualizar</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handleClearCommonHistory}
+                    disabled={clearingCommon}
+                    className="px-3 py-2 rounded-xl bg-rose-950/60 hover:bg-rose-900/70 border border-rose-500/45 text-xs font-bold text-rose-200 inline-flex items-center gap-1.5 disabled:opacity-50"
+                  >
+                    <Trash2 className="w-3.5 h-3.5" />
+                    <span>{clearingCommon ? 'Limpando...' : 'Limpar giros comuns'}</span>
+                  </button>
+                </div>
+              </div>
+
+              {/* Filtros compactos */}
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-2.5">
+                <div className="relative lg:col-span-1">
+                  <Search className="w-3.5 h-3.5 text-zinc-500 absolute left-3 top-1/2 -translate-y-1/2" />
+                  <input
+                    type="text"
+                    value={historySearch}
+                    onChange={(e) => setHistorySearch(e.target.value)}
+                    placeholder="Buscar nick ou prêmio..."
+                    className="w-full pl-8 pr-3 py-2 rounded-xl bg-black/60 border border-zinc-800 text-xs text-white placeholder-zinc-500 focus:outline-none focus:border-sky-500/60"
+                  />
+                </div>
+                <select
+                  value={historyWheelFilter}
+                  onChange={(e) => setHistoryWheelFilter(e.target.value)}
+                  className="px-3 py-2 rounded-xl bg-black/60 border border-zinc-800 text-xs text-zinc-200 focus:outline-none focus:border-sky-500/60"
+                >
+                  <option value="all">Todas as roletas</option>
+                  {wheels.map((w) => (
+                    <option key={w.id} value={w.id}>
+                      {w.title}
+                    </option>
+                  ))}
+                </select>
+                <select
+                  value={historyOriginFilter}
+                  onChange={(e) =>
+                    setHistoryOriginFilter(e.target.value as typeof historyOriginFilter)
+                  }
+                  className="px-3 py-2 rounded-xl bg-black/60 border border-zinc-800 text-xs text-zinc-200 focus:outline-none focus:border-sky-500/60"
+                >
+                  <option value="all">Todas as origens</option>
+                  <option value="livepix">LivePix</option>
+                  <option value="shop_redeem">Resgate Loja</option>
+                  <option value="admin_gift">Presente Adm</option>
+                  <option value="manual">Manual</option>
+                  <option value="test">Teste</option>
+                </select>
+                <select
+                  value={historyRarityFilter}
+                  onChange={(e) =>
+                    setHistoryRarityFilter(e.target.value as typeof historyRarityFilter)
+                  }
+                  className="px-3 py-2 rounded-xl bg-black/60 border border-zinc-800 text-xs text-zinc-200 focus:outline-none focus:border-sky-500/60"
+                >
+                  <option value="all">Todas as raridades</option>
+                  <option value="common">Comum</option>
+                  <option value="bronze">Bronze</option>
+                  <option value="gold">Ouro</option>
+                  <option value="diamond">Diamante</option>
+                  <option value="legendary">Legendary</option>
+                </select>
+                <select
+                  value={historyPeriodFilter}
+                  onChange={(e) =>
+                    setHistoryPeriodFilter(e.target.value as typeof historyPeriodFilter)
+                  }
+                  className="px-3 py-2 rounded-xl bg-black/60 border border-zinc-800 text-xs text-zinc-200 focus:outline-none focus:border-sky-500/60"
+                >
+                  <option value="all">Todo período</option>
+                  <option value="today">Hoje</option>
+                  <option value="7d">Últimos 7 dias</option>
+                  <option value="30d">Últimos 30 dias</option>
+                </select>
+              </div>
+
+              {/* Resultados */}
+              {pageItems.length === 0 ? (
+                <div className="rounded-2xl bg-black/45 border border-zinc-800/80 p-8 text-center text-xs text-zinc-400">
+                  Nenhum giro encontrado com os filtros atuais.
+                </div>
+              ) : (
+                <>
+                  <div className="rounded-2xl bg-black/45 border border-zinc-800/80 overflow-x-auto">
+                    <table className="w-full text-left border-collapse text-xs">
+                      <thead>
+                        <tr className="border-b border-zinc-800 text-[10px] uppercase tracking-wider text-zinc-400">
+                          <th className="px-3.5 py-2.5 font-bold">Prêmio</th>
+                          <th className="px-3.5 py-2.5 font-bold">Participante</th>
+                          <th className="px-3.5 py-2.5 font-bold">Roleta</th>
+                          <th className="px-3.5 py-2.5 font-bold">Origem</th>
+                          <th className="px-3.5 py-2.5 font-bold">Raridade</th>
+                          <th className="px-3.5 py-2.5 font-bold text-right">Valor</th>
+                          <th className="px-3.5 py-2.5 font-bold text-right">Data / Hora</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-zinc-800/60">
+                        {pageItems.map((sp) => (
+                          <tr key={sp.id} className="hover:bg-zinc-900/50 transition-colors">
+                            <td className="px-3.5 py-2.5 whitespace-nowrap">
+                              <div className="inline-flex items-center gap-2 max-w-[220px]">
+                                <span
+                                  style={{ backgroundColor: sp.slice_color || '#E11D48' }}
+                                  className="w-2.5 h-2.5 rounded-full shrink-0"
+                                />
+                                <span className="font-bold text-white truncate">
+                                  {sp.slice_label}
+                                </span>
+                              </div>
+                            </td>
+                            <td className="px-3.5 py-2.5 whitespace-nowrap text-zinc-200 font-semibold">
+                              {sp.donor_name || 'Giro na Live'}
+                            </td>
+                            <td className="px-3.5 py-2.5 whitespace-nowrap text-zinc-400">
+                              <span
+                                style={{ borderColor: `${sp.wheel_accent}55` }}
+                                className="px-2 py-0.5 rounded-md border bg-zinc-950/70 text-[11px]"
+                              >
+                                {sp.wheel_title}
+                              </span>
+                            </td>
+                            <td className="px-3.5 py-2.5 whitespace-nowrap">
+                              {originBadge(sp.trigger_source)}
+                            </td>
+                            <td className="px-3.5 py-2.5 whitespace-nowrap">
+                              {rarityBadge(sp.prize_tier)}
+                            </td>
+                            <td className="px-3.5 py-2.5 whitespace-nowrap text-right font-mono text-zinc-300">
+                              {sp.amount_brl != null && Number(sp.amount_brl) > 0
+                                ? `R$ ${Number(sp.amount_brl).toFixed(2).replace('.', ',')}`
+                                : '—'}
+                            </td>
+                            <td className="px-3.5 py-2.5 whitespace-nowrap text-right font-mono text-[11px] text-zinc-400">
+                              {new Date(sp.created_at).toLocaleString('pt-BR', {
+                                day: '2-digit',
+                                month: '2-digit',
+                                year: '2-digit',
+                                hour: '2-digit',
+                                minute: '2-digit',
+                              })}
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+
+                  {/* Paginação 25 por página */}
+                  <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-zinc-400 pt-1">
+                    <span>
+                      Mostrando {(safePage - 1) * pageSize + 1}–
+                      {Math.min(safePage * pageSize, filtered.length)} de {filtered.length} registro
+                      {filtered.length === 1 ? '' : 's'}
+                    </span>
+                    {totalPages > 1 && (
+                      <div className="flex items-center gap-1.5">
+                        <button
+                          type="button"
+                          disabled={safePage <= 1}
+                          onClick={() => setHistoryPage((p) => Math.max(1, p - 1))}
+                          className="px-3 py-1 rounded-lg bg-zinc-900 hover:bg-zinc-800 border border-zinc-700 disabled:opacity-40 text-zinc-200 font-semibold"
+                        >
+                          Anterior
+                        </button>
+                        <span className="px-2 font-mono text-zinc-300">
+                          {safePage}/{totalPages}
+                        </span>
+                        <button
+                          type="button"
+                          disabled={safePage >= totalPages}
+                          onClick={() => setHistoryPage((p) => Math.min(totalPages, p + 1))}
+                          className="px-3 py-1 rounded-lg bg-zinc-900 hover:bg-zinc-800 border border-zinc-700 disabled:opacity-40 text-zinc-200 font-semibold"
+                        >
+                          Próxima
+                        </button>
+                      </div>
+                    )}
+                  </div>
+                </>
+              )}
+            </div>
           </div>
         );
       })()}

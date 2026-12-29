@@ -8,6 +8,7 @@ export interface SuperWinInputItem {
   id: string;
   donor_name?: string | null;
   slice_label: string;
+  slice_image_url?: string | null;
   prize_tier?: SuperWinTier | null;
   delivery_status?: WheelDeliveryStatus | null;
   delivery_updated_at?: string | null;
@@ -22,6 +23,7 @@ export interface GroupedSuperWinPrize {
   label: string;
   tier: SuperWinTier;
   count: number;
+  image_url?: string | null;
 }
 
 export interface GroupedSuperWin {
@@ -133,6 +135,10 @@ export function groupSuperWinsByWindow<T extends SuperWinInputItem>(
     }
 
     const cleanLabel = (sp.slice_label || 'Prêmio').trim() || 'Prêmio';
+    const cleanImg =
+      typeof sp.slice_image_url === 'string' && sp.slice_image_url.trim()
+        ? sp.slice_image_url.trim()
+        : null;
     const prizeKey = `${tier}::${normalizeText(cleanLabel)}`;
 
     if (!target) {
@@ -142,7 +148,9 @@ export function groupSuperWinsByWindow<T extends SuperWinInputItem>(
         donor_name: donorDisplay,
         donor_key: donorKey,
         wheelTitlesSet: new Set(sp.wheel_title ? [sp.wheel_title] : []),
-        prizeMap: new Map([[prizeKey, { key: prizeKey, label: cleanLabel, tier, count: 1 }]]),
+        prizeMap: new Map([
+          [prizeKey, { key: prizeKey, label: cleanLabel, tier, count: 1, image_url: cleanImg }],
+        ]),
         totalPrizes: 1,
         highestTier: tier,
         tiersSet: new Set([tier]),
@@ -176,8 +184,15 @@ export function groupSuperWinsByWindow<T extends SuperWinInputItem>(
       const existingPrize = target.prizeMap.get(prizeKey);
       if (existingPrize) {
         existingPrize.count += 1;
+        if (!existingPrize.image_url && cleanImg) existingPrize.image_url = cleanImg;
       } else {
-        target.prizeMap.set(prizeKey, { key: prizeKey, label: cleanLabel, tier, count: 1 });
+        target.prizeMap.set(prizeKey, {
+          key: prizeKey,
+          label: cleanLabel,
+          tier,
+          count: 1,
+          image_url: cleanImg,
+        });
       }
       if (sp.amount_brl != null && Number.isFinite(Number(sp.amount_brl)) && Number(sp.amount_brl) > 0) {
         const batchKey = sp.external_event_id ? sp.external_event_id.split('#')[0] : sp.id;

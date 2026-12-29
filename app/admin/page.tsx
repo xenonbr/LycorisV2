@@ -174,7 +174,7 @@ export default function AdminPage() {
   );
   const [pointsShopSection, setPointsShopSection] = useState<PointsShopFocusSection | null>(null);
   const [pointsJumpNonce, setPointsJumpNonce] = useState(0);
-  const [wheelInitialSubTab, setWheelInitialSubTab] = useState<'wheels' | 'prizes'>('wheels');
+  const [wheelInitialSubTab, setWheelInitialSubTab] = useState<'wheels' | 'prizes' | 'history'>('wheels');
   const [wheelJumpNonce, setWheelJumpNonce] = useState(0);
   const [commentsSeenAt, setCommentsSeenAt] = useState<string | null>(null);
   const [notification, setNotification] = useState<string | null>(null);
@@ -263,7 +263,7 @@ export default function AdminPage() {
     setActiveTab('points');
   };
 
-  const navigateWheelSubTab = (subTab: 'wheels' | 'prizes') => {
+  const navigateWheelSubTab = (subTab: 'wheels' | 'prizes' | 'history') => {
     setWheelInitialSubTab(subTab);
     setWheelJumpNonce((n) => n + 1);
     setActiveTab('wheels');

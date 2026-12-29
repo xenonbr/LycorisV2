@@ -679,11 +679,12 @@ export interface TikTokIntegrationConfig {
   worker_secret: string;
   webhook_token: string;
   is_connected: boolean;
-  connection_status: 'disconnected' | 'connecting' | 'connected' | 'offline' | 'error';
+  connection_status: 'disconnected' | 'connecting' | 'connected' | 'reconnecting' | 'offline' | 'error';
   last_error?: string | null;
   last_connected_at?: string | null;
   last_event_at?: string | null;
   commands_config: TikTokCommandsConfig;
+  central_worker_enabled?: boolean;
   updated_at?: string;
 }
 

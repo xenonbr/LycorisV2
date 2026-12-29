@@ -1,6 +1,7 @@
 import { supabaseAdmin } from '@/lib/supabase';
 import { getSlicePrizeTier, pickWeightedSliceIndex } from '@/lib/wheelMath';
 import { applyWheelPointsForSpin } from '@/lib/points';
+import { pruneOldWheelSpins } from '@/lib/wheelPrune';
 import { WheelSlice } from '@/lib/types';
 
 // Limite de segurança por único PIX (evita abuso caso valor mínimo seja R$ 0,01 por engano,
@@ -239,6 +240,8 @@ export async function queueShopRedeemWheelSpins(params: {
       inserted: [],
     };
   }
+
+  void pruneOldWheelSpins(cleanOwner);
 
   // Aplica bônus/penalidade de pontos das fatias sorteadas (se configuradas)
   for (const sp of insertedData) {
