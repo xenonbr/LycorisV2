@@ -36,6 +36,7 @@ import {
 import { supabase } from '@/lib/supabase';
 import {
   PointsShopItemVariant,
+  PublicPointsJarSummary,
   PublicShopWheel,
   WheelDeliveryStatus,
   WheelSpinRecord,
@@ -52,6 +53,12 @@ import GrimoireSpellFxOverlay, { SpellFxTrigger } from './GrimoireSpellFxOverlay
 import GrimoireEncounterModal, { ActiveEncounterPayload } from './GrimoireEncounterModal';
 import CloakedGlitchText from './CloakedGlitchText';
 import AdminBonusNotificationModal from './AdminBonusNotificationModal';
+import {
+  JarAnimationPhase,
+  JarBreakCelebration,
+  LycorisJarMiniIcon,
+  LycorisJarModal,
+} from './LycorisJarVisual';
 import { applyShopMerchantDiscount } from '@/lib/grimoire';
 import {
   GrimoireRelicIcon,
@@ -179,6 +186,7 @@ interface PublicShopData {
     wheel_title: string;
     created_at: string;
   }[];
+  jar?: PublicPointsJarSummary | null;
   wheels: PublicShopWheel[];
   recentSpins: WheelSpinRecord[];
   lookup: {
@@ -238,6 +246,10 @@ export default function PointsShopPublicClient({ shopKey }: { shopKey: string })
     timeLabel?: string;
   } | null>(null);
   const [showAllSuperWinsModal, setShowAllSuperWinsModal] = useState(false);
+  const [jarModalOpen, setJarModalOpen] = useState(false);
+  const [jarAnimPhase, setJarAnimPhase] = useState<JarAnimationPhase>('idle');
+  const [jarBreakCelebration, setJarBreakCelebration] = useState<JarBreakCelebration | null>(null);
+  const jarAnimTimerRef = useRef<number | null>(null);
   const feedbackCarouselRef = useRef<HTMLDivElement | null>(null);
   const pwaStatus = usePwaInstallStatus();
   const [pwaPopupOpen, setPwaPopupOpen] = useState(false);
@@ -424,10 +436,10 @@ export default function PointsShopPublicClient({ shopKey }: { shopKey: string })
   }, [catalogSearch, selectedCategory, catalogSort, onlyAffordable]);
 
   const anyFeedbackOverlayOpen = Boolean(
-    lightboxFeedback || showAllFeedbacksModal || superWinLightbox || showAllSuperWinsModal
+    lightboxFeedback || showAllFeedbacksModal || superWinLightbox || showAllSuperWinsModal || jarModalOpen
   );
 
-  // Trava o scroll da página por trás (desktop + mobile/iOS) quando a galeria ou foto de depoimento/superprêmio estiver aberta
+  // Trava o scroll da página por trás (desktop + mobile/iOS) quando a galeria ou foto de depoimento/superprêmio/jarro estiver aberta
   useEffect(() => {
     if (!anyFeedbackOverlayOpen || typeof window === 'undefined' || typeof document === 'undefined') {
       return;
@@ -486,7 +498,11 @@ export default function PointsShopPublicClient({ shopKey }: { shopKey: string })
     if (!anyFeedbackOverlayOpen || typeof window === 'undefined') return;
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
-        if (superWinLightbox) {
+        if (jarModalOpen) {
+          setJarModalOpen(false);
+          setJarBreakCelebration(null);
+          setJarAnimPhase('idle');
+        } else if (superWinLightbox) {
           setSuperWinLightbox(null);
         } else if (lightboxFeedback) {
           setLightboxFeedback(null);
@@ -512,7 +528,7 @@ export default function PointsShopPublicClient({ shopKey }: { shopKey: string })
     };
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [anyFeedbackOverlayOpen, lightboxFeedback, superWinLightbox, showAllSuperWinsModal, data?.feedbacks]);
+  }, [anyFeedbackOverlayOpen, jarModalOpen, lightboxFeedback, superWinLightbox, showAllSuperWinsModal, data?.feedbacks]);
 
   const trackRankChanges = useCallback((nextRanking: PublicShopData['ranking']) => {
     const nextMap = new Map<string, number>();
@@ -612,6 +628,7 @@ export default function PointsShopPublicClient({ shopKey }: { shopKey: string })
                 : prev.streakActiveCount,
             superWins: Array.isArray(json.superWins) ? json.superWins : prev.superWins,
             stats: json.stats || prev.stats,
+            jar: json.jar !== undefined ? json.jar : prev.jar,
           };
         });
 
@@ -668,6 +685,31 @@ export default function PointsShopPublicClient({ shopKey }: { shopKey: string })
         channel = supabase
           .channel(`points-events-${realtimeOwnerId}`)
           .on('broadcast', { event: 'points-updated' }, () => scheduleRefresh(true))
+          .on('broadcast', { event: 'jar-updated' }, (msg) => {
+            const payload = (msg?.payload || {}) as JarBreakCelebration & { kind?: string };
+            if (payload.kind === 'break') {
+              scheduleRefresh(true);
+              if (walletAuthenticatedRef.current) {
+                void fetchWalletMe();
+              }
+              setJarBreakCelebration(payload);
+              setJarAnimPhase('breaking');
+              setJarModalOpen(true);
+              if (jarAnimTimerRef.current) window.clearTimeout(jarAnimTimerRef.current);
+              jarAnimTimerRef.current = window.setTimeout(() => {
+                setJarAnimPhase('idle');
+                jarAnimTimerRef.current = null;
+              }, 3600);
+            } else if (payload.kind === 'fill') {
+              scheduleRefresh(true);
+              setJarAnimPhase('filling');
+              if (jarAnimTimerRef.current) window.clearTimeout(jarAnimTimerRef.current);
+              jarAnimTimerRef.current = window.setTimeout(() => {
+                setJarAnimPhase('idle');
+                jarAnimTimerRef.current = null;
+              }, 2200);
+            }
+          })
           .on(
             'postgres_changes',
             {
@@ -706,6 +748,10 @@ export default function PointsShopPublicClient({ shopKey }: { shopKey: string })
       document.removeEventListener('visibilitychange', onVisible);
       if (realtimeDebounceRef.current) window.clearTimeout(realtimeDebounceRef.current);
       if (deltaClearTimerRef.current) window.clearTimeout(deltaClearTimerRef.current);
+      if (jarAnimTimerRef.current) {
+        window.clearTimeout(jarAnimTimerRef.current);
+        jarAnimTimerRef.current = null;
+      }
       if (supabase && channel) {
         try {
           supabase.removeChannel(channel);
@@ -714,7 +760,7 @@ export default function PointsShopPublicClient({ shopKey }: { shopKey: string })
         }
       }
     };
-  }, [shopKey, realtimeOwnerId, fetchLiveRank]);
+  }, [shopKey, realtimeOwnerId, fetchLiveRank, fetchWalletMe]);
 
   const handleLookup = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -1523,8 +1569,8 @@ export default function PointsShopPublicClient({ shopKey }: { shopKey: string })
           <section className={`grid ${panelGridCols} gap-6 items-stretch`}>
             {/* Rank de Pontos */}
             {shop.show_ranking && (
-              <div className="rounded-3xl bg-zinc-950/90 border border-zinc-800 p-6 space-y-4 backdrop-blur-xl">
-                <div className="flex items-center justify-between gap-2">
+              <div className="rounded-3xl bg-zinc-950/90 border border-zinc-800 p-6 flex flex-col gap-4 backdrop-blur-xl lg:h-[600px]">
+                <div className="flex items-center justify-between gap-2 shrink-0">
                   <h2 className="font-serif text-xl font-bold text-white flex items-center gap-2">
                     <LycorisCrownIcon className="w-6 h-6" />
                     Rank de Pontos
@@ -1535,11 +1581,11 @@ export default function PointsShopPublicClient({ shopKey }: { shopKey: string })
                 </div>
 
                 {ranking.length === 0 && cloakedRanking.length === 0 ? (
-                  <p className="text-xs text-zinc-500 text-center py-8">
+                  <p className="text-xs text-zinc-500 text-center py-8 lg:flex-1 lg:flex lg:items-center lg:justify-center">
                     Nenhum apoiador no ranking ainda.
                   </p>
                 ) : (
-                  <div className="space-y-2 max-h-[440px] overflow-y-auto pr-1">
+                  <div className="space-y-2 max-h-[440px] lg:max-h-none lg:flex-1 lg:min-h-0 overflow-y-auto pr-1 pb-1">
                     {cloakedRanking.length > 0 && (
                       <div className="space-y-1.5 pb-2 mb-2 border-b border-rose-500/25">
                         <div className="flex items-center gap-1.5 px-1 text-[10px] font-bold uppercase tracking-wider text-rose-300/90">
@@ -1638,7 +1684,7 @@ export default function PointsShopPublicClient({ shopKey }: { shopKey: string })
 
             {/* Bloco Central: Roleta Escolhida & Giros ao Vivo */}
             {showWheelBlock && (
-              <div id="shop-wheel-showcase" className="scroll-mt-6">
+              <div id="shop-wheel-showcase" className="scroll-mt-6 h-full lg:h-[600px]">
                 <PointsShopWheelBlock
                   shopKey={shopKey}
                   initialWheels={wheels}
@@ -1652,8 +1698,8 @@ export default function PointsShopPublicClient({ shopKey }: { shopKey: string })
 
             {/* Últimos Ganhadores de Superprêmios */}
             {shop.show_super_wins && (
-              <div className="rounded-3xl bg-zinc-950/90 border border-gothic-gold/30 p-5 sm:p-6 space-y-4 backdrop-blur-xl">
-                <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="rounded-3xl bg-zinc-950/90 border border-gothic-gold/30 p-5 sm:p-6 flex flex-col gap-4 backdrop-blur-xl lg:h-[600px]">
+                <div className="flex flex-wrap items-center justify-between gap-2 shrink-0">
                   <div className="flex items-center gap-2 min-w-0">
                     <h2 className="font-serif text-xl font-bold text-white flex items-center gap-2 truncate">
                       <LycorisTrophyIcon className="w-6 h-6 shrink-0" />
@@ -1715,11 +1761,11 @@ export default function PointsShopPublicClient({ shopKey }: { shopKey: string })
                 </div>
 
                 {filteredSuperWinGroups.length === 0 ? (
-                  <p className="text-xs text-zinc-500 text-center py-8">
+                  <p className="text-xs text-zinc-500 text-center py-8 lg:flex-1 lg:flex lg:items-center lg:justify-center">
                     Nenhum ganhador de Superprêmio registrado neste filtro ainda.
                   </p>
                 ) : (
-                  <div className="space-y-3 max-h-[500px] overflow-y-auto pr-1">
+                  <div className="space-y-3 max-h-[500px] lg:max-h-none lg:flex-1 lg:min-h-0 overflow-y-auto pr-1 pb-1">
                     {filteredSuperWinGroups.slice(0, 10).map((group) => {
                       const meta = tierMeta[group.highestTier] || tierMeta.gold;
                       const TierIcon = meta.Icon;
@@ -3248,6 +3294,67 @@ export default function PointsShopPublicClient({ shopKey }: { shopKey: string })
         dismissing={dismissingNotifs}
         onDismiss={handleDismissAdminNotifications}
       />
+
+      {/* Botão flutuante discreto do Jarro de Lycoris (lado esquerdo, sem sobrepor PWA à direita) */}
+      {data?.jar?.enabled && (
+        <button
+          type="button"
+          onClick={() => {
+            setJarBreakCelebration(null);
+            setJarModalOpen(true);
+            if ((data.jar?.current_points || 0) > 0) {
+              setJarAnimPhase('filling');
+              if (jarAnimTimerRef.current) window.clearTimeout(jarAnimTimerRef.current);
+              jarAnimTimerRef.current = window.setTimeout(() => {
+                setJarAnimPhase('idle');
+                jarAnimTimerRef.current = null;
+              }, 2200);
+            }
+          }}
+          aria-label={`Abrir ${data.jar.jar_name}`}
+          title={`${data.jar.jar_name} — ${Math.round(data.jar.fill_percent)}%`}
+          className={`fixed bottom-4 left-4 z-[85] group flex items-center gap-2 pl-2 pr-3 py-1.5 rounded-2xl border backdrop-blur-xl shadow-2xl transition-all hover:scale-105 ${
+            data.jar.fill_percent >= 85
+              ? 'bg-rose-950/90 border-gothic-gold/75 shadow-[0_0_24px_-4px_rgba(244,63,94,0.65)] animate-pulse'
+              : 'bg-zinc-950/90 border-rose-500/45 hover:border-lycoris-400/80 shadow-[0_10px_30px_rgba(0,0,0,0.65)]'
+          }`}
+        >
+          <LycorisJarMiniIcon fillPercent={data.jar.fill_percent} />
+          <div className="text-left leading-tight">
+            <span className="block text-[9px] font-bold uppercase tracking-wider text-rose-300/90">
+              Jarro
+            </span>
+            <span className="block text-xs font-mono font-extrabold text-gothic-gold">
+              {Math.round(data.jar.fill_percent)}%
+            </span>
+          </div>
+        </button>
+      )}
+
+      {/* Pop-up interativo do Jarro de Lycoris */}
+      {data?.jar && (
+        <LycorisJarModal
+          open={jarModalOpen && (data.jar.enabled || Boolean(jarBreakCelebration))}
+          jar={data.jar}
+          currencyName={currency.currency_name}
+          currencyIconUrl={currency.currency_icon_url}
+          animationPhase={jarAnimPhase}
+          breakCelebration={jarBreakCelebration}
+          onTriggerFillPreview={() => {
+            setJarAnimPhase('filling');
+            if (jarAnimTimerRef.current) window.clearTimeout(jarAnimTimerRef.current);
+            jarAnimTimerRef.current = window.setTimeout(() => {
+              setJarAnimPhase('idle');
+              jarAnimTimerRef.current = null;
+            }, 2200);
+          }}
+          onClose={() => {
+            setJarModalOpen(false);
+            setJarBreakCelebration(null);
+            setJarAnimPhase('idle');
+          }}
+        />
+      )}
 
       {/* Pop-up flutuante global para feedbacks de ações (aparece após animações do Grimório) */}
       <ShopActionToast

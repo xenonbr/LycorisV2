@@ -318,3 +318,54 @@ export async function DELETE(request: Request) {
     return NextResponse.json({ error: err.message || 'Erro ao moderar comentário' }, { status: 500 });
   }
 }
+
+export async function PATCH(request: Request) {
+  if (!(await canAccessAdminModule(request, 'comments'))) return forbiddenMaster();
+  try {
+    const body = await request.json().catch(() => ({}));
+    const action = String(body?.action || '').trim();
+    if (action !== 'mark_seen') {
+      return NextResponse.json({ error: 'Ação inválida.' }, { status: 400 });
+    }
+
+    const nowIso = new Date().toISOString();
+
+    if (isSupabaseConfigured && supabaseAdmin) {
+      const { data: unseenRows, error: fetchErr } = await supabaseAdmin
+        .from('comments')
+        .select('id')
+        .is('admin_seen_at', null);
+
+      if (fetchErr) {
+        return NextResponse.json({ error: fetchErr.message }, { status: 500 });
+      }
+
+      const markedIds = (unseenRows || []).map((r) => String(r.id)).filter(Boolean);
+      if (markedIds.length > 0) {
+        const { error: updErr } = await supabaseAdmin
+          .from('comments')
+          .update({ admin_seen_at: nowIso })
+          .in('id', markedIds);
+
+        if (updErr) {
+          return NextResponse.json({ error: updErr.message }, { status: 500 });
+        }
+      }
+
+      return NextResponse.json({ ok: true, markedIds, seenAt: nowIso });
+    }
+
+    const markedIds: string[] = [];
+    localComments = localComments.map((c: any) => {
+      if (!c.admin_seen_at) {
+        markedIds.push(String(c.id));
+        return { ...c, admin_seen_at: nowIso };
+      }
+      return c;
+    });
+    return NextResponse.json({ ok: true, markedIds, seenAt: nowIso });
+  } catch (err: any) {
+    return NextResponse.json({ error: err.message || 'Erro ao marcar comentários como vistos' }, { status: 500 });
+  }
+}
+

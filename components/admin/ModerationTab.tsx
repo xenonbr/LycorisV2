@@ -13,6 +13,7 @@ interface ModerationTabProps {
   setCustomBlockedWords: React.Dispatch<React.SetStateAction<string[]>>;
   commentIdentities: CommentIdentityBinding[];
   setCommentIdentities: React.Dispatch<React.SetStateAction<CommentIdentityBinding[]>>;
+  newlySeenCommentIds?: string[];
   onReload: () => void;
   showToast: (msg: string) => void;
 }
@@ -25,6 +26,7 @@ export default function ModerationTab({
   setCustomBlockedWords,
   commentIdentities,
   setCommentIdentities,
+  newlySeenCommentIds = [],
   onReload,
   showToast,
 }: ModerationTabProps) {
@@ -318,16 +320,26 @@ export default function ModerationTab({
                   </div>
 
                   <div className="divide-y divide-zinc-800/70">
-                    {groupComments.map((comm) => (
+                    {groupComments.map((comm) => {
+                      const isNewlySeen =
+                        newlySeenCommentIds.includes(String(comm.id)) || !comm.admin_seen_at;
+                      return (
                       <div
                         key={comm.id}
-                        className="p-3.5 sm:px-4 flex items-center justify-between gap-4 hover:bg-zinc-900/40 transition-colors"
+                        className={`p-3.5 sm:px-4 flex items-center justify-between gap-4 hover:bg-zinc-900/40 transition-colors ${
+                          isNewlySeen ? 'bg-emerald-950/20' : ''
+                        }`}
                       >
                         <div className="space-y-1 min-w-0">
                           <div className="flex items-center gap-2 flex-wrap">
                             <span className="font-semibold text-lycoris-400 text-xs">
                               {comm.author_name}
                             </span>
+                            {isNewlySeen && (
+                              <span className="px-1.5 py-0.5 rounded-full bg-emerald-500/20 border border-emerald-400/50 text-emerald-300 text-[9px] font-black uppercase tracking-wider">
+                                NOVO
+                              </span>
+                            )}
                             {comm.ip_tag && (
                               <span
                                 title="Identificador único do IP de quem comentou"
@@ -372,7 +384,8 @@ export default function ModerationTab({
                           </button>
                         </div>
                       </div>
-                    ))}
+                      );
+                    })}
                   </div>
                 </div>
               );

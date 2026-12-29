@@ -28,6 +28,7 @@ export interface CommentItem {
   author_name: string;
   content: string;
   created_at: string;
+  admin_seen_at?: string | null;
   ip_tag?: string;
   ip_blocked?: boolean;
 }
@@ -405,11 +406,83 @@ export interface PointsLedgerEntry {
     | 'grimoire_use'
     | 'grimoire_curse'
     | 'grimoire_defense'
-    | 'grimoire_seal';
+    | 'grimoire_seal'
+    | 'jar_break';
   note: string;
   amount_brl?: number | null;
   external_event_id?: string | null;
   created_at: string;
+}
+
+export interface PointsJarConfig {
+  owner_id: string;
+  enabled: boolean;
+  jar_name: string;
+  inactivity_days: number;
+  break_target_points: number;
+  auto_break_enabled: boolean;
+  current_points: number;
+  total_collected_points: number;
+  total_recycled_wallets: number;
+  total_breaks: number;
+  last_sweep_at: string | null;
+  last_break_at: string | null;
+  updated_at?: string;
+}
+
+export interface PointsJarEntry {
+  id: string;
+  owner_id?: string;
+  source: 'expired_wallet' | 'manual_deposit';
+  source_nick?: string | null;
+  points_added: number;
+  note: string;
+  created_at: string;
+}
+
+export interface PointsJarBreakRecord {
+  id: string;
+  owner_id?: string;
+  trigger_mode: 'auto' | 'manual';
+  total_pool_before: number;
+  distributed_total: number;
+  recipients_count: number;
+  points_per_recipient: number;
+  remainder_points: number;
+  jar_name: string;
+  created_at: string;
+}
+
+export interface PointsJarAtRiskWallet {
+  id: string;
+  display_nick: string;
+  balance: number;
+  last_activity_at: string;
+  days_inactive: number;
+  days_remaining: number;
+  is_expired: boolean;
+}
+
+export interface PublicPointsJarSummary {
+  enabled: boolean;
+  jar_name: string;
+  current_points: number;
+  break_target_points: number;
+  fill_percent: number;
+  auto_break_enabled: boolean;
+  inactivity_days: number;
+  linked_wallets_count: number;
+  estimated_per_user: number;
+  total_recycled_wallets: number;
+  total_breaks: number;
+  last_break_at: string | null;
+  recent_entries: Array<{
+    id: string;
+    source: 'expired_wallet' | 'manual_deposit';
+    points_added: number;
+    created_at: string;
+  }>;
+  recent_breaks: PointsJarBreakRecord[];
 }
 
 export interface OverlayThemeConfig {

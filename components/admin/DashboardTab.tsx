@@ -36,6 +36,11 @@ import {
   Ghost,
   EyeOff,
   History,
+  Crown,
+  Gem,
+  Award,
+  Truck,
+  FlaskConical,
 } from 'lucide-react';
 import {
   GrimoireBookIcon,
@@ -130,6 +135,60 @@ function formatShortTime(iso?: string | null): string {
   });
 }
 
+type DashboardSliceLike = {
+  label?: string | null;
+  bg_image_url?: string | null;
+  image_url?: string | null;
+};
+
+function normalizeSliceLookup(raw: string): string {
+  return raw
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .trim();
+}
+
+function resolveDashboardSliceImage(
+  slices: DashboardSliceLike[] | undefined | null,
+  sliceLabel?: string | null,
+  sliceIndex?: number | null
+): string | null {
+  if (!Array.isArray(slices) || slices.length === 0) return null;
+  const getImg = (sl?: DashboardSliceLike | null) => {
+    const raw = sl?.bg_image_url || sl?.image_url;
+    return typeof raw === 'string' && raw.trim() ? raw.trim() : null;
+  };
+  const norm = normalizeSliceLookup(String(sliceLabel || ''));
+  if (norm) {
+    const byLabel = slices.find(
+      (sl) => getImg(sl) && normalizeSliceLookup(String(sl.label || '')) === norm
+    );
+    const url = getImg(byLabel);
+    if (url) return url;
+  }
+  if (
+    typeof sliceIndex === 'number' &&
+    Number.isInteger(sliceIndex) &&
+    sliceIndex >= 0 &&
+    sliceIndex < slices.length
+  ) {
+    const byIdx = getImg(slices[sliceIndex]);
+    if (byIdx) return byIdx;
+  }
+  const compact = norm.replace(/[^a-z0-9]/g, '');
+  if (compact.length >= 3) {
+    const byCompact = slices.find(
+      (sl) =>
+        getImg(sl) &&
+        normalizeSliceLookup(String(sl.label || '')).replace(/[^a-z0-9]/g, '') === compact
+    );
+    const url = getImg(byCompact);
+    if (url) return url;
+  }
+  return null;
+}
+
 export default function DashboardTab({
   events,
   pendingPosts,
@@ -150,7 +209,6 @@ export default function DashboardTab({
   onNavigateTab,
   onNavigatePointsSection,
   onNavigateWheelSubTab,
-  commentsSeenAt = null,
   onReloadDashboard,
   showToast,
 }: DashboardTabProps) {
@@ -286,17 +344,11 @@ export default function DashboardTab({
   );
   const unlinkedWalletsCount = Math.max(0, supporterPoints.length - linkedWalletsCount);
 
-  // Novos comentários desde a última visita à aba de moderação
+  // Novos comentários ainda não visualizados no banco (global entre todos os dispositivos/admins)
   const newCommentsCount = useMemo(() => {
     if (!canComments || allComments.length === 0) return 0;
-    if (!commentsSeenAt) return allComments.length;
-    const seenMs = Date.parse(commentsSeenAt);
-    if (Number.isNaN(seenMs)) return allComments.length;
-    return allComments.filter((c) => {
-      const createdMs = Date.parse(c.created_at || '');
-      return !Number.isNaN(createdMs) && createdMs > seenMs;
-    }).length;
-  }, [canComments, allComments, commentsSeenAt]);
+    return allComments.filter((c) => !c.admin_seen_at).length;
+  }, [canComments, allComments]);
 
   // Superprêmios da Roleta
   const wheelSuperWinStats = useMemo(() => {
@@ -317,6 +369,88 @@ export default function DashboardTab({
       }
     }
     return { totalGroups, pendingGroups, preparingGroups, recentSpins };
+  }, [canWheels, wheels]);
+
+  // Destaque do último ganho com foto (prioriza superprêmio; fallback último giro comum)
+  const latestWheelHighlight = useMemo(() => {
+    if (!canWheels || wheels.length === 0) return null;
+    type HighlightItem = {
+      isSuperWin: boolean;
+      sliceLabel: string;
+      donorName: string;
+      wheelTitle: string;
+      prizeTier: 'legendary' | 'diamond' | 'gold' | 'bronze' | null;
+      deliveryStatus: 'pending' | 'preparing' | 'shipped' | 'delivered' | null;
+      imageUrl: string | null;
+      createdAt: string;
+      ts: number;
+    };
+    let bestSuper: HighlightItem | null = null;
+    let bestSpin: HighlightItem | null = null;
+
+    for (const w of wheels) {
+      const slices = Array.isArray(w.slices) ? (w.slices as DashboardSliceLike[]) : [];
+      for (const sw of w.super_wins || []) {
+        const ts = Date.parse(sw.created_at || '');
+        if (!Number.isFinite(ts)) continue;
+        if (!bestSuper || ts > bestSuper.ts) {
+          bestSuper = {
+            isSuperWin: true,
+            sliceLabel: sw.slice_label || 'Superprêmio',
+            donorName: sw.donor_name || 'Giro Manual',
+            wheelTitle: w.title || 'Roleta',
+            prizeTier:
+              sw.prize_tier === 'legendary' ||
+              sw.prize_tier === 'diamond' ||
+              sw.prize_tier === 'gold' ||
+              sw.prize_tier === 'bronze'
+                ? sw.prize_tier
+                : 'gold',
+            deliveryStatus:
+              sw.delivery_status === 'preparing' ||
+              sw.delivery_status === 'shipped' ||
+              sw.delivery_status === 'delivered'
+                ? sw.delivery_status
+                : 'pending',
+            imageUrl: resolveDashboardSliceImage(
+              slices,
+              sw.slice_label,
+              typeof sw.slice_index === 'number' ? sw.slice_index : null
+            ),
+            createdAt: sw.created_at,
+            ts,
+          };
+        }
+      }
+      for (const sp of w.spins || []) {
+        const ts = Date.parse(sp.created_at || '');
+        if (!Number.isFinite(ts)) continue;
+        if (!bestSpin || ts > bestSpin.ts) {
+          bestSpin = {
+            isSuperWin: Boolean(sp.prize_tier),
+            sliceLabel: sp.slice_label || 'Giro',
+            donorName: sp.donor_name || 'Giro na Live',
+            wheelTitle: w.title || 'Roleta',
+            prizeTier:
+              sp.prize_tier === 'legendary' ||
+              sp.prize_tier === 'diamond' ||
+              sp.prize_tier === 'gold' ||
+              sp.prize_tier === 'bronze'
+                ? sp.prize_tier
+                : null,
+            deliveryStatus: null,
+            imageUrl: resolveDashboardSliceImage(
+              slices,
+              sp.slice_label,
+              typeof sp.slice_index === 'number' ? sp.slice_index : null
+            ),
+            createdAt: sp.created_at,
+            ts,
+          };
+        }
+      }
+    }
+    return bestSuper || bestSpin;
   }, [canWheels, wheels]);
 
   // Próximo evento
@@ -1074,6 +1208,14 @@ export default function DashboardTab({
               >
                 Extrato
               </button>
+              <button
+                type="button"
+                onClick={() => jumpToPoints('jar')}
+                className="px-3 py-2 rounded-xl bg-lycoris-950/65 hover:bg-lycoris-900/70 border border-lycoris-500/45 text-xs font-bold text-lycoris-200 inline-flex items-center gap-1"
+              >
+                <FlaskConical className="w-3.5 h-3.5" />
+                <span>Jarro</span>
+              </button>
             </div>
           </div>
         )}
@@ -1293,6 +1435,108 @@ export default function DashboardTab({
                   </p>
                 </div>
               </div>
+
+              {/* Último ganho com foto em destaque preenchendo a área livre */}
+              {latestWheelHighlight ? (() => {
+                const h = latestWheelHighlight;
+                const isLeg = h.prizeTier === 'legendary';
+                const isDia = h.prizeTier === 'diamond';
+                const isGold = h.prizeTier === 'gold';
+                const isBrz = h.prizeTier === 'bronze';
+                const TierIcon = isLeg ? Crown : isDia ? Gem : isGold ? Trophy : Award;
+                const cardCls = isLeg
+                  ? 'border-white/45 bg-gradient-to-br from-fuchsia-950/35 via-black/70 to-cyan-950/30 hover:border-white/70'
+                  : isDia
+                  ? 'border-cyan-400/45 bg-gradient-to-br from-cyan-950/35 via-black/70 to-zinc-950/80 hover:border-cyan-300/70'
+                  : isGold
+                  ? 'border-gothic-gold/50 bg-gradient-to-br from-amber-950/30 via-black/70 to-zinc-950/80 hover:border-gothic-gold/80'
+                  : isBrz
+                  ? 'border-orange-500/45 bg-gradient-to-br from-orange-950/25 via-black/70 to-zinc-950/80 hover:border-orange-400/70'
+                  : 'border-zinc-800 bg-black/45 hover:border-zinc-600';
+                const badgeCls = isLeg
+                  ? 'lycoris-legendary-badge border-white/50 text-white'
+                  : isDia
+                  ? 'bg-cyan-950/90 border-cyan-400/60 text-cyan-200'
+                  : isGold
+                  ? 'bg-amber-950/90 border-gothic-gold/60 text-gothic-gold'
+                  : isBrz
+                  ? 'bg-orange-950/90 border-orange-500/55 text-orange-300'
+                  : 'bg-zinc-900 border-zinc-700 text-zinc-300';
+                const tierLabel = isLeg
+                  ? 'Legendary'
+                  : isDia
+                  ? 'Diamond'
+                  : isGold
+                  ? 'Ouro'
+                  : isBrz
+                  ? 'Bronze'
+                  : 'Comum';
+                const deliveryMeta =
+                  h.deliveryStatus === 'delivered'
+                    ? { label: 'Entregue', cls: 'text-emerald-300 border-emerald-500/45 bg-emerald-950/75', Icon: CheckCircle2 }
+                    : h.deliveryStatus === 'shipped'
+                    ? { label: 'Enviado', cls: 'text-violet-300 border-violet-500/45 bg-violet-950/75', Icon: Truck }
+                    : h.deliveryStatus === 'preparing'
+                    ? { label: 'Em preparo', cls: 'text-sky-300 border-sky-500/45 bg-sky-950/75', Icon: Package }
+                    : h.deliveryStatus === 'pending'
+                    ? { label: 'Pendente', cls: 'text-amber-300 border-amber-500/45 bg-amber-950/75', Icon: Clock }
+                    : null;
+                const DelIcon = deliveryMeta?.Icon;
+
+                return (
+                  <button
+                    type="button"
+                    onClick={() => jumpToWheel(h.isSuperWin ? 'prizes' : 'history')}
+                    className={`w-full text-left rounded-2xl border p-3 flex items-center gap-3 transition-all ${cardCls}`}
+                  >
+                    {h.imageUrl ? (
+                      // eslint-disable-next-line @next/next/no-img-element
+                      <img
+                        src={h.imageUrl}
+                        alt={h.sliceLabel}
+                        className="w-16 h-16 rounded-xl object-cover border border-white/15 bg-black/70 shrink-0 shadow-md"
+                      />
+                    ) : (
+                      <div className={`w-16 h-16 rounded-xl border flex items-center justify-center shrink-0 ${badgeCls}`}>
+                        <TierIcon className="w-7 h-7" />
+                      </div>
+                    )}
+
+                    <div className="min-w-0 flex-1 space-y-1">
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <span className="text-[9px] font-black uppercase tracking-wider text-zinc-400">
+                          Último ganho
+                        </span>
+                        <span className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full border text-[9px] font-black uppercase ${badgeCls}`}>
+                          <TierIcon className="w-2.5 h-2.5" />
+                          {tierLabel}
+                        </span>
+                        {deliveryMeta && DelIcon && (
+                          <span className={`inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-full border text-[9px] font-bold ${deliveryMeta.cls}`}>
+                            <DelIcon className="w-2.5 h-2.5" />
+                            {deliveryMeta.label}
+                          </span>
+                        )}
+                      </div>
+                      <p className="text-sm font-bold text-white truncate leading-tight">
+                        {h.sliceLabel}
+                      </p>
+                      <div className="flex flex-wrap items-center justify-between gap-1 text-[11px] text-zinc-400">
+                        <span className="truncate">
+                          <strong className="text-zinc-200">{h.donorName}</strong> • {h.wheelTitle}
+                        </span>
+                        <span className="font-mono text-[10px] shrink-0">
+                          {formatShortTime(h.createdAt)}
+                        </span>
+                      </div>
+                    </div>
+                  </button>
+                );
+              })() : (
+                <div className="rounded-2xl bg-black/40 border border-dashed border-zinc-800 px-3.5 py-4 text-center text-[11px] text-zinc-500">
+                  Nenhum ganho registrado nas roletas ainda.
+                </div>
+              )}
             </div>
 
             <div className="flex flex-wrap gap-2 pt-3 border-t border-zinc-800/80">

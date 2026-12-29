@@ -4,6 +4,7 @@ import { getOrCreatePointsConfig } from '@/lib/points';
 import { syncLivePixForOwner } from '@/lib/livepixSync';
 import { getStreakRankForOwner } from '@/lib/streakRank';
 import { resolveShopConfigByKey } from '@/lib/supporterAuth';
+import { getPublicJarSummary } from '@/lib/pointsJar';
 
 export const dynamic = 'force-dynamic';
 
@@ -398,6 +399,10 @@ export async function GET(request: Request) {
       }
     }
 
+    const jarSummary = await getPublicJarSummary(ownerId, pointsConfig.currency_name).catch(
+      () => null
+    );
+
     return NextResponse.json(
       {
         currency: {
@@ -410,6 +415,7 @@ export async function GET(request: Request) {
         streakRanking,
         streakActiveCount: pointsConfig.checkin_enabled ? streakData.totalActiveCount : 0,
         superWins,
+        jar: jarSummary,
         lookup: lookupResult,
         stats: {
           totalSupporters: allSupporters.length,
@@ -681,6 +687,10 @@ export async function GET(request: Request) {
     brtParts.find((p) => p.type === 'month')?.value || '01'
   }-${brtParts.find((p) => p.type === 'day')?.value || '01'}`;
 
+  const jarSummary = await getPublicJarSummary(ownerId, pointsConfig.currency_name).catch(
+    () => null
+  );
+
   return NextResponse.json(
     {
       shop: {
@@ -736,6 +746,7 @@ export async function GET(request: Request) {
       streakActiveCount: pointsConfig.checkin_enabled ? streakData.totalActiveCount : 0,
       walletDirectory,
       superWins,
+      jar: jarSummary,
       wheels: publicWheels,
       recentSpins,
       lookup: lookupResult,

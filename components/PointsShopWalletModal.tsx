@@ -129,6 +129,7 @@ const REASON_LABELS: Record<string, { label: string; color: string }> = {
   shop_refund: { label: 'Reembolso', color: 'text-emerald-300 bg-emerald-950/70 border-emerald-500/35' },
   manual_add: { label: 'Bônus', color: 'text-gothic-gold bg-amber-950/70 border-gothic-gold/40' },
   manual_remove: { label: 'Ajuste', color: 'text-zinc-300 bg-zinc-900 border-zinc-700' },
+  jar_break: { label: 'Jarro Quebrou', color: 'text-rose-200 bg-gradient-to-r from-rose-950/85 to-amber-950/75 border-gothic-gold/50' },
 };
 
 function useModalScrollLock(locked: boolean, onEscape?: () => void) {

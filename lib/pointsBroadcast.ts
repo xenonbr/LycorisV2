@@ -44,3 +44,26 @@ export async function broadcastTikTokCommand(
     // Ignora falha transitória de broadcast
   }
 }
+
+/**
+ * Notifica a loja em tempo real quando o Jarro de Lycoris recebe pontos ou quebra.
+ */
+export async function broadcastJarEvent(
+  ownerId: string,
+  payload: Record<string, unknown>
+): Promise<void> {
+  if (!isSupabaseConfigured || !supabaseAdmin || !payload) return;
+  const cleanOwner = String(ownerId || 'master').trim() || 'master';
+  try {
+    const channel = supabaseAdmin.channel(`points-events-${cleanOwner}`);
+    await channel.send({
+      type: 'broadcast',
+      event: 'jar-updated',
+      payload: { ownerId: cleanOwner, ts: Date.now(), ...payload },
+    });
+    await supabaseAdmin.removeChannel(channel);
+  } catch {
+    // Fallback via polling garante sincronização
+  }
+}
+

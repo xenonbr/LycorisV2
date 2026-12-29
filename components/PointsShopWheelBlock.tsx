@@ -844,7 +844,7 @@ export default function PointsShopWheelBlock({
   return (
     <div
       style={borderStyle}
-      className="rounded-3xl bg-zinc-950/90 border p-6 space-y-4 backdrop-blur-xl transition-all duration-500 flex flex-col"
+      className="rounded-3xl bg-zinc-950/90 border p-6 space-y-4 backdrop-blur-xl transition-all duration-500 flex flex-col h-full"
     >
       {/* Cabeçalho do Bloco */}
       <div className="flex flex-wrap items-center justify-between gap-2">
@@ -1299,7 +1299,7 @@ export default function PointsShopWheelBlock({
                 {/* Palco 3D em Looping Contínuo */}
                 <div
                   ref={stageRef}
-                  className="relative w-full h-[290px] overflow-hidden rounded-2xl isolate"
+                  className="relative w-full h-[290px] lg:flex-1 lg:min-h-[300px] overflow-hidden rounded-2xl isolate"
                 >
                   {/* Luz ambiente de palco acompanhando o item em primeiro plano */}
                   <div

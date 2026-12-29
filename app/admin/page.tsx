@@ -176,7 +176,8 @@ export default function AdminPage() {
   const [pointsJumpNonce, setPointsJumpNonce] = useState(0);
   const [wheelInitialSubTab, setWheelInitialSubTab] = useState<'wheels' | 'prizes' | 'history'>('wheels');
   const [wheelJumpNonce, setWheelJumpNonce] = useState(0);
-  const [commentsSeenAt, setCommentsSeenAt] = useState<string | null>(null);
+  const [newlySeenCommentIds, setNewlySeenCommentIds] = useState<string[]>([]);
+  const markingCommentsRef = useRef(false);
   const [notification, setNotification] = useState<string | null>(null);
   const [permissionsHydrating, setPermissionsHydrating] = useState(false);
   const [passwordModalOpen, setPasswordModalOpen] = useState(false);
@@ -190,14 +191,6 @@ export default function AdminPage() {
   };
 
   useEffect(() => {
-    if (typeof window !== 'undefined') {
-      try {
-        const stored = window.localStorage.getItem('lycoris_admin_comments_seen_at');
-        if (stored) setCommentsSeenAt(stored);
-      } catch {
-        // ignora modo privado
-      }
-    }
     if (sessionStorage.getItem(TOKEN_KEY)) {
       setIsAuthenticated(true);
       setPermissionsHydrating(true);
@@ -210,16 +203,47 @@ export default function AdminPage() {
   }, []);
 
   useEffect(() => {
-    if (activeTab === 'comments' && typeof window !== 'undefined') {
-      const nowIso = new Date().toISOString();
-      setCommentsSeenAt(nowIso);
-      try {
-        window.localStorage.setItem('lycoris_admin_comments_seen_at', nowIso);
-      } catch {
-        // ignora modo privado
-      }
+    if (activeTab !== 'comments') {
+      setNewlySeenCommentIds([]);
+      return;
     }
-  }, [activeTab]);
+    const unseenIds = allComments
+      .filter((c) => !c.admin_seen_at)
+      .map((c) => String(c.id))
+      .filter(Boolean);
+    if (unseenIds.length === 0 || markingCommentsRef.current) return;
+
+    markingCommentsRef.current = true;
+    const nowIso = new Date().toISOString();
+    setNewlySeenCommentIds((prev) => Array.from(new Set([...prev, ...unseenIds])));
+    setAllComments((prev) =>
+      prev.map((c) => (!c.admin_seen_at ? { ...c, admin_seen_at: nowIso } : c))
+    );
+
+    api('/api/comments', {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ action: 'mark_seen' }),
+    })
+      .then(async (res) => {
+        if (!res.ok) return;
+        const data = await res.json().catch(() => null);
+        if (Array.isArray(data?.markedIds) && data.markedIds.length > 0) {
+          const seenAt = String(data.seenAt || nowIso);
+          const markedSet = new Set<string>(data.markedIds.map(String));
+          setNewlySeenCommentIds((prev) => Array.from(new Set([...prev, ...Array.from(markedSet)])));
+          setAllComments((prev) =>
+            prev.map((c) => (markedSet.has(String(c.id)) ? { ...c, admin_seen_at: seenAt } : c))
+          );
+        }
+      })
+      .catch(() => {
+        // próxima visita tenta marcar novamente caso tenha ocorrido erro de rede
+      })
+      .finally(() => {
+        markingCommentsRef.current = false;
+      });
+  }, [activeTab, allComments]);
 
   // Reseta o scroll instantaneamente ao trocar de aba ou loja (ignorando scroll-smooth no <html>)
   useEffect(() => {
@@ -1081,7 +1105,6 @@ export default function AdminPage() {
                 onNavigateTab={(tab) => setActiveTab(tab)}
                 onNavigatePointsSection={navigatePointsSection}
                 onNavigateWheelSubTab={navigateWheelSubTab}
-                commentsSeenAt={commentsSeenAt}
                 onReloadDashboard={fetchDashboardData}
                 showToast={showToast}
               />
@@ -1261,6 +1284,7 @@ export default function AdminPage() {
               setCustomBlockedWords={setCustomBlockedWords}
               commentIdentities={commentIdentities}
               setCommentIdentities={setCommentIdentities}
+              newlySeenCommentIds={newlySeenCommentIds}
               onReload={fetchDashboardData}
               showToast={showToast}
             />
