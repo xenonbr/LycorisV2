@@ -1344,33 +1344,40 @@ export default function WheelTab({
     <div className="space-y-6">
       {/* Sub-abas do módulo Wheel of Spin: Roletas, Prêmios e Histórico de Giros */}
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="inline-flex flex-wrap items-center gap-1.5 p-1 rounded-2xl bg-zinc-950/90 border border-zinc-800">
+        <div className="w-full sm:w-auto grid grid-cols-3 sm:inline-flex items-center gap-1 p-1 rounded-2xl bg-zinc-950/90 border border-zinc-800">
           <button
             type="button"
             onClick={() => setActiveSubTab('wheels')}
-            className={`inline-flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-bold transition-all ${
+            className={`inline-flex items-center justify-center gap-1 sm:gap-2 px-1.5 sm:px-4 py-2 rounded-xl text-[11px] sm:text-xs font-bold transition-all min-w-0 ${
               activeSubTab === 'wheels'
                 ? 'bg-gradient-to-r from-lycoris-600 to-rose-700 text-white shadow'
                 : 'text-zinc-400 hover:text-white'
             }`}
           >
-            <Disc3 className="w-4 h-4" />
-            <span>Roletas ({wheels.length})</span>
+            <Disc3 className="w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0" />
+            <span className="truncate">Roletas</span>
+            <span
+              className={`px-1 sm:px-1.5 py-0.5 rounded-full text-[9px] sm:text-[10px] font-mono font-black leading-none shrink-0 ${
+                activeSubTab === 'wheels' ? 'bg-black/30 text-white' : 'bg-zinc-800 text-zinc-300'
+              }`}
+            >
+              {wheels.length}
+            </span>
           </button>
           <button
             type="button"
             onClick={() => setActiveSubTab('prizes')}
-            className={`inline-flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-bold transition-all ${
+            className={`inline-flex items-center justify-center gap-1 sm:gap-2 px-1.5 sm:px-4 py-2 rounded-xl text-[11px] sm:text-xs font-bold transition-all min-w-0 ${
               activeSubTab === 'prizes'
                 ? 'bg-gothic-gold text-zinc-950 shadow'
                 : 'text-zinc-400 hover:text-white'
             }`}
           >
-            <LycorisTrophyIcon className="w-4 h-4" />
-            <span>Prêmios</span>
+            <LycorisTrophyIcon className="w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0" />
+            <span className="truncate">Prêmios</span>
             {unifiedPrizeGroups.kpis.pending > 0 && (
               <span
-                className={`px-1.5 py-0.5 rounded-full text-[10px] font-mono font-black leading-none ${
+                className={`px-1 sm:px-1.5 py-0.5 rounded-full text-[9px] sm:text-[10px] font-mono font-black leading-none shrink-0 ${
                   activeSubTab === 'prizes'
                     ? 'bg-zinc-950 text-gothic-gold'
                     : 'bg-amber-500/20 border border-amber-500/50 text-amber-300'
@@ -1383,18 +1390,19 @@ export default function WheelTab({
           <button
             type="button"
             onClick={() => setActiveSubTab('history')}
-            className={`inline-flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-bold transition-all ${
+            className={`inline-flex items-center justify-center gap-1 sm:gap-2 px-1.5 sm:px-4 py-2 rounded-xl text-[11px] sm:text-xs font-bold transition-all min-w-0 ${
               activeSubTab === 'history'
                 ? 'bg-sky-600 text-white shadow'
                 : 'text-zinc-400 hover:text-white'
             }`}
           >
-            <History className="w-4 h-4" />
-            <span>Histórico de Giros</span>
+            <History className="w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0" />
+            <span className="truncate sm:hidden">Histórico</span>
+            <span className="hidden sm:inline truncate">Histórico de Giros</span>
             <span
-              className={`px-1.5 py-0.5 rounded-full text-[10px] font-mono font-black leading-none ${
+              className={`px-1 sm:px-1.5 py-0.5 rounded-full text-[9px] sm:text-[10px] font-mono font-black leading-none shrink-0 ${
                 activeSubTab === 'history'
-                  ? 'bg-zinc-950/60 text-sky-100'
+                  ? 'bg-zinc-950/50 text-sky-100'
                   : 'bg-zinc-800 text-zinc-300'
               }`}
             >
@@ -3102,57 +3110,61 @@ export default function WheelTab({
           <div className="space-y-4">
             <div className="rounded-3xl bg-zinc-950/90 border border-zinc-800 p-4 sm:p-5 space-y-4">
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                <div>
-                  <h3 className="font-serif text-lg font-black text-white flex items-center gap-2">
-                    <History className="w-5 h-5 text-sky-400" />
-                    Histórico de Giros
-                    <span className="px-2 py-0.5 rounded-full bg-sky-950/75 border border-sky-500/40 text-[11px] font-mono font-bold text-sky-200">
+                <div className="min-w-0">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <h3 className="font-serif text-lg font-black text-white flex items-center gap-2">
+                      <History className="w-5 h-5 text-sky-400 shrink-0" />
+                      <span>Histórico de Giros</span>
+                    </h3>
+                    <span className="px-2 py-0.5 rounded-full bg-sky-950/75 border border-sky-500/40 text-[11px] font-mono font-bold text-sky-200 shrink-0">
                       {allHistorySpins.length}/100
                     </span>
-                  </h3>
-                  <p className="text-xs text-zinc-400 mt-0.5">
+                  </div>
+                  <p className="text-xs text-zinc-400 mt-1 leading-relaxed">
                     Últimos 100 giros somando todas as suas roletas. A poda automática remove apenas os
                     mais antigos e nunca apaga superprêmios pendentes de entrega.
                   </p>
                 </div>
-                <div className="flex flex-wrap items-center gap-2">
+                <div className="grid grid-cols-2 sm:flex sm:flex-wrap items-center gap-2 shrink-0">
                   <button
                     type="button"
                     onClick={handleRefreshHistory}
                     disabled={historyRefreshing}
-                    className="px-3 py-2 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-zinc-700 text-xs font-bold text-zinc-200 inline-flex items-center gap-1.5 disabled:opacity-50"
+                    className="w-full sm:w-auto justify-center px-3 py-2 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-zinc-700 text-xs font-bold text-zinc-200 inline-flex items-center gap-1.5 disabled:opacity-50"
                   >
-                    <RefreshCw className={`w-3.5 h-3.5 ${historyRefreshing ? 'animate-spin' : ''}`} />
+                    <RefreshCw className={`w-3.5 h-3.5 shrink-0 ${historyRefreshing ? 'animate-spin' : ''}`} />
                     <span>Atualizar</span>
                   </button>
                   <button
                     type="button"
                     onClick={handleClearCommonHistory}
                     disabled={clearingCommon}
-                    className="px-3 py-2 rounded-xl bg-rose-950/60 hover:bg-rose-900/70 border border-rose-500/45 text-xs font-bold text-rose-200 inline-flex items-center gap-1.5 disabled:opacity-50"
+                    className="w-full sm:w-auto justify-center px-3 py-2 rounded-xl bg-rose-950/60 hover:bg-rose-900/70 border border-rose-500/45 text-xs font-bold text-rose-200 inline-flex items-center gap-1.5 disabled:opacity-50"
                   >
-                    <Trash2 className="w-3.5 h-3.5" />
-                    <span>{clearingCommon ? 'Limpando...' : 'Limpar giros comuns'}</span>
+                    <Trash2 className="w-3.5 h-3.5 shrink-0" />
+                    <span className="truncate">
+                      {clearingCommon ? 'Limpando...' : 'Limpar comuns'}
+                    </span>
                   </button>
                 </div>
               </div>
 
-              {/* Filtros compactos */}
-              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-2.5">
-                <div className="relative lg:col-span-1">
+              {/* Filtros compactos (2x2 no mobile, 5 colunas no desktop) */}
+              <div className="grid grid-cols-2 lg:grid-cols-5 gap-2">
+                <div className="relative col-span-2 lg:col-span-1">
                   <Search className="w-3.5 h-3.5 text-zinc-500 absolute left-3 top-1/2 -translate-y-1/2" />
                   <input
                     type="text"
                     value={historySearch}
                     onChange={(e) => setHistorySearch(e.target.value)}
                     placeholder="Buscar nick ou prêmio..."
-                    className="w-full pl-8 pr-3 py-2 rounded-xl bg-black/60 border border-zinc-800 text-xs text-white placeholder-zinc-500 focus:outline-none focus:border-sky-500/60"
+                    className="w-full min-w-0 pl-8 pr-3 py-2 rounded-xl bg-black/60 border border-zinc-800 text-xs text-white placeholder-zinc-500 focus:outline-none focus:border-sky-500/60"
                   />
                 </div>
                 <select
                   value={historyWheelFilter}
                   onChange={(e) => setHistoryWheelFilter(e.target.value)}
-                  className="px-3 py-2 rounded-xl bg-black/60 border border-zinc-800 text-xs text-zinc-200 focus:outline-none focus:border-sky-500/60"
+                  className="w-full min-w-0 px-2.5 sm:px-3 py-2 rounded-xl bg-black/60 border border-zinc-800 text-xs text-zinc-200 focus:outline-none focus:border-sky-500/60"
                 >
                   <option value="all">Todas as roletas</option>
                   {wheels.map((w) => (
@@ -3166,7 +3178,7 @@ export default function WheelTab({
                   onChange={(e) =>
                     setHistoryOriginFilter(e.target.value as typeof historyOriginFilter)
                   }
-                  className="px-3 py-2 rounded-xl bg-black/60 border border-zinc-800 text-xs text-zinc-200 focus:outline-none focus:border-sky-500/60"
+                  className="w-full min-w-0 px-2.5 sm:px-3 py-2 rounded-xl bg-black/60 border border-zinc-800 text-xs text-zinc-200 focus:outline-none focus:border-sky-500/60"
                 >
                   <option value="all">Todas as origens</option>
                   <option value="livepix">LivePix</option>
@@ -3180,9 +3192,9 @@ export default function WheelTab({
                   onChange={(e) =>
                     setHistoryRarityFilter(e.target.value as typeof historyRarityFilter)
                   }
-                  className="px-3 py-2 rounded-xl bg-black/60 border border-zinc-800 text-xs text-zinc-200 focus:outline-none focus:border-sky-500/60"
+                  className="w-full min-w-0 px-2.5 sm:px-3 py-2 rounded-xl bg-black/60 border border-zinc-800 text-xs text-zinc-200 focus:outline-none focus:border-sky-500/60"
                 >
-                  <option value="all">Todas as raridades</option>
+                  <option value="all">Todas raridades</option>
                   <option value="common">Comum</option>
                   <option value="bronze">Bronze</option>
                   <option value="gold">Ouro</option>
@@ -3194,7 +3206,7 @@ export default function WheelTab({
                   onChange={(e) =>
                     setHistoryPeriodFilter(e.target.value as typeof historyPeriodFilter)
                   }
-                  className="px-3 py-2 rounded-xl bg-black/60 border border-zinc-800 text-xs text-zinc-200 focus:outline-none focus:border-sky-500/60"
+                  className="w-full min-w-0 px-2.5 sm:px-3 py-2 rounded-xl bg-black/60 border border-zinc-800 text-xs text-zinc-200 focus:outline-none focus:border-sky-500/60"
                 >
                   <option value="all">Todo período</option>
                   <option value="today">Hoje</option>
@@ -3210,7 +3222,65 @@ export default function WheelTab({
                 </div>
               ) : (
                 <>
-                  <div className="rounded-2xl bg-black/45 border border-zinc-800/80 overflow-x-auto">
+                  {/* Cards padronizados para Mobile (< md) */}
+                  <div className="md:hidden space-y-2.5">
+                    {pageItems.map((sp) => (
+                      <div
+                        key={sp.id}
+                        className="rounded-2xl bg-black/50 border border-zinc-800/90 p-3 space-y-2"
+                      >
+                        {/* Linha 1: Prêmio + Raridade */}
+                        <div className="flex items-center justify-between gap-2 min-w-0">
+                          <div className="flex items-center gap-2 min-w-0">
+                            <span
+                              style={{ backgroundColor: sp.slice_color || '#E11D48' }}
+                              className="w-2.5 h-2.5 rounded-full shrink-0"
+                            />
+                            <span className="text-xs font-bold text-white truncate">
+                              {sp.slice_label}
+                            </span>
+                          </div>
+                          <div className="shrink-0">{rarityBadge(sp.prize_tier)}</div>
+                        </div>
+
+                        {/* Linha 2: Participante + Roleta */}
+                        <div className="flex items-center justify-between gap-2 min-w-0 text-[11px]">
+                          <span className="text-zinc-200 font-semibold truncate">
+                            {sp.donor_name || 'Giro na Live'}
+                          </span>
+                          <span
+                            style={{ borderColor: `${sp.wheel_accent}55` }}
+                            className="px-2 py-0.5 rounded-md border bg-zinc-950/80 text-[10px] text-zinc-300 max-w-[48%] truncate shrink-0"
+                          >
+                            {sp.wheel_title}
+                          </span>
+                        </div>
+
+                        {/* Linha 3: Origem + Valor + Data/Hora */}
+                        <div className="flex flex-wrap items-center justify-between gap-2 pt-1.5 border-t border-zinc-800/70">
+                          <div className="flex items-center gap-1.5 min-w-0">
+                            {originBadge(sp.trigger_source)}
+                            {sp.amount_brl != null && Number(sp.amount_brl) > 0 && (
+                              <span className="px-1.5 py-0.5 rounded-md bg-emerald-950/60 border border-emerald-500/35 text-[10px] font-mono font-bold text-emerald-300 shrink-0">
+                                R$ {Number(sp.amount_brl).toFixed(2).replace('.', ',')}
+                              </span>
+                            )}
+                          </div>
+                          <span className="font-mono text-[10px] text-zinc-400 shrink-0 tabular-nums">
+                            {new Date(sp.created_at).toLocaleString('pt-BR', {
+                              day: '2-digit',
+                              month: '2-digit',
+                              hour: '2-digit',
+                              minute: '2-digit',
+                            })}
+                          </span>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+
+                  {/* Tabela completa para Desktop (md+) */}
+                  <div className="hidden md:block rounded-2xl bg-black/45 border border-zinc-800/80 overflow-x-auto">
                     <table className="w-full text-left border-collapse text-xs">
                       <thead>
                         <tr className="border-b border-zinc-800 text-[10px] uppercase tracking-wider text-zinc-400">
@@ -3275,8 +3345,8 @@ export default function WheelTab({
                   </div>
 
                   {/* Paginação 25 por página */}
-                  <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-zinc-400 pt-1">
-                    <span>
+                  <div className="flex flex-col sm:flex-row items-center justify-between gap-2.5 text-xs text-zinc-400 pt-1">
+                    <span className="text-center sm:text-left">
                       Mostrando {(safePage - 1) * pageSize + 1}–
                       {Math.min(safePage * pageSize, filtered.length)} de {filtered.length} registro
                       {filtered.length === 1 ? '' : 's'}
@@ -3287,18 +3357,18 @@ export default function WheelTab({
                           type="button"
                           disabled={safePage <= 1}
                           onClick={() => setHistoryPage((p) => Math.max(1, p - 1))}
-                          className="px-3 py-1 rounded-lg bg-zinc-900 hover:bg-zinc-800 border border-zinc-700 disabled:opacity-40 text-zinc-200 font-semibold"
+                          className="px-3 py-1.5 rounded-lg bg-zinc-900 hover:bg-zinc-800 border border-zinc-700 disabled:opacity-40 text-zinc-200 font-semibold"
                         >
                           Anterior
                         </button>
-                        <span className="px-2 font-mono text-zinc-300">
+                        <span className="px-2.5 font-mono text-zinc-300">
                           {safePage}/{totalPages}
                         </span>
                         <button
                           type="button"
                           disabled={safePage >= totalPages}
                           onClick={() => setHistoryPage((p) => Math.min(totalPages, p + 1))}
-                          className="px-3 py-1 rounded-lg bg-zinc-900 hover:bg-zinc-800 border border-zinc-700 disabled:opacity-40 text-zinc-200 font-semibold"
+                          className="px-3 py-1.5 rounded-lg bg-zinc-900 hover:bg-zinc-800 border border-zinc-700 disabled:opacity-40 text-zinc-200 font-semibold"
                         >
                           Próxima
                         </button>
