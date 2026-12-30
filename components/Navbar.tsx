@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useState, useEffect } from 'react';
+import { createPortal } from 'react-dom';
 import Link from 'next/link';
 import { Sparkles, Calendar, Image as ImageIcon, HeartHandshake, ShoppingBag, ExternalLink, Menu, X } from 'lucide-react';
 
@@ -181,14 +182,17 @@ export default function Navbar() {
         </div>
       )}
 
-      {/* Backdrop Mobile para fechar ao clicar fora */}
-      {mobileMenuOpen && (
-        <div
-          className="fixed inset-0 top-16 sm:top-20 bg-black/75 backdrop-blur-sm z-[-1] md:hidden"
-          onClick={() => setMobileMenuOpen(false)}
-          aria-hidden="true"
-        />
-      )}
+      {/* Backdrop Mobile para fechar ao clicar fora (renderizado no body para cobrir toda a viewport) */}
+      {mobileMenuOpen &&
+        typeof document !== 'undefined' &&
+        createPortal(
+          <div
+            className="fixed inset-0 top-16 sm:top-20 bg-black/75 backdrop-blur-sm z-[65] md:hidden cursor-pointer"
+            onClick={() => setMobileMenuOpen(false)}
+            aria-hidden="true"
+          />,
+          document.body
+        )}
     </header>
   );
 }
