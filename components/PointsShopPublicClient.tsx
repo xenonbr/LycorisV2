@@ -1064,7 +1064,7 @@ export default function PointsShopPublicClient({ shopKey }: { shopKey: string })
               <img
                 src={shop.banner_url}
                 alt={shop.shop_title}
-                className="w-full h-full object-cover"
+                className="w-full h-full object-cover object-[center_25%]"
               />
               <div className="absolute inset-0 bg-gradient-to-t from-zinc-950 via-zinc-950/65 to-transparent" />
             </div>
@@ -3343,7 +3343,7 @@ export default function PointsShopPublicClient({ shopKey }: { shopKey: string })
           }}
           aria-label={`Abrir ${data.jar.jar_name}`}
           title={`${data.jar.jar_name} — ${Math.round(data.jar.fill_percent)}%`}
-          className={`fixed bottom-4 left-4 z-[85] group flex items-center gap-2 pl-2 pr-3 py-1.5 rounded-2xl border backdrop-blur-xl shadow-2xl transition-all hover:scale-105 ${
+          className={`fixed bottom-20 sm:bottom-4 left-3 sm:left-4 z-[85] group flex items-center gap-2 pl-2 pr-3 py-1.5 rounded-2xl border backdrop-blur-xl shadow-2xl transition-all hover:scale-105 ${
             data.jar.fill_percent >= 85
               ? 'bg-rose-950/90 border-gothic-gold/75 shadow-[0_0_24px_-4px_rgba(244,63,94,0.65)] animate-pulse'
               : 'bg-zinc-950/90 border-rose-500/45 hover:border-lycoris-400/80 shadow-[0_10px_30px_rgba(0,0,0,0.65)]'

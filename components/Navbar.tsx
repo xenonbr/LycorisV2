@@ -16,6 +16,17 @@ export default function Navbar() {
     return () => window.removeEventListener('scroll', handleScroll);
   }, []);
 
+  // Trava scroll de fundo quando o menu mobile estiver aberto
+  useEffect(() => {
+    if (mobileMenuOpen) {
+      const prev = document.body.style.overflow;
+      document.body.style.overflow = 'hidden';
+      return () => {
+        document.body.style.overflow = prev;
+      };
+    }
+  }, [mobileMenuOpen]);
+
   return (
     <header
       style={{ '--reveal-delay': '60ms' } as React.CSSProperties}
@@ -168,6 +179,15 @@ export default function Navbar() {
             </a>
           </div>
         </div>
+      )}
+
+      {/* Backdrop Mobile para fechar ao clicar fora */}
+      {mobileMenuOpen && (
+        <div
+          className="fixed inset-0 top-16 sm:top-20 bg-black/75 backdrop-blur-sm z-[-1] md:hidden"
+          onClick={() => setMobileMenuOpen(false)}
+          aria-hidden="true"
+        />
       )}
     </header>
   );

@@ -1323,7 +1323,7 @@ export default function DashboardTab({
                     Apoios LivePix de hoje, do mês e mais recente.
                   </p>
                 </div>
-                <span className="px-2 py-0.5 rounded-full bg-emerald-950/75 border border-emerald-500/40 text-[10px] font-mono font-bold text-emerald-300">
+                <span className="px-2 py-0.5 rounded-full bg-emerald-950/75 border border-emerald-500/40 text-[10px] font-mono font-bold text-emerald-300 whitespace-nowrap shrink-0">
                   {pixMessages.length} total
                 </span>
               </div>
@@ -1406,7 +1406,7 @@ export default function DashboardTab({
                     Roletas ativas, giros e entregas de prêmios.
                   </p>
                 </div>
-                <span className="px-2 py-0.5 rounded-full bg-lycoris-950/80 border border-lycoris-500/45 text-[10px] font-mono font-bold text-lycoris-200">
+                <span className="px-2 py-0.5 rounded-full bg-lycoris-950/80 border border-lycoris-500/45 text-[10px] font-mono font-bold text-lycoris-200 whitespace-nowrap shrink-0">
                   {wheels.length} roleta(s)
                 </span>
               </div>

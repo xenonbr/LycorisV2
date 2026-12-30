@@ -294,16 +294,26 @@ export default function PointsShopWheelBlock({
             ? `${slice.label.slice(0, maxChars - 1)}…`
             : slice.label;
 
+        // Texto da fatia (inverte no hemisfério esquerdo para nunca ficar de cabeça para baixo)
+        const normalizedA = ((midA % (Math.PI * 2)) + Math.PI * 2) % (Math.PI * 2);
+        const isLeftHalf = normalizedA > Math.PI / 2 && normalizedA < (Math.PI * 3) / 2;
+
         ctx.save();
         ctx.translate(cx, cy);
-        ctx.rotate(midA);
-        ctx.textAlign = 'right';
         ctx.textBaseline = 'middle';
         ctx.font = `700 ${fontSize}px Inter, system-ui, sans-serif`;
         ctx.fillStyle = slice.text_color || '#FFFFFF';
         ctx.shadowColor = 'rgba(0, 0, 0, 0.95)';
         ctx.shadowBlur = 4;
-        ctx.fillText(label, radius - 11, 0);
+        if (isLeftHalf) {
+          ctx.rotate(midA + Math.PI);
+          ctx.textAlign = 'left';
+          ctx.fillText(label, -(radius - 11), 0);
+        } else {
+          ctx.rotate(midA);
+          ctx.textAlign = 'right';
+          ctx.fillText(label, radius - 11, 0);
+        }
         ctx.restore();
       }
     }

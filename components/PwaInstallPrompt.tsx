@@ -280,7 +280,7 @@ export default function PwaInstallPrompt({
         <div
           role="region"
           aria-label={`Baixar aplicativo ${appTitle}`}
-          className="fixed bottom-4 right-4 z-[95] flex items-center"
+          className="fixed bottom-3 right-3 sm:bottom-4 sm:right-4 z-[95] flex items-center"
         >
           <div
             style={{

@@ -1315,7 +1315,7 @@ export default function GrimoireAdminPanel({
                     }
                     className="w-4 h-4 accent-amber-500"
                   />
-                  Sortear {currencyName} aleatórios no Baú (em vez de relíquia)
+                  Sortear quantia aleatória de {currencyName} no Baú (em vez de relíquia)
                 </label>
                 {config.checkin_drop_points_enabled && (
                   <span className="text-[11px] text-zinc-400">

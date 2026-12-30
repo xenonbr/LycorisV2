@@ -286,16 +286,26 @@ function LiveWheelPreview({
           const label =
             rawLabel.length > maxChars ? `${rawLabel.slice(0, maxChars - 1)}…` : rawLabel;
 
+          // Texto do campo (inverte no hemisfério esquerdo para nunca ficar de cabeça para baixo)
+          const normalizedA = ((midA % (Math.PI * 2)) + Math.PI * 2) % (Math.PI * 2);
+          const isLeftHalf = normalizedA > Math.PI / 2 && normalizedA < (Math.PI * 3) / 2;
+
           ctx.save();
           ctx.translate(cx, cy);
-          ctx.rotate(midA);
-          ctx.textAlign = 'right';
           ctx.textBaseline = 'middle';
           ctx.font = `700 ${fontSize}px Inter, system-ui, sans-serif`;
           ctx.fillStyle = slice.text_color || '#FFFFFF';
           ctx.shadowColor = 'rgba(0, 0, 0, 0.92)';
           ctx.shadowBlur = 4;
-          ctx.fillText(label, radius - 10, 0);
+          if (isLeftHalf) {
+            ctx.rotate(midA + Math.PI);
+            ctx.textAlign = 'left';
+            ctx.fillText(label, -(radius - 10), 0);
+          } else {
+            ctx.rotate(midA);
+            ctx.textAlign = 'right';
+            ctx.fillText(label, radius - 10, 0);
+          }
           ctx.restore();
         }
 
@@ -383,10 +393,10 @@ function LiveWheelPreview({
 
   return (
     <div className="rounded-2xl bg-zinc-950/90 border border-zinc-800 p-5 space-y-3">
-      <div className="flex items-center justify-between gap-2">
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
         <div className="min-w-0">
-          <div className="flex items-center gap-2">
-            <h3 className="font-serif text-sm font-bold text-white truncate">
+          <div className="flex flex-wrap items-center gap-2">
+            <h3 className="font-serif text-sm font-bold text-white whitespace-nowrap">
               Pré-visualização ao Vivo
             </h3>
             <span
@@ -407,7 +417,7 @@ function LiveWheelPreview({
           type="button"
           disabled={previewSpinning || slices.length < 2}
           onClick={handleTestSpinPreview}
-          className="px-2.5 py-1.5 rounded-lg bg-zinc-900 hover:bg-zinc-800 disabled:opacity-50 border border-zinc-700 text-[11px] font-semibold text-zinc-200 inline-flex items-center gap-1 shrink-0"
+          className="self-start sm:self-auto px-2.5 py-1.5 rounded-lg bg-zinc-900 hover:bg-zinc-800 disabled:opacity-50 border border-zinc-700 text-[11px] font-semibold text-zinc-200 inline-flex items-center gap-1 shrink-0"
         >
           <Play className="w-3 h-3 text-gothic-gold" />
           {previewSpinning ? 'Girando...' : 'Testar giro'}

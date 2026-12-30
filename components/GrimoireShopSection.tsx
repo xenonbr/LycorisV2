@@ -868,7 +868,7 @@ export function PendingCurseAlertBanner({
               onClick={() => onVengeance(lastHit.attacker_supporter_id)}
               className="px-3 py-1 rounded-lg bg-lycoris-600/90 hover:bg-lycoris-500 text-white text-[11px] font-bold inline-flex items-center gap-1"
             >
-              <Swords className="w-3 h-3" />
+              <Swords className="w-3 h-3 text-white" />
               Vingar-se!
             </button>
           )}
@@ -3159,7 +3159,7 @@ export default function GrimoireShopSection({
                                       onClick={() => handleQuickCounterattack(pMeta.rivalNick!)}
                                       className="px-2.5 py-1 rounded-lg bg-gradient-to-r from-lycoris-600 to-rose-700 hover:brightness-110 text-white text-[10px] font-extrabold inline-flex items-center gap-1 shadow transition-all"
                                     >
-                                      <Swords className="w-3 h-3" />
+                                      <Swords className="w-3 h-3 text-white" />
                                       Contra-atacar {pMeta.rivalNick}
                                     </button>
                                   )}

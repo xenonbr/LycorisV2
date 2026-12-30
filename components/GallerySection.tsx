@@ -272,18 +272,18 @@ export default function GallerySection({
           </p>
         </div>
       ) : (
-        <div className="columns-1 sm:columns-2 lg:columns-3 gap-6 space-y-6">
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6">
           {displayedImages.map((img) => (
             <div
               key={img.id}
               onClick={() => openLightbox(img)}
-              className="group relative cursor-pointer break-inside-avoid overflow-hidden rounded-2xl bg-zinc-950 border border-zinc-800/80 hover:border-lycoris-600/70 transition-all duration-300 hover:shadow-lycoris-glow hover:-translate-y-1"
+              className="group relative cursor-pointer overflow-hidden rounded-2xl bg-zinc-950 border border-zinc-800/80 hover:border-lycoris-600/70 transition-all duration-300 hover:shadow-lycoris-glow hover:-translate-y-1"
             >
-              <div className="relative w-full aspect-[4/3] sm:aspect-auto">
+              <div className="relative w-full aspect-[16/10] overflow-hidden">
                 <img
                   src={img.url}
                   alt="Registro fotográfico Lycoris Garden"
-                  className="w-full h-auto object-cover transform transition-transform duration-500 group-hover:scale-105"
+                  className="w-full h-full object-cover transform transition-transform duration-500 group-hover:scale-105"
                   loading="lazy"
                 />
               </div>
