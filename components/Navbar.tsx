@@ -125,72 +125,73 @@ export default function Navbar() {
         </div>
       </div>
 
-      {/* Drawer Mobile com animação suave de abertura */}
-      {mobileMenuOpen && (
-        <div className="lycoris-expand-panel md:hidden bg-[#080808]/95 border-b border-lycoris-800/50 backdrop-blur-2xl px-5 py-5 space-y-1.5 shadow-[0_25px_50px_rgba(0,0,0,0.95)]">
-          <Link
-            href="/#sobre"
-            onClick={() => setMobileMenuOpen(false)}
-            className="flex items-center gap-3 text-zinc-100 hover:bg-zinc-900 active:text-lycoris-400 font-medium py-3 px-3.5 rounded-xl bg-zinc-950/80 border border-zinc-900"
-          >
-            <Sparkles className="w-4 h-4 text-lycoris-500" />
-            <span>Sobre</span>
-          </Link>
-          <Link
-            href="/#eventos"
-            onClick={() => setMobileMenuOpen(false)}
-            className="flex items-center gap-3 text-zinc-100 hover:bg-zinc-900 active:text-lycoris-400 font-medium py-3 px-3.5 rounded-xl bg-zinc-950/80 border border-zinc-900"
-          >
-            <Calendar className="w-4 h-4 text-lycoris-500" />
-            <span>Eventos</span>
-          </Link>
-          <Link
-            href="/galeria"
-            onClick={() => setMobileMenuOpen(false)}
-            className="flex items-center gap-3 text-zinc-100 hover:bg-zinc-900 active:text-lycoris-400 font-medium py-3 px-3.5 rounded-xl bg-zinc-950/80 border border-zinc-900"
-          >
-            <ImageIcon className="w-4 h-4 text-lycoris-500" />
-            <span>Galeria Comunitária</span>
-          </Link>
-          <Link
-            href="/apoiadores"
-            onClick={() => setMobileMenuOpen(false)}
-            className="flex items-center gap-3 text-zinc-100 hover:bg-zinc-900 active:text-lycoris-400 font-medium py-3 px-3.5 rounded-xl bg-zinc-950/80 border border-zinc-900"
-          >
-            <HeartHandshake className="w-4 h-4 text-gothic-gold" />
-            <span>Parceiros &amp; Apoiadores</span>
-          </Link>
-          <Link
-            href="/lojas"
-            onClick={() => setMobileMenuOpen(false)}
-            className="flex items-center gap-3 text-zinc-100 hover:bg-zinc-900 active:text-lycoris-400 font-medium py-3 px-3.5 rounded-xl bg-zinc-950/80 border border-zinc-900"
-          >
-            <ShoppingBag className="w-4 h-4 text-gothic-gold" />
-            <span>Lojas Parceiras</span>
-          </Link>
-          <div className="pt-3">
-            <a
-              href="https://vrc.group/LYCORI.7672"
-              target="_blank"
-              rel="noopener noreferrer"
-              className="w-full flex items-center justify-center gap-2 py-3.5 rounded-xl bg-lycoris-600 active:bg-lycoris-700 text-white font-semibold shadow-lycoris-glow text-sm"
-            >
-              <span>Entrar no Grupo VRChat</span>
-              <ExternalLink className="w-4 h-4" />
-            </a>
-          </div>
-        </div>
-      )}
-
-      {/* Backdrop Mobile para fechar ao clicar fora (renderizado no body para cobrir toda a viewport) */}
+      {/* Drawer e Backdrop Mobile (renderizados no body via Portal para evitar clipping e problemas de stacking context) */}
       {mobileMenuOpen &&
         typeof document !== 'undefined' &&
         createPortal(
-          <div
-            className="fixed inset-0 top-16 sm:top-20 bg-black/75 backdrop-blur-sm z-[65] md:hidden cursor-pointer"
-            onClick={() => setMobileMenuOpen(false)}
-            aria-hidden="true"
-          />,
+          <>
+            {/* Backdrop Mobile para fechar ao clicar fora */}
+            <div
+              className="fixed inset-0 top-16 sm:top-20 bg-black/75 backdrop-blur-sm z-[75] md:hidden cursor-pointer"
+              onClick={() => setMobileMenuOpen(false)}
+              aria-hidden="true"
+            />
+
+            {/* Drawer Mobile com animação suave de abertura */}
+            <div className="lycoris-expand-panel fixed top-16 sm:top-20 inset-x-0 z-[80] md:hidden bg-[#080808]/95 border-b border-lycoris-800/50 backdrop-blur-2xl px-5 py-5 space-y-1.5 shadow-[0_25px_50px_rgba(0,0,0,0.95)]">
+              <Link
+                href="/#sobre"
+                onClick={() => setMobileMenuOpen(false)}
+                className="flex items-center gap-3 text-zinc-100 hover:bg-zinc-900 active:text-lycoris-400 font-medium py-3 px-3.5 rounded-xl bg-zinc-950/80 border border-zinc-900"
+              >
+                <Sparkles className="w-4 h-4 text-lycoris-500" />
+                <span>Sobre</span>
+              </Link>
+              <Link
+                href="/#eventos"
+                onClick={() => setMobileMenuOpen(false)}
+                className="flex items-center gap-3 text-zinc-100 hover:bg-zinc-900 active:text-lycoris-400 font-medium py-3 px-3.5 rounded-xl bg-zinc-950/80 border border-zinc-900"
+              >
+                <Calendar className="w-4 h-4 text-lycoris-500" />
+                <span>Eventos</span>
+              </Link>
+              <Link
+                href="/galeria"
+                onClick={() => setMobileMenuOpen(false)}
+                className="flex items-center gap-3 text-zinc-100 hover:bg-zinc-900 active:text-lycoris-400 font-medium py-3 px-3.5 rounded-xl bg-zinc-950/80 border border-zinc-900"
+              >
+                <ImageIcon className="w-4 h-4 text-lycoris-500" />
+                <span>Galeria Comunitária</span>
+              </Link>
+              <Link
+                href="/apoiadores"
+                onClick={() => setMobileMenuOpen(false)}
+                className="flex items-center gap-3 text-zinc-100 hover:bg-zinc-900 active:text-lycoris-400 font-medium py-3 px-3.5 rounded-xl bg-zinc-950/80 border border-zinc-900"
+              >
+                <HeartHandshake className="w-4 h-4 text-gothic-gold" />
+                <span>Parceiros &amp; Apoiadores</span>
+              </Link>
+              <Link
+                href="/lojas"
+                onClick={() => setMobileMenuOpen(false)}
+                className="flex items-center gap-3 text-zinc-100 hover:bg-zinc-900 active:text-lycoris-400 font-medium py-3 px-3.5 rounded-xl bg-zinc-950/80 border border-zinc-900"
+              >
+                <ShoppingBag className="w-4 h-4 text-gothic-gold" />
+                <span>Lojas Parceiras</span>
+              </Link>
+              <div className="pt-3">
+                <a
+                  href="https://vrc.group/LYCORI.7672"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="w-full flex items-center justify-center gap-2 py-3.5 rounded-xl bg-lycoris-600 active:bg-lycoris-700 text-white font-semibold shadow-lycoris-glow text-sm"
+                >
+                  <span>Entrar no Grupo VRChat</span>
+                  <ExternalLink className="w-4 h-4" />
+                </a>
+              </div>
+            </div>
+          </>,
           document.body
         )}
     </header>
