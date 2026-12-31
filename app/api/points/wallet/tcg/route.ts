@@ -68,6 +68,8 @@ export async function GET(request: Request) {
           userCards: [],
           trades: [],
           tradePartners: [],
+          collectors: [],
+          sharedCardMedia: {},
           boughtToday: 0,
         },
         { headers: { 'Cache-Control': 'no-store' } }
@@ -139,6 +141,8 @@ export async function GET(request: Request) {
           userCards: [],
           trades: [],
           tradePartners: [],
+          collectors: [],
+          sharedCardMedia: {},
           boughtToday: 0,
         },
         { headers: { 'Cache-Control': 'no-store' } }
@@ -173,7 +177,7 @@ export async function GET(request: Request) {
     ] = await Promise.all([
       supabaseAdmin
         .from('supporter_points')
-        .select('id, display_nick, balance')
+        .select('id, display_nick, balance, tcg_album_public')
         .eq('owner_id', ownerId)
         .eq('id', supporterId)
         .maybeSingle(),
@@ -219,15 +223,131 @@ export async function GET(request: Request) {
         .not('supporter_id', 'is', null),
     ]);
 
+    const activeCardIdSet = new Set(activeCards.map((c) => String(c.id)));
     const ownedCardIds = new Set(
       (userCardsRes.data || [])
-        .filter((uc) => Number(uc.quantity || 0) > 0)
+        .filter((uc) => Number(uc.quantity || 0) > 0 && activeCardIdSet.has(String(uc.card_id)))
         .map((uc) => String(uc.card_id))
     );
 
+    const wallet = walletRes.data
+      ? {
+          id: String(walletRes.data.id),
+          display_nick: String(walletRes.data.display_nick),
+          balance: Number(walletRes.data.balance || 0),
+          tcg_album_public: walletRes.data.tcg_album_public !== false,
+        }
+      : null;
+
+    const rawTrades = tradesRes.data || [];
+    const supporterIdsNeeded = new Set<string>([supporterId]);
+    for (const t of rawTrades) {
+      supporterIdsNeeded.add(String(t.proposer_id));
+      supporterIdsNeeded.add(String(t.target_id));
+    }
+
+    const eligibleLinkedSet = new Set(
+      (linkedAccountsRes.data || [])
+        .map((r) => String(r.supporter_id || ''))
+        .filter(Boolean)
+    );
+    eligibleLinkedSet.add(supporterId);
+
+    const allCardsBySupporter = new Map<
+      string,
+      Array<{ card_id: string; quantity: number; locked_qty: number; available: number }>
+    >();
+
+    for (const row of allCardsOwnersRes.data || []) {
+      const sid = String(row.supporter_id);
+      const cardId = String(row.card_id);
+      if (!eligibleLinkedSet.has(sid)) continue;
+      if (!activeCardIdSet.has(cardId)) continue;
+      const qty = Math.max(0, Number(row.quantity || 0));
+      if (qty <= 0) continue;
+      const locked = Math.max(0, Math.min(qty, Number(row.locked_qty || 0)));
+      const available = config.only_duplicates_tradeable
+        ? Math.max(0, qty - locked - 1)
+        : Math.max(0, qty - locked);
+
+      supporterIdsNeeded.add(sid);
+      const list = allCardsBySupporter.get(sid) || [];
+      list.push({ card_id: cardId, quantity: qty, locked_qty: locked, available });
+      allCardsBySupporter.set(sid, list);
+    }
+
+    const nickMap = new Map<string, string>();
+    const publicMap = new Map<string, boolean>();
+    if (supporterIdsNeeded.size > 0) {
+      const { data: nicksData } = await supabaseAdmin
+        .from('supporter_points')
+        .select('id, display_nick, tcg_album_public')
+        .eq('owner_id', ownerId)
+        .in('id', Array.from(supporterIdsNeeded));
+      for (const n of nicksData || []) {
+        const nid = String(n.id);
+        nickMap.set(nid, String(n.display_nick));
+        publicMap.set(nid, n.tcg_album_public !== false);
+      }
+    }
+
+    // Colecionadores públicos (vinculados + álbum público + pelo menos 1 carta ativa)
+    const collectors = Array.from(allCardsBySupporter.entries())
+      .filter(([sid, list]) => list.length > 0 && publicMap.get(sid) === true)
+      .map(([sid, list]) => {
+        const sortedCards = list.sort((a, b) => a.card_id.localeCompare(b.card_id));
+        const duplicatesCount = sortedCards.reduce((acc, c) => acc + Math.max(0, c.quantity - 1), 0);
+        const availableCount = sortedCards.filter((c) => c.available > 0).length;
+        return {
+          id: sid,
+          display_nick: nickMap.get(sid) || 'Jogador',
+          is_me: sid === supporterId,
+          unique_count: sortedCards.length,
+          duplicates_count: duplicatesCount,
+          available_count: availableCount,
+          cards: sortedCards,
+        };
+      })
+      .sort((a, b) => {
+        if (b.unique_count !== a.unique_count) return b.unique_count - a.unique_count;
+        return a.display_nick.localeCompare(b.display_nick, 'pt-BR');
+      });
+
+    // Parceiros de troca = apenas colecionadores públicos != eu com cartas disponíveis
+    const tradePartners = collectors
+      .filter((col) => !col.is_me && col.available_count > 0)
+      .map((col) => ({
+        id: col.id,
+        display_nick: col.display_nick,
+        cards: col.cards
+          .filter((c) => c.available > 0)
+          .map((c) => ({ card_id: c.card_id, available: c.available })),
+      }))
+      .sort((a, b) => a.display_nick.localeCompare(b.display_nick, 'pt-BR'));
+
+    // Cartas com arte compartilhada em Colecionadores / Trocas:
+    // - cartas descobertas por >= 1 colecionador PÚBLICO vinculado
+    // - OU cartas presentes no histórico de trocas do próprio usuário
+    // Cartas inéditas para toda a comunidade continuam 100% trancadas no cofre privado.
+    const sharedCardIds = new Set<string>();
+    for (const col of collectors) {
+      for (const c of col.cards) {
+        sharedCardIds.add(c.card_id);
+      }
+    }
+    for (const t of rawTrades) {
+      const offerId = String(t.offer_card_id);
+      const reqId = String(t.request_card_id);
+      if (activeCardIdSet.has(offerId)) sharedCardIds.add(offerId);
+      if (activeCardIdSet.has(reqId)) sharedCardIds.add(reqId);
+    }
+
     const signedMap = await signTcgImageUrlMap(
       activeCards
-        .filter((c) => ownedCardIds.has(String(c.id)))
+        .filter((c) => {
+          const cid = String(c.id);
+          return ownedCardIds.has(cid) || sharedCardIds.has(cid);
+        })
         .map((c) => (typeof c.image_url === 'string' ? c.image_url : null)),
       600
     );
@@ -255,50 +375,34 @@ export async function GET(request: Request) {
       };
     });
 
-    const wallet = walletRes.data
-      ? {
-          id: String(walletRes.data.id),
-          display_nick: String(walletRes.data.display_nick),
-          balance: Number(walletRes.data.balance || 0),
-        }
-      : null;
-
-    const rawTrades = tradesRes.data || [];
-    const supporterIdsNeeded = new Set<string>();
-    for (const t of rawTrades) {
-      supporterIdsNeeded.add(String(t.proposer_id));
-      supporterIdsNeeded.add(String(t.target_id));
-    }
-    const eligibleSet = new Set(
-      (linkedAccountsRes.data || [])
-        .map((r) => String(r.supporter_id || ''))
-        .filter((id) => id && id !== supporterId)
-    );
-    const partnerOwnedCards = new Map<string, Array<{ card_id: string; available: number }>>();
-    for (const row of allCardsOwnersRes.data || []) {
-      const sid = String(row.supporter_id);
-      if (sid === supporterId) continue;
-      if (!eligibleSet.has(sid)) continue;
-      const avail = config.only_duplicates_tradeable
-        ? Math.max(0, Number(row.quantity || 0) - Number(row.locked_qty || 0) - 1)
-        : Math.max(0, Number(row.quantity || 0) - Number(row.locked_qty || 0));
-      if (avail <= 0) continue;
-      supporterIdsNeeded.add(sid);
-      const list = partnerOwnedCards.get(sid) || [];
-      list.push({ card_id: String(row.card_id), available: avail });
-      partnerOwnedCards.set(sid, list);
-    }
-
-    const nickMap = new Map<string, string>();
-    if (supporterIdsNeeded.size > 0) {
-      const { data: nicksData } = await supabaseAdmin
-        .from('supporter_points')
-        .select('id, display_nick')
-        .eq('owner_id', ownerId)
-        .in('id', Array.from(supporterIdsNeeded));
-      for (const n of nicksData || []) {
-        nickMap.set(String(n.id), String(n.display_nick));
+    const sharedCardMedia: Record<
+      string,
+      {
+        id: string;
+        set_id: string;
+        card_number: number;
+        name: string;
+        rarity: string;
+        image_url: string | null;
+        element_tag: string;
       }
+    > = {};
+
+    for (const c of activeCards) {
+      const id = String(c.id);
+      if (!sharedCardIds.has(id) && !ownedCardIds.has(id)) continue;
+      sharedCardMedia[id] = {
+        id,
+        set_id: String(c.set_id),
+        card_number: Number(c.card_number),
+        name: String(c.name || ''),
+        rarity: String(c.rarity),
+        image_url: resolveSignedTcgImageUrl(
+          typeof c.image_url === 'string' ? c.image_url : null,
+          signedMap
+        ),
+        element_tag: String(c.element_tag || ''),
+      };
     }
 
     const trades = rawTrades.map((t) => ({
@@ -306,14 +410,6 @@ export async function GET(request: Request) {
       proposer_nick: nickMap.get(String(t.proposer_id)) || 'Jogador',
       target_nick: nickMap.get(String(t.target_id)) || 'Jogador',
     }));
-
-    const tradePartners = Array.from(partnerOwnedCards.entries())
-      .map(([sid, cards]) => ({
-        id: sid,
-        display_nick: nickMap.get(sid) || 'Jogador',
-        cards,
-      }))
-      .sort((a, b) => a.display_nick.localeCompare(b.display_nick, 'pt-BR'));
 
     return NextResponse.json(
       {
@@ -339,6 +435,8 @@ export async function GET(request: Request) {
         userCards: userCardsRes.data || [],
         trades,
         tradePartners,
+        collectors,
+        sharedCardMedia,
         boughtToday: Number(boughtRes.count || 0),
       },
       { headers: { 'Cache-Control': 'no-store' } }

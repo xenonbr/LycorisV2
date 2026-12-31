@@ -56,6 +56,23 @@ export async function POST(request: Request) {
         return NextResponse.json({ error: 'Preencha parceiro e ambas as cartas.' }, { status: 400 });
       }
 
+      const { data: targetRow } = await supabaseAdmin
+        .from('supporter_points')
+        .select('id, tcg_album_public')
+        .eq('owner_id', shop.owner_id)
+        .eq('id', targetId)
+        .maybeSingle();
+
+      if (!targetRow) {
+        return NextResponse.json({ error: 'Jogador alvo não encontrado nesta loja.' }, { status: 404 });
+      }
+      if (targetRow.tcg_album_public === false) {
+        return NextResponse.json(
+          { error: 'Este jogador mantém o álbum privado e não está recebendo propostas de troca.' },
+          { status: 400 }
+        );
+      }
+
       const { data, error } = await supabaseAdmin.rpc('create_tcg_trade', {
         p_owner_id: shop.owner_id,
         p_proposer_id: account.supporter_id,

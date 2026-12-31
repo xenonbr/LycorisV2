@@ -6,16 +6,17 @@ import {
   AlertTriangle,
   ArrowLeft,
   ArrowLeftRight,
-  Check,
   Coins,
+  Eye,
+  EyeOff,
   Layers,
   Lock,
   Package,
   RefreshCw,
   Search,
-  Send,
   ShoppingBag,
   Sparkles,
+  Users,
   Volume2,
   VolumeX,
   X,
@@ -28,10 +29,12 @@ import {
   getNextTcgDropSummary,
   getTcgSetOriginMeta,
   type TcgCard,
+  type TcgCollectorProfile,
   type TcgConfig,
   type TcgOpenedCard,
   type TcgRarity,
   type TcgSet,
+  type TcgSharedCardInfo,
   type TcgTradeRecord,
   type TcgUserCard,
   type TcgUserPack,
@@ -46,12 +49,8 @@ import {
   subscribeTcgAudioMuted,
 } from '@/lib/tcgAudio';
 import TcgPackOpenOverlay from './TcgPackOpenOverlay';
-
-interface TradePartner {
-  id: string;
-  display_nick: string;
-  cards: Array<{ card_id: string; available: number }>;
-}
+import TcgCollectorsTab from './TcgCollectorsTab';
+import TcgTradesTab, { type TradePartnerEntry } from './TcgTradesTab';
 
 interface TcgApiResponse {
   enabled: boolean;
@@ -75,15 +74,18 @@ interface TcgApiResponse {
     id: string;
     display_nick: string;
     balance: number;
+    tcg_album_public?: boolean;
   } | null;
   sealedPacks: TcgUserPack[];
   userCards: TcgUserCard[];
   trades: TcgTradeRecord[];
-  tradePartners: TradePartner[];
+  tradePartners: TradePartnerEntry[];
+  collectors?: TcgCollectorProfile[];
+  sharedCardMedia?: Record<string, TcgSharedCardInfo>;
   boughtToday: number;
 }
 
-type AlbumTab = 'album' | 'packs' | 'trades';
+type AlbumTab = 'album' | 'packs' | 'collectors' | 'trades';
 type OwnershipFilter = 'all' | 'owned' | 'missing' | 'duplicates';
 
 export default function TcgAlbumClient({ shopKey }: { shopKey: string }) {
@@ -106,12 +108,15 @@ export default function TcgAlbumClient({ shopKey }: { shopKey: string }) {
   const [buyingPack, setBuyingPack] = useState(false);
   const [buySetId, setBuySetId] = useState<string>('');
   const [disenchantingCardId, setDisenchantingCardId] = useState<string | null>(null);
+  const [togglingPrivacy, setTogglingPrivacy] = useState(false);
 
   // Estado de trocas
   const [tradeSubTab, setTradeSubTab] = useState<'incoming' | 'sent' | 'new'>('incoming');
   const [offerCardId, setOfferCardId] = useState('');
+  const [offerQty, setOfferQty] = useState(1);
   const [targetPartnerId, setTargetPartnerId] = useState('');
   const [requestCardId, setRequestCardId] = useState('');
+  const [requestQty, setRequestQty] = useState(1);
   const [tradeNote, setTradeNote] = useState('');
   const [confirmLastCopy, setConfirmLastCopy] = useState(false);
   const [submittingTrade, setSubmittingTrade] = useState(false);
@@ -254,27 +259,49 @@ export default function TcgAlbumClient({ shopKey }: { shopKey: string }) {
 
   const pendingIncomingCount = incomingTrades.filter((t) => t.status === 'pending').length;
 
-  const myTradeableCards = useMemo(() => {
-    if (!data?.config) return [];
-    return data.cards.filter((c) => {
-      const uc = ownedMap.get(c.id);
-      if (!uc) return false;
-      const avail = data.config.only_duplicates_tradeable
-        ? uc.quantity - uc.locked_qty - 1
-        : uc.quantity - uc.locked_qty;
-      return avail >= 1;
-    });
-  }, [data, ownedMap]);
-
-  const selectedPartner = useMemo(
-    () => (data?.tradePartners || []).find((p) => p.id === targetPartnerId) || null,
-    [data?.tradePartners, targetPartnerId]
-  );
-
   const offerCardUc = offerCardId ? ownedMap.get(offerCardId) : undefined;
   const offerIsLastCopy = Boolean(
-    offerCardUc && offerCardUc.quantity - offerCardUc.locked_qty === 1
+    offerCardUc && offerCardUc.quantity - offerCardUc.locked_qty - offerQty <= 0
   );
+
+  const isMyAlbumPublic = data?.wallet?.tcg_album_public !== false;
+
+  const handleTogglePrivacy = async (nextPublic: boolean) => {
+    if (togglingPrivacy || !data?.linked) return;
+    setTogglingPrivacy(true);
+    try {
+      const res = await fetch('/api/points/wallet/tcg/privacy', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ shop_key: shopKey, is_public: nextPublic }),
+      });
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok || !json?.ok) {
+        showToast('error', json?.error || 'Não foi possível alterar a privacidade.');
+        return;
+      }
+      showToast(
+        'success',
+        nextPublic
+          ? 'Seu álbum agora está público na aba Colecionadores!'
+          : 'Seu álbum agora está privado (oculto para outros jogadores).'
+      );
+      await loadData(true);
+    } catch {
+      showToast('error', 'Erro de conexão ao alterar privacidade.');
+    } finally {
+      setTogglingPrivacy(false);
+    }
+  };
+
+  const handleStartTradeFromCard = (partnerId: string, cardId: string) => {
+    setTargetPartnerId(partnerId);
+    setRequestCardId(cardId);
+    setRequestQty(1);
+    setConfirmLastCopy(false);
+    setTab('trades');
+    setTradeSubTab('new');
+  };
 
   const handleBuyPack = async () => {
     if (buyingPack || !data?.wallet || buyableSets.length === 0) return;
@@ -353,9 +380,9 @@ export default function TcgAlbumClient({ shopKey }: { shopKey: string }) {
           action: 'create',
           target_id: targetPartnerId,
           offer_card_id: offerCardId,
-          offer_qty: 1,
+          offer_qty: offerQty,
           request_card_id: requestCardId,
-          request_qty: 1,
+          request_qty: requestQty,
           note: tradeNote,
         }),
       });
@@ -367,7 +394,9 @@ export default function TcgAlbumClient({ shopKey }: { shopKey: string }) {
       playTradeSendSfx();
       showToast('success', 'Proposta de troca enviada!');
       setOfferCardId('');
+      setOfferQty(1);
       setRequestCardId('');
+      setRequestQty(1);
       setTradeNote('');
       setConfirmLastCopy(false);
       setTradeSubTab('sent');
@@ -520,6 +549,30 @@ export default function TcgAlbumClient({ shopKey }: { shopKey: string }) {
                   <span className="text-[10px] font-bold text-amber-200/80">{currencyName}</span>
                 </div>
               )}
+              {data.linked && (
+                <button
+                  type="button"
+                  disabled={togglingPrivacy}
+                  onClick={() => void handleTogglePrivacy(!isMyAlbumPublic)}
+                  aria-label={isMyAlbumPublic ? 'Ocultar meu álbum' : 'Tornar meu álbum público'}
+                  title={
+                    isMyAlbumPublic
+                      ? 'Álbum público (clique para ocultar)'
+                      : 'Álbum privado (clique para exibir)'
+                  }
+                  className={`p-2 rounded-xl border transition-colors disabled:opacity-50 ${
+                    isMyAlbumPublic
+                      ? 'bg-emerald-950/70 hover:bg-emerald-900/70 border-emerald-500/45 text-emerald-300'
+                      : 'bg-zinc-900 hover:bg-zinc-800 border-zinc-700 text-zinc-500'
+                  }`}
+                >
+                  {isMyAlbumPublic ? (
+                    <Eye className="w-3.5 h-3.5" />
+                  ) : (
+                    <EyeOff className="w-3.5 h-3.5" />
+                  )}
+                </button>
+              )}
               <button
                 type="button"
                 onClick={() => setTcgAudioMuted(!muted)}
@@ -608,7 +661,7 @@ export default function TcgAlbumClient({ shopKey }: { shopKey: string }) {
           </div>
 
           {/* Abas */}
-          <div className="grid grid-cols-3 sm:inline-flex gap-1.5 rounded-2xl bg-zinc-950/90 border border-zinc-800 p-1">
+          <div className="grid grid-cols-2 sm:inline-flex gap-1.5 rounded-2xl bg-zinc-950/90 border border-zinc-800 p-1">
             <button
               type="button"
               onClick={() => setTab('album')}
@@ -637,6 +690,18 @@ export default function TcgAlbumClient({ shopKey }: { shopKey: string }) {
                   {sealedCount}
                 </span>
               )}
+            </button>
+            <button
+              type="button"
+              onClick={() => setTab('collectors')}
+              className={`px-3.5 py-2 rounded-xl text-xs font-bold inline-flex items-center justify-center gap-1.5 transition-all ${
+                tab === 'collectors'
+                  ? 'bg-lycoris-700 text-white border border-lycoris-400/50'
+                  : 'text-zinc-400 hover:text-white border border-transparent'
+              }`}
+            >
+              <Users className="w-3.5 h-3.5 shrink-0" />
+              <span>Colecionadores</span>
             </button>
             <button
               type="button"
@@ -992,265 +1057,59 @@ export default function TcgAlbumClient({ shopKey }: { shopKey: string }) {
           </section>
         )}
 
-        {/* ===================== ABA: TROCAS P2P ===================== */}
+        {/* ===================== ABA: COLECIONADORES ===================== */}
+        {tab === 'collectors' && (
+          <TcgCollectorsTab
+            linked={data.linked}
+            shopUrl={shopUrl}
+            tradesEnabled={data.config.trades_enabled}
+            isMyAlbumPublic={isMyAlbumPublic}
+            togglingPrivacy={togglingPrivacy}
+            onTogglePrivacy={handleTogglePrivacy}
+            collectors={data.collectors || []}
+            cards={data.cards}
+            sets={data.sets}
+            sharedCardMedia={data.sharedCardMedia || {}}
+            myOwnedMap={ownedMap}
+            onStartTradeFromCard={handleStartTradeFromCard}
+          />
+        )}
+
+        {/* ===================== ABA: TROCAS P2P (VISUAL) ===================== */}
         {tab === 'trades' && (
-          <section className="rounded-2xl bg-zinc-950/85 border border-zinc-800 p-4 sm:p-5 space-y-4">
-            {!data.config.trades_enabled ? (
-              <p className="text-xs text-zinc-400 text-center py-8">
-                As trocas entre jogadores estão desativadas no momento.
-              </p>
-            ) : !data.linked ? (
-              <p className="text-xs text-zinc-400 text-center py-8">
-                Entre com sua carteira vinculada na loja principal para enviar ou receber propostas de troca.
-              </p>
-            ) : (
-              <>
-                <div className="flex flex-wrap gap-1.5">
-                  <button
-                    type="button"
-                    onClick={() => setTradeSubTab('incoming')}
-                    className={`px-3.5 py-1.5 rounded-xl text-xs font-bold border ${
-                      tradeSubTab === 'incoming'
-                        ? 'bg-emerald-950/80 border-emerald-400/60 text-emerald-200'
-                        : 'bg-zinc-900 border-zinc-800 text-zinc-400'
-                    }`}
-                  >
-                    Recebidas ({incomingTrades.length})
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setTradeSubTab('sent')}
-                    className={`px-3.5 py-1.5 rounded-xl text-xs font-bold border ${
-                      tradeSubTab === 'sent'
-                        ? 'bg-amber-950/80 border-gothic-gold/60 text-gothic-gold'
-                        : 'bg-zinc-900 border-zinc-800 text-zinc-400'
-                    }`}
-                  >
-                    Enviadas ({sentTrades.length})
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setTradeSubTab('new')}
-                    className={`px-3.5 py-1.5 rounded-xl text-xs font-bold border inline-flex items-center gap-1.5 ${
-                      tradeSubTab === 'new'
-                        ? 'bg-lycoris-700 border-lycoris-400 text-white'
-                        : 'bg-zinc-900 border-zinc-800 text-zinc-400'
-                    }`}
-                  >
-                    <Send className="w-3 h-3" />
-                    Nova Troca
-                  </button>
-                </div>
-
-                {tradeSubTab === 'new' && (
-                  <div className="rounded-2xl bg-black/65 border border-zinc-800 p-4 space-y-3.5">
-                    <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
-                      <div className="space-y-1">
-                        <label className="text-[11px] font-bold text-zinc-300">
-                          1. Sua carta para oferecer
-                        </label>
-                        <select
-                          value={offerCardId}
-                          onChange={(e) => {
-                            setOfferCardId(e.target.value);
-                            setConfirmLastCopy(false);
-                          }}
-                          className="w-full px-3 py-2 rounded-xl bg-zinc-950 border border-zinc-700 text-xs text-white focus:border-gothic-gold focus:outline-none"
-                        >
-                          <option value="">Selecione uma carta...</option>
-                          {myTradeableCards.map((c) => {
-                            const uc = ownedMap.get(c.id);
-                            const free = Math.max(0, (uc?.quantity || 0) - (uc?.locked_qty || 0));
-                            return (
-                              <option key={c.id} value={c.id}>
-                                #{String(c.card_number).padStart(3, '0')} {c.name} ({TCG_RARITY_META[c.rarity].shortLabel} · {free} livre)
-                              </option>
-                            );
-                          })}
-                        </select>
-                      </div>
-
-                      <div className="space-y-1">
-                        <label className="text-[11px] font-bold text-zinc-300">
-                          2. Jogador parceiro
-                        </label>
-                        <select
-                          value={targetPartnerId}
-                          onChange={(e) => {
-                            setTargetPartnerId(e.target.value);
-                            setRequestCardId('');
-                          }}
-                          className="w-full px-3 py-2 rounded-xl bg-zinc-950 border border-zinc-700 text-xs text-white focus:border-gothic-gold focus:outline-none"
-                        >
-                          <option value="">Escolha quem tem cartas...</option>
-                          {data.tradePartners.map((p) => (
-                            <option key={p.id} value={p.id}>
-                              {p.display_nick} ({p.cards.length} cartas disponíveis)
-                            </option>
-                          ))}
-                        </select>
-                      </div>
-
-                      <div className="space-y-1">
-                        <label className="text-[11px] font-bold text-zinc-300">
-                          3. Carta desejada
-                        </label>
-                        <select
-                          value={requestCardId}
-                          disabled={!selectedPartner}
-                          onChange={(e) => setRequestCardId(e.target.value)}
-                          className="w-full px-3 py-2 rounded-xl bg-zinc-950 border border-zinc-700 text-xs text-white disabled:opacity-45 focus:border-gothic-gold focus:outline-none"
-                        >
-                          <option value="">Selecione a carta...</option>
-                          {(selectedPartner?.cards || []).map((entry) => {
-                            const c = cardMap.get(entry.card_id);
-                            if (!c) return null;
-                            const mine = ownedMap.get(c.id)?.quantity || 0;
-                            const num = String(c.card_number).padStart(3, '0');
-                            const setName = setMap.get(c.set_id)?.name || 'Coleção';
-                            const rarityShort = TCG_RARITY_META[c.rarity].shortLabel;
-                            return (
-                              <option key={c.id} value={c.id}>
-                                {mine === 0
-                                  ? `#${num} · ${setName} (${rarityShort}) · FALTA NO ÁLBUM`
-                                  : `#${num} ${c.name} (${rarityShort} · Você tem ${mine})`}
-                              </option>
-                            );
-                          })}
-                        </select>
-                      </div>
-                    </div>
-
-                    <input
-                      type="text"
-                      maxLength={160}
-                      value={tradeNote}
-                      onChange={(e) => setTradeNote(e.target.value)}
-                      placeholder="Recado opcional para o parceiro..."
-                      className="w-full px-3 py-2 rounded-xl bg-zinc-950 border border-zinc-700 text-xs text-white focus:border-gothic-gold focus:outline-none"
-                    />
-
-                    {offerIsLastCopy && (
-                      <div className="rounded-xl bg-amber-950/65 border border-amber-400/60 px-3.5 py-2.5 text-xs text-amber-100 flex items-start gap-2">
-                        <AlertTriangle className="w-4 h-4 text-amber-300 shrink-0 mt-0.5" />
-                        <span>
-                          Atenção: esta é sua <strong>última cópia livre</strong> no álbum. Se a troca for aceita, ela deixará sua coleção até você obtê-la novamente.
-                        </span>
-                      </div>
-                    )}
-
-                    <button
-                      type="button"
-                      disabled={!offerCardId || !targetPartnerId || !requestCardId || submittingTrade}
-                      onClick={handleCreateTrade}
-                      className="px-5 py-2.5 rounded-xl bg-gradient-to-r from-lycoris-600 to-amber-600 hover:brightness-110 disabled:opacity-45 text-white text-xs font-black uppercase tracking-wider inline-flex items-center gap-2"
-                    >
-                      <Send className="w-3.5 h-3.5" />
-                      {submittingTrade
-                        ? 'Enviando...'
-                        : offerIsLastCopy && !confirmLastCopy
-                        ? 'Confirmar Envio da Última Cópia'
-                        : 'Enviar Proposta de Troca'}
-                    </button>
-                  </div>
-                )}
-
-                {(tradeSubTab === 'incoming' || tradeSubTab === 'sent') && (
-                  <div className="space-y-2.5">
-                    {(tradeSubTab === 'incoming' ? incomingTrades : sentTrades).length === 0 ? (
-                      <p className="text-xs text-zinc-500 text-center py-6">
-                        Nenhuma proposta nesta aba ainda.
-                      </p>
-                    ) : (
-                      (tradeSubTab === 'incoming' ? incomingTrades : sentTrades).map((t) => {
-                        const offerC = cardMap.get(t.offer_card_id);
-                        const reqC = cardMap.get(t.request_card_id);
-                        const formatTradeCardLabel = (c?: TcgCard) => {
-                          if (!c) return 'Carta';
-                          const num = String(c.card_number).padStart(3, '0');
-                          const mine = ownedMap.get(c.id)?.quantity || 0;
-                          if (mine > 0) return `#${num} ${c.name}`;
-                          const setName = setMap.get(c.set_id)?.name || 'Coleção';
-                          return `Carta #${num} (${setName} · ${TCG_RARITY_META[c.rarity].shortLabel})`;
-                        };
-                        const isPending = t.status === 'pending';
-                        const statusMap: Record<string, { label: string; cls: string }> = {
-                          pending: { label: 'Pendente', cls: 'bg-amber-950 border-amber-400/50 text-amber-200' },
-                          accepted: { label: 'Aceita', cls: 'bg-emerald-950 border-emerald-400/50 text-emerald-200' },
-                          rejected: { label: 'Recusada', cls: 'bg-rose-950 border-rose-400/50 text-rose-200' },
-                          cancelled: { label: 'Cancelada', cls: 'bg-zinc-900 border-zinc-700 text-zinc-400' },
-                          expired: { label: 'Expirada', cls: 'bg-zinc-900 border-zinc-700 text-zinc-500' },
-                        };
-                        const st = statusMap[t.status] || statusMap.pending;
-                        return (
-                          <div
-                            key={t.id}
-                            className="rounded-2xl bg-black/65 border border-zinc-800 p-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
-                          >
-                            <div className="space-y-1 min-w-0">
-                              <div className="flex flex-wrap items-center gap-2 text-xs">
-                                <span className={`px-2 py-0.5 rounded-full border text-[10px] font-bold ${st.cls}`}>
-                                  {st.label}
-                                </span>
-                                <span className="font-bold text-white">
-                                  {tradeSubTab === 'incoming'
-                                    ? `${t.proposer_nick} propôs:`
-                                    : `Para ${t.target_nick}:`}
-                                </span>
-                              </div>
-                              <p className="text-xs text-zinc-300">
-                                {t.offer_qty}x{' '}
-                                <strong className="text-emerald-300">{formatTradeCardLabel(offerC)}</strong>{' '}
-                                <ArrowLeftRight className="w-3 h-3 inline mx-1 text-zinc-500" />
-                                {t.request_qty}x{' '}
-                                <strong className="text-amber-200">{formatTradeCardLabel(reqC)}</strong>
-                              </p>
-                              {t.note && <p className="text-[11px] text-zinc-400 italic">{t.note}</p>}
-                            </div>
-
-                            {isPending && (
-                              <div className="flex items-center gap-2 shrink-0">
-                                {tradeSubTab === 'incoming' ? (
-                                  <>
-                                    <button
-                                      type="button"
-                                      disabled={busyTradeId === t.id}
-                                      onClick={() => handleRespondTrade(t.id, 'accept')}
-                                      className="px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold inline-flex items-center gap-1 disabled:opacity-50"
-                                    >
-                                      <Check className="w-3.5 h-3.5" />
-                                      Aceitar
-                                    </button>
-                                    <button
-                                      type="button"
-                                      disabled={busyTradeId === t.id}
-                                      onClick={() => handleRespondTrade(t.id, 'reject')}
-                                      className="px-3 py-1.5 rounded-xl bg-zinc-800 hover:bg-rose-900 text-zinc-200 text-xs font-bold disabled:opacity-50"
-                                    >
-                                      Recusar
-                                    </button>
-                                  </>
-                                ) : (
-                                  <button
-                                    type="button"
-                                    disabled={busyTradeId === t.id}
-                                    onClick={() => handleRespondTrade(t.id, 'cancel')}
-                                    className="px-3 py-1.5 rounded-xl bg-zinc-800 hover:bg-rose-900 text-zinc-200 text-xs font-bold disabled:opacity-50"
-                                  >
-                                    Cancelar
-                                  </button>
-                                )}
-                              </div>
-                            )}
-                          </div>
-                        );
-                      })
-                    )}
-                  </div>
-                )}
-              </>
-            )}
-          </section>
+          <TcgTradesTab
+            linked={data.linked}
+            config={data.config}
+            cards={data.cards}
+            sets={data.sets}
+            sharedCardMedia={data.sharedCardMedia || {}}
+            ownedMap={ownedMap}
+            cardMap={cardMap}
+            setMap={setMap}
+            tradePartners={data.tradePartners}
+            incomingTrades={incomingTrades}
+            sentTrades={sentTrades}
+            tradeSubTab={tradeSubTab}
+            setTradeSubTab={setTradeSubTab}
+            offerCardId={offerCardId}
+            setOfferCardId={setOfferCardId}
+            offerQty={offerQty}
+            setOfferQty={setOfferQty}
+            targetPartnerId={targetPartnerId}
+            setTargetPartnerId={setTargetPartnerId}
+            requestCardId={requestCardId}
+            setRequestCardId={setRequestCardId}
+            requestQty={requestQty}
+            setRequestQty={setRequestQty}
+            tradeNote={tradeNote}
+            setTradeNote={setTradeNote}
+            confirmLastCopy={confirmLastCopy}
+            setConfirmLastCopy={setConfirmLastCopy}
+            submittingTrade={submittingTrade}
+            busyTradeId={busyTradeId}
+            onCreateTrade={handleCreateTrade}
+            onRespondTrade={handleRespondTrade}
+          />
         )}
       </div>
 

@@ -261,6 +261,33 @@ export interface TcgTradeRecord {
   created_at: string;
 }
 
+export interface TcgSharedCardInfo {
+  id: string;
+  set_id: string;
+  card_number: number;
+  name: string;
+  rarity: TcgRarity;
+  image_url: string | null;
+  element_tag: string;
+}
+
+export interface TcgCollectorCardEntry {
+  card_id: string;
+  quantity: number;
+  locked_qty: number;
+  available: number;
+}
+
+export interface TcgCollectorProfile {
+  id: string;
+  display_nick: string;
+  is_me: boolean;
+  unique_count: number;
+  duplicates_count: number;
+  available_count: number;
+  cards: TcgCollectorCardEntry[];
+}
+
 export function isValidTcgRarity(value: string): value is TcgRarity {
   return (TCG_RARITIES as string[]).includes(value);
 }
