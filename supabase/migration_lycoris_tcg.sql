@@ -135,6 +135,32 @@ CREATE INDEX IF NOT EXISTS idx_tcg_trades_proposer
 CREATE INDEX IF NOT EXISTS idx_tcg_trades_target
   ON public.tcg_trades (owner_id, target_id, created_at DESC);
 
+-- Índices de FK para advisors de performance
+CREATE INDEX IF NOT EXISTS idx_tcg_user_packs_supporter_id
+  ON public.tcg_user_packs (supporter_id);
+
+CREATE INDEX IF NOT EXISTS idx_tcg_user_packs_set_id
+  ON public.tcg_user_packs (set_id)
+  WHERE set_id IS NOT NULL;
+
+CREATE INDEX IF NOT EXISTS idx_tcg_user_cards_supporter_id
+  ON public.tcg_user_cards (supporter_id);
+
+CREATE INDEX IF NOT EXISTS idx_tcg_user_cards_card_id
+  ON public.tcg_user_cards (card_id);
+
+CREATE INDEX IF NOT EXISTS idx_tcg_trades_proposer_id
+  ON public.tcg_trades (proposer_id);
+
+CREATE INDEX IF NOT EXISTS idx_tcg_trades_target_id
+  ON public.tcg_trades (target_id);
+
+CREATE INDEX IF NOT EXISTS idx_tcg_trades_offer_card_id
+  ON public.tcg_trades (offer_card_id);
+
+CREATE INDEX IF NOT EXISTS idx_tcg_trades_request_card_id
+  ON public.tcg_trades (request_card_id);
+
 -- RLS (acesso exclusivo via service_role nas rotas API)
 ALTER TABLE public.tcg_configs ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.tcg_sets ENABLE ROW LEVEL SECURITY;
@@ -321,7 +347,7 @@ BEGIN
     SET
       balance = v_new_balance,
       total_spent = COALESCE(total_spent, 0) + v_price,
-      updated_at = now()
+      last_activity_at = now()
     WHERE id = p_supporter_id AND owner_id = p_owner_id;
 
     INSERT INTO public.points_ledger (
@@ -718,7 +744,7 @@ BEGIN
     SET
       balance = v_new_balance,
       total_earned = COALESCE(total_earned, 0) + v_total_points,
-      updated_at = now()
+      last_activity_at = now()
     WHERE id = p_supporter_id AND owner_id = p_owner_id;
 
     INSERT INTO public.points_ledger (
