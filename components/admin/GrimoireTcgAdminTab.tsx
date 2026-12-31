@@ -251,6 +251,7 @@ function GrimoireTcgAdminTab({
 
   // Adicionar / editar 1 carta
   const [editingCardId, setEditingCardId] = useState<string | null>(null);
+  const [editingCardOriginalSetId, setEditingCardOriginalSetId] = useState<string | null>(null);
   const [cardFormSetId, setCardFormSetId] = useState('');
   const [cardFormName, setCardFormName] = useState('');
   const [cardFormRarity, setCardFormRarity] = useState<TcgRarity>('common');
@@ -524,6 +525,7 @@ function GrimoireTcgAdminTab({
 
   const resetCardForm = () => {
     setEditingCardId(null);
+    setEditingCardOriginalSetId(null);
     setCardFormName('');
     setCardFormRarity('common');
     setCardFormTag('');
@@ -538,6 +540,7 @@ function GrimoireTcgAdminTab({
 
   const startEditCard = (card: TcgCard) => {
     setEditingCardId(card.id);
+    setEditingCardOriginalSetId(card.set_id);
     setCardFormSetId(card.set_id);
     setCardFormName(card.name);
     setCardFormRarity(card.rarity);
@@ -651,7 +654,16 @@ function GrimoireTcgAdminTab({
         notify('error', json?.error || 'Erro ao salvar carta.');
         return;
       }
-      notify('success', editingCardId ? 'Carta atualizada!' : 'Carta adicionada ao álbum!');
+      if (typeof json?.renumberedTo === 'number') {
+        const fromFmt = String(json.renumberedFrom ?? cardFormNumber).padStart(3, '0');
+        const toFmt = String(json.renumberedTo).padStart(3, '0');
+        notify(
+          'success',
+          `Carta movida de coleção e renumerada de #${fromFmt} para #${toFmt}!`
+        );
+      } else {
+        notify('success', editingCardId ? 'Carta atualizada!' : 'Carta adicionada ao álbum!');
+      }
       resetCardForm();
       await loadAll(true);
     } finally {
@@ -1503,7 +1515,17 @@ function GrimoireTcgAdminTab({
               <div className="lg:col-span-9 grid grid-cols-1 sm:grid-cols-3 gap-2.5">
                 <select
                   value={cardFormSetId}
-                  onChange={(e) => setCardFormSetId(e.target.value)}
+                  onChange={(e) => {
+                    const nextSetId = e.target.value;
+                    setCardFormSetId(nextSetId);
+                    if (
+                      editingCardId &&
+                      editingCardOriginalSetId &&
+                      nextSetId !== editingCardOriginalSetId
+                    ) {
+                      setCardFormNumber('');
+                    }
+                  }}
                   className="px-3 py-2 rounded-xl bg-black border border-zinc-700 text-xs text-white"
                 >
                   <option value="">Coleção...</option>

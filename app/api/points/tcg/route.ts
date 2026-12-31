@@ -457,9 +457,26 @@ export async function POST(request: Request) {
         return NextResponse.json({ error: 'Coleção inválida para esta loja.' }, { status: 403 });
       }
 
-      let cardNumber = Number(body?.card_number);
-      if (!Number.isFinite(cardNumber) || cardNumber < 1) {
-        const { data: maxRow } = await supabaseAdmin
+      let existingCard: { set_id: string; card_number: number } | null = null;
+      if (id) {
+        const { data: ex } = await supabaseAdmin
+          .from('tcg_cards')
+          .select('set_id, card_number')
+          .eq('id', id)
+          .eq('owner_id', ownerId)
+          .maybeSingle();
+        if (ex) {
+          existingCard = {
+            set_id: String(ex.set_id),
+            card_number: Number(ex.card_number),
+          };
+        }
+      }
+
+      const db = supabaseAdmin;
+      const movedSet = Boolean(existingCard && existingCard.set_id !== setId);
+      const getNextNumber = async () => {
+        const { data: maxRow } = await db
           .from('tcg_cards')
           .select('card_number')
           .eq('owner_id', ownerId)
@@ -467,7 +484,32 @@ export async function POST(request: Request) {
           .order('card_number', { ascending: false })
           .limit(1)
           .maybeSingle();
-        cardNumber = Number(maxRow?.card_number || 0) + 1;
+        return Number(maxRow?.card_number || 0) + 1;
+      };
+
+      let cardNumber = Number(body?.card_number);
+      let renumberedFrom: number | null = null;
+      let renumberedTo: number | null = null;
+
+      if (!Number.isFinite(cardNumber) || cardNumber < 1) {
+        cardNumber = await getNextNumber();
+      } else {
+        cardNumber = Math.round(cardNumber);
+        if (movedSet) {
+          const { data: clash } = await supabaseAdmin
+            .from('tcg_cards')
+            .select('id')
+            .eq('owner_id', ownerId)
+            .eq('set_id', setId)
+            .eq('card_number', cardNumber)
+            .neq('id', id!)
+            .maybeSingle();
+          if (clash) {
+            renumberedFrom = cardNumber;
+            cardNumber = await getNextNumber();
+            renumberedTo = cardNumber;
+          }
+        }
       }
 
       const customDisenchant =
@@ -502,9 +544,25 @@ export async function POST(request: Request) {
         : await supabaseAdmin.from('tcg_cards').insert(payload).select('*').single();
 
       if (error) {
+        if (
+          error.code === '23505' ||
+          String(error.message || '').includes('tcg_cards_owner_id_set_id_card_number_key')
+        ) {
+          const numFmt = String(payload.card_number).padStart(3, '0');
+          return NextResponse.json(
+            {
+              error: `Já existe outra carta com o número #${numFmt} nesta coleção. Deixe o campo # Número em branco para numerar automaticamente.`,
+            },
+            { status: 400 }
+          );
+        }
         return NextResponse.json({ error: error.message }, { status: 400 });
       }
-      return NextResponse.json({ ok: true, card: data });
+      return NextResponse.json({
+        ok: true,
+        card: data,
+        ...(renumberedTo !== null ? { renumberedFrom, renumberedTo } : {}),
+      });
     }
 
     if (action === 'bulk_create_cards') {
