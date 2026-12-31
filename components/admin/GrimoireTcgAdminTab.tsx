@@ -4,16 +4,15 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   AlertTriangle,
   ArrowLeftRight,
-  CheckCircle2,
   FolderPlus,
   Gift,
   Layers,
+  Link2,
   Pencil,
   Plus,
   RefreshCw,
   Save,
   Search,
-  Sparkles,
   Trash2,
   Upload,
   X,
@@ -80,7 +79,125 @@ async function uploadCardWebp(file: File): Promise<string> {
   return String(data.url);
 }
 
-export default function GrimoireTcgAdminTab({
+function normalizeSearchText(text: string): string {
+  return text
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .trim();
+}
+
+function filterAndRankSupporters(
+  supporters: SupporterPointsRecord[],
+  rawQuery: string,
+  onlyLinked = false
+): SupporterPointsRecord[] {
+  const q = normalizeSearchText(rawQuery).replace(/^@/, '');
+  const pool = onlyLinked
+    ? supporters.filter((s) => s.wallet_link_status === 'linked')
+    : supporters;
+  if (!q) return pool;
+
+  const ranked: Array<{ s: SupporterPointsRecord; score: number }> = [];
+  for (const s of pool) {
+    const nickNorm = normalizeSearchText(s.display_nick || '');
+    const userNorm = normalizeSearchText(s.wallet_link_username || '').replace(/^@/, '');
+    if (nickNorm.startsWith(q)) {
+      ranked.push({ s, score: 0 });
+    } else if (userNorm && userNorm.startsWith(q)) {
+      ranked.push({ s, score: 1 });
+    } else if (nickNorm.includes(q)) {
+      ranked.push({ s, score: 2 });
+    } else if (userNorm && userNorm.includes(q)) {
+      ranked.push({ s, score: 3 });
+    }
+  }
+  ranked.sort((a, b) => a.score - b.score || Number(b.s.balance || 0) - Number(a.s.balance || 0));
+  return ranked.map((r) => r.s);
+}
+
+interface FreeNumberInputProps {
+  value: number;
+  min?: number;
+  max?: number;
+  fallback?: number;
+  allowDecimal?: boolean;
+  onChangeValue: (next: number) => void;
+  className?: string;
+  placeholder?: string;
+  ariaLabel?: string;
+}
+
+function FreeNumberInput({
+  value,
+  min = 0,
+  max,
+  fallback,
+  allowDecimal = false,
+  onChangeValue,
+  className,
+  placeholder,
+  ariaLabel,
+}: FreeNumberInputProps) {
+  const [draft, setDraft] = useState<string>(String(value));
+  const [focused, setFocused] = useState(false);
+
+  useEffect(() => {
+    if (!focused) {
+      setDraft(String(value));
+    }
+  }, [value, focused]);
+
+  const commit = (raw: string) => {
+    const cleaned = allowDecimal
+      ? raw.replace(',', '.').replace(/[^0-9.]/g, '')
+      : raw.replace(/\D+/g, '');
+    if (cleaned === '' || cleaned === '.') {
+      const fb = fallback !== undefined ? fallback : min;
+      setDraft(String(fb));
+      onChangeValue(fb);
+      return;
+    }
+    let parsed = allowDecimal
+      ? Math.round(Number(cleaned) * 100) / 100
+      : Math.trunc(Number(cleaned));
+    if (!Number.isFinite(parsed)) parsed = fallback !== undefined ? fallback : min;
+    if (parsed < min) parsed = min;
+    if (max !== undefined && parsed > max) parsed = max;
+    setDraft(String(parsed));
+    onChangeValue(parsed);
+  };
+
+  return (
+    <input
+      type="text"
+      inputMode={allowDecimal ? 'decimal' : 'numeric'}
+      value={draft}
+      placeholder={placeholder}
+      aria-label={ariaLabel}
+      onFocus={() => setFocused(true)}
+      onChange={(e) => {
+        const nextRaw = allowDecimal
+          ? e.target.value.replace(',', '.').replace(/[^0-9.]/g, '')
+          : e.target.value.replace(/\D+/g, '');
+        setDraft(nextRaw);
+        if (nextRaw !== '' && nextRaw !== '.') {
+          const parsed = allowDecimal ? Number(nextRaw) : Math.trunc(Number(nextRaw));
+          if (Number.isFinite(parsed)) {
+            onChangeValue(parsed);
+          }
+        }
+      }}
+      onBlur={() => {
+        setFocused(false);
+        commit(draft);
+      }}
+      className={className}
+    />
+  );
+}
+
+function GrimoireTcgAdminTab({
   currencyName,
   supporters,
   onNotify,
@@ -103,13 +220,11 @@ export default function GrimoireTcgAdminTab({
     totalOpenedPacks: 0,
     pendingTrades: 0,
   });
-  const [starterCount, setStarterCount] = useState(77);
 
   // Catálogo / filtros
   const [cardSearch, setCardSearch] = useState('');
   const [filterSetId, setFilterSetId] = useState('all');
   const [filterRarity, setFilterRarity] = useState<'all' | TcgRarity>('all');
-  const [importingStarter, setImportingStarter] = useState(false);
 
   // Nova coleção
   const [newSetName, setNewSetName] = useState('');
@@ -141,11 +256,15 @@ export default function GrimoireTcgAdminTab({
 
   // Presentear
   const [giftSupporterId, setGiftSupporterId] = useState('');
+  const [giftSearch, setGiftSearch] = useState('');
+  const [giftOnlyLinked, setGiftOnlyLinked] = useState(true);
+  const [giftHighlightIdx, setGiftHighlightIdx] = useState(0);
   const [giftType, setGiftType] = useState<'pack' | 'card'>('pack');
   const [giftPackQty, setGiftPackQty] = useState(1);
   const [giftSetId, setGiftSetId] = useState('');
   const [giftMinRarity, setGiftMinRarity] = useState('');
   const [giftCardId, setGiftCardId] = useState('');
+  const [giftCardSearch, setGiftCardSearch] = useState('');
   const [giftBusy, setGiftBusy] = useState(false);
 
   const onNotifyRef = useRef(onNotify);
@@ -162,10 +281,13 @@ export default function GrimoireTcgAdminTab({
     bulkDraftsRef.current = bulkDrafts;
   }, [bulkDrafts]);
 
+  const hasLoadedRef = useRef(false);
+
   const loadAll = useCallback(
     async (silent = false) => {
-      if (silent) setRefreshing(true);
-      else setLoading(true);
+      const shouldBlock = !silent && !hasLoadedRef.current;
+      if (shouldBlock) setLoading(true);
+      else setRefreshing(true);
       try {
         const res = await api('/api/points/tcg');
         const json = await res.json();
@@ -175,18 +297,20 @@ export default function GrimoireTcgAdminTab({
         }
         setTableReady(json.tableReady !== false);
         const cfg = normalizeTcgConfig('master', json.config || null);
-        setConfig(cfg);
-        setStreakDaysText((cfg.drop_streak_days || []).join(', '));
+        if (!hasLoadedRef.current) {
+          setConfig(cfg);
+          setStreakDaysText((cfg.drop_streak_days || []).join(', '));
+        }
         const fetchedSets = (json.sets || []) as TcgSet[];
         setSets(fetchedSets);
         setCards((json.cards || []) as TcgCard[]);
         setTrades((json.trades || []) as TcgTradeRecord[]);
         if (json.stats) setStats(json.stats as AdminStats);
-        if (json.starterCatalogCount) setStarterCount(Number(json.starterCatalogCount));
         if (fetchedSets.length > 0) {
           setCardFormSetId((prev) => prev || fetchedSets[0].id);
           setBulkSetId((prev) => prev || fetchedSets[0].id);
         }
+        hasLoadedRef.current = true;
       } catch {
         notify('error', 'Erro de conexão ao carregar Lycoris TCG.');
       } finally {
@@ -200,6 +324,10 @@ export default function GrimoireTcgAdminTab({
   useEffect(() => {
     void loadAll(false);
   }, [loadAll]);
+
+  useEffect(() => {
+    setGiftHighlightIdx(0);
+  }, [giftSearch, giftOnlyLinked]);
 
   useEffect(() => {
     return () => {
@@ -261,31 +389,6 @@ export default function GrimoireTcgAdminTab({
       notify('error', 'Erro de conexão ao salvar.');
     } finally {
       setSaving(false);
-    }
-  };
-
-  const handleImportStarter = async () => {
-    setImportingStarter(true);
-    try {
-      const res = await api('/api/points/tcg', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ action: 'import_starter_catalog' }),
-      });
-      const json = await res.json().catch(() => ({}));
-      if (!res.ok || !json?.ok) {
-        notify('error', json?.error || 'Falha ao importar lote oficial.');
-        return;
-      }
-      notify(
-        'success',
-        `Lote oficial importado! ${json.created} carta(s) nova(s) adicionada(s), ${json.skipped} já existiam.`
-      );
-      await loadAll(true);
-    } catch {
-      notify('error', 'Erro de conexão ao importar lote.');
-    } finally {
-      setImportingStarter(false);
     }
   };
 
@@ -493,6 +596,8 @@ export default function GrimoireTcgAdminTab({
 
   const handleGift = async () => {
     if (!giftSupporterId || giftBusy) return;
+    const safeQty = Math.max(1, Math.min(20, Math.round(Number(giftPackQty) || 1)));
+    setGiftPackQty(safeQty);
     setGiftBusy(true);
     try {
       const payload =
@@ -500,7 +605,7 @@ export default function GrimoireTcgAdminTab({
           ? {
               action: 'gift_pack',
               supporter_id: giftSupporterId,
-              qty: giftPackQty,
+              qty: safeQty,
               set_id: giftSetId || null,
               guaranteed_min_rarity: giftMinRarity || null,
             }
@@ -508,7 +613,7 @@ export default function GrimoireTcgAdminTab({
               action: 'gift_card',
               supporter_id: giftSupporterId,
               card_id: giftCardId,
-              qty: giftPackQty,
+              qty: safeQty,
             };
       const res = await api('/api/points/tcg', {
         method: 'POST',
@@ -523,8 +628,8 @@ export default function GrimoireTcgAdminTab({
       notify(
         'success',
         giftType === 'pack'
-          ? `${giftPackQty} pacotinho(s) enviado(s) para ${json.nick}!`
-          : `${giftPackQty}x ${json.cardName} enviada(s) para ${json.nick}!`
+          ? `${safeQty} pacotinho(s) enviado(s) para ${json.nick}!`
+          : `${safeQty}x ${json.cardName} enviada(s) para ${json.nick}!`
       );
       await loadAll(true);
     } finally {
@@ -546,6 +651,38 @@ export default function GrimoireTcgAdminTab({
     notify('success', 'Troca cancelada e carta destravada.');
     await loadAll(true);
   };
+
+  const linkedSupportersCount = useMemo(
+    () => supporters.filter((s) => s.wallet_link_status === 'linked').length,
+    [supporters]
+  );
+
+  const giftFilteredSupporters = useMemo(
+    () => filterAndRankSupporters(supporters, giftSearch, giftOnlyLinked),
+    [supporters, giftSearch, giftOnlyLinked]
+  );
+
+  const giftSelectedSupporter = useMemo(
+    () => supporters.find((s) => s.id === giftSupporterId) || null,
+    [supporters, giftSupporterId]
+  );
+
+  const giftFilteredCards = useMemo(() => {
+    const q = normalizeSearchText(giftCardSearch);
+    if (!q) return cards;
+    return cards.filter((c) => {
+      const nameHit = normalizeSearchText(c.name).includes(q);
+      const tagHit = normalizeSearchText(c.element_tag || '').includes(q);
+      const rarityHit = normalizeSearchText(TCG_RARITY_META[c.rarity].label).includes(q);
+      const numHit = String(c.card_number).padStart(3, '0').includes(q.replace(/^#/, ''));
+      return nameHit || tagHit || rarityHit || numHit;
+    });
+  }, [cards, giftCardSearch]);
+
+  const giftSelectedCard = useMemo(
+    () => cards.find((c) => c.id === giftCardId) || null,
+    [cards, giftCardId]
+  );
 
   if (loading) {
     return (
@@ -579,23 +716,27 @@ export default function GrimoireTcgAdminTab({
     );
   }
 
-  const linkedSupporters = supporters.filter((s) => s.wallet_link_status === 'linked');
-
   return (
     <div className="space-y-4">
       {/* Resumo / Header */}
       <div className="rounded-2xl bg-zinc-950/85 border border-gothic-gold/30 p-4 flex flex-col lg:flex-row lg:items-center justify-between gap-3">
         <div>
-          <h4 className="font-serif text-base font-bold text-white flex items-center gap-2">
+          <h4 className="font-serif text-base font-bold text-white flex items-center gap-2 flex-wrap">
             <Layers className="w-4 h-4 text-gothic-gold" />
             Administração — Lycoris TCG
+            {refreshing && (
+              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-zinc-900 border border-zinc-700 text-[10px] font-semibold text-gothic-gold">
+                <RefreshCw className="w-2.5 h-2.5 animate-spin" />
+                Atualizando...
+              </span>
+            )}
           </h4>
           <p className="text-[11px] text-zinc-400 mt-0.5">
             {stats.activeCards}/{stats.totalCards} cartas ativas · {stats.totalSealedPacks} pacotes lacrados ·{' '}
             {stats.totalOpenedPacks} abertos · {stats.pendingTrades} trocas pendentes
           </p>
         </div>
-        <div className="flex flex-wrap gap-1.5">
+        <div className="flex flex-wrap items-center gap-1.5">
           {(
             [
               ['rules', 'Regras & Drops'],
@@ -616,6 +757,16 @@ export default function GrimoireTcgAdminTab({
               {label}
             </button>
           ))}
+          <button
+            type="button"
+            disabled={refreshing}
+            onClick={() => void loadAll(true)}
+            title="Atualizar dados do TCG"
+            aria-label="Atualizar dados do TCG"
+            className="p-1.5 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-zinc-800 text-zinc-300 hover:text-white disabled:opacity-50 transition-colors"
+          >
+            <RefreshCw className={`w-3.5 h-3.5 ${refreshing ? 'animate-spin' : ''}`} />
+          </button>
         </div>
       </div>
 
@@ -647,14 +798,12 @@ export default function GrimoireTcgAdminTab({
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
             <div className="space-y-1">
               <label className="text-[11px] font-bold text-zinc-300">Cartas por pacote</label>
-              <input
-                type="number"
+              <FreeNumberInput
+                value={config.cards_per_pack}
                 min={1}
                 max={10}
-                value={config.cards_per_pack}
-                onChange={(e) =>
-                  setConfig((p) => ({ ...p, cards_per_pack: Math.max(1, Number(e.target.value) || 3) }))
-                }
+                fallback={3}
+                onChangeValue={(next) => setConfig((p) => ({ ...p, cards_per_pack: next }))}
                 className="w-full px-3 py-2 rounded-xl bg-black border border-zinc-700 text-xs text-white"
               />
             </div>
@@ -662,13 +811,11 @@ export default function GrimoireTcgAdminTab({
               <label className="text-[11px] font-bold text-zinc-300">
                 Preço na Loja ({currencyName})
               </label>
-              <input
-                type="number"
-                min={0}
+              <FreeNumberInput
                 value={config.pack_shop_price}
-                onChange={(e) =>
-                  setConfig((p) => ({ ...p, pack_shop_price: Math.max(0, Number(e.target.value) || 0) }))
-                }
+                min={0}
+                fallback={0}
+                onChangeValue={(next) => setConfig((p) => ({ ...p, pack_shop_price: next }))}
                 className="w-full px-3 py-2 rounded-xl bg-black border border-zinc-700 text-xs text-white"
               />
             </div>
@@ -676,17 +823,12 @@ export default function GrimoireTcgAdminTab({
               <label className="text-[11px] font-bold text-zinc-300">
                 Limite compra/dia (0 = livre)
               </label>
-              <input
-                type="number"
+              <FreeNumberInput
+                value={config.pack_daily_buy_limit}
                 min={0}
                 max={100}
-                value={config.pack_daily_buy_limit}
-                onChange={(e) =>
-                  setConfig((p) => ({
-                    ...p,
-                    pack_daily_buy_limit: Math.max(0, Number(e.target.value) || 0),
-                  }))
-                }
+                fallback={0}
+                onChangeValue={(next) => setConfig((p) => ({ ...p, pack_daily_buy_limit: next }))}
                 className="w-full px-3 py-2 rounded-xl bg-black border border-zinc-700 text-xs text-white"
               />
             </div>
@@ -747,17 +889,12 @@ export default function GrimoireTcgAdminTab({
               {config.drop_mode === 'every_n_days' && (
                 <div className="flex items-center gap-2 sm:col-span-2">
                   <span className="text-xs text-zinc-400">Dropar a cada</span>
-                  <input
-                    type="number"
+                  <FreeNumberInput
+                    value={config.drop_every_days}
                     min={1}
                     max={365}
-                    value={config.drop_every_days}
-                    onChange={(e) =>
-                      setConfig((p) => ({
-                        ...p,
-                        drop_every_days: Math.max(1, Number(e.target.value) || 2),
-                      }))
-                    }
+                    fallback={2}
+                    onChangeValue={(next) => setConfig((p) => ({ ...p, drop_every_days: next }))}
                     className="w-20 px-2.5 py-2 rounded-xl bg-zinc-950 border border-zinc-700 text-xs text-white font-mono"
                   />
                   <span className="text-xs text-zinc-400">dias de ofensiva</span>
@@ -833,18 +970,18 @@ export default function GrimoireTcgAdminTab({
                     </p>
                     <div className="space-y-1">
                       <label className="text-[10px] text-zinc-400 block">Chance (%)</label>
-                      <input
-                        type="number"
-                        step="0.5"
+                      <FreeNumberInput
+                        value={config.rarity_odds[r]}
                         min={0}
                         max={100}
-                        value={config.rarity_odds[r]}
-                        onChange={(e) =>
+                        fallback={0}
+                        allowDecimal
+                        onChangeValue={(next) =>
                           setConfig((p) => ({
                             ...p,
                             rarity_odds: {
                               ...p.rarity_odds,
-                              [r]: Math.max(0, Number(e.target.value) || 0),
+                              [r]: next,
                             },
                           }))
                         }
@@ -855,16 +992,16 @@ export default function GrimoireTcgAdminTab({
                       <label className="text-[10px] text-zinc-400 block">
                         Desencanto ({currencyName})
                       </label>
-                      <input
-                        type="number"
-                        min={0}
+                      <FreeNumberInput
                         value={config.disenchant_values[r]}
-                        onChange={(e) =>
+                        min={0}
+                        fallback={0}
+                        onChangeValue={(next) =>
                           setConfig((p) => ({
                             ...p,
                             disenchant_values: {
                               ...p.disenchant_values,
-                              [r]: Math.max(0, Number(e.target.value) || 0),
+                              [r]: next,
                             },
                           }))
                         }
@@ -912,15 +1049,15 @@ export default function GrimoireTcgAdminTab({
             </label>
             <div className="flex items-center gap-2">
               <span className="text-zinc-400">Limite/dia:</span>
-              <input
-                type="number"
+              <FreeNumberInput
+                value={config.daily_trade_limit}
                 min={1}
                 max={100}
-                value={config.daily_trade_limit}
-                onChange={(e) =>
+                fallback={5}
+                onChangeValue={(next) =>
                   setConfig((p) => ({
                     ...p,
-                    daily_trade_limit: Math.max(1, Number(e.target.value) || 5),
+                    daily_trade_limit: next,
                   }))
                 }
                 className="w-16 px-2 py-1 rounded-lg bg-black border border-zinc-700 font-mono text-white"
@@ -933,62 +1070,41 @@ export default function GrimoireTcgAdminTab({
       {/* ===================== SEÇÃO 2: CARTAS & LOTES ===================== */}
       {section === 'catalog' && (
         <div className="space-y-4">
-          {/* Importar Lote Oficial + Nova Coleção */}
-          <div className="grid grid-cols-1 lg:grid-cols-2 gap-3.5">
-            <div className="rounded-2xl bg-gradient-to-br from-lycoris-950/60 to-zinc-950 border border-gothic-gold/40 p-4 space-y-2.5">
-              <h5 className="font-serif text-sm font-bold text-gothic-gold flex items-center gap-2">
-                <Sparkles className="w-4 h-4" />
-                Lote Oficial Inaugural ({starterCount} cartas WebP)
-              </h5>
-              <p className="text-[11px] text-zinc-300 leading-relaxed">
-                Importa automaticamente a coleção <strong>Edição Original — Jardim Carmesim</strong> com as 77 cartas já otimizadas em WebP (0 bytes no Storage da Supabase). Operação idempotente: não duplica cartas já existentes.
-              </p>
+          {/* Nova Coleção */}
+          <div className="rounded-2xl bg-zinc-950/85 border border-zinc-800 p-4 space-y-2.5">
+            <h5 className="font-serif text-sm font-bold text-white flex items-center gap-2">
+              <FolderPlus className="w-4 h-4 text-lycoris-400" />
+              Nova Coleção (Expansões Futuras)
+            </h5>
+            <div className="flex flex-col sm:flex-row gap-2">
+              <input
+                type="text"
+                value={newSetName}
+                onChange={(e) => setNewSetName(e.target.value)}
+                placeholder="Ex.: Lote Verão 2027"
+                className="flex-1 px-3 py-2 rounded-xl bg-black border border-zinc-700 text-xs text-white"
+              />
+              <input
+                type="text"
+                value={newSetDesc}
+                onChange={(e) => setNewSetDesc(e.target.value)}
+                placeholder="Descrição curta..."
+                className="flex-1 px-3 py-2 rounded-xl bg-black border border-zinc-700 text-xs text-white"
+              />
               <button
                 type="button"
-                disabled={importingStarter}
-                onClick={handleImportStarter}
-                className="px-4 py-2 rounded-xl bg-gradient-to-r from-amber-500 to-lycoris-600 hover:brightness-110 disabled:opacity-50 text-white text-xs font-black inline-flex items-center gap-1.5"
+                disabled={!newSetName.trim() || savingSet}
+                onClick={handleCreateSet}
+                className="px-4 py-2 rounded-xl bg-lycoris-600 hover:bg-lycoris-500 disabled:opacity-45 text-white text-xs font-bold shrink-0"
               >
-                <CheckCircle2 className="w-3.5 h-3.5" />
-                {importingStarter ? 'Importando...' : `Importar Lote Oficial (${starterCount} cartas)`}
+                Criar
               </button>
             </div>
-
-            <div className="rounded-2xl bg-zinc-950/85 border border-zinc-800 p-4 space-y-2.5">
-              <h5 className="font-serif text-sm font-bold text-white flex items-center gap-2">
-                <FolderPlus className="w-4 h-4 text-lycoris-400" />
-                Nova Coleção (Expansões Futuras)
-              </h5>
-              <div className="flex flex-col sm:flex-row gap-2">
-                <input
-                  type="text"
-                  value={newSetName}
-                  onChange={(e) => setNewSetName(e.target.value)}
-                  placeholder="Ex.: Lote Verão 2027"
-                  className="flex-1 px-3 py-2 rounded-xl bg-black border border-zinc-700 text-xs text-white"
-                />
-                <input
-                  type="text"
-                  value={newSetDesc}
-                  onChange={(e) => setNewSetDesc(e.target.value)}
-                  placeholder="Descrição curta..."
-                  className="flex-1 px-3 py-2 rounded-xl bg-black border border-zinc-700 text-xs text-white"
-                />
-                <button
-                  type="button"
-                  disabled={!newSetName.trim() || savingSet}
-                  onClick={handleCreateSet}
-                  className="px-4 py-2 rounded-xl bg-lycoris-600 hover:bg-lycoris-500 disabled:opacity-45 text-white text-xs font-bold shrink-0"
-                >
-                  Criar
-                </button>
-              </div>
-              {sets.length > 0 && (
-                <p className="text-[10px] text-zinc-500">
-                  Coleções ativas: {sets.map((s) => s.name).join(' · ')}
-                </p>
-              )}
-            </div>
+            {sets.length > 0 && (
+              <p className="text-[10px] text-zinc-500">
+                Coleções ativas: {sets.map((s) => s.name).join(' · ')}
+              </p>
+            )}
           </div>
 
           {/* Upload Individual */}
@@ -1395,23 +1511,164 @@ export default function GrimoireTcgAdminTab({
       {section === 'gift' && (
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
           <div className="rounded-2xl bg-zinc-950/85 border border-zinc-800 p-4 space-y-3">
-            <h5 className="font-serif text-sm font-bold text-gothic-gold flex items-center gap-2">
-              <Gift className="w-4 h-4" />
-              Presentear Jogador
-            </h5>
+            <div className="flex items-center justify-between gap-2">
+              <h5 className="font-serif text-sm font-bold text-gothic-gold flex items-center gap-2">
+                <Gift className="w-4 h-4" />
+                Presentear Jogador
+              </h5>
+              <span className="text-[10px] font-mono text-zinc-400">
+                {giftFilteredSupporters.length} {giftFilteredSupporters.length === 1 ? 'resultado' : 'resultados'}
+              </span>
+            </div>
+
             <div className="space-y-2.5">
-              <select
-                value={giftSupporterId}
-                onChange={(e) => setGiftSupporterId(e.target.value)}
-                className="w-full px-3 py-2 rounded-xl bg-black border border-zinc-700 text-xs text-white"
-              >
-                <option value="">Selecione o apoiador vinculado...</option>
-                {linkedSupporters.map((s) => (
-                  <option key={s.id} value={s.id}>
-                    {s.display_nick}
-                  </option>
-                ))}
-              </select>
+              {/* Busca digitável de destinatário */}
+              <div className="space-y-2">
+                <div className="flex flex-col sm:flex-row gap-2">
+                  <div className="relative flex-1 flex items-center">
+                    <Search className="w-3.5 h-3.5 text-zinc-500 absolute left-3 pointer-events-none" />
+                    <input
+                      type="text"
+                      value={giftSearch}
+                      onChange={(e) => setGiftSearch(e.target.value)}
+                      onKeyDown={(e) => {
+                        const list = giftFilteredSupporters.slice(0, 80);
+                        if (e.key === 'Escape') {
+                          setGiftSearch('');
+                          setGiftHighlightIdx(0);
+                        } else if (e.key === 'ArrowDown' && list.length > 0) {
+                          e.preventDefault();
+                          setGiftHighlightIdx((prev) => (prev + 1) % list.length);
+                        } else if (e.key === 'ArrowUp' && list.length > 0) {
+                          e.preventDefault();
+                          setGiftHighlightIdx((prev) => (prev - 1 + list.length) % list.length);
+                        } else if (e.key === 'Enter' && list.length > 0) {
+                          e.preventDefault();
+                          const picked = list[Math.min(giftHighlightIdx, list.length - 1)];
+                          if (picked) setGiftSupporterId(picked.id);
+                        }
+                      }}
+                      placeholder="Digite o nick ou @usuario..."
+                      aria-label="Buscar apoiador por nick ou @usuario"
+                      className="w-full pl-8 pr-8 py-2 rounded-xl bg-black border border-zinc-700 text-xs text-white placeholder:text-zinc-500 focus:border-gothic-gold focus:outline-none"
+                    />
+                    {giftSearch && (
+                      <button
+                        type="button"
+                        onClick={() => setGiftSearch('')}
+                        aria-label="Limpar busca de apoiador"
+                        className="absolute right-2 p-0.5 rounded text-zinc-400 hover:text-white"
+                      >
+                        <X className="w-3.5 h-3.5" />
+                      </button>
+                    )}
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setGiftOnlyLinked((v) => !v)}
+                    className={`px-3 py-2 rounded-xl border text-[11px] font-bold inline-flex items-center justify-center gap-1.5 shrink-0 transition-colors ${
+                      giftOnlyLinked
+                        ? 'bg-emerald-950/75 border-emerald-500/60 text-emerald-200'
+                        : 'bg-zinc-900 border-zinc-700 text-zinc-300 hover:bg-zinc-800'
+                    }`}
+                  >
+                    <Link2 className="w-3.5 h-3.5 shrink-0" />
+                    <span>Só vinculadas ({linkedSupportersCount})</span>
+                  </button>
+                </div>
+
+                {giftSelectedSupporter && (
+                  <div className="rounded-xl bg-amber-950/40 border border-gothic-gold/50 px-3 py-2 flex items-center justify-between gap-2">
+                    <div className="min-w-0">
+                      <p className="text-xs font-bold text-gothic-gold truncate flex items-center gap-1.5">
+                        {giftSelectedSupporter.display_nick}
+                        {giftSelectedSupporter.wallet_link_status === 'linked' && (
+                          <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-emerald-950/80 border border-emerald-500/40 text-emerald-300 text-[9px] font-bold shrink-0">
+                            <Link2 className="w-2.5 h-2.5 shrink-0" />
+                            {giftSelectedSupporter.wallet_link_username
+                              ? `@${giftSelectedSupporter.wallet_link_username.replace(/^@/, '')}`
+                              : 'Vinculada'}
+                          </span>
+                        )}
+                      </p>
+                      <p className="text-[10px] font-mono text-zinc-400">
+                        Saldo: {Number(giftSelectedSupporter.balance || 0).toLocaleString('pt-BR')} {currencyName}
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => setGiftSupporterId('')}
+                      aria-label="Limpar destinatário selecionado"
+                      className="p-1 rounded-lg text-zinc-400 hover:text-white hover:bg-zinc-900"
+                    >
+                      <X className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+                )}
+
+                <div className="max-h-48 overflow-y-auto rounded-xl border border-zinc-800/90 bg-black/50 divide-y divide-zinc-800/70">
+                  {giftFilteredSupporters.length === 0 ? (
+                    <div className="px-4 py-6 text-center text-xs text-zinc-500">
+                      Nenhum participante encontrado
+                      {giftSearch ? ` para "${giftSearch}"` : ''}
+                      {giftOnlyLinked ? ' com carteira vinculada' : ''}.
+                    </div>
+                  ) : (
+                    giftFilteredSupporters.slice(0, 80).map((s, idx) => {
+                      const isSelected = s.id === giftSupporterId;
+                      const isHighlighted = idx === giftHighlightIdx;
+                      const isLinked = s.wallet_link_status === 'linked';
+                      return (
+                        <button
+                          key={s.id}
+                          type="button"
+                          onMouseEnter={() => setGiftHighlightIdx(idx)}
+                          onClick={() => setGiftSupporterId(s.id)}
+                          className={`w-full px-3 py-2 text-left flex items-center justify-between gap-2 transition-colors ${
+                            isSelected
+                              ? 'bg-amber-950/60 border-l-2 border-l-gothic-gold text-white'
+                              : isHighlighted
+                              ? 'bg-zinc-900/90 text-zinc-100'
+                              : 'text-zinc-200 hover:bg-zinc-900/70'
+                          }`}
+                        >
+                          <div className="min-w-0 space-y-0.5">
+                            <div className="flex items-center gap-1.5 flex-wrap">
+                              <span
+                                className={`text-xs font-bold truncate ${
+                                  isSelected ? 'text-gothic-gold' : 'text-white'
+                                }`}
+                              >
+                                {s.display_nick}
+                              </span>
+                              {isLinked ? (
+                                <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-emerald-950/80 border border-emerald-500/40 text-emerald-300 text-[9px] font-bold shrink-0">
+                                  <Link2 className="w-2.5 h-2.5 shrink-0" />
+                                  {s.wallet_link_username
+                                    ? `@${s.wallet_link_username.replace(/^@/, '')}`
+                                    : 'Vinculada'}
+                                </span>
+                              ) : (
+                                <span className="inline-flex items-center px-1.5 py-0.5 rounded bg-zinc-900 border border-zinc-700/80 text-zinc-400 text-[9px] font-semibold shrink-0">
+                                  Sem vínculo
+                                </span>
+                              )}
+                            </div>
+                            <p className="text-[10px] font-mono text-zinc-400">
+                              Saldo: {Number(s.balance || 0).toLocaleString('pt-BR')} {currencyName}
+                            </p>
+                          </div>
+                          {isSelected && (
+                            <span className="px-2 py-0.5 rounded-full bg-gothic-gold text-black text-[9px] font-extrabold shrink-0">
+                              Selecionado
+                            </span>
+                          )}
+                        </button>
+                      );
+                    })
+                  )}
+                </div>
+              </div>
 
               <div className="flex gap-2">
                 <button
@@ -1466,29 +1723,114 @@ export default function GrimoireTcgAdminTab({
                   </select>
                 </div>
               ) : (
-                <select
-                  value={giftCardId}
-                  onChange={(e) => setGiftCardId(e.target.value)}
-                  className="w-full px-3 py-2 rounded-xl bg-black border border-zinc-700 text-xs text-white"
-                >
-                  <option value="">Escolha a carta...</option>
-                  {cards.map((c) => (
-                    <option key={c.id} value={c.id}>
-                      #{String(c.card_number).padStart(3, '0')} {c.name} ({TCG_RARITY_META[c.rarity].shortLabel})
-                    </option>
-                  ))}
-                </select>
+                <div className="space-y-2">
+                  <div className="relative flex items-center">
+                    <Search className="w-3.5 h-3.5 text-zinc-500 absolute left-3 pointer-events-none" />
+                    <input
+                      type="text"
+                      value={giftCardSearch}
+                      onChange={(e) => setGiftCardSearch(e.target.value)}
+                      placeholder="Buscar carta por nome, #, tema ou raridade..."
+                      aria-label="Buscar carta para presentear"
+                      className="w-full pl-8 pr-8 py-2 rounded-xl bg-black border border-zinc-700 text-xs text-white placeholder:text-zinc-500 focus:border-gothic-gold focus:outline-none"
+                    />
+                    {giftCardSearch && (
+                      <button
+                        type="button"
+                        onClick={() => setGiftCardSearch('')}
+                        aria-label="Limpar busca de carta"
+                        className="absolute right-2 p-0.5 rounded text-zinc-400 hover:text-white"
+                      >
+                        <X className="w-3.5 h-3.5" />
+                      </button>
+                    )}
+                  </div>
+
+                  {giftSelectedCard && (
+                    <div className="rounded-xl bg-amber-950/35 border border-gothic-gold/45 px-2.5 py-2 flex items-center gap-2.5">
+                      <img
+                        src={giftSelectedCard.image_url}
+                        alt={giftSelectedCard.name}
+                        className="w-8 h-11 rounded object-cover border border-zinc-700 shrink-0"
+                      />
+                      <div className="min-w-0 flex-1">
+                        <p className="text-xs font-bold text-gothic-gold truncate">
+                          #{String(giftSelectedCard.card_number).padStart(3, '0')} {giftSelectedCard.name}
+                        </p>
+                        <p className="text-[10px] text-zinc-400">
+                          {TCG_RARITY_META[giftSelectedCard.rarity].label}
+                          {giftSelectedCard.element_tag ? ` · ${giftSelectedCard.element_tag}` : ''}
+                        </p>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => setGiftCardId('')}
+                        aria-label="Limpar carta selecionada"
+                        className="p-1 rounded-lg text-zinc-400 hover:text-white hover:bg-zinc-900"
+                      >
+                        <X className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+                  )}
+
+                  <div className="max-h-48 overflow-y-auto rounded-xl border border-zinc-800/90 bg-black/50 divide-y divide-zinc-800/70">
+                    {giftFilteredCards.length === 0 ? (
+                      <div className="px-4 py-6 text-center text-xs text-zinc-500">
+                        Nenhuma carta encontrada para &ldquo;{giftCardSearch}&rdquo;.
+                      </div>
+                    ) : (
+                      giftFilteredCards.slice(0, 80).map((c) => {
+                        const meta = TCG_RARITY_META[c.rarity];
+                        const isSelected = c.id === giftCardId;
+                        return (
+                          <button
+                            key={c.id}
+                            type="button"
+                            onClick={() => setGiftCardId(c.id)}
+                            className={`w-full px-2.5 py-1.5 text-left flex items-center gap-2.5 transition-colors ${
+                              isSelected
+                                ? 'bg-amber-950/60 border-l-2 border-l-gothic-gold'
+                                : 'hover:bg-zinc-900/80'
+                            }`}
+                          >
+                            <img
+                              src={c.image_url}
+                              alt={c.name}
+                              loading="lazy"
+                              className={`w-7 h-10 rounded object-cover border shrink-0 ${meta.borderCls}`}
+                            />
+                            <div className="min-w-0 flex-1">
+                              <p className="text-xs font-bold text-white truncate">
+                                #{String(c.card_number).padStart(3, '0')} {c.name}
+                              </p>
+                              <p className="text-[10px] truncate" style={{ color: meta.colorHex }}>
+                                {meta.shortLabel}
+                                {c.element_tag ? ` · ${c.element_tag}` : ''}
+                              </p>
+                            </div>
+                            {isSelected && (
+                              <span className="px-2 py-0.5 rounded-full bg-gothic-gold text-black text-[9px] font-extrabold shrink-0">
+                                OK
+                              </span>
+                            )}
+                          </button>
+                        );
+                      })
+                    )}
+                  </div>
+                </div>
               )}
 
-              <div className="flex items-center gap-2">
-                <span className="text-xs text-zinc-400">Qtd:</span>
-                <input
-                  type="number"
+              <div className="flex items-center gap-2 pt-1">
+                <span className="text-xs text-zinc-400">Qtd (1–20):</span>
+                <FreeNumberInput
+                  value={giftPackQty}
                   min={1}
                   max={20}
-                  value={giftPackQty}
-                  onChange={(e) => setGiftPackQty(Math.max(1, Math.min(20, Number(e.target.value) || 1)))}
-                  className="w-20 px-2.5 py-1.5 rounded-xl bg-black border border-zinc-700 text-xs font-mono text-white"
+                  fallback={1}
+                  onChangeValue={setGiftPackQty}
+                  ariaLabel="Quantidade de pacotes ou cartas para presentear"
+                  className="w-20 px-2.5 py-1.5 rounded-xl bg-black border border-zinc-700 text-xs font-mono text-white focus:border-gothic-gold focus:outline-none"
                 />
                 <button
                   type="button"
@@ -1544,3 +1886,5 @@ export default function GrimoireTcgAdminTab({
     </div>
   );
 }
+
+export default React.memo(GrimoireTcgAdminTab);

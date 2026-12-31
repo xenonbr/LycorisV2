@@ -523,14 +523,20 @@ export default function GrimoireAdminPanel({
     chronicleSupporterNickRef.current = chronicleSupporterNick;
   }, [chronicleSupporterNick]);
 
+  const adminSubTabRef = useRef<GrimoireAdminSubTab>(adminSubTab);
+  useEffect(() => {
+    adminSubTabRef.current = adminSubTab;
+  }, [adminSubTab]);
+
   useEffect(() => {
     const tick = () => {
       if (typeof document !== 'undefined' && document.hidden) return;
+      if (adminSubTabRef.current === 'tcg') return;
       setNowMs(Date.now());
     };
     const id = window.setInterval(tick, 1000);
     const onVis = () => {
-      if (typeof document !== 'undefined' && !document.hidden) {
+      if (typeof document !== 'undefined' && !document.hidden && adminSubTabRef.current !== 'tcg') {
         setNowMs(Date.now());
       }
     };
