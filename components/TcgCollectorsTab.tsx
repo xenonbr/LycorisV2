@@ -23,6 +23,7 @@ import {
   type TcgSharedCardInfo,
   type TcgUserCard,
 } from '@/lib/tcg';
+import TcgInteractiveCard3D from './TcgInteractiveCard3D';
 
 type SortKey = 'progress' | 'duplicates' | 'missing_for_me' | 'name';
 type CollectorCardFilter = 'discovered' | 'duplicates' | 'missing_for_me' | 'missing';
@@ -643,28 +644,21 @@ export default function TcgCollectorsTab({
               const hasCard = qty > 0;
               const meta = TCG_RARITY_META[previewCard.rarity];
               const setName = setMap.get(previewCard.set_id)?.name || 'Coleção';
-              const imgUrl =
-                hasCard && previewShared?.image_url
-                  ? previewShared.image_url
-                  : TCG_ASSETS.cardBack;
 
               return (
                 <>
-                  <div
-                    className={`aspect-[5/7] w-full rounded-2xl overflow-hidden border-2 ${
-                      hasCard
-                        ? meta.isChameleon
-                          ? 'lycoris-legendary-card'
-                          : meta.borderCls
-                        : 'border-zinc-800'
-                    }`}
-                  >
-                    <img
-                      src={imgUrl}
-                      alt={hasCard && previewShared?.name ? previewShared.name : 'Carta Desconhecida'}
-                      className={`w-full h-full object-cover ${
-                        hasCard ? '' : 'opacity-40 grayscale'
-                      }`}
+                  <div className="flex justify-center pt-1">
+                    <TcgInteractiveCard3D
+                      imageUrl={hasCard ? previewShared?.image_url || null : null}
+                      alt={
+                        hasCard && previewShared?.name
+                          ? previewShared.name
+                          : 'Carta Desconhecida'
+                      }
+                      rarity={previewCard.rarity}
+                      locked={!hasCard || !previewShared?.image_url}
+                      lockedLabel="Não obtida"
+                      sizeClassName="w-[215px] sm:w-[235px]"
                     />
                   </div>
 

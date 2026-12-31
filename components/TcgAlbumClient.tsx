@@ -51,6 +51,7 @@ import {
 import TcgPackOpenOverlay from './TcgPackOpenOverlay';
 import TcgCollectorsTab from './TcgCollectorsTab';
 import TcgTradesTab, { type TradePartnerEntry } from './TcgTradesTab';
+import TcgInteractiveCard3D from './TcgInteractiveCard3D';
 
 interface TcgApiResponse {
   enabled: boolean;
@@ -1150,44 +1151,18 @@ export default function TcgAlbumClient({ shopKey }: { shopKey: string }) {
               return (
                 <>
                   <div className="flex justify-center pt-1">
-                    <div
-                      style={{ boxShadow: isOwned ? meta.glowShadow : undefined }}
-                      className={`relative w-[220px] sm:w-[240px] aspect-[5/7] rounded-2xl overflow-hidden border-2 bg-black ${
+                    <TcgInteractiveCard3D
+                      imageUrl={isOwned ? inspectCard.image_url : null}
+                      alt={
                         isOwned
-                          ? meta.isChameleon
-                            ? 'lycoris-legendary-card'
-                            : meta.borderCls
-                          : 'border-zinc-800'
-                      } ${
-                        isOwned && inspectCard.rarity === 'legendary'
-                          ? 'lycoris-tcg-foil-legendary'
-                          : isOwned && inspectCard.rarity === 'epic'
-                          ? 'lycoris-tcg-foil-epic'
-                          : ''
-                      }`}
-                    >
-                      {isOwned && inspectCard.image_url ? (
-                        <img
-                          src={inspectCard.image_url}
-                          alt={inspectCard.name}
-                          className="w-full h-full object-cover"
-                        />
-                      ) : (
-                        <>
-                          <img
-                            src={TCG_ASSETS.cardBack}
-                            alt={`Carta bloqueada #${inspectCard.card_number}`}
-                            className="w-full h-full object-cover brightness-[0.38] saturate-75"
-                          />
-                          <div className="absolute inset-0 flex flex-col items-center justify-center gap-1 bg-black/35">
-                            <Lock className="w-7 h-7 text-zinc-300/90" />
-                            <span className="text-[11px] font-bold text-zinc-200">
-                              Não descoberta
-                            </span>
-                          </div>
-                        </>
-                      )}
-                    </div>
+                          ? inspectCard.name
+                          : `Carta bloqueada #${inspectCard.card_number}`
+                      }
+                      rarity={inspectCard.rarity}
+                      locked={!isOwned || !inspectCard.image_url}
+                      lockedLabel="Não descoberta"
+                      sizeClassName="w-[220px] sm:w-[248px]"
+                    />
                   </div>
 
                   <div className="text-center space-y-1.5">
@@ -1208,7 +1183,7 @@ export default function TcgAlbumClient({ shopKey }: { shopKey: string }) {
                     >
                       {isOwned ? inspectCard.name : 'Carta Desconhecida'}
                     </h3>
-                    <div className="flex flex-wrap items-center gap-2 text-[11px] text-zinc-400">
+                    <div className="flex flex-wrap items-center justify-center gap-2 text-[11px] text-zinc-400">
                       <span>
                         {setMap.get(inspectCard.set_id)?.name || 'Coleção'}
                         {inspectCard.element_tag ? ` · ${inspectCard.element_tag}` : ''}
