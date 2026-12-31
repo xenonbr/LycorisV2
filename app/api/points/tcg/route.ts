@@ -26,7 +26,6 @@ import {
   sanitizeStorageSegment,
   signTcgImageUrlMap,
 } from '@/lib/tcgStorage';
-import { TCG_STARTER_CATALOG, TCG_STARTER_SET } from '@/lib/tcgStarterCatalog';
 
 export const dynamic = 'force-dynamic';
 
@@ -70,7 +69,6 @@ export async function GET(request: Request) {
           collectorsCount: 0,
           unprotectedCount: 0,
         },
-        starterCatalogCount: TCG_STARTER_CATALOG.length,
       },
       { headers: { 'Cache-Control': 'no-store' } }
     );
@@ -221,7 +219,6 @@ export async function GET(request: Request) {
         collectorsCount: collections.length,
         unprotectedCount,
       },
-      starterCatalogCount: TCG_STARTER_CATALOG.length,
     },
     { headers: { 'Cache-Control': 'no-store' } }
   );
@@ -336,72 +333,6 @@ export async function POST(request: Request) {
   try {
     const body = await request.json().catch(() => ({}));
     const action = String(body?.action || '').trim();
-
-    if (action === 'import_starter_catalog') {
-      // Garante a coleção oficial (idempotente)
-      await supabaseAdmin.from('tcg_sets').upsert(
-        {
-          owner_id: ownerId,
-          slug: TCG_STARTER_SET.slug,
-          name: TCG_STARTER_SET.name,
-          description: TCG_STARTER_SET.description,
-          cover_image_url: TCG_STARTER_SET.coverImageUrl,
-          is_active: true,
-          sort_order: 0,
-        },
-        { onConflict: 'owner_id,slug', ignoreDuplicates: true }
-      );
-
-      const { data: setRow, error: setErr } = await supabaseAdmin
-        .from('tcg_sets')
-        .select('id')
-        .eq('owner_id', ownerId)
-        .eq('slug', TCG_STARTER_SET.slug)
-        .single();
-
-      if (setErr || !setRow) {
-        return NextResponse.json(
-          { error: setErr?.message || 'Erro ao preparar coleção oficial.' },
-          { status: 500 }
-        );
-      }
-
-      const { data: existingRows } = await supabaseAdmin
-        .from('tcg_cards')
-        .select('card_number')
-        .eq('owner_id', ownerId)
-        .eq('set_id', setRow.id);
-
-      const existingNums = new Set((existingRows || []).map((r) => Number(r.card_number)));
-      const toInsert = TCG_STARTER_CATALOG.filter((c) => !existingNums.has(c.cardNumber)).map(
-        (c) => ({
-          owner_id: ownerId,
-          set_id: setRow.id,
-          card_number: c.cardNumber,
-          name: c.name,
-          rarity: c.rarity,
-          image_url: c.imageUrl,
-          flavor_text: c.flavorText,
-          element_tag: c.elementTag,
-          is_active: true,
-          droppable: true,
-        })
-      );
-
-      if (toInsert.length > 0) {
-        const { error: insErr } = await supabaseAdmin.from('tcg_cards').insert(toInsert);
-        if (insErr) {
-          return NextResponse.json({ error: insErr.message }, { status: 500 });
-        }
-      }
-
-      return NextResponse.json({
-        ok: true,
-        created: toInsert.length,
-        skipped: TCG_STARTER_CATALOG.length - toInsert.length,
-        total: TCG_STARTER_CATALOG.length,
-      });
-    }
 
     if (action === 'upsert_set') {
       const id = typeof body?.id === 'string' && body.id.trim() ? body.id.trim() : null;
