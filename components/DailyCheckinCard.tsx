@@ -19,6 +19,7 @@ import { WalletCheckinState } from '@/lib/types';
 import { collectDeviceFingerprint } from '@/lib/deviceFingerprint';
 import { SpellFxTrigger } from './GrimoireSpellFxOverlay';
 import GrimoireLootboxOverlay, { type LootboxDropPayload } from './GrimoireLootboxOverlay';
+import TcgPackOpenOverlay from './TcgPackOpenOverlay';
 import { GRIMOIRE_RELIC_MAP, isValidRelicKey, stripEmojis } from '@/lib/grimoire';
 import {
   EnigmaLockIcon,
@@ -140,6 +141,10 @@ export default function DailyCheckinCard({
     null
   );
   const [lootboxDrop, setLootboxDrop] = useState<LootboxDropPayload | null>(null);
+  const [tcgPackDrop, setTcgPackDrop] = useState<{ id: string; cardsCount: number } | null>(null);
+  const [queuedTcgPack, setQueuedTcgPack] = useState<{ id: string; cardsCount: number } | null>(
+    null
+  );
 
   useEffect(() => {
     if (secretCooldownSec <= 0) return;
@@ -376,6 +381,25 @@ export default function DailyCheckinCard({
             title: 'Névoa do Esquecimento',
             subtitle: 'Seus pontos base de hoje foram reduzidos em -50%.',
           });
+        }
+      }
+
+      const hasLootboxDrop = Boolean(
+        json.dropped_jester ||
+          Number(json.dropped_points || 0) > 0 ||
+          json.dropped_relic === 'merchant_seal' ||
+          json.dropped_relic
+      );
+
+      if (json.dropped_tcg_pack?.id) {
+        const packPayload = {
+          id: String(json.dropped_tcg_pack.id),
+          cardsCount: Number(json.dropped_tcg_pack.cards_count || 3),
+        };
+        if (hasLootboxDrop) {
+          setQueuedTcgPack(packPayload);
+        } else {
+          setTcgPackDrop(packPayload);
         }
       }
 
@@ -996,7 +1020,33 @@ export default function DailyCheckinCard({
         </div>
       </div>
 
-      <GrimoireLootboxOverlay drop={lootboxDrop} onClose={() => setLootboxDrop(null)} />
+      <GrimoireLootboxOverlay
+        drop={lootboxDrop}
+        onClose={() => {
+          setLootboxDrop(null);
+          if (queuedTcgPack) {
+            const next = queuedTcgPack;
+            setQueuedTcgPack(null);
+            window.setTimeout(() => setTcgPackDrop(next), 180);
+          }
+        }}
+      />
+
+      <TcgPackOpenOverlay
+        open={Boolean(tcgPackDrop)}
+        packId={tcgPackDrop?.id || null}
+        cardsCount={tcgPackDrop?.cardsCount || 3}
+        shopKey={shopKey}
+        currencyName={currency.currency_name}
+        onClose={() => setTcgPackDrop(null)}
+        onQuickDisenchant={async (card) => {
+          await fetch('/api/points/wallet/tcg/disenchant', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ shop_key: shopKey, card_id: card.id, qty: 1 }),
+          });
+        }}
+      />
     </section>
   );
 }

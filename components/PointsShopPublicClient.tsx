@@ -32,6 +32,7 @@ import {
   ExternalLink,
   ChevronLeft,
   ChevronRight,
+  Layers,
 } from 'lucide-react';
 import { supabase } from '@/lib/supabase';
 import {
@@ -188,6 +189,9 @@ interface PublicShopData {
     created_at: string;
   }[];
   jar?: PublicPointsJarSummary | null;
+  tcg?: {
+    enabled: boolean;
+  };
   wheels: PublicShopWheel[];
   recentSpins: WheelSpinRecord[];
   lookup: {
@@ -1238,6 +1242,15 @@ export default function PointsShopPublicClient({ shopKey }: { shopKey: string })
                       <Wallet className="w-3.5 h-3.5 text-gothic-gold shrink-0" />
                       Minha Carteira
                     </button>
+                    {data.tcg?.enabled && (
+                      <Link
+                        href={`/loja-pontos/${encodeURIComponent(shop.shop_key)}/tcg`}
+                        className="flex-1 sm:flex-none min-w-[125px] justify-center px-3 sm:px-3.5 py-2 rounded-xl bg-gradient-to-r from-lycoris-950/90 to-amber-950/75 hover:brightness-115 border border-gothic-gold/55 text-gothic-gold text-xs font-extrabold inline-flex items-center gap-1.5 shadow-md transition-all whitespace-nowrap"
+                      >
+                        <Layers className="w-3.5 h-3.5 shrink-0" />
+                        Álbum TCG
+                      </Link>
+                    )}
                     {shop.discord_invite_url && (
                       <a
                         href={shop.discord_invite_url}
@@ -1280,6 +1293,15 @@ export default function PointsShopPublicClient({ shopKey }: { shopKey: string })
                       <Wallet className="w-3.5 h-3.5 shrink-0" />
                       Entrar / Criar Conta
                     </button>
+                    {data.tcg?.enabled && (
+                      <Link
+                        href={`/loja-pontos/${encodeURIComponent(shop.shop_key)}/tcg`}
+                        className="flex-1 sm:flex-none justify-center px-3.5 py-2 rounded-xl bg-gradient-to-r from-lycoris-950/90 to-amber-950/75 hover:brightness-115 border border-gothic-gold/55 text-gothic-gold text-xs font-extrabold inline-flex items-center gap-1.5 shadow-md transition-all whitespace-nowrap"
+                      >
+                        <Layers className="w-3.5 h-3.5 shrink-0" />
+                        Álbum TCG
+                      </Link>
+                    )}
                     {shop.discord_invite_url && (
                       <a
                         href={shop.discord_invite_url}

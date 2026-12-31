@@ -5,6 +5,7 @@ import { syncLivePixForOwner } from '@/lib/livepixSync';
 import { getStreakRankForOwner } from '@/lib/streakRank';
 import { resolveShopConfigByKey } from '@/lib/supporterAuth';
 import { getPublicJarSummary } from '@/lib/pointsJar';
+import { getTcgConfigReadOnly } from '@/lib/tcg';
 
 export const dynamic = 'force-dynamic';
 
@@ -687,9 +688,10 @@ export async function GET(request: Request) {
     brtParts.find((p) => p.type === 'month')?.value || '01'
   }-${brtParts.find((p) => p.type === 'day')?.value || '01'}`;
 
-  const jarSummary = await getPublicJarSummary(ownerId, pointsConfig.currency_name).catch(
-    () => null
-  );
+  const [jarSummary, tcgMeta] = await Promise.all([
+    getPublicJarSummary(ownerId, pointsConfig.currency_name).catch(() => null),
+    getTcgConfigReadOnly(ownerId).catch(() => ({ tableReady: false, config: { is_enabled: false } })),
+  ]);
 
   return NextResponse.json(
     {
@@ -747,6 +749,9 @@ export async function GET(request: Request) {
       walletDirectory,
       superWins,
       jar: jarSummary,
+      tcg: {
+        enabled: Boolean(tcgMeta.tableReady && tcgMeta.config.is_enabled),
+      },
       wheels: publicWheels,
       recentSpins,
       lookup: lookupResult,

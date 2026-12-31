@@ -33,6 +33,17 @@ export function GrimoireRelicIcon({
       </div>
     );
   }
+  if (relicKey === 'tcg_pack') {
+    return (
+      <img
+        src="/icons/grimoire/tcg/tcg_pack_closed.webp"
+        alt={alt || 'Pacotinho Lycoris TCG'}
+        loading="lazy"
+        decoding="async"
+        className={`${className} object-contain`}
+      />
+    );
+  }
   return <GrimoireBookIcon className={className} />;
 }
 

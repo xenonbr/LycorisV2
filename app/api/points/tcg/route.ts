@@ -1,0 +1,641 @@
+import { NextResponse } from 'next/server';
+import { supabaseAdmin, isSupabaseConfigured } from '@/lib/supabase';
+import { resolveAdminSession, forbiddenMaster } from '@/lib/auth';
+import {
+  TCG_RARITIES,
+  getOrCreateTcgConfig,
+  isMissingTableError,
+  isValidTcgRarity,
+  normalizeDisenchantValues,
+  normalizeIntArray,
+  normalizeRarityOdds,
+  normalizeTcgConfig,
+} from '@/lib/tcg';
+import { TCG_STARTER_CATALOG, TCG_STARTER_SET } from '@/lib/tcgStarterCatalog';
+
+export const dynamic = 'force-dynamic';
+
+function slugify(raw: string): string {
+  return String(raw || '')
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '')
+    .slice(0, 64);
+}
+
+export async function GET(request: Request) {
+  const session = await resolveAdminSession(request);
+  if (!session || (!session.isMaster && !session.modules.points)) {
+    return forbiddenMaster();
+  }
+  if (!isSupabaseConfigured || !supabaseAdmin) {
+    return NextResponse.json({ error: 'Supabase não configurado.' }, { status: 503 });
+  }
+
+  const ownerId = session.accountId || 'master';
+  const { tableReady, config } = await getOrCreateTcgConfig(ownerId);
+
+  if (!tableReady) {
+    return NextResponse.json(
+      {
+        tableReady: false,
+        config,
+        sets: [],
+        cards: [],
+        trades: [],
+        stats: {
+          totalCards: 0,
+          activeCards: 0,
+          totalSealedPacks: 0,
+          totalOpenedPacks: 0,
+          pendingTrades: 0,
+        },
+        starterCatalogCount: TCG_STARTER_CATALOG.length,
+      },
+      { headers: { 'Cache-Control': 'no-store' } }
+    );
+  }
+
+  const [setsRes, cardsRes, tradesRes, sealedCountRes, openedCountRes] = await Promise.all([
+    supabaseAdmin
+      .from('tcg_sets')
+      .select('*')
+      .eq('owner_id', ownerId)
+      .order('sort_order', { ascending: true })
+      .order('created_at', { ascending: true }),
+    supabaseAdmin
+      .from('tcg_cards')
+      .select('*')
+      .eq('owner_id', ownerId)
+      .order('set_id', { ascending: true })
+      .order('card_number', { ascending: true }),
+    supabaseAdmin
+      .from('tcg_trades')
+      .select('*')
+      .eq('owner_id', ownerId)
+      .order('created_at', { ascending: false })
+      .limit(50),
+    supabaseAdmin
+      .from('tcg_user_packs')
+      .select('id', { count: 'exact', head: true })
+      .eq('owner_id', ownerId)
+      .eq('status', 'sealed'),
+    supabaseAdmin
+      .from('tcg_user_packs')
+      .select('id', { count: 'exact', head: true })
+      .eq('owner_id', ownerId)
+      .eq('status', 'opened'),
+  ]);
+
+  const rawTrades = tradesRes.data || [];
+  const nickIds = new Set<string>();
+  for (const t of rawTrades) {
+    nickIds.add(String(t.proposer_id));
+    nickIds.add(String(t.target_id));
+  }
+  const nickMap = new Map<string, string>();
+  if (nickIds.size > 0) {
+    const { data: nicks } = await supabaseAdmin
+      .from('supporter_points')
+      .select('id, display_nick')
+      .eq('owner_id', ownerId)
+      .in('id', Array.from(nickIds));
+    for (const n of nicks || []) {
+      nickMap.set(String(n.id), String(n.display_nick));
+    }
+  }
+
+  const sets = setsRes.data || [];
+  const cards = cardsRes.data || [];
+  const trades = rawTrades.map((t) => ({
+    ...t,
+    proposer_nick: nickMap.get(String(t.proposer_id)) || 'Jogador',
+    target_nick: nickMap.get(String(t.target_id)) || 'Jogador',
+  }));
+
+  return NextResponse.json(
+    {
+      tableReady: true,
+      config,
+      sets,
+      cards,
+      trades,
+      stats: {
+        totalCards: cards.length,
+        activeCards: cards.filter((c) => c.is_active).length,
+        totalSealedPacks: Number(sealedCountRes.count || 0),
+        totalOpenedPacks: Number(openedCountRes.count || 0),
+        pendingTrades: rawTrades.filter((t) => t.status === 'pending').length,
+      },
+      starterCatalogCount: TCG_STARTER_CATALOG.length,
+    },
+    { headers: { 'Cache-Control': 'no-store' } }
+  );
+}
+
+export async function PATCH(request: Request) {
+  const session = await resolveAdminSession(request);
+  if (!session || (!session.isMaster && !session.modules.points)) {
+    return forbiddenMaster();
+  }
+  if (!isSupabaseConfigured || !supabaseAdmin) {
+    return NextResponse.json({ error: 'Supabase não configurado.' }, { status: 503 });
+  }
+
+  try {
+    const ownerId = session.accountId || 'master';
+    const body = await request.json().catch(() => ({}));
+    const odds = normalizeRarityOdds(body?.rarity_odds);
+    const oddsSum = TCG_RARITIES.reduce((acc, r) => acc + Number(odds[r] || 0), 0);
+    if (Math.abs(oddsSum - 100) > 0.2) {
+      return NextResponse.json(
+        {
+          error: `A soma das probabilidades deve ser 100% (atual: ${oddsSum.toFixed(1)}%).`,
+        },
+        { status: 400 }
+      );
+    }
+
+    const disenchant = normalizeDisenchantValues(body?.disenchant_values);
+    const clean = normalizeTcgConfig(ownerId, {
+      is_enabled: Boolean(body?.is_enabled),
+      cards_per_pack: Number(body?.cards_per_pack ?? 3),
+      pack_shop_enabled: Boolean(body?.pack_shop_enabled),
+      pack_shop_price: Number(body?.pack_shop_price ?? 150),
+      pack_daily_buy_limit: Number(body?.pack_daily_buy_limit ?? 3),
+      drop_enabled: Boolean(body?.drop_enabled),
+      drop_mode: body?.drop_mode,
+      drop_every_days: Number(body?.drop_every_days ?? 2),
+      drop_streak_days: normalizeIntArray(body?.drop_streak_days, 1, 365, [2, 5, 7, 10, 14]),
+      drop_weekdays: normalizeIntArray(body?.drop_weekdays, 0, 6, [2, 4, 0]),
+      rarity_odds: odds,
+      disenchant_values: disenchant,
+      trades_enabled: Boolean(body?.trades_enabled),
+      daily_trade_limit: Number(body?.daily_trade_limit ?? 5),
+      trade_expiry_hours: Number(body?.trade_expiry_hours ?? 48),
+      only_duplicates_tradeable: Boolean(body?.only_duplicates_tradeable),
+      allow_disenchant_last_copy: Boolean(body?.allow_disenchant_last_copy),
+      last_slot_rare_boost: body?.last_slot_rare_boost !== false,
+    });
+
+    const { data, error } = await supabaseAdmin
+      .from('tcg_configs')
+      .upsert(
+        {
+          owner_id: ownerId,
+          is_enabled: clean.is_enabled,
+          cards_per_pack: clean.cards_per_pack,
+          pack_shop_enabled: clean.pack_shop_enabled,
+          pack_shop_price: clean.pack_shop_price,
+          pack_daily_buy_limit: clean.pack_daily_buy_limit,
+          drop_enabled: clean.drop_enabled,
+          drop_mode: clean.drop_mode,
+          drop_every_days: clean.drop_every_days,
+          drop_streak_days: clean.drop_streak_days,
+          drop_weekdays: clean.drop_weekdays,
+          rarity_odds: clean.rarity_odds,
+          disenchant_values: clean.disenchant_values,
+          trades_enabled: clean.trades_enabled,
+          daily_trade_limit: clean.daily_trade_limit,
+          trade_expiry_hours: clean.trade_expiry_hours,
+          only_duplicates_tradeable: clean.only_duplicates_tradeable,
+          allow_disenchant_last_copy: clean.allow_disenchant_last_copy,
+          last_slot_rare_boost: clean.last_slot_rare_boost,
+          updated_at: new Date().toISOString(),
+        },
+        { onConflict: 'owner_id' }
+      )
+      .select('*')
+      .maybeSingle();
+
+    if (error) {
+      if (isMissingTableError(error)) {
+        return NextResponse.json(
+          { error: 'Execute supabase/migration_lycoris_tcg.sql antes de configurar.' },
+          { status: 400 }
+        );
+      }
+      return NextResponse.json({ error: error.message }, { status: 500 });
+    }
+
+    return NextResponse.json({
+      ok: true,
+      config: normalizeTcgConfig(ownerId, (data || clean) as any),
+    });
+  } catch (err) {
+    console.error('Erro em PATCH /api/points/tcg:', err);
+    return NextResponse.json({ error: 'Erro ao salvar configurações do TCG.' }, { status: 500 });
+  }
+}
+
+export async function POST(request: Request) {
+  const session = await resolveAdminSession(request);
+  if (!session || (!session.isMaster && !session.modules.points)) {
+    return forbiddenMaster();
+  }
+  if (!isSupabaseConfigured || !supabaseAdmin) {
+    return NextResponse.json({ error: 'Supabase não configurado.' }, { status: 503 });
+  }
+
+  const ownerId = session.accountId || 'master';
+
+  try {
+    const body = await request.json().catch(() => ({}));
+    const action = String(body?.action || '').trim();
+
+    if (action === 'import_starter_catalog') {
+      // Garante a coleção oficial (idempotente)
+      await supabaseAdmin.from('tcg_sets').upsert(
+        {
+          owner_id: ownerId,
+          slug: TCG_STARTER_SET.slug,
+          name: TCG_STARTER_SET.name,
+          description: TCG_STARTER_SET.description,
+          cover_image_url: TCG_STARTER_SET.coverImageUrl,
+          is_active: true,
+          sort_order: 0,
+        },
+        { onConflict: 'owner_id,slug', ignoreDuplicates: true }
+      );
+
+      const { data: setRow, error: setErr } = await supabaseAdmin
+        .from('tcg_sets')
+        .select('id')
+        .eq('owner_id', ownerId)
+        .eq('slug', TCG_STARTER_SET.slug)
+        .single();
+
+      if (setErr || !setRow) {
+        return NextResponse.json(
+          { error: setErr?.message || 'Erro ao preparar coleção oficial.' },
+          { status: 500 }
+        );
+      }
+
+      const { data: existingRows } = await supabaseAdmin
+        .from('tcg_cards')
+        .select('card_number')
+        .eq('owner_id', ownerId)
+        .eq('set_id', setRow.id);
+
+      const existingNums = new Set((existingRows || []).map((r) => Number(r.card_number)));
+      const toInsert = TCG_STARTER_CATALOG.filter((c) => !existingNums.has(c.cardNumber)).map(
+        (c) => ({
+          owner_id: ownerId,
+          set_id: setRow.id,
+          card_number: c.cardNumber,
+          name: c.name,
+          rarity: c.rarity,
+          image_url: c.imageUrl,
+          flavor_text: c.flavorText,
+          element_tag: c.elementTag,
+          is_active: true,
+          droppable: true,
+        })
+      );
+
+      if (toInsert.length > 0) {
+        const { error: insErr } = await supabaseAdmin.from('tcg_cards').insert(toInsert);
+        if (insErr) {
+          return NextResponse.json({ error: insErr.message }, { status: 500 });
+        }
+      }
+
+      return NextResponse.json({
+        ok: true,
+        created: toInsert.length,
+        skipped: TCG_STARTER_CATALOG.length - toInsert.length,
+        total: TCG_STARTER_CATALOG.length,
+      });
+    }
+
+    if (action === 'upsert_set') {
+      const id = typeof body?.id === 'string' && body.id.trim() ? body.id.trim() : null;
+      const name = String(body?.name || '').trim().slice(0, 80);
+      if (!name) {
+        return NextResponse.json({ error: 'Nome da coleção é obrigatório.' }, { status: 400 });
+      }
+      const slug = slugify(body?.slug || name) || `colecao-${Date.now()}`;
+      const payload = {
+        owner_id: ownerId,
+        slug,
+        name,
+        description: String(body?.description || '').trim().slice(0, 300),
+        cover_image_url:
+          typeof body?.cover_image_url === 'string' && body.cover_image_url.trim()
+            ? body.cover_image_url.trim()
+            : null,
+        is_active: body?.is_active !== false,
+        sort_order: Math.max(0, Math.round(Number(body?.sort_order ?? 0) || 0)),
+      };
+
+      const { data, error } = id
+        ? await supabaseAdmin
+            .from('tcg_sets')
+            .update(payload)
+            .eq('id', id)
+            .eq('owner_id', ownerId)
+            .select('*')
+            .single()
+        : await supabaseAdmin.from('tcg_sets').insert(payload).select('*').single();
+
+      if (error) {
+        return NextResponse.json({ error: error.message }, { status: 400 });
+      }
+      return NextResponse.json({ ok: true, set: data });
+    }
+
+    if (action === 'delete_set') {
+      const id = String(body?.id || '').trim();
+      if (!id) {
+        return NextResponse.json({ error: 'ID da coleção obrigatório.' }, { status: 400 });
+      }
+      const { error } = await supabaseAdmin
+        .from('tcg_sets')
+        .delete()
+        .eq('id', id)
+        .eq('owner_id', ownerId);
+      if (error) return NextResponse.json({ error: error.message }, { status: 500 });
+      return NextResponse.json({ ok: true });
+    }
+
+    if (action === 'upsert_card') {
+      const id = typeof body?.id === 'string' && body.id.trim() ? body.id.trim() : null;
+      const setId = String(body?.set_id || '').trim();
+      const name = String(body?.name || '').trim().slice(0, 80);
+      const rarity = String(body?.rarity || 'common').trim();
+      const imageUrl = String(body?.image_url || '').trim();
+
+      if (!setId || !name || !imageUrl || !isValidTcgRarity(rarity)) {
+        return NextResponse.json(
+          { error: 'Coleção, nome, raridade válida e imagem são obrigatórios.' },
+          { status: 400 }
+        );
+      }
+
+      // Garante que set pertence ao ownerId
+      const { data: setCheck } = await supabaseAdmin
+        .from('tcg_sets')
+        .select('id')
+        .eq('id', setId)
+        .eq('owner_id', ownerId)
+        .maybeSingle();
+      if (!setCheck) {
+        return NextResponse.json({ error: 'Coleção inválida para esta loja.' }, { status: 403 });
+      }
+
+      let cardNumber = Number(body?.card_number);
+      if (!Number.isFinite(cardNumber) || cardNumber < 1) {
+        const { data: maxRow } = await supabaseAdmin
+          .from('tcg_cards')
+          .select('card_number')
+          .eq('owner_id', ownerId)
+          .eq('set_id', setId)
+          .order('card_number', { ascending: false })
+          .limit(1)
+          .maybeSingle();
+        cardNumber = Number(maxRow?.card_number || 0) + 1;
+      }
+
+      const customDisenchant =
+        body?.custom_disenchant_value === '' ||
+        body?.custom_disenchant_value === null ||
+        body?.custom_disenchant_value === undefined
+          ? null
+          : Math.max(0, Math.round(Number(body.custom_disenchant_value) || 0));
+
+      const payload = {
+        owner_id: ownerId,
+        set_id: setId,
+        card_number: Math.round(cardNumber),
+        name,
+        rarity,
+        image_url: imageUrl,
+        flavor_text: String(body?.flavor_text || '').trim().slice(0, 260),
+        element_tag: String(body?.element_tag || '').trim().slice(0, 40),
+        custom_disenchant_value: customDisenchant,
+        is_active: body?.is_active !== false,
+        droppable: body?.droppable !== false,
+      };
+
+      const { data, error } = id
+        ? await supabaseAdmin
+            .from('tcg_cards')
+            .update(payload)
+            .eq('id', id)
+            .eq('owner_id', ownerId)
+            .select('*')
+            .single()
+        : await supabaseAdmin.from('tcg_cards').insert(payload).select('*').single();
+
+      if (error) {
+        return NextResponse.json({ error: error.message }, { status: 400 });
+      }
+      return NextResponse.json({ ok: true, card: data });
+    }
+
+    if (action === 'bulk_create_cards') {
+      const setId = String(body?.set_id || '').trim();
+      const rawCards = Array.isArray(body?.cards) ? body.cards : [];
+      if (!setId || rawCards.length === 0) {
+        return NextResponse.json(
+          { error: 'Selecione uma coleção e envie ao menos 1 carta.' },
+          { status: 400 }
+        );
+      }
+
+      const { data: setCheck } = await supabaseAdmin
+        .from('tcg_sets')
+        .select('id')
+        .eq('id', setId)
+        .eq('owner_id', ownerId)
+        .maybeSingle();
+      if (!setCheck) {
+        return NextResponse.json({ error: 'Coleção inválida para esta loja.' }, { status: 403 });
+      }
+
+      const { data: maxRow } = await supabaseAdmin
+        .from('tcg_cards')
+        .select('card_number')
+        .eq('owner_id', ownerId)
+        .eq('set_id', setId)
+        .order('card_number', { ascending: false })
+        .limit(1)
+        .maybeSingle();
+
+      let nextNum = Number(maxRow?.card_number || 0) + 1;
+      const toInsert = rawCards
+        .slice(0, 60)
+        .map((item: any) => {
+          const name = String(item?.name || '').trim().slice(0, 80);
+          const rarity = String(item?.rarity || 'common').trim();
+          const imageUrl = String(item?.image_url || '').trim();
+          if (!name || !imageUrl || !isValidTcgRarity(rarity)) return null;
+          return {
+            owner_id: ownerId,
+            set_id: setId,
+            card_number: nextNum++,
+            name,
+            rarity,
+            image_url: imageUrl,
+            flavor_text: String(item?.flavor_text || '').trim().slice(0, 260),
+            element_tag: String(item?.element_tag || '').trim().slice(0, 40),
+            is_active: true,
+            droppable: item?.droppable !== false,
+          };
+        })
+        .filter(Boolean);
+
+      if (toInsert.length === 0) {
+        return NextResponse.json({ error: 'Nenhuma carta válida no lote.' }, { status: 400 });
+      }
+
+      const { data, error } = await supabaseAdmin.from('tcg_cards').insert(toInsert).select('*');
+      if (error) {
+        return NextResponse.json({ error: error.message }, { status: 500 });
+      }
+
+      return NextResponse.json({ ok: true, created: (data || []).length, cards: data || [] });
+    }
+
+    if (action === 'delete_card') {
+      const id = String(body?.id || '').trim();
+      if (!id) {
+        return NextResponse.json({ error: 'ID da carta obrigatório.' }, { status: 400 });
+      }
+      const { error } = await supabaseAdmin
+        .from('tcg_cards')
+        .delete()
+        .eq('id', id)
+        .eq('owner_id', ownerId);
+      if (error) return NextResponse.json({ error: error.message }, { status: 500 });
+      return NextResponse.json({ ok: true });
+    }
+
+    if (action === 'gift_pack') {
+      const supporterId = String(body?.supporter_id || '').trim();
+      const setIdRaw = typeof body?.set_id === 'string' ? body.set_id.trim() : '';
+      const setId = setIdRaw || null;
+      const qty = Math.max(1, Math.min(20, Math.round(Number(body?.qty ?? 1) || 1)));
+      const minRarityRaw = String(body?.guaranteed_min_rarity || '').trim();
+      const guaranteedMin = isValidTcgRarity(minRarityRaw) ? minRarityRaw : null;
+
+      if (!supporterId) {
+        return NextResponse.json({ error: 'Selecione um participante.' }, { status: 400 });
+      }
+
+      const { data: sup } = await supabaseAdmin
+        .from('supporter_points')
+        .select('id, display_nick')
+        .eq('id', supporterId)
+        .eq('owner_id', ownerId)
+        .maybeSingle();
+      if (!sup) {
+        return NextResponse.json({ error: 'Participante não encontrado nesta loja.' }, { status: 404 });
+      }
+
+      const { config } = await getOrCreateTcgConfig(ownerId);
+      const rows = Array.from({ length: qty }, () => ({
+        owner_id: ownerId,
+        supporter_id: supporterId,
+        set_id: setId,
+        cards_count: config.cards_per_pack,
+        guaranteed_min_rarity: guaranteedMin,
+        status: 'sealed',
+        source: 'admin_gift',
+      }));
+
+      const { error } = await supabaseAdmin.from('tcg_user_packs').insert(rows);
+      if (error) return NextResponse.json({ error: error.message }, { status: 500 });
+
+      return NextResponse.json({ ok: true, gifted: qty, nick: sup.display_nick });
+    }
+
+    if (action === 'gift_card') {
+      const supporterId = String(body?.supporter_id || '').trim();
+      const cardId = String(body?.card_id || '').trim();
+      const qty = Math.max(1, Math.min(20, Math.round(Number(body?.qty ?? 1) || 1)));
+
+      if (!supporterId || !cardId) {
+        return NextResponse.json({ error: 'Selecione participante e carta.' }, { status: 400 });
+      }
+
+      const [{ data: sup }, { data: card }] = await Promise.all([
+        supabaseAdmin
+          .from('supporter_points')
+          .select('id, display_nick')
+          .eq('id', supporterId)
+          .eq('owner_id', ownerId)
+          .maybeSingle(),
+        supabaseAdmin
+          .from('tcg_cards')
+          .select('id, name')
+          .eq('id', cardId)
+          .eq('owner_id', ownerId)
+          .maybeSingle(),
+      ]);
+
+      if (!sup || !card) {
+        return NextResponse.json({ error: 'Participante ou carta não encontrados.' }, { status: 404 });
+      }
+
+      const { data: curr } = await supabaseAdmin
+        .from('tcg_user_cards')
+        .select('quantity')
+        .eq('owner_id', ownerId)
+        .eq('supporter_id', supporterId)
+        .eq('card_id', cardId)
+        .maybeSingle();
+
+      const nextQty = Number(curr?.quantity || 0) + qty;
+      const { error } = await supabaseAdmin.from('tcg_user_cards').upsert(
+        {
+          owner_id: ownerId,
+          supporter_id: supporterId,
+          card_id: cardId,
+          quantity: nextQty,
+          updated_at: new Date().toISOString(),
+        },
+        { onConflict: 'owner_id,supporter_id,card_id' }
+      );
+      if (error) return NextResponse.json({ error: error.message }, { status: 500 });
+
+      return NextResponse.json({ ok: true, gifted: qty, nick: sup.display_nick, cardName: card.name });
+    }
+
+    if (action === 'cancel_trade') {
+      const tradeId = String(body?.trade_id || '').trim();
+      if (!tradeId) {
+        return NextResponse.json({ error: 'Troca não informada.' }, { status: 400 });
+      }
+      const { data: trade } = await supabaseAdmin
+        .from('tcg_trades')
+        .select('*')
+        .eq('id', tradeId)
+        .eq('owner_id', ownerId)
+        .maybeSingle();
+      if (!trade) {
+        return NextResponse.json({ error: 'Troca não encontrada.' }, { status: 404 });
+      }
+      if (trade.status !== 'pending') {
+        return NextResponse.json({ error: 'Esta troca já foi encerrada.' }, { status: 400 });
+      }
+
+      const { data: res, error } = await supabaseAdmin.rpc('respond_tcg_trade', {
+        p_owner_id: ownerId,
+        p_actor_id: trade.proposer_id,
+        p_trade_id: tradeId,
+        p_action: 'cancel',
+      });
+      if (error) return NextResponse.json({ error: error.message }, { status: 500 });
+      return NextResponse.json(res);
+    }
+
+    return NextResponse.json({ error: 'Ação inválida.' }, { status: 400 });
+  } catch (err) {
+    console.error('Erro em POST /api/points/tcg:', err);
+    return NextResponse.json({ error: 'Erro interno na administração do TCG.' }, { status: 500 });
+  }
+}

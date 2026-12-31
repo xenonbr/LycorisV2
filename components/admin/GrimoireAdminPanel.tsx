@@ -10,6 +10,7 @@ import {
   EyeOff,
   Ghost,
   Hourglass,
+  Layers,
   Link2,
   Minus,
   Plus,
@@ -53,6 +54,7 @@ import {
 } from '@/components/GrimoireIcons';
 import { GRIMOIRE_ENCOUNTER_CATALOG, scaleEncounterPoints } from '@/lib/grimoireEvents';
 import GrimoireLootboxOverlay, { type LootboxDropPayload } from '@/components/GrimoireLootboxOverlay';
+import GrimoireTcgAdminTab from './GrimoireTcgAdminTab';
 import { api } from './adminApi';
 
 interface AdminGrimoireEventRecord extends GrimoireEventRecord {
@@ -61,7 +63,7 @@ interface AdminGrimoireEventRecord extends GrimoireEventRecord {
   is_secret?: boolean;
 }
 
-export type GrimoireAdminSubTab = 'rules' | 'relics' | 'gift' | 'chronicles' | 'backpacks';
+export type GrimoireAdminSubTab = 'rules' | 'relics' | 'gift' | 'chronicles' | 'backpacks' | 'tcg';
 type RelicCategoryFilter = 'all' | 'curse' | 'defense' | 'buff';
 type ChronicleTypeFilter = 'all' | 'attacks' | 'defenses' | 'buffs' | 'drops' | 'encounters' | 'secrets';
 
@@ -1036,8 +1038,15 @@ export default function GrimoireAdminPanel({
               badge: backpacks.filter((b) => b.totalItems > 0).length,
               badgeCls: 'bg-zinc-800 text-zinc-300',
             },
+            {
+              id: 'tcg' as GrimoireAdminSubTab,
+              label: 'Lycoris TCG',
+              Icon: Layers,
+              badge: 0,
+              badgeCls: '',
+            },
           ]
-        ).map((tab, idx) => {
+        ).map((tab) => {
           const active = adminSubTab === tab.id;
           const TabIcon = tab.Icon;
           return (
@@ -1047,9 +1056,7 @@ export default function GrimoireAdminPanel({
               role="tab"
               aria-selected={active}
               onClick={() => setAdminSubTab(tab.id)}
-              className={`${
-                idx === 4 ? 'col-span-2 sm:col-span-1' : ''
-              } px-3.5 py-2 rounded-xl text-xs font-bold inline-flex items-center justify-center gap-1.5 transition-all whitespace-nowrap ${
+              className={`px-3.5 py-2 rounded-xl text-xs font-bold inline-flex items-center justify-center gap-1.5 transition-all whitespace-nowrap ${
                 active
                   ? 'bg-gradient-to-r from-lycoris-700/90 to-lycoris-600/80 text-white border border-lycoris-400/50 shadow-md'
                   : 'text-zinc-400 hover:text-zinc-100 hover:bg-zinc-900 border border-transparent'
@@ -2974,6 +2981,15 @@ export default function GrimoireAdminPanel({
           </div>
         )}
       </div>
+      )}
+
+      {/* Sub-aba: Lycoris TCG (Álbum, Lotes, Drops Independentes, Trocas e Presentes) */}
+      {adminSubTab === 'tcg' && (
+        <GrimoireTcgAdminTab
+          currencyName={currencyName}
+          supporters={supporters}
+          onNotify={onNotify}
+        />
       )}
 
       <GrimoireLootboxOverlay

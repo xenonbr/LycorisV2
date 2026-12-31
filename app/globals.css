@@ -834,7 +834,196 @@ a[class*="rounded-lg"]:active {
   will-change: transform, opacity;
 }
 
+/* ==========================================================================
+   Lycoris TCG — Flip 3D, Rasgo de Pacotinho & Efeitos por Raridade
+   ========================================================================== */
 
+.lycoris-tcg-perspective {
+  perspective: 1100px;
+}
 
+.lycoris-tcg-card-inner {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  transform-style: preserve-3d;
+  transition: transform 620ms cubic-bezier(0.22, 1, 0.36, 1);
+}
 
+.lycoris-tcg-card-inner.is-flipped {
+  transform: rotateY(180deg);
+}
 
+.lycoris-tcg-card-face {
+  position: absolute;
+  inset: 0;
+  backface-visibility: hidden;
+  -webkit-backface-visibility: hidden;
+}
+
+.lycoris-tcg-card-front {
+  transform: rotateY(180deg);
+}
+
+@keyframes lycoris-tcg-pack-float {
+  0%,
+  100% {
+    transform: translate3d(0, 0, 0) rotate(-1.2deg);
+  }
+  50% {
+    transform: translate3d(0, -8px, 0) rotate(1.2deg);
+  }
+}
+
+.lycoris-tcg-pack-float {
+  animation: lycoris-tcg-pack-float 3.2s ease-in-out infinite;
+  will-change: transform;
+}
+
+@keyframes lycoris-tcg-pack-tear {
+  0% {
+    transform: scale(1) rotate(0deg);
+  }
+  18% {
+    transform: scale(1.04) rotate(-3deg);
+  }
+  38% {
+    transform: scale(1.06) rotate(3deg);
+  }
+  58% {
+    transform: scale(0.98) rotate(-2deg);
+  }
+  100% {
+    transform: scale(1.03) rotate(0deg);
+  }
+}
+
+.lycoris-tcg-pack-tear {
+  animation: lycoris-tcg-pack-tear 560ms ease-in-out forwards;
+}
+
+@keyframes lycoris-tcg-rare-burst {
+  0% {
+    transform: scale(0.92);
+    filter: brightness(1.65);
+  }
+  55% {
+    transform: scale(1.04);
+    filter: brightness(1.2);
+  }
+  100% {
+    transform: scale(1);
+    filter: brightness(1);
+  }
+}
+
+.lycoris-tcg-reveal-rare {
+  animation: lycoris-tcg-rare-burst 520ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+@keyframes lycoris-tcg-epic-wave {
+  0% {
+    transform: scale(0.88) rotate(-1.5deg);
+    filter: brightness(1.85) saturate(1.3);
+  }
+  40% {
+    transform: scale(1.06) rotate(1.5deg);
+    filter: brightness(1.35) saturate(1.15);
+  }
+  100% {
+    transform: scale(1) rotate(0deg);
+    filter: brightness(1) saturate(1);
+  }
+}
+
+.lycoris-tcg-reveal-epic {
+  animation: lycoris-tcg-epic-wave 680ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+@keyframes lycoris-tcg-legendary-shake {
+  0% {
+    transform: scale(0.86) translate3d(0, 0, 0);
+    filter: brightness(2.1) contrast(1.15);
+  }
+  18% {
+    transform: scale(1.08) translate3d(-5px, 2px, 0) rotate(-2deg);
+  }
+  34% {
+    transform: scale(1.09) translate3d(5px, -2px, 0) rotate(2deg);
+  }
+  52% {
+    transform: scale(1.05) translate3d(-3px, 1px, 0) rotate(-1deg);
+  }
+  74% {
+    transform: scale(1.03) translate3d(2px, 0, 0) rotate(0.5deg);
+  }
+  100% {
+    transform: scale(1) translate3d(0, 0, 0) rotate(0deg);
+    filter: brightness(1) contrast(1);
+  }
+}
+
+.lycoris-tcg-reveal-legendary {
+  animation: lycoris-tcg-legendary-shake 860ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+@keyframes lycoris-tcg-foil-sheen {
+  0% {
+    background-position: -140% 0%;
+  }
+  100% {
+    background-position: 240% 0%;
+  }
+}
+
+.lycoris-tcg-foil-epic::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background: linear-gradient(
+    115deg,
+    transparent 20%,
+    rgba(192, 132, 252, 0.24) 45%,
+    rgba(251, 191, 36, 0.22) 52%,
+    transparent 76%
+  );
+  background-size: 260% 100%;
+  mix-blend-mode: screen;
+  animation: lycoris-tcg-foil-sheen 4.2s ease-in-out infinite;
+}
+
+.lycoris-tcg-foil-legendary::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background: linear-gradient(
+    118deg,
+    transparent 12%,
+    rgba(244, 63, 94, 0.32) 32%,
+    rgba(251, 191, 36, 0.32) 44%,
+    rgba(52, 211, 153, 0.26) 54%,
+    rgba(56, 189, 248, 0.3) 64%,
+    rgba(192, 132, 252, 0.3) 74%,
+    transparent 90%
+  );
+  background-size: 280% 100%;
+  mix-blend-mode: screen;
+  animation: lycoris-tcg-foil-sheen 3.1s linear infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .lycoris-tcg-pack-float,
+  .lycoris-tcg-pack-tear,
+  .lycoris-tcg-reveal-rare,
+  .lycoris-tcg-reveal-epic,
+  .lycoris-tcg-reveal-legendary,
+  .lycoris-tcg-foil-epic::after,
+  .lycoris-tcg-foil-legendary::after {
+    animation: none !important;
+  }
+  .lycoris-tcg-card-inner {
+    transition: none !important;
+  }
+}

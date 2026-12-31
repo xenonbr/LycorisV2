@@ -113,6 +113,26 @@ export async function POST(request: Request) {
 
     void broadcastPointsUpdate(shop.owner_id);
 
+    // Drop independente de pacotinho Lycoris TCG (falha ou tabela não migrada nunca quebra o check-in)
+    let droppedTcgPack: { id: string; cards_count: number } | null = null;
+    try {
+      const { data: tcgDropRes } = await supabaseAdmin.rpc('try_award_tcg_checkin_pack', {
+        p_owner_id: shop.owner_id,
+        p_supporter_id: account.supporter_id,
+        p_streak_day: Number(result.streak_day || 1),
+        p_checkin_date: result.checkin_date || null,
+      });
+      const parsedTcg = tcgDropRes as { awarded?: boolean; pack_id?: string; cards_count?: number } | null;
+      if (parsedTcg?.awarded && parsedTcg.pack_id) {
+        droppedTcgPack = {
+          id: String(parsedTcg.pack_id),
+          cards_count: Number(parsedTcg.cards_count || 3),
+        };
+      }
+    } catch {
+      // ignora se a migração do TCG ainda não foi aplicada
+    }
+
     return NextResponse.json(
       {
         ok: true,
@@ -139,6 +159,7 @@ export async function POST(request: Request) {
         dropped_points_max: result.dropped_points_max
           ? Number(result.dropped_points_max)
           : null,
+        dropped_tcg_pack: droppedTcgPack,
       },
       { headers: { 'Cache-Control': 'no-store' } }
     );
