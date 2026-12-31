@@ -451,8 +451,13 @@ a[class*="rounded-lg"]:active {
   text-shadow: 0 1px 3px rgba(0, 0, 0, 0.7);
 }
 
+@layer components {
+  .lycoris-legendary-card {
+    position: relative;
+  }
+}
+
 .lycoris-legendary-card {
-  position: relative;
   background:
     linear-gradient(135deg, rgba(16, 8, 24, 0.94), rgba(10, 12, 22, 0.96)) padding-box,
     linear-gradient(

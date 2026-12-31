@@ -364,12 +364,14 @@ export default function TcgInteractiveCard3D({
           {/* FRENTE DA CARTA (0deg) */}
           <div
             style={{
+              position: 'absolute',
+              inset: 0,
               boxShadow: !locked ? meta.glowShadow : undefined,
               backfaceVisibility: 'hidden',
               WebkitBackfaceVisibility: 'hidden',
               transform: 'rotateY(0deg) translateZ(1px)',
             }}
-            className={`absolute inset-0 rounded-2xl overflow-hidden border-2 bg-black ${
+            className={`lycoris-tcg-card-face rounded-2xl overflow-hidden border-2 bg-black ${
               !locked
                 ? meta.isChameleon
                   ? 'lycoris-legendary-card'
@@ -421,11 +423,13 @@ export default function TcgInteractiveCard3D({
           {/* VERSO FÍSICO OFICIAL (180deg) */}
           <div
             style={{
+              position: 'absolute',
+              inset: 0,
               backfaceVisibility: 'hidden',
               WebkitBackfaceVisibility: 'hidden',
               transform: 'rotateY(180deg) translateZ(1px)',
             }}
-            className={`absolute inset-0 rounded-2xl overflow-hidden border-2 bg-[#09060b] shadow-2xl ${
+            className={`lycoris-tcg-card-face rounded-2xl overflow-hidden border-2 bg-[#09060b] shadow-2xl ${
               !locked ? 'border-gothic-gold/55' : 'border-zinc-800'
             }`}
           >
