@@ -132,8 +132,67 @@ export interface TcgSet {
   description: string;
   cover_image_url?: string | null;
   is_active: boolean;
+  allow_shop_buy?: boolean;
+  allow_checkin_drop?: boolean;
   sort_order: number;
   created_at?: string;
+}
+
+export type TcgSetOriginKey =
+  | 'paused'
+  | 'both'
+  | 'drop_only'
+  | 'shop_only'
+  | 'event_only';
+
+export function getTcgSetOriginMeta(
+  set: Pick<TcgSet, 'is_active' | 'allow_shop_buy' | 'allow_checkin_drop'>
+): {
+  key: TcgSetOriginKey;
+  label: string;
+  shortLabel: string;
+  badgeCls: string;
+} {
+  if (!set.is_active) {
+    return {
+      key: 'paused',
+      label: 'Pausada',
+      shortLabel: 'Pausada',
+      badgeCls: 'bg-zinc-900/90 border-zinc-600/60 text-zinc-300',
+    };
+  }
+  const shop = set.allow_shop_buy !== false;
+  const checkin = set.allow_checkin_drop !== false;
+  if (shop && checkin) {
+    return {
+      key: 'both',
+      label: 'Loja + Drops',
+      shortLabel: 'Loja + Drops',
+      badgeCls: 'bg-emerald-950/85 border-emerald-500/50 text-emerald-200',
+    };
+  }
+  if (!shop && checkin) {
+    return {
+      key: 'drop_only',
+      label: 'Somente Drops',
+      shortLabel: 'Somente Drops',
+      badgeCls: 'bg-sky-950/85 border-sky-400/55 text-sky-200',
+    };
+  }
+  if (shop && !checkin) {
+    return {
+      key: 'shop_only',
+      label: 'Somente Loja',
+      shortLabel: 'Somente Loja',
+      badgeCls: 'bg-amber-950/85 border-amber-400/55 text-amber-200',
+    };
+  }
+  return {
+    key: 'event_only',
+    label: 'Exclusivo de Eventos',
+    shortLabel: 'Exclusivo de Eventos',
+    badgeCls: 'bg-purple-950/85 border-purple-400/55 text-purple-200',
+  };
 }
 
 export interface TcgCard {

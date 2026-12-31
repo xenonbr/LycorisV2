@@ -36,6 +36,8 @@ CREATE TABLE IF NOT EXISTS public.tcg_sets (
   description text NOT NULL DEFAULT '',
   cover_image_url text,
   is_active boolean NOT NULL DEFAULT true,
+  allow_shop_buy boolean NOT NULL DEFAULT true,
+  allow_checkin_drop boolean NOT NULL DEFAULT true,
   sort_order integer NOT NULL DEFAULT 0,
   created_at timestamptz NOT NULL DEFAULT now(),
   UNIQUE (owner_id, slug)
@@ -207,7 +209,8 @@ BEGIN
   WHERE c.owner_id = p_owner_id
     AND c.is_active = true
     AND c.droppable = true
-    AND s.is_active = true;
+    AND s.is_active = true
+    AND s.allow_checkin_drop = true;
 
   IF v_pool_count <= 0 THEN
     RETURN jsonb_build_object('awarded', false, 'reason', 'empty_pool');
@@ -277,6 +280,7 @@ DECLARE
   v_pack_id uuid;
   v_new_balance bigint;
   v_set_name text := NULL;
+  v_set_allow_shop boolean := false;
 BEGIN
   SELECT * INTO v_cfg
   FROM public.tcg_configs
@@ -291,11 +295,15 @@ BEGIN
   END IF;
 
   IF p_set_id IS NOT NULL THEN
-    SELECT s.name INTO v_set_name
+    SELECT s.name, COALESCE(s.allow_shop_buy, false)
+    INTO v_set_name, v_set_allow_shop
     FROM public.tcg_sets s
     WHERE s.id = p_set_id AND s.owner_id = p_owner_id AND s.is_active = true;
     IF v_set_name IS NULL THEN
       RETURN jsonb_build_object('ok', false, 'error', 'Coleção selecionada indisponível.');
+    END IF;
+    IF NOT v_set_allow_shop THEN
+      RETURN jsonb_build_object('ok', false, 'error', 'Esta coleção não está disponível para compra na loja.');
     END IF;
     SELECT COUNT(*) INTO v_pool_count
     FROM public.tcg_cards c
@@ -304,11 +312,17 @@ BEGIN
     SELECT COUNT(*) INTO v_pool_count
     FROM public.tcg_cards c
     JOIN public.tcg_sets s ON s.id = c.set_id
-    WHERE c.owner_id = p_owner_id AND c.is_active = true AND c.droppable = true AND s.is_active = true;
+    WHERE c.owner_id = p_owner_id
+      AND c.is_active = true
+      AND c.droppable = true
+      AND s.is_active = true
+      AND s.allow_shop_buy = true;
   END IF;
 
   IF v_pool_count <= 0 THEN
-    RETURN jsonb_build_object('ok', false, 'error', 'Nenhuma carta disponível para sorteio nesta coleção.');
+    RETURN jsonb_build_object('ok', false, 'error',
+      CASE WHEN p_set_id IS NULL THEN 'Nenhuma coleção está disponível para compra no momento.' ELSE 'Nenhuma carta disponível para sorteio nesta coleção.' END
+    );
   END IF;
 
   -- Trava carteira antes de verificar limite diário/saldo
@@ -451,7 +465,16 @@ BEGIN
       AND c.is_active = true
       AND c.droppable = true
       AND s.is_active = true
-      AND (v_pack.set_id IS NULL OR c.set_id = v_pack.set_id)
+      AND (
+          (v_pack.set_id IS NOT NULL AND c.set_id = v_pack.set_id)
+          OR (
+            v_pack.set_id IS NULL
+            AND (
+              (v_pack.source = 'shop_buy' AND s.allow_shop_buy = true)
+              OR (v_pack.source <> 'shop_buy' AND s.allow_checkin_drop = true)
+            )
+          )
+        )
   ) THEN
     RETURN jsonb_build_object('ok', false, 'error', 'Não há cartas disponíveis para sortear neste pacote.');
   END IF;
@@ -480,7 +503,16 @@ BEGIN
         AND c.is_active = true
         AND c.droppable = true
         AND s.is_active = true
-        AND (v_pack.set_id IS NULL OR c.set_id = v_pack.set_id);
+        AND (
+          (v_pack.set_id IS NOT NULL AND c.set_id = v_pack.set_id)
+          OR (
+            v_pack.set_id IS NULL
+            AND (
+              (v_pack.source = 'shop_buy' AND s.allow_shop_buy = true)
+              OR (v_pack.source <> 'shop_buy' AND s.allow_checkin_drop = true)
+            )
+          )
+        );
 
       IF v_r_count > 0 THEN
         v_w := GREATEST(0, COALESCE((v_cfg.rarity_odds ->> v_r)::numeric,
@@ -517,7 +549,16 @@ BEGIN
           AND c.is_active = true
           AND c.droppable = true
           AND s.is_active = true
-          AND (v_pack.set_id IS NULL OR c.set_id = v_pack.set_id);
+          AND (
+          (v_pack.set_id IS NOT NULL AND c.set_id = v_pack.set_id)
+          OR (
+            v_pack.set_id IS NULL
+            AND (
+              (v_pack.source = 'shop_buy' AND s.allow_shop_buy = true)
+              OR (v_pack.source <> 'shop_buy' AND s.allow_checkin_drop = true)
+            )
+          )
+        );
 
         IF v_r_count > 0 THEN
           v_w := GREATEST(0, COALESCE((v_cfg.rarity_odds ->> v_r)::numeric,
@@ -550,7 +591,16 @@ BEGIN
         AND c.is_active = true
         AND c.droppable = true
         AND s.is_active = true
-        AND (v_pack.set_id IS NULL OR c.set_id = v_pack.set_id)
+        AND (
+          (v_pack.set_id IS NOT NULL AND c.set_id = v_pack.set_id)
+          OR (
+            v_pack.set_id IS NULL
+            AND (
+              (v_pack.source = 'shop_buy' AND s.allow_shop_buy = true)
+              OR (v_pack.source <> 'shop_buy' AND s.allow_checkin_drop = true)
+            )
+          )
+        )
       ORDER BY random()
       LIMIT 1;
     ELSE
@@ -561,7 +611,16 @@ BEGIN
         AND c.is_active = true
         AND c.droppable = true
         AND s.is_active = true
-        AND (v_pack.set_id IS NULL OR c.set_id = v_pack.set_id)
+        AND (
+          (v_pack.set_id IS NOT NULL AND c.set_id = v_pack.set_id)
+          OR (
+            v_pack.set_id IS NULL
+            AND (
+              (v_pack.source = 'shop_buy' AND s.allow_shop_buy = true)
+              OR (v_pack.source <> 'shop_buy' AND s.allow_checkin_drop = true)
+            )
+          )
+        )
       ORDER BY random()
       LIMIT 1;
     END IF;

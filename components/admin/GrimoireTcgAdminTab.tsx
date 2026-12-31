@@ -25,6 +25,7 @@ import {
   TCG_RARITY_META,
   TCG_WEEKDAY_LABELS,
   getNextTcgDropSummary,
+  getTcgSetOriginMeta,
   normalizeTcgConfig,
   type TcgCard,
   type TcgConfig,
@@ -237,10 +238,16 @@ function GrimoireTcgAdminTab({
   const [filterSetId, setFilterSetId] = useState('all');
   const [filterRarity, setFilterRarity] = useState<'all' | TcgRarity>('all');
 
-  // Nova coleção
+  // Nova coleção & gestão de origem
   const [newSetName, setNewSetName] = useState('');
   const [newSetDesc, setNewSetDesc] = useState('');
+  const [newSetAllowShop, setNewSetAllowShop] = useState(true);
+  const [newSetAllowCheckin, setNewSetAllowCheckin] = useState(true);
   const [savingSet, setSavingSet] = useState(false);
+  const [patchingSetId, setPatchingSetId] = useState<string | null>(null);
+  const [editingSetId, setEditingSetId] = useState<string | null>(null);
+  const [editSetName, setEditSetName] = useState('');
+  const [editSetDesc, setEditSetDesc] = useState('');
 
   // Adicionar / editar 1 carta
   const [editingCardId, setEditingCardId] = useState<string | null>(null);
@@ -430,6 +437,8 @@ function GrimoireTcgAdminTab({
           action: 'upsert_set',
           name: newSetName.trim(),
           description: newSetDesc.trim(),
+          allow_shop_buy: newSetAllowShop,
+          allow_checkin_drop: newSetAllowCheckin,
           sort_order: sets.length,
         }),
       });
@@ -440,10 +449,76 @@ function GrimoireTcgAdminTab({
       }
       setNewSetName('');
       setNewSetDesc('');
+      setNewSetAllowShop(true);
+      setNewSetAllowCheckin(true);
       notify('success', 'Coleção criada!');
       await loadAll(true);
     } finally {
       setSavingSet(false);
+    }
+  };
+
+  const handlePatchSet = async (
+    setId: string,
+    patch: {
+      is_active?: boolean;
+      allow_shop_buy?: boolean;
+      allow_checkin_drop?: boolean;
+      name?: string;
+      description?: string;
+    },
+    successMsg?: string
+  ) => {
+    if (patchingSetId) return;
+    setPatchingSetId(setId);
+    try {
+      const res = await api('/api/points/tcg', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          action: 'patch_set',
+          id: setId,
+          ...patch,
+        }),
+      });
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok || !json?.ok || !json?.set) {
+        notify('error', json?.error || 'Erro ao atualizar coleção.');
+        return false;
+      }
+      setSets((prev) =>
+        prev.map((s) => (s.id === setId ? { ...s, ...json.set } : s))
+      );
+      if (successMsg) notify('success', successMsg);
+      await loadAll(true);
+      return true;
+    } catch {
+      notify('error', 'Erro de conexão ao atualizar coleção.');
+      return false;
+    } finally {
+      setPatchingSetId(null);
+    }
+  };
+
+  const startEditSet = (set: TcgSet) => {
+    setEditingSetId(set.id);
+    setEditSetName(set.name);
+    setEditSetDesc(set.description || '');
+  };
+
+  const saveEditSet = async (setId: string) => {
+    const cleanName = editSetName.trim();
+    if (!cleanName) {
+      notify('error', 'Nome da coleção não pode ficar vazio.');
+      return;
+    }
+    const ok = await handlePatchSet(
+      setId,
+      { name: cleanName, description: editSetDesc.trim() },
+      'Coleção atualizada!'
+    );
+    if (ok) {
+      setEditingSetId(null);
     }
   };
 
@@ -1178,40 +1253,231 @@ function GrimoireTcgAdminTab({
             </div>
           )}
 
-          {/* Nova Coleção */}
-          <div className="rounded-2xl bg-zinc-950/85 border border-zinc-800 p-4 space-y-2.5">
-            <h5 className="font-serif text-sm font-bold text-white flex items-center gap-2">
-              <FolderPlus className="w-4 h-4 text-lycoris-400" />
-              Nova Coleção (Expansões Futuras)
-            </h5>
-            <div className="flex flex-col sm:flex-row gap-2">
-              <input
-                type="text"
-                value={newSetName}
-                onChange={(e) => setNewSetName(e.target.value)}
-                placeholder="Ex.: Lote Verão 2027"
-                className="flex-1 px-3 py-2 rounded-xl bg-black border border-zinc-700 text-xs text-white"
-              />
-              <input
-                type="text"
-                value={newSetDesc}
-                onChange={(e) => setNewSetDesc(e.target.value)}
-                placeholder="Descrição curta..."
-                className="flex-1 px-3 py-2 rounded-xl bg-black border border-zinc-700 text-xs text-white"
-              />
-              <button
-                type="button"
-                disabled={!newSetName.trim() || savingSet}
-                onClick={handleCreateSet}
-                className="px-4 py-2 rounded-xl bg-lycoris-600 hover:bg-lycoris-500 disabled:opacity-45 text-white text-xs font-bold shrink-0"
-              >
-                Criar
-              </button>
+          {/* Coleções (Expansões & Regras de Origem) */}
+          <div className="rounded-2xl bg-zinc-950/85 border border-zinc-800 p-4 space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h5 className="font-serif text-sm font-bold text-white flex items-center gap-2">
+                <FolderPlus className="w-4 h-4 text-lycoris-400" />
+                Coleções (Expansões & Regras de Origem)
+              </h5>
+              <span className="text-[10px] font-mono text-zinc-400">
+                {sets.length} {sets.length === 1 ? 'coleção' : 'coleções'}
+              </span>
             </div>
+
+            <div className="space-y-2 rounded-xl bg-black/45 border border-zinc-800/80 p-3">
+              <div className="flex flex-col sm:flex-row gap-2">
+                <input
+                  type="text"
+                  value={newSetName}
+                  onChange={(e) => setNewSetName(e.target.value)}
+                  placeholder="Nova coleção (ex.: Lote Verão 2027)"
+                  className="flex-1 px-3 py-2 rounded-xl bg-black border border-zinc-700 text-xs text-white"
+                />
+                <input
+                  type="text"
+                  value={newSetDesc}
+                  onChange={(e) => setNewSetDesc(e.target.value)}
+                  placeholder="Descrição curta..."
+                  className="flex-1 px-3 py-2 rounded-xl bg-black border border-zinc-700 text-xs text-white"
+                />
+                <button
+                  type="button"
+                  disabled={!newSetName.trim() || savingSet}
+                  onClick={handleCreateSet}
+                  className="px-4 py-2 rounded-xl bg-lycoris-600 hover:bg-lycoris-500 disabled:opacity-45 text-white text-xs font-bold shrink-0"
+                >
+                  {savingSet ? 'Criando...' : 'Criar'}
+                </button>
+              </div>
+              <div className="flex flex-wrap items-center gap-4 text-[11px] text-zinc-300">
+                <label className="inline-flex items-center gap-1.5 cursor-pointer select-none">
+                  <input
+                    type="checkbox"
+                    checked={newSetAllowShop}
+                    onChange={(e) => setNewSetAllowShop(e.target.checked)}
+                    className="rounded border-zinc-600 bg-black text-amber-500 focus:ring-amber-500"
+                  />
+                  <span>Comprável na Loja</span>
+                </label>
+                <label className="inline-flex items-center gap-1.5 cursor-pointer select-none">
+                  <input
+                    type="checkbox"
+                    checked={newSetAllowCheckin}
+                    onChange={(e) => setNewSetAllowCheckin(e.target.checked)}
+                    className="rounded border-zinc-600 bg-black text-sky-500 focus:ring-sky-500"
+                  />
+                  <span>Cai no Check-in</span>
+                </label>
+              </div>
+            </div>
+
             {sets.length > 0 && (
-              <p className="text-[10px] text-zinc-500">
-                Coleções ativas: {sets.map((s) => s.name).join(' · ')}
-              </p>
+              <div className="space-y-2">
+                {sets.map((s) => {
+                  const setCardCount = cards.filter((c) => c.set_id === s.id).length;
+                  const origin = getTcgSetOriginMeta(s);
+                  const shopOn = s.allow_shop_buy !== false;
+                  const checkinOn = s.allow_checkin_drop !== false;
+                  const activeOn = s.is_active !== false;
+                  const isBusy = patchingSetId === s.id;
+                  const isEditing = editingSetId === s.id;
+
+                  return (
+                    <div
+                      key={s.id}
+                      className="rounded-xl bg-black/60 border border-zinc-800/90 p-3 space-y-2"
+                    >
+                      {isEditing ? (
+                        <div className="space-y-2">
+                          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                            <input
+                              type="text"
+                              value={editSetName}
+                              onChange={(e) => setEditSetName(e.target.value)}
+                              maxLength={80}
+                              placeholder="Nome da coleção"
+                              className="px-3 py-1.5 rounded-lg bg-zinc-950 border border-zinc-700 text-xs text-white focus:border-gothic-gold focus:outline-none"
+                            />
+                            <input
+                              type="text"
+                              value={editSetDesc}
+                              onChange={(e) => setEditSetDesc(e.target.value)}
+                              maxLength={300}
+                              placeholder="Descrição curta"
+                              className="px-3 py-1.5 rounded-lg bg-zinc-950 border border-zinc-700 text-xs text-white focus:border-gothic-gold focus:outline-none"
+                            />
+                          </div>
+                          <div className="flex items-center justify-end gap-2">
+                            <button
+                              type="button"
+                              disabled={isBusy}
+                              onClick={() => setEditingSetId(null)}
+                              className="px-3 py-1.5 rounded-lg bg-zinc-900 hover:bg-zinc-800 border border-zinc-700 text-[11px] font-bold text-zinc-300"
+                            >
+                              Cancelar
+                            </button>
+                            <button
+                              type="button"
+                              disabled={isBusy || !editSetName.trim()}
+                              onClick={() => void saveEditSet(s.id)}
+                              className="px-3 py-1.5 rounded-lg bg-emerald-700 hover:bg-emerald-600 disabled:opacity-50 text-[11px] font-bold text-white inline-flex items-center gap-1"
+                            >
+                              <Save className="w-3 h-3" />
+                              {isBusy ? 'Salvando...' : 'Salvar'}
+                            </button>
+                          </div>
+                        </div>
+                      ) : (
+                        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-2.5">
+                          <div className="min-w-0 space-y-0.5">
+                            <div className="flex flex-wrap items-center gap-2">
+                              <span className="text-xs font-bold text-white truncate">
+                                {s.name}
+                              </span>
+                              <span
+                                className={`px-2 py-0.5 rounded-full border text-[9px] font-black uppercase tracking-wider shrink-0 ${origin.badgeCls}`}
+                              >
+                                {origin.label}
+                              </span>
+                              <span className="text-[10px] font-mono text-zinc-500 shrink-0">
+                                {setCardCount} {setCardCount === 1 ? 'carta' : 'cartas'}
+                              </span>
+                            </div>
+                            {s.description && (
+                              <p className="text-[11px] text-zinc-400 truncate">
+                                {s.description}
+                              </p>
+                            )}
+                          </div>
+
+                          <div className="flex flex-wrap items-center gap-1.5 shrink-0">
+                            <button
+                              type="button"
+                              disabled={isBusy}
+                              onClick={() =>
+                                void handlePatchSet(
+                                  s.id,
+                                  { allow_shop_buy: !shopOn },
+                                  !shopOn
+                                    ? `"${s.name}" liberada para compra na loja.`
+                                    : `"${s.name}" bloqueada para compra na loja.`
+                                )
+                              }
+                              title="Permitir ou bloquear compra na Loja de Pacotinhos"
+                              className={`px-2.5 py-1 rounded-lg border text-[10px] font-bold transition-colors disabled:opacity-50 ${
+                                shopOn
+                                  ? 'bg-amber-950/75 border-amber-400/60 text-amber-200 hover:bg-amber-900/75'
+                                  : 'bg-zinc-900 border-zinc-700 text-zinc-500 hover:text-zinc-300'
+                              }`}
+                            >
+                              Loja: {shopOn ? 'ON' : 'OFF'}
+                            </button>
+
+                            <button
+                              type="button"
+                              disabled={isBusy}
+                              onClick={() =>
+                                void handlePatchSet(
+                                  s.id,
+                                  { allow_checkin_drop: !checkinOn },
+                                  !checkinOn
+                                    ? `"${s.name}" liberada nos drops de Check-in.`
+                                    : `"${s.name}" removida dos drops de Check-in.`
+                                )
+                              }
+                              title="Permitir ou bloquear nos drops de Check-in e presentes gerais"
+                              className={`px-2.5 py-1 rounded-lg border text-[10px] font-bold transition-colors disabled:opacity-50 ${
+                                checkinOn
+                                  ? 'bg-sky-950/75 border-sky-400/60 text-sky-200 hover:bg-sky-900/75'
+                                  : 'bg-zinc-900 border-zinc-700 text-zinc-500 hover:text-zinc-300'
+                              }`}
+                            >
+                              Check-in: {checkinOn ? 'ON' : 'OFF'}
+                            </button>
+
+                            <button
+                              type="button"
+                              disabled={isBusy}
+                              onClick={() =>
+                                void handlePatchSet(
+                                  s.id,
+                                  { is_active: !activeOn },
+                                  !activeOn
+                                    ? `"${s.name}" ativada.`
+                                    : `"${s.name}" pausada.`
+                                )
+                              }
+                              title="Ativar ou pausar esta coleção inteira"
+                              className={`px-2.5 py-1 rounded-lg border text-[10px] font-bold transition-colors disabled:opacity-50 ${
+                                activeOn
+                                  ? 'bg-emerald-950/75 border-emerald-500/55 text-emerald-200 hover:bg-emerald-900/75'
+                                  : 'bg-rose-950/70 border-rose-500/50 text-rose-200 hover:bg-rose-900/70'
+                              }`}
+                            >
+                              Ativa: {activeOn ? 'ON' : 'OFF'}
+                            </button>
+
+                            <button
+                              type="button"
+                              disabled={isBusy}
+                              onClick={() => startEditSet(s)}
+                              aria-label={`Editar coleção ${s.name}`}
+                              title="Editar nome e descrição"
+                              className="p-1.5 rounded-lg bg-zinc-900 hover:bg-zinc-800 border border-zinc-700 text-zinc-300 hover:text-white disabled:opacity-50"
+                            >
+                              <Pencil className="w-3.5 h-3.5" />
+                            </button>
+                          </div>
+                        </div>
+                      )}
+                    </div>
+                  );
+                })}
+                <p className="text-[10px] text-zinc-500 leading-relaxed">
+                  Coleções com <strong>Loja OFF</strong> somem da loja e nunca saem em pacotes comprados. Coleções com <strong>Check-in OFF</strong> não caem em drops diários nem em presentes gerais (saem apenas quando você escolher a coleção exata em Presentear).
+                </p>
+              </div>
             )}
           </div>
 
@@ -1824,12 +2090,19 @@ function GrimoireTcgAdminTab({
                     onChange={(e) => setGiftSetId(e.target.value)}
                     className="px-3 py-2 rounded-xl bg-black border border-zinc-700 text-xs text-white"
                   >
-                    <option value="">Todas as coleções</option>
-                    {sets.map((s) => (
-                      <option key={s.id} value={s.id}>
-                        {s.name}
-                      </option>
-                    ))}
+                    <option value="">Todas as coleções de drop (Check-in)</option>
+                    {sets.map((s) => {
+                      const origin = getTcgSetOriginMeta(s);
+                      const suffix =
+                        !s.is_active || s.allow_shop_buy === false
+                          ? ` — ${origin.shortLabel}`
+                          : '';
+                      return (
+                        <option key={s.id} value={s.id}>
+                          {s.name}{suffix}
+                        </option>
+                      );
+                    })}
                   </select>
                   <select
                     value={giftMinRarity}

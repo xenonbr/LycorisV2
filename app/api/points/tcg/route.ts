@@ -340,10 +340,13 @@ export async function POST(request: Request) {
       if (!name) {
         return NextResponse.json({ error: 'Nome da coleção é obrigatório.' }, { status: 400 });
       }
-      const slug = slugify(body?.slug || name) || `colecao-${Date.now()}`;
-      const payload = {
+      const hasExplicitSlug = typeof body?.slug === 'string' && body.slug.trim().length > 0;
+      const slug = hasExplicitSlug
+        ? slugify(body.slug) || `colecao-${Date.now()}`
+        : slugify(name) || `colecao-${Date.now()}`;
+
+      const payload: Record<string, unknown> = {
         owner_id: ownerId,
-        slug,
         name,
         description: String(body?.description || '').trim().slice(0, 300),
         cover_image_url:
@@ -351,8 +354,13 @@ export async function POST(request: Request) {
             ? body.cover_image_url.trim()
             : null,
         is_active: body?.is_active !== false,
+        allow_shop_buy: body?.allow_shop_buy !== false,
+        allow_checkin_drop: body?.allow_checkin_drop !== false,
         sort_order: Math.max(0, Math.round(Number(body?.sort_order ?? 0) || 0)),
       };
+      if (!id || hasExplicitSlug) {
+        payload.slug = slug;
+      }
 
       const { data, error } = id
         ? await supabaseAdmin
@@ -363,6 +371,46 @@ export async function POST(request: Request) {
             .select('*')
             .single()
         : await supabaseAdmin.from('tcg_sets').insert(payload).select('*').single();
+
+      if (error) {
+        return NextResponse.json({ error: error.message }, { status: 400 });
+      }
+      return NextResponse.json({ ok: true, set: data });
+    }
+
+    if (action === 'patch_set') {
+      const id = String(body?.id || '').trim();
+      if (!id) {
+        return NextResponse.json({ error: 'ID da coleção obrigatório.' }, { status: 400 });
+      }
+      const patch: Record<string, unknown> = {};
+      if (typeof body?.is_active === 'boolean') patch.is_active = body.is_active;
+      if (typeof body?.allow_shop_buy === 'boolean') patch.allow_shop_buy = body.allow_shop_buy;
+      if (typeof body?.allow_checkin_drop === 'boolean') {
+        patch.allow_checkin_drop = body.allow_checkin_drop;
+      }
+      if (typeof body?.name === 'string') {
+        const cleanName = body.name.trim().slice(0, 80);
+        if (!cleanName) {
+          return NextResponse.json({ error: 'Nome da coleção não pode ficar vazio.' }, { status: 400 });
+        }
+        patch.name = cleanName;
+      }
+      if (typeof body?.description === 'string') {
+        patch.description = body.description.trim().slice(0, 300);
+      }
+
+      if (Object.keys(patch).length === 0) {
+        return NextResponse.json({ error: 'Nenhuma alteração informada.' }, { status: 400 });
+      }
+
+      const { data, error } = await supabaseAdmin
+        .from('tcg_sets')
+        .update(patch)
+        .eq('id', id)
+        .eq('owner_id', ownerId)
+        .select('*')
+        .single();
 
       if (error) {
         return NextResponse.json({ error: error.message }, { status: 400 });

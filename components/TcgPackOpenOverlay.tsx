@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import {
   AlertTriangle,
@@ -9,6 +9,8 @@ import {
   Layers,
   PackageCheck,
   Sparkles,
+  Volume2,
+  VolumeX,
   X,
 } from 'lucide-react';
 import {
@@ -16,6 +18,16 @@ import {
   TCG_RARITY_META,
   type TcgOpenedCard,
 } from '@/lib/tcg';
+import {
+  getHighestRarity,
+  isTcgAudioMuted,
+  playCardFlipSfx,
+  playCardRevealSfx,
+  playCardSuspenseSfx,
+  playPackTearSfx,
+  setTcgAudioMuted,
+  subscribeTcgAudioMuted,
+} from '@/lib/tcgAudio';
 
 export interface TcgPackOpenOverlayProps {
   open: boolean;
@@ -55,6 +67,31 @@ export default function TcgPackOpenOverlay({
   const [disenchantingId, setDisenchantingId] = useState<string | null>(null);
   const [disenchantedIds, setDisenchantedIds] = useState<Record<string, boolean>>({});
   const [reducedMotion, setReducedMotion] = useState(false);
+  const [muted, setMuted] = useState(false);
+  const revealTimerRef = useRef<number | null>(null);
+  const cancelSuspenseSfxRef = useRef<(() => void) | null>(null);
+
+  const clearPendingReveal = () => {
+    if (revealTimerRef.current !== null) {
+      window.clearTimeout(revealTimerRef.current);
+      revealTimerRef.current = null;
+    }
+    if (cancelSuspenseSfxRef.current) {
+      cancelSuspenseSfxRef.current();
+      cancelSuspenseSfxRef.current = null;
+    }
+  };
+
+  useEffect(() => {
+    setMuted(isTcgAudioMuted());
+    return subscribeTcgAudioMuted(setMuted);
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      clearPendingReveal();
+    };
+  }, []);
 
   useEffect(() => {
     if (typeof window === 'undefined' || !window.matchMedia) return;
@@ -70,6 +107,7 @@ export default function TcgPackOpenOverlay({
   }, []);
 
   useEffect(() => {
+    clearPendingReveal();
     if (!open || !packId) {
       setPhase('sealed');
       setErrorMsg(null);
@@ -135,6 +173,7 @@ export default function TcgPackOpenOverlay({
 
   const handleTearPack = async () => {
     if (phase !== 'sealed') return;
+    playPackTearSfx();
     setPhase('tearing');
     setErrorMsg(null);
 
@@ -180,19 +219,27 @@ export default function TcgPackOpenOverlay({
     if (!currentCard || isCurrentRevealed || suspenseRarity) return;
     const meta = TCG_RARITY_META[currentCard.rarity];
     const delay = reducedMotion ? 0 : meta.revealDelayMs;
+    playCardFlipSfx();
 
     if (delay > 0) {
+      clearPendingReveal();
       setSuspenseRarity(currentCard.rarity);
-      window.setTimeout(() => {
+      cancelSuspenseSfxRef.current = playCardSuspenseSfx(currentCard.rarity, delay);
+      revealTimerRef.current = window.setTimeout(() => {
+        revealTimerRef.current = null;
+        cancelSuspenseSfxRef.current = null;
         setSuspenseRarity(null);
         setRevealedFlags((prev) => prev.map((v, i) => (i === currentIdx ? true : v)));
+        playCardRevealSfx(currentCard.rarity);
       }, delay);
     } else {
       setRevealedFlags((prev) => prev.map((v, i) => (i === currentIdx ? true : v)));
+      playCardRevealSfx(currentCard.rarity);
     }
   };
 
   const handleNextCard = () => {
+    playCardFlipSfx();
     if (currentIdx + 1 < openedCards.length) {
       setCurrentIdx((i) => i + 1);
     } else {
@@ -201,6 +248,17 @@ export default function TcgPackOpenOverlay({
   };
 
   const handleRevealAll = () => {
+    clearPendingReveal();
+    const unrevealedRarities = openedCards
+      .filter((_, i) => !revealedFlags[i])
+      .map((c) => c.rarity);
+    const pool =
+      unrevealedRarities.length > 0
+        ? unrevealedRarities
+        : openedCards.map((c) => c.rarity);
+    if (pool.length > 0) {
+      playCardRevealSfx(getHighestRarity(pool));
+    }
     setSuspenseRarity(null);
     setRevealedFlags(openedCards.map(() => true));
     setPhase('summary');
@@ -239,16 +297,34 @@ export default function TcgPackOpenOverlay({
       }}
     >
       <div className="relative w-full max-w-2xl max-h-[92vh] overflow-y-auto overscroll-contain touch-pan-y rounded-3xl bg-gradient-to-b from-[#140912] via-[#0b0810] to-[#07070b] border border-gothic-gold/40 p-5 sm:p-6 shadow-[0_0_80px_-20px_rgba(225,29,72,0.65)]">
-        {canClose && (
+        <div className="absolute top-3.5 right-3.5 z-20 flex items-center gap-1.5">
           <button
             type="button"
-            onClick={onClose}
-            aria-label="Fechar"
-            className="absolute top-3.5 right-3.5 z-20 w-8 h-8 rounded-full bg-zinc-900/90 hover:bg-zinc-800 border border-zinc-700 text-zinc-300 flex items-center justify-center"
+            onClick={() => setTcgAudioMuted(!muted)}
+            aria-label={muted ? 'Ativar efeitos sonoros' : 'Silenciar efeitos sonoros'}
+            title={muted ? 'Ativar som' : 'Silenciar som'}
+            className={`w-8 h-8 rounded-full border flex items-center justify-center transition-colors ${
+              muted
+                ? 'bg-zinc-900/90 hover:bg-zinc-800 border-zinc-700 text-zinc-500'
+                : 'bg-zinc-900/90 hover:bg-zinc-800 border-gothic-gold/45 text-gothic-gold'
+            }`}
           >
-            <X className="w-4 h-4" />
+            {muted ? <VolumeX className="w-4 h-4" /> : <Volume2 className="w-4 h-4" />}
           </button>
-        )}
+          {canClose && (
+            <button
+              type="button"
+              onClick={() => {
+                clearPendingReveal();
+                onClose();
+              }}
+              aria-label="Fechar"
+              className="w-8 h-8 rounded-full bg-zinc-900/90 hover:bg-zinc-800 border border-zinc-700 text-zinc-300 flex items-center justify-center"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          )}
+        </div>
 
         {/* FASE 1 & 2: PACOTINHO LACRADO / RASGANDO (NEUTRO — ZERO SPOILER) */}
         {(phase === 'sealed' || phase === 'tearing') && (
@@ -311,7 +387,7 @@ export default function TcgPackOpenOverlay({
         {/* FASE 3: REVELAÇÃO CARTA-A-CARTA COM FLIP 3D & EFEITO POR RARIDADE */}
         {phase === 'stack' && currentCard && currentMeta && (
           <div className="flex flex-col items-center text-center space-y-4 py-1">
-            <div className="w-full flex items-center justify-between gap-2 pr-8">
+            <div className="w-full flex items-center justify-between gap-2 pr-20">
               <span className="px-3 py-1 rounded-full bg-zinc-900 border border-zinc-700 text-[11px] font-mono font-bold text-zinc-200">
                 Carta {currentIdx + 1} / {openedCards.length}
               </span>
@@ -450,7 +526,7 @@ export default function TcgPackOpenOverlay({
         {/* FASE 4: RESUMO DO PACOTINHO */}
         {phase === 'summary' && (
           <div className="space-y-4">
-            <div className="text-center space-y-1 pr-6">
+            <div className="text-center space-y-1 px-16">
               <span className="inline-flex items-center gap-1.5 px-3 py-0.5 rounded-full bg-emerald-950/80 border border-emerald-500/45 text-[10px] font-black uppercase tracking-wider text-emerald-200">
                 <CheckCircle2 className="w-3.5 h-3.5" />
                 Pacotinho Aberto

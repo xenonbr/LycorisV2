@@ -16,6 +16,8 @@ import {
   Send,
   ShoppingBag,
   Sparkles,
+  Volume2,
+  VolumeX,
   X,
 } from 'lucide-react';
 import {
@@ -24,6 +26,7 @@ import {
   TCG_RARITY_META,
   getEffectiveDisenchantValue,
   getNextTcgDropSummary,
+  getTcgSetOriginMeta,
   type TcgCard,
   type TcgConfig,
   type TcgOpenedCard,
@@ -33,6 +36,15 @@ import {
   type TcgUserCard,
   type TcgUserPack,
 } from '@/lib/tcg';
+import {
+  isTcgAudioMuted,
+  playDisenchantSfx,
+  playPackBuySfx,
+  playTradeAcceptSfx,
+  playTradeSendSfx,
+  setTcgAudioMuted,
+  subscribeTcgAudioMuted,
+} from '@/lib/tcgAudio';
 import TcgPackOpenOverlay from './TcgPackOpenOverlay';
 
 interface TradePartner {
@@ -104,6 +116,12 @@ export default function TcgAlbumClient({ shopKey }: { shopKey: string }) {
   const [confirmLastCopy, setConfirmLastCopy] = useState(false);
   const [submittingTrade, setSubmittingTrade] = useState(false);
   const [busyTradeId, setBusyTradeId] = useState<string | null>(null);
+  const [muted, setMuted] = useState(false);
+
+  useEffect(() => {
+    setMuted(isTcgAudioMuted());
+    return subscribeTcgAudioMuted(setMuted);
+  }, []);
 
   const showToast = useCallback((type: 'success' | 'error' | 'info', text: string) => {
     setToast({ type, text });
@@ -164,6 +182,28 @@ export default function TcgAlbumClient({ shopKey }: { shopKey: string }) {
     }
     return map;
   }, [data?.sets]);
+
+  const buyableSets = useMemo(() => {
+    if (!data) return [];
+    return data.sets.filter(
+      (s) =>
+        s.allow_shop_buy !== false &&
+        data.cards.some((c) => c.set_id === s.id && c.droppable)
+    );
+  }, [data]);
+
+  const effectiveBuySetId = useMemo(() => {
+    if (buyableSets.length === 1) return buyableSets[0].id;
+    if (buyableSets.length > 1) {
+      return buyableSets.some((s) => s.id === buySetId) ? buySetId : '';
+    }
+    return '';
+  }, [buyableSets, buySetId]);
+
+  const selectedAlbumSet = useMemo(
+    () => (selectedSetId !== 'all' ? setMap.get(selectedSetId) || null : null),
+    [selectedSetId, setMap]
+  );
 
   const allTags = useMemo(() => {
     const s = new Set<string>();
@@ -237,7 +277,7 @@ export default function TcgAlbumClient({ shopKey }: { shopKey: string }) {
   );
 
   const handleBuyPack = async () => {
-    if (buyingPack || !data?.wallet) return;
+    if (buyingPack || !data?.wallet || buyableSets.length === 0) return;
     setBuyingPack(true);
     try {
       const res = await fetch('/api/points/wallet/tcg/buy-pack', {
@@ -245,7 +285,7 @@ export default function TcgAlbumClient({ shopKey }: { shopKey: string }) {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           shop_key: shopKey,
-          set_id: buySetId || null,
+          set_id: effectiveBuySetId || null,
         }),
       });
       const json = await res.json().catch(() => ({}));
@@ -253,6 +293,7 @@ export default function TcgAlbumClient({ shopKey }: { shopKey: string }) {
         showToast('error', json?.error || 'Não foi possível comprar o pacotinho.');
         return;
       }
+      playPackBuySfx();
       showToast('success', 'Pacotinho adicionado ao seu estoque!');
       await loadData(true);
       if (json.pack_id) {
@@ -279,6 +320,7 @@ export default function TcgAlbumClient({ shopKey }: { shopKey: string }) {
         showToast('error', json?.error || 'Não foi possível desencantar a carta.');
         return;
       }
+      playDisenchantSfx();
       showToast(
         'success',
         `+${Number(json.points_gained || 0).toLocaleString('pt-BR')} ${data?.currency.currency_name || 'pontos'} adicionados à carteira!`
@@ -322,6 +364,7 @@ export default function TcgAlbumClient({ shopKey }: { shopKey: string }) {
         showToast('error', json?.error || 'Não foi possível enviar a proposta.');
         return;
       }
+      playTradeSendSfx();
       showToast('success', 'Proposta de troca enviada!');
       setOfferCardId('');
       setRequestCardId('');
@@ -349,6 +392,9 @@ export default function TcgAlbumClient({ shopKey }: { shopKey: string }) {
       if (!res.ok || !json?.ok) {
         showToast('error', json?.error || 'Não foi possível processar a troca.');
         return;
+      }
+      if (action === 'accept') {
+        playTradeAcceptSfx();
       }
       showToast(
         'success',
@@ -474,6 +520,23 @@ export default function TcgAlbumClient({ shopKey }: { shopKey: string }) {
                   <span className="text-[10px] font-bold text-amber-200/80">{currencyName}</span>
                 </div>
               )}
+              <button
+                type="button"
+                onClick={() => setTcgAudioMuted(!muted)}
+                aria-label={muted ? 'Ativar efeitos sonoros' : 'Silenciar efeitos sonoros'}
+                title={muted ? 'Ativar efeitos sonoros' : 'Silenciar efeitos sonoros'}
+                className={`p-2 rounded-xl border transition-colors ${
+                  muted
+                    ? 'bg-zinc-900 hover:bg-zinc-800 border-zinc-700 text-zinc-500'
+                    : 'bg-zinc-900 hover:bg-zinc-800 border-gothic-gold/45 text-gothic-gold'
+                }`}
+              >
+                {muted ? (
+                  <VolumeX className="w-3.5 h-3.5" />
+                ) : (
+                  <Volume2 className="w-3.5 h-3.5" />
+                )}
+              </button>
               <button
                 type="button"
                 onClick={() => void loadData(true)}
@@ -617,11 +680,16 @@ export default function TcgAlbumClient({ shopKey }: { shopKey: string }) {
                   className="px-3 py-2 rounded-xl bg-black border border-zinc-700 text-xs text-white focus:border-gothic-gold focus:outline-none"
                 >
                   <option value="all">Todas as coleções</option>
-                  {data.sets.map((s) => (
-                    <option key={s.id} value={s.id}>
-                      {s.name}
-                    </option>
-                  ))}
+                  {data.sets.map((s) => {
+                    const origin = getTcgSetOriginMeta(s);
+                    const suffix =
+                      s.allow_shop_buy === false ? ` · ${origin.shortLabel}` : '';
+                    return (
+                      <option key={s.id} value={s.id}>
+                        {s.name}{suffix}
+                      </option>
+                    );
+                  })}
                 </select>
                 <select
                   value={selectedRarity}
@@ -648,6 +716,24 @@ export default function TcgAlbumClient({ shopKey }: { shopKey: string }) {
                   ))}
                 </select>
               </div>
+
+              {selectedAlbumSet && selectedAlbumSet.allow_shop_buy === false && (() => {
+                const origin = getTcgSetOriginMeta(selectedAlbumSet);
+                return (
+                  <div className="rounded-xl bg-black/55 border border-zinc-800 px-3 py-2 flex flex-wrap items-center gap-2 text-[11px] text-zinc-300">
+                    <span
+                      className={`px-2 py-0.5 rounded-full border text-[9px] font-black uppercase tracking-wider shrink-0 ${origin.badgeCls}`}
+                    >
+                      {origin.label}
+                    </span>
+                    <span>
+                      {selectedAlbumSet.allow_checkin_drop !== false
+                        ? 'Disponível apenas em drops de Check-in e presentes.'
+                        : 'Coleção exclusiva de eventos e presentes da loja.'}
+                    </span>
+                  </div>
+                );
+              })()}
 
               {data.linked && (
                 <div className="flex flex-wrap gap-1.5">
@@ -778,7 +864,7 @@ export default function TcgAlbumClient({ shopKey }: { shopKey: string }) {
         {tab === 'packs' && (
           <section className="space-y-4">
             {/* Compra opcional de pacotes */}
-            {data.config.pack_shop_enabled && (
+            {data.config.pack_shop_enabled && buyableSets.length > 0 && (
               <div className="rounded-3xl bg-gradient-to-r from-[#1c0c15] via-[#100d15] to-[#1a1309] border border-gothic-gold/45 p-4 sm:p-5 flex flex-col md:flex-row items-center gap-5">
                 <img
                   src={TCG_ASSETS.packClosed}
@@ -791,7 +877,9 @@ export default function TcgAlbumClient({ shopKey }: { shopKey: string }) {
                     Loja de Pacotinhos
                   </span>
                   <h2 className="font-serif text-lg sm:text-xl font-black text-white">
-                    Booster Lycoris TCG ({data.config.cards_per_pack} cartas)
+                    {buyableSets.length === 1
+                      ? `Booster: ${buyableSets[0].name} (${data.config.cards_per_pack} cartas)`
+                      : `Booster Lycoris TCG (${data.config.cards_per_pack} cartas)`}
                   </h2>
                   <p className="text-xs text-zinc-400">
                     Conteúdo sorteado apenas no momento do rasgo.{' '}
@@ -799,14 +887,14 @@ export default function TcgAlbumClient({ shopKey }: { shopKey: string }) {
                       ? `Restam ${remainingBuys} de ${data.config.pack_daily_buy_limit} compra(s) hoje.`
                       : 'Sem limite diário de compra.'}
                   </p>
-                  {data.sets.length > 1 && (
+                  {buyableSets.length > 1 && (
                     <select
-                      value={buySetId}
+                      value={effectiveBuySetId}
                       onChange={(e) => setBuySetId(e.target.value)}
                       className="px-3 py-1.5 rounded-xl bg-black border border-zinc-700 text-xs text-white focus:border-gothic-gold focus:outline-none"
                     >
-                      <option value="">Todas as coleções ativas</option>
-                      {data.sets.map((s) => (
+                      <option value="">Todas as coleções da loja</option>
+                      {buyableSets.map((s) => (
                         <option key={s.id} value={s.id}>
                           Somente: {s.name}
                         </option>
@@ -1248,10 +1336,24 @@ export default function TcgAlbumClient({ shopKey }: { shopKey: string }) {
                     >
                       {isOwned ? inspectCard.name : 'Carta Desconhecida'}
                     </h3>
-                    <p className="text-[11px] text-zinc-400">
-                      {setMap.get(inspectCard.set_id)?.name || 'Coleção'}
-                      {inspectCard.element_tag ? ` · ${inspectCard.element_tag}` : ''}
-                    </p>
+                    <div className="flex flex-wrap items-center gap-2 text-[11px] text-zinc-400">
+                      <span>
+                        {setMap.get(inspectCard.set_id)?.name || 'Coleção'}
+                        {inspectCard.element_tag ? ` · ${inspectCard.element_tag}` : ''}
+                      </span>
+                      {(() => {
+                        const cardSet = setMap.get(inspectCard.set_id);
+                        if (!cardSet || cardSet.allow_shop_buy !== false) return null;
+                        const origin = getTcgSetOriginMeta(cardSet);
+                        return (
+                          <span
+                            className={`px-2 py-0.5 rounded-full border text-[9px] font-black uppercase tracking-wider shrink-0 ${origin.badgeCls}`}
+                          >
+                            {origin.label}
+                          </span>
+                        );
+                      })()}
+                    </div>
                     {isOwned && inspectCard.flavor_text && (
                       <p className="text-xs text-zinc-300 italic pt-1 leading-relaxed">
                         {inspectCard.flavor_text}
@@ -1312,6 +1414,11 @@ export default function TcgAlbumClient({ shopKey }: { shopKey: string }) {
       <TcgPackOpenOverlay
         open={Boolean(activePack)}
         packId={activePack?.id || null}
+        packLabel={
+          activePack?.set_id
+            ? setMap.get(activePack.set_id)?.name || 'Pacotinho Lycoris TCG'
+            : 'Pacotinho Lycoris TCG'
+        }
         cardsCount={activePack?.cards_count || data.config.cards_per_pack}
         shopKey={shopKey}
         currencyName={currencyName}
