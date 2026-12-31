@@ -29,6 +29,7 @@ import {
   setTcgAudioMuted,
   subscribeTcgAudioMuted,
 } from '@/lib/tcgAudio';
+import TcgInteractiveCard3D from './TcgInteractiveCard3D';
 
 export interface TcgPackOpenOverlayProps {
   open: boolean;
@@ -243,6 +244,14 @@ export default function TcgPackOpenOverlay({
     }
   };
 
+  const handleManualRevealCurrent = () => {
+    if (!currentCard || isCurrentRevealed) return;
+    clearPendingReveal();
+    setSuspenseRarity(null);
+    setRevealedFlags((prev) => prev.map((v, i) => (i === currentIdx ? true : v)));
+    playCardRevealSfx(currentCard.rarity);
+  };
+
   const handleNextCard = () => {
     playCardFlipSfx();
     if (currentIdx + 1 < openedCards.length) {
@@ -393,144 +402,139 @@ export default function TcgPackOpenOverlay({
           </div>
         )}
 
-        {/* FASE 3: REVELAÇÃO CARTA-A-CARTA COM FLIP 3D & EFEITO POR RARIDADE */}
-        {phase === 'stack' && currentCard && currentMeta && (
-          <div className="flex flex-col items-center text-center space-y-4 py-1">
-            <div className="w-full flex items-center justify-between gap-2 pr-20">
-              <span className="px-3 py-1 rounded-full bg-zinc-900 border border-zinc-700 text-[11px] font-mono font-bold text-zinc-200">
-                Carta {currentIdx + 1} / {openedCards.length}
-              </span>
-              <button
-                type="button"
-                onClick={handleRevealAll}
-                className="text-[11px] font-bold text-zinc-400 hover:text-gothic-gold transition-colors underline underline-offset-4"
-              >
-                Revelar todas
-              </button>
-            </div>
-
-            {/* Palco 3D da carta */}
-            <div className="relative flex items-center justify-center py-2">
-              {isCurrentRevealed && (
-                <div
-                  className="pointer-events-none absolute inset-0 rounded-3xl blur-3xl opacity-55 transition-all duration-500"
-                  style={{
-                    background: currentMeta.isChameleon
-                      ? 'conic-gradient(from 45deg, #f43f5e, #fbbf24, #34d399, #38bdf8, #a855f7, #f43f5e)'
-                      : currentMeta.colorHex,
-                  }}
-                />
-              )}
-
-              <button
-                type="button"
-                onClick={isCurrentRevealed ? handleNextCard : handleFlipCurrent}
-                className={`relative z-10 w-[235px] sm:w-[270px] aspect-[5/7] lycoris-tcg-perspective focus:outline-none ${
-                  suspenseRarity ? 'animate-pulse scale-[1.03]' : ''
-                } ${revealAnimCls}`}
-                aria-label={isCurrentRevealed ? 'Próxima carta' : 'Virar carta'}
-              >
-                <div className={`lycoris-tcg-card-inner ${isCurrentRevealed ? 'is-flipped' : ''}`}>
-                  {/* Verso neutro (zero spoiler) */}
-                  <div className="lycoris-tcg-card-face rounded-2xl overflow-hidden border-2 border-gothic-gold/55 shadow-2xl bg-[#09060b]">
-                    <img
-                      src={TCG_ASSETS.cardBack}
-                      alt="Verso da carta Lycoris TCG"
-                      draggable={false}
-                      className="w-full h-full object-cover"
-                    />
-                  </div>
-
-                  {/* Frente revelada */}
-                  <div
-                    style={{ boxShadow: currentMeta.glowShadow }}
-                    className={`lycoris-tcg-card-face lycoris-tcg-card-front rounded-2xl overflow-hidden border-2 bg-zinc-950 ${
-                      currentMeta.isChameleon
-                        ? 'lycoris-legendary-card'
-                        : currentMeta.borderCls
-                    }`}
-                  >
-                    <div
-                      className={`relative w-full h-full ${
-                        currentCard.rarity === 'legendary'
-                          ? 'lycoris-tcg-foil-legendary'
-                          : currentCard.rarity === 'epic'
-                          ? 'lycoris-tcg-foil-epic'
-                          : ''
-                      }`}
-                    >
-                      <img
-                        src={currentCard.image_url || TCG_ASSETS.cardBack}
-                        alt={currentCard.name}
-                        draggable={false}
-                        className="w-full h-full object-cover"
-                      />
-                      <div className="absolute inset-x-0 bottom-0 p-3 bg-gradient-to-t from-black/95 via-black/75 to-transparent text-left space-y-1">
-                        <div className="flex items-center justify-between gap-1.5">
-                          <span
-                            className={`px-2 py-0.5 rounded-full border text-[9px] font-black uppercase tracking-wider ${currentMeta.badgeCls}`}
-                          >
-                            {currentMeta.label}
-                          </span>
-                          <span className="font-mono text-[10px] font-bold text-zinc-300">
-                            #{String(currentCard.card_number).padStart(3, '0')}
-                          </span>
-                        </div>
-                        <p
-                          className={`font-serif text-base font-black leading-tight truncate ${
-                            currentMeta.isChameleon ? 'lycoris-legendary-text' : 'text-white'
-                          }`}
-                        >
-                          {currentCard.name}
-                        </p>
-                        <div className="flex items-center justify-between gap-1.5 text-[10px]">
-                          <span className="text-zinc-300 truncate">{currentCard.element_tag}</span>
-                          {currentCard.is_new ? (
-                            <span className="px-1.5 py-0.5 rounded bg-emerald-500/90 text-zinc-950 font-black uppercase tracking-wider">
-                              Nova
-                            </span>
-                          ) : (
-                            <span className="px-1.5 py-0.5 rounded bg-zinc-800/90 text-amber-200 font-bold">
-                              Repetida
-                            </span>
-                          )}
-                        </div>
-                      </div>
-                    </div>
-                  </div>
-                </div>
-              </button>
-            </div>
-
-            <div className="space-y-2 w-full max-w-sm">
-              {!isCurrentRevealed ? (
+        {/* FASE 3: REVELAÇÃO CARTA-A-CARTA COM GIRO 3D 360° & EFEITO POR RARIDADE */}
+        {phase === 'stack' && currentCard && currentMeta && (() => {
+          const currentLimited = getTcgLimitedBadgeMeta(currentCard);
+          return (
+            <div className="flex flex-col items-center text-center space-y-4 py-1">
+              <div className="w-full flex items-center justify-between gap-2 pr-20">
+                <span className="px-3 py-1 rounded-full bg-zinc-900 border border-zinc-700 text-[11px] font-mono font-bold text-zinc-200">
+                  Carta {currentIdx + 1} / {openedCards.length}
+                </span>
                 <button
                   type="button"
-                  onClick={handleFlipCurrent}
-                  disabled={Boolean(suspenseRarity)}
-                  className="w-full py-3 rounded-2xl bg-gradient-to-r from-lycoris-600 to-rose-600 hover:brightness-110 disabled:opacity-70 text-white text-sm font-black uppercase tracking-wider shadow-lg"
+                  onClick={handleRevealAll}
+                  className="text-[11px] font-bold text-zinc-400 hover:text-gothic-gold transition-colors underline underline-offset-4"
                 >
-                  {suspenseRarity ? 'Revelando aura...' : 'Virar Carta'}
+                  Revelar todas
                 </button>
-              ) : (
-                <>
-                  {currentCard.flavor_text && (
-                    <p className="text-[11px] text-zinc-400 italic leading-snug">
-                      {currentCard.flavor_text}
-                    </p>
-                  )}
+              </div>
+
+              {/* Palco 3D interativo da carta (arte limpa, zero overlay sobre a foto) */}
+              <div className="relative flex items-center justify-center py-2">
+                {isCurrentRevealed && (
+                  <div
+                    className="pointer-events-none absolute inset-4 rounded-3xl blur-3xl opacity-55 transition-all duration-500"
+                    style={{
+                      background: currentMeta.isChameleon
+                        ? 'conic-gradient(from 45deg, #f43f5e, #fbbf24, #34d399, #38bdf8, #a855f7, #f43f5e)'
+                        : currentMeta.colorHex,
+                    }}
+                  />
+                )}
+
+                <div
+                  className={`relative z-10 ${
+                    suspenseRarity ? 'animate-pulse scale-[1.03]' : ''
+                  } ${revealAnimCls}`}
+                >
+                  <TcgInteractiveCard3D
+                    key={`${currentCard.id}-${currentIdx}`}
+                    imageUrl={currentCard.image_url}
+                    alt={isCurrentRevealed ? currentCard.name : 'Carta misteriosa Lycoris TCG'}
+                    rarity={currentCard.rarity}
+                    initialFace="back"
+                    revealed={isCurrentRevealed}
+                    interactionDisabled={Boolean(suspenseRarity)}
+                    onReveal={handleManualRevealCurrent}
+                    onRequestReveal={handleFlipCurrent}
+                    sizeClassName="w-[235px] sm:w-[270px]"
+                    customHintText={
+                      suspenseRarity
+                        ? 'Revelando aura...'
+                        : isCurrentRevealed
+                        ? 'Arraste 360° · toque para virar'
+                        : 'Arraste para virar em 3D · ou toque'
+                    }
+                  />
+                </div>
+              </div>
+
+              <div className="space-y-3 w-full max-w-sm">
+                {!isCurrentRevealed ? (
                   <button
                     type="button"
-                    onClick={handleNextCard}
-                    className="w-full py-3 rounded-2xl bg-gradient-to-r from-amber-500 to-gothic-gold hover:brightness-110 text-zinc-950 text-sm font-black uppercase tracking-wider shadow-lg"
+                    onClick={handleFlipCurrent}
+                    disabled={Boolean(suspenseRarity)}
+                    className="w-full py-3 rounded-2xl bg-gradient-to-r from-lycoris-600 to-rose-600 hover:brightness-110 disabled:opacity-70 text-white text-sm font-black uppercase tracking-wider shadow-lg"
                   >
-                    {currentIdx + 1 < openedCards.length ? 'Próxima Carta' : 'Ver Resumo do Pacotinho'}
+                    {suspenseRarity ? 'Revelando aura...' : 'Virar Carta'}
                   </button>
-                </>
-              )}
+                ) : (
+                  <>
+                    <div className="space-y-1.5">
+                      <div className="flex flex-wrap items-center justify-center gap-1.5">
+                        <span
+                          className={`px-2.5 py-0.5 rounded-full border text-[10px] font-black uppercase tracking-wider ${currentMeta.badgeCls}`}
+                        >
+                          {currentMeta.label}
+                        </span>
+                        <span className="font-mono text-[11px] font-bold text-zinc-400">
+                          #{String(currentCard.card_number).padStart(3, '0')}
+                        </span>
+                        {currentCard.is_new ? (
+                          <span className="px-2 py-0.5 rounded-full bg-emerald-500/90 text-zinc-950 text-[10px] font-black uppercase tracking-wider">
+                            Nova
+                          </span>
+                        ) : (
+                          <span className="px-2 py-0.5 rounded-full bg-zinc-800/90 border border-amber-400/35 text-amber-200 text-[10px] font-bold">
+                            Repetida
+                          </span>
+                        )}
+                        {currentLimited && (
+                          <span
+                            className={`px-2 py-0.5 rounded-full border text-[10px] font-mono font-black ${currentLimited.badgeCls}`}
+                          >
+                            {currentLimited.label}
+                          </span>
+                        )}
+                      </div>
+                      <h3
+                        className={`font-serif text-lg sm:text-xl font-black leading-tight ${
+                          currentMeta.isChameleon ? 'lycoris-legendary-text' : 'text-white'
+                        }`}
+                      >
+                        {currentCard.name}
+                      </h3>
+                      {(currentCard.set_name || currentCard.element_tag) && (
+                        <p className="text-[11px] text-zinc-400">
+                          {currentCard.set_name}
+                          {currentCard.set_name && currentCard.element_tag ? ' · ' : ''}
+                          {currentCard.element_tag}
+                        </p>
+                      )}
+                      {currentCard.flavor_text && (
+                        <p className="text-[11px] text-zinc-300 italic leading-snug pt-0.5">
+                          {currentCard.flavor_text}
+                        </p>
+                      )}
+                    </div>
+
+                    <button
+                      type="button"
+                      onClick={handleNextCard}
+                      className="w-full py-3 rounded-2xl bg-gradient-to-r from-amber-500 to-gothic-gold hover:brightness-110 text-zinc-950 text-sm font-black uppercase tracking-wider shadow-lg"
+                    >
+                      {currentIdx + 1 < openedCards.length
+                        ? 'Próxima Carta'
+                        : 'Ver Resumo do Pacotinho'}
+                    </button>
+                  </>
+                )}
+              </div>
             </div>
-          </div>
-        )}
+          );
+        })()}
 
         {/* FASE 4: RESUMO DO PACOTINHO */}
         {phase === 'summary' && (

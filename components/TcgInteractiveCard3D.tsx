@@ -13,6 +13,12 @@ interface TcgInteractiveCard3DProps {
   lockedLabel?: string;
   sizeClassName?: string;
   showHint?: boolean;
+  initialFace?: 'front' | 'back';
+  revealed?: boolean;
+  onReveal?: () => void;
+  onRequestReveal?: () => void;
+  interactionDisabled?: boolean;
+  customHintText?: string;
 }
 
 const RARITY_GLARE: Record<
@@ -76,6 +82,12 @@ export default function TcgInteractiveCard3D({
   lockedLabel = 'Não descoberta',
   sizeClassName = 'w-[220px] sm:w-[248px]',
   showHint = true,
+  initialFace = 'front',
+  revealed = true,
+  onReveal,
+  onRequestReveal,
+  interactionDisabled = false,
+  customHintText,
 }: TcgInteractiveCard3DProps) {
   const wrapperRef = useRef<HTMLDivElement | null>(null);
   const innerRef = useRef<HTMLDivElement | null>(null);
@@ -85,16 +97,34 @@ export default function TcgInteractiveCard3D({
   const frontFoilRef = useRef<HTMLDivElement | null>(null);
   const backGlareRef = useRef<HTMLDivElement | null>(null);
 
+  const revealedRef = useRef(revealed);
+  const onRevealRef = useRef(onReveal);
+  const onRequestRevealRef = useRef(onRequestReveal);
+  const disabledRef = useRef(interactionDisabled);
+  const hasNotifiedRevealRef = useRef(revealed);
+
+  useEffect(() => {
+    onRevealRef.current = onReveal;
+  }, [onReveal]);
+
+  useEffect(() => {
+    onRequestRevealRef.current = onRequestReveal;
+  }, [onRequestReveal]);
+
+  useEffect(() => {
+    disabledRef.current = interactionDisabled;
+  }, [interactionDisabled]);
+
   const [reducedMotion, setReducedMotion] = useState(false);
   const [draggingUi, setDraggingUi] = useState(false);
   const [hasInteracted, setHasInteracted] = useState(false);
 
   // Estado físico da simulação em refs (zero re-render durante arraste 60/120fps)
   const simRef = useRef({
-    rotX: 8,
-    rotY: -28,
+    rotX: initialFace === 'back' ? 4 : 8,
+    rotY: initialFace === 'back' ? 180 : -28,
     targetX: 0,
-    targetY: 0,
+    targetY: initialFace === 'back' ? 180 : 0,
     dragging: false,
     hovering: false,
     interacted: false,
@@ -104,7 +134,8 @@ export default function TcgInteractiveCard3D({
     lastClientX: 0,
     lastClientY: 0,
     movedDist: 0,
-    startFace: 0 as 0 | 1,
+    startFace: (initialFace === 'back' ? 1 : 0) as 0 | 1,
+    revealedDuringDrag: false,
     idleStartMs: 0,
     lastFrameMs: 0,
     reduced: false,
@@ -118,7 +149,7 @@ export default function TcgInteractiveCard3D({
       simRef.current.reduced = mq.matches;
       if (mq.matches) {
         simRef.current.rotX = 0;
-        simRef.current.rotY = 0;
+        simRef.current.rotY = initialFace === 'back' && !revealedRef.current ? 180 : 0;
       }
     };
     sync();
@@ -128,22 +159,51 @@ export default function TcgInteractiveCard3D({
     }
     mq.addListener(sync);
     return () => mq.removeListener(sync);
-  }, []);
+  }, [initialFace]);
 
   // Reseta a entrada 3D quando troca a carta exibida
   useEffect(() => {
     const s = simRef.current;
-    s.rotX = s.reduced ? 0 : 9;
-    s.rotY = s.reduced ? 0 : -30;
-    s.targetX = 0;
-    s.targetY = 0;
+    if (initialFace === 'back') {
+      s.rotX = s.reduced ? 0 : 4;
+      s.rotY = 180;
+      s.targetX = 0;
+      s.targetY = 180;
+      s.startFace = 1;
+      hasNotifiedRevealRef.current = revealedRef.current;
+    } else {
+      s.rotX = s.reduced ? 0 : 9;
+      s.rotY = s.reduced ? 0 : -30;
+      s.targetX = 0;
+      s.targetY = 0;
+      s.startFace = 0;
+      hasNotifiedRevealRef.current = true;
+    }
     s.dragging = false;
     s.interacted = false;
+    s.revealedDuringDrag = false;
     s.idleStartMs = typeof performance !== 'undefined' ? performance.now() : 0;
     s.lastFrameMs = s.idleStartMs;
     setHasInteracted(false);
     setDraggingUi(false);
-  }, [imageUrl, alt, locked]);
+  }, [imageUrl, alt, locked, initialFace]);
+
+  // Sincroniza revelação externa (ex.: clique no botão "Virar Carta" após suspense)
+  useEffect(() => {
+    revealedRef.current = revealed;
+    const s = simRef.current;
+    if (revealed && initialFace === 'back') {
+      hasNotifiedRevealRef.current = true;
+      if (!s.dragging && getFaceFromAngle(s.rotY) === 1) {
+        s.interacted = true;
+        setHasInteracted(true);
+        const turns = Math.round(s.rotY / 180);
+        const frontTurns = Math.abs(turns) % 2 === 1 ? turns - 1 : turns;
+        s.targetY = frontTurns * 180;
+        s.targetX = 0;
+      }
+    }
+  }, [revealed, initialFace]);
 
   useEffect(() => {
     const metaGlare = RARITY_GLARE[rarity];
@@ -160,6 +220,19 @@ export default function TcgInteractiveCard3D({
       const cosY = Math.cos(radY);
       const sinY = Math.sin(radY);
       const sinX = Math.sin(radX);
+
+      // Dispara revelação ao vivo no exato momento em que o usuário arrasta além de 90°
+      if (
+        initialFace === 'back' &&
+        !hasNotifiedRevealRef.current &&
+        simRef.current.dragging &&
+        cosY >= 0.02
+      ) {
+        hasNotifiedRevealRef.current = true;
+        revealedRef.current = true;
+        simRef.current.revealedDuringDrag = true;
+        onRevealRef.current?.();
+      }
 
       // Isola visibilidade de frente/verso (evita z-fighting/corte em GPUs mobile)
       if (frontFaceRef.current) {
@@ -214,12 +287,20 @@ export default function TcgInteractiveCard3D({
 
       if (!s.dragging) {
         if (!s.interacted && !s.reduced) {
-          // Oscilação 3D lenta destacando brilho/foil sem virar as costas sozinha
           const elapsed = (now - (s.idleStartMs || now)) / 1000;
-          const idleY = Math.sin(elapsed * 0.95) * (locked ? 8 : 16);
-          const idleX = Math.cos(elapsed * 0.68) * (locked ? 3.5 : 6.5);
-          s.rotY += (idleY - s.rotY) * (smooth * 0.55);
-          s.rotX += (idleX - s.rotX) * (smooth * 0.55);
+          if (initialFace === 'back' && !revealedRef.current) {
+            // Oscilação sutil entre 170°–190° mantendo sempre o verso (zero spoiler)
+            const idleY = 180 + Math.sin(elapsed * 0.95) * 10;
+            const idleX = Math.cos(elapsed * 0.68) * 4;
+            s.rotY += (idleY - s.rotY) * (smooth * 0.55);
+            s.rotX += (idleX - s.rotX) * (smooth * 0.55);
+          } else {
+            // Oscilação 3D lenta destacando brilho/foil sem virar as costas sozinha
+            const idleY = Math.sin(elapsed * 0.95) * (locked ? 8 : 16);
+            const idleX = Math.cos(elapsed * 0.68) * (locked ? 3.5 : 6.5);
+            s.rotY += (idleY - s.rotY) * (smooth * 0.55);
+            s.rotX += (idleX - s.rotX) * (smooth * 0.55);
+          }
         } else {
           s.rotY += (s.targetY - s.rotY) * smooth;
           s.rotX += (s.targetX - s.rotX) * smooth;
@@ -238,7 +319,7 @@ export default function TcgInteractiveCard3D({
     return () => {
       window.cancelAnimationFrame(rafId);
     };
-  }, [rarity, locked]);
+  }, [rarity, locked, initialFace]);
 
   const markInteracted = () => {
     if (!simRef.current.interacted) {
@@ -248,10 +329,12 @@ export default function TcgInteractiveCard3D({
   };
 
   const handlePointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (disabledRef.current) return;
     if (e.button !== 0 && e.pointerType === 'mouse') return;
     const s = simRef.current;
     markInteracted();
     s.dragging = true;
+    s.revealedDuringDrag = false;
     s.pointerId = e.pointerId;
     s.startClientX = e.clientX;
     s.startClientY = e.clientY;
@@ -312,6 +395,10 @@ export default function TcgInteractiveCard3D({
     }
 
     if (s.movedDist < 8) {
+      if (!revealedRef.current && onRequestRevealRef.current) {
+        onRequestRevealRef.current();
+        return;
+      }
       // Toque/clique rápido: vira 180° entre frente e verso
       const nextTurns = Math.round(s.rotY / 180) + 1;
       s.targetY = nextTurns * 180;
@@ -325,7 +412,7 @@ export default function TcgInteractiveCard3D({
     s.targetY = snappedTurns * 180;
     s.targetX = 0;
     const endFace = getFaceFromAngle(s.targetY);
-    if (endFace !== s.startFace) {
+    if (endFace !== s.startFace && !s.revealedDuringDrag) {
       playCardFlipSfx();
     }
   };
@@ -341,6 +428,11 @@ export default function TcgInteractiveCard3D({
   };
 
   const handleFlipButton = () => {
+    if (disabledRef.current) return;
+    if (!revealedRef.current && onRequestRevealRef.current) {
+      onRequestRevealRef.current();
+      return;
+    }
     const s = simRef.current;
     markInteracted();
     s.targetY = (Math.round(s.targetY / 180) + 1) * 180;
@@ -351,6 +443,7 @@ export default function TcgInteractiveCard3D({
   const meta = TCG_RARITY_META[rarity];
   const glareCfg = RARITY_GLARE[rarity];
   const frontSrc = !locked && imageUrl ? imageUrl : TCG_ASSETS.cardBack;
+  const startHiddenFront = initialFace === 'back' && !revealed;
 
   return (
     <div className="flex flex-col items-center gap-2.5 select-none">
@@ -362,7 +455,11 @@ export default function TcgInteractiveCard3D({
         onPointerCancel={finishPointer}
         onPointerLeave={handlePointerLeave}
         className={`relative ${sizeClassName} aspect-[5/7] lycoris-tcg-perspective touch-none ${
-          draggingUi ? 'cursor-grabbing' : 'cursor-grab'
+          interactionDisabled
+            ? 'cursor-default'
+            : draggingUi
+            ? 'cursor-grabbing'
+            : 'cursor-grab'
         }`}
         aria-label={`Cartinha 3D interativa: ${alt}`}
       >
@@ -385,6 +482,7 @@ export default function TcgInteractiveCard3D({
               backfaceVisibility: 'hidden',
               WebkitBackfaceVisibility: 'hidden',
               transform: 'rotateY(0deg) translateZ(1.5px)',
+              visibility: startHiddenFront ? 'hidden' : 'visible',
             }}
             className={`lycoris-tcg-card-face rounded-2xl overflow-hidden border-2 bg-black ${
               !locked
@@ -446,6 +544,7 @@ export default function TcgInteractiveCard3D({
               backfaceVisibility: 'hidden',
               WebkitBackfaceVisibility: 'hidden',
               transform: 'rotateY(180deg) translateZ(1.5px)',
+              visibility: startHiddenFront ? 'visible' : 'hidden',
             }}
             className={`lycoris-tcg-card-face rounded-2xl overflow-hidden border-2 bg-[#09060b] shadow-2xl ${
               !locked ? 'border-gothic-gold/55' : 'border-zinc-800'
@@ -475,11 +574,14 @@ export default function TcgInteractiveCard3D({
         <button
           type="button"
           onClick={handleFlipButton}
-          className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-zinc-900/75 hover:bg-zinc-800 border border-zinc-800 text-[10px] font-bold text-zinc-400 hover:text-gothic-gold transition-colors"
+          disabled={interactionDisabled}
+          className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-zinc-900/75 hover:bg-zinc-800 disabled:opacity-60 border border-zinc-800 text-[10px] font-bold text-zinc-400 hover:text-gothic-gold transition-colors"
         >
           <RotateCw className="w-3 h-3 shrink-0" />
           <span>
-            {reducedMotion
+            {customHintText
+              ? customHintText
+              : reducedMotion
               ? 'Toque para virar frente/verso'
               : hasInteracted
               ? 'Arraste 360° · toque para virar'
