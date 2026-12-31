@@ -70,6 +70,8 @@ export async function GET(request: Request) {
           tradePartners: [],
           collectors: [],
           sharedCardMedia: {},
+          tcgEvents: [],
+          unreadTcgNotifications: [],
           boughtToday: 0,
         },
         { headers: { 'Cache-Control': 'no-store' } }
@@ -79,14 +81,14 @@ export async function GET(request: Request) {
     const [setsRes, cardsRes] = await Promise.all([
       supabaseAdmin
         .from('tcg_sets')
-        .select('id, slug, name, description, cover_image_url, is_active, allow_shop_buy, allow_checkin_drop, sort_order, created_at')
+        .select('id, slug, name, description, cover_image_url, pack_closed_url, pack_open_url, is_active, allow_shop_buy, allow_checkin_drop, sort_order, created_at')
         .eq('owner_id', ownerId)
         .eq('is_active', true)
         .order('sort_order', { ascending: true })
         .order('created_at', { ascending: true }),
       supabaseAdmin
         .from('tcg_cards')
-        .select('id, set_id, card_number, name, rarity, image_url, flavor_text, element_tag, custom_disenchant_value, is_active, droppable, created_at')
+        .select('id, set_id, card_number, name, rarity, image_url, flavor_text, element_tag, custom_disenchant_value, max_supply, is_active, droppable, created_at')
         .eq('owner_id', ownerId)
         .eq('is_active', true)
         .order('card_number', { ascending: true }),
@@ -99,24 +101,45 @@ export async function GET(request: Request) {
     const activeSets = setsRes.data || [];
     const activeSetIds = new Set(activeSets.map((s) => String(s.id)));
     const activeCards = (cardsRes.data || []).filter((c) => activeSetIds.has(String(c.set_id)));
+    const limitedCardIds = activeCards
+      .filter((c) => c.max_supply != null && Number(c.max_supply) >= 1)
+      .map((c) => String(c.id));
 
-    const redactCard = (c: (typeof activeCards)[number]) => ({
-      id: String(c.id),
-      set_id: String(c.set_id),
-      card_number: Number(c.card_number),
-      name: 'Carta Desconhecida',
-      rarity: c.rarity,
-      image_url: null as string | null,
-      flavor_text: '',
-      element_tag: c.element_tag || '',
-      custom_disenchant_value: null as number | null,
-      is_active: true,
-      droppable: Boolean(c.droppable),
-      owned: false,
-    });
+    const getSupplyCountMap = async (ids: string[]) => {
+      const map = new Map<string, number>();
+      if (ids.length === 0 || !supabaseAdmin) return map;
+      const { data: rows } = await supabaseAdmin
+        .from('tcg_user_cards')
+        .select('card_id, quantity')
+        .in('card_id', ids)
+        .gt('quantity', 0);
+      for (const r of rows || []) {
+        const cid = String(r.card_id);
+        map.set(cid, (map.get(cid) || 0) + Math.max(0, Number(r.quantity || 0)));
+      }
+      return map;
+    };
 
     const isLinked = Boolean(account && !account.is_blocked && account.link_status === 'linked' && account.supporter_id);
     if (!isLinked || !account?.supporter_id) {
+      const publicSupplyMap = await getSupplyCountMap(limitedCardIds);
+      const redactPublicCard = (c: (typeof activeCards)[number]) => ({
+        id: String(c.id),
+        set_id: String(c.set_id),
+        card_number: Number(c.card_number),
+        name: 'Carta Desconhecida',
+        rarity: c.rarity,
+        image_url: null as string | null,
+        flavor_text: '',
+        element_tag: c.element_tag || '',
+        custom_disenchant_value: null as number | null,
+        max_supply: c.max_supply != null ? Number(c.max_supply) : null,
+        supply_count: publicSupplyMap.get(String(c.id)) || 0,
+        is_active: true,
+        droppable: Boolean(c.droppable),
+        owned: false,
+      });
+
       return NextResponse.json(
         {
           enabled: true,
@@ -133,7 +156,7 @@ export async function GET(request: Request) {
           },
           config,
           sets: activeSets,
-          cards: activeCards.map(redactCard),
+          cards: activeCards.map(redactPublicCard),
           authenticated: Boolean(account),
           linked: false,
           wallet: null,
@@ -143,6 +166,8 @@ export async function GET(request: Request) {
           tradePartners: [],
           collectors: [],
           sharedCardMedia: {},
+          tcgEvents: [],
+          unreadTcgNotifications: [],
           boughtToday: 0,
         },
         { headers: { 'Cache-Control': 'no-store' } }
@@ -174,6 +199,8 @@ export async function GET(request: Request) {
       boughtRes,
       allCardsOwnersRes,
       linkedAccountsRes,
+      tcgEventsRes,
+      tcgNotifsRes,
     ] = await Promise.all([
       supabaseAdmin
         .from('supporter_points')
@@ -221,6 +248,21 @@ export async function GET(request: Request) {
         .eq('link_status', 'linked')
         .eq('is_blocked', false)
         .not('supporter_id', 'is', null),
+      supabaseAdmin
+        .from('tcg_events')
+        .select('*')
+        .eq('owner_id', ownerId)
+        .order('created_at', { ascending: false })
+        .limit(60),
+      supabaseAdmin
+        .from('supporter_admin_notifications')
+        .select('id, kind, title, message, points_delta, relic_key, quantity, discount_percent, created_at')
+        .eq('owner_id', ownerId)
+        .eq('supporter_id', supporterId)
+        .in('kind', ['tcg_pack_gift', 'tcg_card_gift'])
+        .is('read_at', null)
+        .order('created_at', { ascending: false })
+        .limit(20),
     ]);
 
     const activeCardIdSet = new Set(activeCards.map((c) => String(c.id)));
@@ -229,6 +271,29 @@ export async function GET(request: Request) {
         .filter((uc) => Number(uc.quantity || 0) > 0 && activeCardIdSet.has(String(uc.card_id)))
         .map((uc) => String(uc.card_id))
     );
+
+    const supplyCountMap = new Map<string, number>();
+    for (const row of allCardsOwnersRes.data || []) {
+      const cid = String(row.card_id);
+      supplyCountMap.set(cid, (supplyCountMap.get(cid) || 0) + Math.max(0, Number(row.quantity || 0)));
+    }
+
+    const redactCard = (c: (typeof activeCards)[number]) => ({
+      id: String(c.id),
+      set_id: String(c.set_id),
+      card_number: Number(c.card_number),
+      name: 'Carta Desconhecida',
+      rarity: c.rarity,
+      image_url: null as string | null,
+      flavor_text: '',
+      element_tag: c.element_tag || '',
+      custom_disenchant_value: null as number | null,
+      max_supply: c.max_supply != null ? Number(c.max_supply) : null,
+      supply_count: supplyCountMap.get(String(c.id)) || 0,
+      is_active: true,
+      droppable: Boolean(c.droppable),
+      owned: false,
+    });
 
     const wallet = walletRes.data
       ? {
@@ -240,10 +305,15 @@ export async function GET(request: Request) {
       : null;
 
     const rawTrades = tradesRes.data || [];
+    const rawTcgEvents = tcgEventsRes.error ? [] : tcgEventsRes.data || [];
     const supporterIdsNeeded = new Set<string>([supporterId]);
     for (const t of rawTrades) {
       supporterIdsNeeded.add(String(t.proposer_id));
       supporterIdsNeeded.add(String(t.target_id));
+    }
+    for (const ev of rawTcgEvents) {
+      if (ev.actor_id) supporterIdsNeeded.add(String(ev.actor_id));
+      if (ev.target_id) supporterIdsNeeded.add(String(ev.target_id));
     }
 
     const eligibleLinkedSet = new Set(
@@ -291,6 +361,48 @@ export async function GET(request: Request) {
       }
     }
 
+    // Filtra Crônicas do TCG:
+    // - Sempre mostra eventos do próprio usuário (is_mine)
+    // - Comunidade exige tcg_album_public = true no ator (e no alvo em trocas)
+    const visibleTcgEvents = rawTcgEvents
+      .map((ev) => {
+        const actorId = ev.actor_id ? String(ev.actor_id) : null;
+        const targetId = ev.target_id ? String(ev.target_id) : null;
+        const isMine = actorId === supporterId || targetId === supporterId;
+        const actorPublic = actorId ? publicMap.get(actorId) === true : false;
+        const targetPublic = ev.event_type === 'trade' ? (targetId ? publicMap.get(targetId) === true : false) : true;
+        if (!isMine && !(actorPublic && targetPublic)) {
+          return null;
+        }
+        return {
+          id: String(ev.id),
+          event_type: ev.event_type === 'trade' ? 'trade' : 'drop',
+          actor_id: actorId,
+          actor_nick: String(ev.actor_nick || 'Jogador'),
+          target_id: targetId,
+          target_nick: ev.target_nick ? String(ev.target_nick) : null,
+          card_id: ev.card_id ? String(ev.card_id) : null,
+          card_number: ev.card_number != null ? Number(ev.card_number) : null,
+          card_name: ev.card_name ? String(ev.card_name) : null,
+          card_rarity: ev.card_rarity ? String(ev.card_rarity) : null,
+          set_id: ev.set_id ? String(ev.set_id) : null,
+          set_name: ev.set_name ? String(ev.set_name) : null,
+          quantity: Math.max(1, Number(ev.quantity || 1)),
+          is_limited: Boolean(ev.is_limited),
+          supply_used: ev.supply_used != null ? Number(ev.supply_used) : null,
+          supply_max: ev.supply_max != null ? Number(ev.supply_max) : null,
+          secondary_card_id: ev.secondary_card_id ? String(ev.secondary_card_id) : null,
+          secondary_card_name: ev.secondary_card_name ? String(ev.secondary_card_name) : null,
+          secondary_card_rarity: ev.secondary_card_rarity ? String(ev.secondary_card_rarity) : null,
+          secondary_qty: ev.secondary_qty != null ? Number(ev.secondary_qty) : null,
+          headline: String(ev.headline || ''),
+          detail: String(ev.detail || ''),
+          created_at: String(ev.created_at),
+          is_mine: isMine,
+        };
+      })
+      .filter(Boolean);
+
     // Colecionadores públicos (vinculados + álbum público + pelo menos 1 carta ativa)
     const collectors = Array.from(allCardsBySupporter.entries())
       .filter(([sid, list]) => list.length > 0 && publicMap.get(sid) === true)
@@ -325,9 +437,10 @@ export async function GET(request: Request) {
       }))
       .sort((a, b) => a.display_nick.localeCompare(b.display_nick, 'pt-BR'));
 
-    // Cartas com arte compartilhada em Colecionadores / Trocas:
+    // Cartas com arte compartilhada em Colecionadores / Trocas / Crônicas visíveis:
     // - cartas descobertas por >= 1 colecionador PÚBLICO vinculado
     // - OU cartas presentes no histórico de trocas do próprio usuário
+    // - OU cartas presentes nas Crônicas visíveis do TCG
     // Cartas inéditas para toda a comunidade continuam 100% trancadas no cofre privado.
     const sharedCardIds = new Set<string>();
     for (const col of collectors) {
@@ -340,6 +453,13 @@ export async function GET(request: Request) {
       const reqId = String(t.request_card_id);
       if (activeCardIdSet.has(offerId)) sharedCardIds.add(offerId);
       if (activeCardIdSet.has(reqId)) sharedCardIds.add(reqId);
+    }
+    for (const ev of visibleTcgEvents) {
+      if (!ev) continue;
+      if (ev.card_id && activeCardIdSet.has(ev.card_id)) sharedCardIds.add(ev.card_id);
+      if (ev.secondary_card_id && activeCardIdSet.has(ev.secondary_card_id)) {
+        sharedCardIds.add(ev.secondary_card_id);
+      }
     }
 
     const signedMap = await signTcgImageUrlMap(
@@ -369,6 +489,8 @@ export async function GET(request: Request) {
         element_tag: String(c.element_tag || ''),
         custom_disenchant_value:
           typeof c.custom_disenchant_value === 'number' ? c.custom_disenchant_value : null,
+        max_supply: c.max_supply != null ? Number(c.max_supply) : null,
+        supply_count: supplyCountMap.get(id) || 0,
         is_active: true,
         droppable: Boolean(c.droppable),
         owned: true,
@@ -385,6 +507,8 @@ export async function GET(request: Request) {
         rarity: string;
         image_url: string | null;
         element_tag: string;
+        max_supply: number | null;
+        supply_count: number;
       }
     > = {};
 
@@ -402,6 +526,8 @@ export async function GET(request: Request) {
           signedMap
         ),
         element_tag: String(c.element_tag || ''),
+        max_supply: c.max_supply != null ? Number(c.max_supply) : null,
+        supply_count: supplyCountMap.get(id) || 0,
       };
     }
 
@@ -410,6 +536,37 @@ export async function GET(request: Request) {
       proposer_nick: nickMap.get(String(t.proposer_id)) || 'Jogador',
       target_nick: nickMap.get(String(t.target_id)) || 'Jogador',
     }));
+
+    const setById = new Map<string, (typeof activeSets)[number]>();
+    for (const s of activeSets) setById.set(String(s.id), s);
+
+    const unreadTcgNotifications = (tcgNotifsRes.data || []).map((n) => {
+      const rawKey = n.relic_key ? String(n.relic_key) : null;
+      let tcgPackImageUrl: string | null = null;
+      let tcgSetName: string | null = null;
+      if (n.kind === 'tcg_pack_gift') {
+        const setId = rawKey && rawKey.startsWith('tcg_set:') ? rawKey.slice('tcg_set:'.length) : null;
+        const sMeta = setId ? setById.get(setId) : null;
+        tcgSetName = sMeta?.name ? String(sMeta.name) : null;
+        tcgPackImageUrl =
+          (sMeta?.pack_closed_url ? String(sMeta.pack_closed_url).trim() : null) ||
+          config.default_pack_closed_url ||
+          '/icons/grimoire/tcg/tcg_pack_closed.webp';
+      }
+      return {
+        id: String(n.id),
+        kind: n.kind,
+        title: String(n.title || ''),
+        message: String(n.message || ''),
+        points_delta: Number(n.points_delta || 0),
+        relic_key: rawKey,
+        quantity: n.quantity != null ? Number(n.quantity) : 1,
+        discount_percent: n.discount_percent != null ? Number(n.discount_percent) : null,
+        tcg_pack_image_url: tcgPackImageUrl,
+        tcg_set_name: tcgSetName,
+        created_at: String(n.created_at),
+      };
+    });
 
     return NextResponse.json(
       {
@@ -437,6 +594,8 @@ export async function GET(request: Request) {
         tradePartners,
         collectors,
         sharedCardMedia,
+        tcgEvents: visibleTcgEvents,
+        unreadTcgNotifications,
         boughtToday: Number(boughtRes.count || 0),
       },
       { headers: { 'Cache-Control': 'no-store' } }

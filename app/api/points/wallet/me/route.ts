@@ -259,17 +259,58 @@ export async function GET(request: Request) {
     ]);
 
     checkin.secret_unlocked = Boolean(secretUnlockRes.data);
-    adminNotifications = (adminNotifsRes.data || []).map((n) => ({
-      id: String(n.id),
-      kind: n.kind as AdminWalletNotification['kind'],
-      title: String(n.title || ''),
-      message: String(n.message || ''),
-      points_delta: Number(n.points_delta || 0),
-      relic_key: n.relic_key ? String(n.relic_key) : null,
-      quantity: n.quantity != null ? Number(n.quantity) : 1,
-      discount_percent: n.discount_percent != null ? Number(n.discount_percent) : null,
-      created_at: String(n.created_at),
-    }));
+    const rawNotifs = adminNotifsRes.data || [];
+    const hasTcgPackGift = rawNotifs.some((n) => n.kind === 'tcg_pack_gift');
+    const tcgSetMap = new Map<string, { name: string; pack_closed_url: string | null }>();
+    let tcgDefaultClosedUrl: string | null = null;
+    if (hasTcgPackGift) {
+      const [{ data: cfgRow }, { data: setsRows }] = await Promise.all([
+        supabaseAdmin
+          .from('tcg_configs')
+          .select('default_pack_closed_url')
+          .eq('owner_id', ownerId)
+          .maybeSingle(),
+        supabaseAdmin
+          .from('tcg_sets')
+          .select('id, name, pack_closed_url')
+          .eq('owner_id', ownerId),
+      ]);
+      tcgDefaultClosedUrl = cfgRow?.default_pack_closed_url
+        ? String(cfgRow.default_pack_closed_url).trim() || null
+        : null;
+      for (const s of setsRows || []) {
+        tcgSetMap.set(String(s.id), {
+          name: String(s.name || ''),
+          pack_closed_url: s.pack_closed_url ? String(s.pack_closed_url).trim() || null : null,
+        });
+      }
+    }
+
+    adminNotifications = rawNotifs.map((n) => {
+      const rawKey = n.relic_key ? String(n.relic_key) : null;
+      let tcgPackImageUrl: string | null = null;
+      let tcgSetName: string | null = null;
+      if (n.kind === 'tcg_pack_gift') {
+        const setId = rawKey && rawKey.startsWith('tcg_set:') ? rawKey.slice('tcg_set:'.length) : null;
+        const setMeta = setId ? tcgSetMap.get(setId) : null;
+        tcgSetName = setMeta?.name || null;
+        tcgPackImageUrl =
+          setMeta?.pack_closed_url || tcgDefaultClosedUrl || '/icons/grimoire/tcg/tcg_pack_closed.webp';
+      }
+      return {
+        id: String(n.id),
+        kind: n.kind as AdminWalletNotification['kind'],
+        title: String(n.title || ''),
+        message: String(n.message || ''),
+        points_delta: Number(n.points_delta || 0),
+        relic_key: rawKey,
+        quantity: n.quantity != null ? Number(n.quantity) : 1,
+        discount_percent: n.discount_percent != null ? Number(n.discount_percent) : null,
+        tcg_pack_image_url: tcgPackImageUrl,
+        tcg_set_name: tcgSetName,
+        created_at: String(n.created_at),
+      };
+    });
 
     if (walletRes.data) {
       const rankIdx = (allRankRes.data || []).findIndex((r) => r.id === walletRes.data!.id);
@@ -429,6 +470,7 @@ export async function GET(request: Request) {
         .eq('owner_id', ownerId)
         .eq('event_type', 'drop')
         .eq('actor_nick', wallet.display_nick)
+        .or('relic_key.is.null,relic_key.neq.tcg_pack')
         .order('created_at', { ascending: false })
         .limit(120);
       const brDateFmt = new Intl.DateTimeFormat('en-CA', {

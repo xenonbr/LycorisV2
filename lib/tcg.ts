@@ -121,6 +121,8 @@ export interface TcgConfig {
   only_duplicates_tradeable: boolean;
   allow_disenchant_last_copy: boolean;
   last_slot_rare_boost: boolean;
+  default_pack_closed_url?: string | null;
+  default_pack_open_url?: string | null;
   updated_at?: string;
 }
 
@@ -131,6 +133,8 @@ export interface TcgSet {
   name: string;
   description: string;
   cover_image_url?: string | null;
+  pack_closed_url?: string | null;
+  pack_open_url?: string | null;
   is_active: boolean;
   allow_shop_buy?: boolean;
   allow_checkin_drop?: boolean;
@@ -208,6 +212,8 @@ export interface TcgCard {
   flavor_text: string;
   element_tag: string;
   custom_disenchant_value?: number | null;
+  max_supply?: number | null;
+  supply_count?: number;
   is_active: boolean;
   droppable: boolean;
   created_at?: string;
@@ -242,6 +248,8 @@ export interface TcgOpenedCard {
   is_new: boolean;
   quantity_after: number;
   disenchant_value: number;
+  max_supply?: number | null;
+  supply_count?: number | null;
 }
 
 export interface TcgTradeRecord {
@@ -269,6 +277,35 @@ export interface TcgSharedCardInfo {
   rarity: TcgRarity;
   image_url: string | null;
   element_tag: string;
+  max_supply?: number | null;
+  supply_count?: number;
+}
+
+export interface TcgEventRecord {
+  id: string;
+  event_type: 'drop' | 'trade';
+  actor_id?: string | null;
+  actor_nick: string;
+  target_id?: string | null;
+  target_nick?: string | null;
+  card_id?: string | null;
+  card_number?: number | null;
+  card_name?: string | null;
+  card_rarity?: TcgRarity | null;
+  set_id?: string | null;
+  set_name?: string | null;
+  quantity: number;
+  is_limited: boolean;
+  supply_used?: number | null;
+  supply_max?: number | null;
+  secondary_card_id?: string | null;
+  secondary_card_name?: string | null;
+  secondary_card_rarity?: TcgRarity | null;
+  secondary_qty?: number | null;
+  headline: string;
+  detail: string;
+  created_at: string;
+  is_mine?: boolean;
 }
 
 export interface TcgCollectorCardEntry {
@@ -286,6 +323,76 @@ export interface TcgCollectorProfile {
   duplicates_count: number;
   available_count: number;
   cards: TcgCollectorCardEntry[];
+}
+
+export function resolveTcgPackImages(
+  set?: Pick<TcgSet, 'pack_closed_url' | 'pack_open_url'> | null,
+  config?: Pick<TcgConfig, 'default_pack_closed_url' | 'default_pack_open_url'> | null
+): { closedUrl: string; openUrl: string; isCustom: boolean } {
+  const setClosed = set?.pack_closed_url?.trim() || '';
+  const setOpen = set?.pack_open_url?.trim() || '';
+  if (setClosed) {
+    return {
+      closedUrl: setClosed,
+      openUrl: setOpen || setClosed,
+      isCustom: true,
+    };
+  }
+  const cfgClosed = config?.default_pack_closed_url?.trim() || '';
+  const cfgOpen = config?.default_pack_open_url?.trim() || '';
+  if (cfgClosed) {
+    return {
+      closedUrl: cfgClosed,
+      openUrl: cfgOpen || cfgClosed,
+      isCustom: true,
+    };
+  }
+  return {
+    closedUrl: TCG_ASSETS.packClosed,
+    openUrl: TCG_ASSETS.packOpen,
+    isCustom: false,
+  };
+}
+
+export interface TcgLimitedBadgeMeta {
+  used: number;
+  max: number;
+  soldOut: boolean;
+  isUnique: boolean;
+  label: string;
+  shortLabel: string;
+  badgeCls: string;
+}
+
+export function getTcgLimitedBadgeMeta(
+  card?: { max_supply?: number | null; supply_count?: number | null } | null
+): TcgLimitedBadgeMeta | null {
+  const max = Number(card?.max_supply ?? 0);
+  if (!Number.isFinite(max) || max <= 0) return null;
+  const used = Math.max(0, Math.round(Number(card?.supply_count ?? 0) || 0));
+  const soldOut = used >= max;
+  const isUnique = max === 1;
+  const shortLabel = `${Math.min(used, max)}/${max}`;
+  const label = soldOut
+    ? isUnique
+      ? '1/1 · ÚNICA'
+      : `${shortLabel} · ESGOTADA`
+    : isUnique
+    ? `${shortLabel} · ÚNICA`
+    : shortLabel;
+  return {
+    used,
+    max,
+    soldOut,
+    isUnique,
+    label,
+    shortLabel,
+    badgeCls: soldOut
+      ? 'bg-rose-950/90 border-rose-400/75 text-rose-100'
+      : isUnique
+      ? 'bg-amber-950/90 border-gothic-gold/80 text-gothic-gold'
+      : 'bg-amber-950/85 border-amber-400/65 text-amber-200',
+  };
 }
 
 export function isValidTcgRarity(value: string): value is TcgRarity {
@@ -402,6 +509,8 @@ export function normalizeTcgConfig(ownerId: string, row?: Partial<TcgConfig> | n
     only_duplicates_tradeable: Boolean(row?.only_duplicates_tradeable ?? false),
     allow_disenchant_last_copy: Boolean(row?.allow_disenchant_last_copy ?? false),
     last_slot_rare_boost: row?.last_slot_rare_boost !== false,
+    default_pack_closed_url: row?.default_pack_closed_url ? String(row.default_pack_closed_url).trim() || null : null,
+    default_pack_open_url: row?.default_pack_open_url ? String(row.default_pack_open_url).trim() || null : null,
     updated_at: row?.updated_at,
   };
 }

@@ -81,6 +81,7 @@ export async function GET(request: Request) {
     .select('*')
     .eq('owner_id', widgetOwnerId)
     .neq('event_type', 'lens_recon')
+    .or('relic_key.is.null,relic_key.neq.tcg_pack')
     .order('created_at', { ascending: false })
     .limit(20);
 

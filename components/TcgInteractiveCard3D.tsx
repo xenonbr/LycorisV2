@@ -51,11 +51,11 @@ const RARITY_GLARE: Record<
       'linear-gradient(115deg, transparent 8%, rgba(168,85,247,0.42) 30%, rgba(251,191,36,0.34) 48%, rgba(232,121,249,0.38) 64%, rgba(56,189,248,0.25) 78%, transparent 92%)',
   },
   legendary: {
-    maxOpacity: 0.56,
-    foilOpacity: 0.62,
-    tint: 'rgba(255, 240, 210, 0.88)',
+    maxOpacity: 0.42,
+    foilOpacity: 0.48,
+    tint: 'rgba(255, 240, 210, 0.72)',
     prismGradient:
-      'linear-gradient(118deg, transparent 5%, rgba(244,63,94,0.52) 22%, rgba(251,191,36,0.52) 38%, rgba(52,211,153,0.44) 52%, rgba(56,189,248,0.48) 68%, rgba(192,132,252,0.5) 82%, transparent 95%)',
+      'linear-gradient(122deg, transparent 4%, rgba(244,63,94,0.36) 18%, rgba(251,191,36,0.38) 32%, rgba(52,211,153,0.32) 46%, rgba(56,189,248,0.36) 60%, rgba(192,132,252,0.38) 74%, rgba(244,63,94,0.3) 86%, transparent 96%)',
   },
 };
 
@@ -79,6 +79,8 @@ export default function TcgInteractiveCard3D({
 }: TcgInteractiveCard3DProps) {
   const wrapperRef = useRef<HTMLDivElement | null>(null);
   const innerRef = useRef<HTMLDivElement | null>(null);
+  const frontFaceRef = useRef<HTMLDivElement | null>(null);
+  const backFaceRef = useRef<HTMLDivElement | null>(null);
   const frontGlareRef = useRef<HTMLDivElement | null>(null);
   const frontFoilRef = useRef<HTMLDivElement | null>(null);
   const backGlareRef = useRef<HTMLDivElement | null>(null);
@@ -153,42 +155,54 @@ export default function TcgInteractiveCard3D({
         inner.style.transform = `rotateX(${rotX.toFixed(2)}deg) rotateY(${rotY.toFixed(2)}deg)`;
       }
 
-      // Ângulo relativo dentro do ciclo -180..180 para glare responsivo
-      const normY = ((((rotY + 180) % 360) + 360) % 360) - 180;
-      const glareX = clamp(50 + (normY / 48) * 45, 0, 100);
-      const glareY = clamp(50 - (rotX / 30) * 42, 0, 100);
-      const tiltStrength = clamp(
-        Math.hypot(normY > 90 || normY < -90 ? 180 - Math.abs(normY) : normY, rotX) / 28,
-        0.18,
-        1
-      );
+      const radY = (rotY * Math.PI) / 180;
+      const radX = (rotX * Math.PI) / 180;
+      const cosY = Math.cos(radY);
+      const sinY = Math.sin(radY);
+      const sinX = Math.sin(radX);
+
+      // Isola visibilidade de frente/verso (evita z-fighting/corte em GPUs mobile)
+      if (frontFaceRef.current) {
+        frontFaceRef.current.style.visibility = cosY >= -0.02 ? 'visible' : 'hidden';
+      }
+      if (backFaceRef.current) {
+        backFaceRef.current.style.visibility = cosY <= 0.02 ? 'visible' : 'hidden';
+      }
+
+      // Glare contínuo 0–360° (nunca sai da carta nem sofre corte em ±50°)
+      const glareX = 50 + sinY * 36;
+      const glareY = 50 - sinX * 36;
+      const angleWave = Math.min(1, Math.max(0.28, Math.hypot(sinY, sinX) * 0.92 + 0.28));
 
       if (frontGlareRef.current) {
-        frontGlareRef.current.style.background = `radial-gradient(circle at ${glareX.toFixed(
+        frontGlareRef.current.style.background = `radial-gradient(ellipse 85% 75% at ${glareX.toFixed(
           1
-        )}% ${glareY.toFixed(1)}%, ${metaGlare.tint} 0%, rgba(255,255,255,0.08) 32%, transparent 66%)`;
+        )}% ${glareY.toFixed(1)}%, ${metaGlare.tint} 0%, rgba(255,255,255,0.08) 38%, transparent 72%)`;
         frontGlareRef.current.style.opacity = String(
-          locked ? 0.14 : (metaGlare.maxOpacity * tiltStrength).toFixed(3)
+          locked ? 0.12 : (metaGlare.maxOpacity * angleWave).toFixed(3)
         );
       }
 
+      // Foil prismático contínuo via transform: translate3d (sem mix-blend-mode -> zero flattening mobile)
       if (frontFoilRef.current && metaGlare.prismGradient && !locked) {
-        const bgX = clamp(50 + normY * 1.4, -20, 120);
-        const bgY = clamp(50 - rotX * 1.6, -20, 120);
-        frontFoilRef.current.style.backgroundPosition = `${bgX.toFixed(1)}% ${bgY.toFixed(1)}%`;
+        const shiftX = sinY * 18;
+        const shiftY = -sinX * 14;
+        const shiftDeg = sinY * 7;
+        frontFoilRef.current.style.transform = `translate3d(${shiftX.toFixed(2)}%, ${shiftY.toFixed(
+          2
+        )}%, 0) rotate(${shiftDeg.toFixed(2)}deg)`;
         frontFoilRef.current.style.opacity = String(
-          (metaGlare.foilOpacity * (0.45 + 0.55 * tiltStrength)).toFixed(3)
+          (metaGlare.foilOpacity * (0.48 + 0.52 * angleWave)).toFixed(3)
         );
       }
 
       if (backGlareRef.current) {
-        const backNormY = ((((rotY) % 360) + 360) % 360) - 180;
-        const bx = clamp(50 - (backNormY / 50) * 40, 5, 95);
-        const by = clamp(50 - (rotX / 30) * 40, 5, 95);
+        const bx = 50 - sinY * 34;
+        const by = 50 - sinX * 34;
         backGlareRef.current.style.background = `radial-gradient(circle at ${bx.toFixed(
           1
-        )}% ${by.toFixed(1)}%, rgba(255,220,160,0.42) 0%, transparent 60%)`;
-        backGlareRef.current.style.opacity = String((0.38 * tiltStrength).toFixed(3));
+        )}% ${by.toFixed(1)}%, rgba(255,220,160,0.34) 0%, transparent 62%)`;
+        backGlareRef.current.style.opacity = String((0.32 * angleWave).toFixed(3));
       }
     };
 
@@ -363,13 +377,14 @@ export default function TcgInteractiveCard3D({
         >
           {/* FRENTE DA CARTA (0deg) */}
           <div
+            ref={frontFaceRef}
             style={{
               position: 'absolute',
               inset: 0,
               boxShadow: !locked ? meta.glowShadow : undefined,
               backfaceVisibility: 'hidden',
               WebkitBackfaceVisibility: 'hidden',
-              transform: 'rotateY(0deg) translateZ(1px)',
+              transform: 'rotateY(0deg) translateZ(1.5px)',
             }}
             className={`lycoris-tcg-card-face rounded-2xl overflow-hidden border-2 bg-black ${
               !locked
@@ -395,16 +410,18 @@ export default function TcgInteractiveCard3D({
               </div>
             )}
 
-            {/* Foil holográfico dinâmico por raridade */}
+            {/* Foil holográfico contínuo via transform (zero mix-blend-mode -> zero corte 3D mobile) */}
             {!locked && glareCfg.prismGradient && (
               <div
                 ref={frontFoilRef}
-                className="pointer-events-none absolute inset-0"
+                className="pointer-events-none absolute"
                 style={{
+                  inset: '-38%',
                   backgroundImage: glareCfg.prismGradient,
-                  backgroundSize: '240% 240%',
-                  mixBlendMode: 'screen',
+                  backgroundRepeat: 'no-repeat',
+                  backgroundSize: '100% 100%',
                   opacity: 0,
+                  willChange: 'transform, opacity',
                 }}
               />
             )}
@@ -414,20 +431,21 @@ export default function TcgInteractiveCard3D({
               ref={frontGlareRef}
               className="pointer-events-none absolute inset-0"
               style={{
-                mixBlendMode: 'screen',
                 opacity: 0,
+                willChange: 'opacity',
               }}
             />
           </div>
 
           {/* VERSO FÍSICO OFICIAL (180deg) */}
           <div
+            ref={backFaceRef}
             style={{
               position: 'absolute',
               inset: 0,
               backfaceVisibility: 'hidden',
               WebkitBackfaceVisibility: 'hidden',
-              transform: 'rotateY(180deg) translateZ(1px)',
+              transform: 'rotateY(180deg) translateZ(1.5px)',
             }}
             className={`lycoris-tcg-card-face rounded-2xl overflow-hidden border-2 bg-[#09060b] shadow-2xl ${
               !locked ? 'border-gothic-gold/55' : 'border-zinc-800'
@@ -445,8 +463,8 @@ export default function TcgInteractiveCard3D({
               ref={backGlareRef}
               className="pointer-events-none absolute inset-0"
               style={{
-                mixBlendMode: 'screen',
                 opacity: 0,
+                willChange: 'opacity',
               }}
             />
           </div>

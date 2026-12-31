@@ -16,6 +16,7 @@ import {
   TCG_ASSETS,
   TCG_RARITIES,
   TCG_RARITY_META,
+  getTcgLimitedBadgeMeta,
   type TcgCard,
   type TcgCollectorProfile,
   type TcgRarity,
@@ -585,6 +586,18 @@ export default function TcgCollectorsTab({
                                 Falta p/ você
                               </span>
                             )}
+
+                            {(() => {
+                              const lim = getTcgLimitedBadgeMeta(card);
+                              if (!lim) return null;
+                              return (
+                                <span
+                                  className={`absolute bottom-12 left-1.5 px-1.5 py-0.5 rounded-full border text-[8px] font-mono font-black ${lim.badgeCls}`}
+                                >
+                                  {lim.label}
+                                </span>
+                              );
+                            })()}
 
                             <div className="absolute inset-x-0 bottom-0 p-2 bg-gradient-to-t from-black/95 via-black/75 to-transparent">
                               <p className="text-[11px] font-bold text-white truncate">

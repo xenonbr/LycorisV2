@@ -9,6 +9,8 @@ import {
   Coins,
   Eye,
   EyeOff,
+  Gift,
+  History,
   Layers,
   Lock,
   Package,
@@ -21,16 +23,20 @@ import {
   VolumeX,
   X,
 } from 'lucide-react';
+import { AdminWalletNotification } from '@/lib/types';
 import {
   TCG_ASSETS,
   TCG_RARITIES,
   TCG_RARITY_META,
   getEffectiveDisenchantValue,
   getNextTcgDropSummary,
+  getTcgLimitedBadgeMeta,
   getTcgSetOriginMeta,
+  resolveTcgPackImages,
   type TcgCard,
   type TcgCollectorProfile,
   type TcgConfig,
+  type TcgEventRecord,
   type TcgOpenedCard,
   type TcgRarity,
   type TcgSet,
@@ -51,6 +57,7 @@ import {
 import TcgPackOpenOverlay from './TcgPackOpenOverlay';
 import TcgCollectorsTab from './TcgCollectorsTab';
 import TcgTradesTab, { type TradePartnerEntry } from './TcgTradesTab';
+import TcgChroniclesTab from './TcgChroniclesTab';
 import TcgInteractiveCard3D from './TcgInteractiveCard3D';
 
 interface TcgApiResponse {
@@ -83,10 +90,12 @@ interface TcgApiResponse {
   tradePartners: TradePartnerEntry[];
   collectors?: TcgCollectorProfile[];
   sharedCardMedia?: Record<string, TcgSharedCardInfo>;
+  tcgEvents?: TcgEventRecord[];
+  unreadTcgNotifications?: AdminWalletNotification[];
   boughtToday: number;
 }
 
-type AlbumTab = 'album' | 'packs' | 'collectors' | 'trades';
+type AlbumTab = 'album' | 'packs' | 'collectors' | 'trades' | 'chronicles';
 type OwnershipFilter = 'all' | 'owned' | 'missing' | 'duplicates';
 
 export default function TcgAlbumClient({ shopKey }: { shopKey: string }) {
@@ -96,6 +105,8 @@ export default function TcgAlbumClient({ shopKey }: { shopKey: string }) {
   const [toast, setToast] = useState<{ type: 'success' | 'error' | 'info'; text: string } | null>(
     null
   );
+  const [dismissingTcgNotifs, setDismissingTcgNotifs] = useState(false);
+  const [hiddenNotifIds, setHiddenNotifIds] = useState<string[]>([]);
 
   const [tab, setTab] = useState<AlbumTab>('album');
   const [selectedSetId, setSelectedSetId] = useState<string>('all');
@@ -219,13 +230,50 @@ export default function TcgAlbumClient({ shopKey }: { shopKey: string }) {
     return Array.from(s).sort((a, b) => a.localeCompare(b, 'pt-BR'));
   }, [data?.cards]);
 
-  const discoveredCount = useMemo(() => {
-    if (!data) return 0;
-    return data.cards.filter((c) => (ownedMap.get(c.id)?.quantity || 0) > 0).length;
+  const { discoveredCount, totalCards, bonusOwnedCount, progressPct } = useMemo(() => {
+    if (!data) return { discoveredCount: 0, totalCards: 0, bonusOwnedCount: 0, progressPct: 0 };
+    const baseCards = data.cards.filter((c) => !(c.max_supply && c.max_supply > 0));
+    const bonusCards = data.cards.filter((c) => c.max_supply && c.max_supply > 0);
+    const baseOwned = baseCards.filter((c) => (ownedMap.get(c.id)?.quantity || 0) > 0).length;
+    const bonusOwned = bonusCards.filter((c) => (ownedMap.get(c.id)?.quantity || 0) > 0).length;
+    const total = baseCards.length > 0 ? baseCards.length : data.cards.length;
+    const pct = total > 0 ? Math.min(100, Math.round((baseOwned / total) * 100)) : 0;
+    return {
+      discoveredCount: baseCards.length > 0 ? baseOwned : bonusOwned,
+      totalCards: total,
+      bonusOwnedCount: bonusOwned,
+      progressPct: pct,
+    };
   }, [data, ownedMap]);
 
-  const totalCards = data?.cards.length || 0;
-  const progressPct = totalCards > 0 ? Math.round((discoveredCount / totalCards) * 100) : 0;
+  const visibleTcgNotifs = useMemo(() => {
+    const raw = data?.unreadTcgNotifications || [];
+    if (hiddenNotifIds.length === 0) return raw;
+    return raw.filter((n) => !hiddenNotifIds.includes(n.id));
+  }, [data?.unreadTcgNotifications, hiddenNotifIds]);
+
+  const handleDismissTcgNotifs = async (openPackAfter = false) => {
+    const ids = visibleTcgNotifs.map((n) => n.id);
+    if (ids.length === 0) return;
+    setDismissingTcgNotifs(true);
+    try {
+      await fetch('/api/points/wallet/notifications/read', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ shop_key: shopKey, notification_ids: ids }),
+      });
+      setHiddenNotifIds((prev) => Array.from(new Set([...prev, ...ids])));
+      if (openPackAfter) {
+        setTab('packs');
+        const firstPack = data?.sealedPacks?.[0];
+        if (firstPack) setActivePackId(firstPack.id);
+      }
+    } catch {
+      setHiddenNotifIds((prev) => Array.from(new Set([...prev, ...ids])));
+    } finally {
+      setDismissingTcgNotifs(false);
+    }
+  };
 
   const filteredCards = useMemo(() => {
     if (!data) return [];
@@ -654,13 +702,18 @@ export default function TcgAlbumClient({ shopKey }: { shopKey: string }) {
 
           {/* Barra de Progresso */}
           <div className="space-y-1.5 pt-1">
-            <div className="flex items-center justify-between text-[11px] font-bold">
+            <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] font-bold">
               <span className="text-zinc-300">
                 Progresso da Coleção:{' '}
                 <strong className="text-white font-mono">
                   {discoveredCount}/{totalCards}
                 </strong>{' '}
                 cartas descobertas
+                {bonusOwnedCount > 0 && (
+                  <span className="ml-2 px-1.5 py-0.5 rounded-full bg-amber-950/85 border border-gothic-gold/55 text-gothic-gold text-[10px] font-mono">
+                    +{bonusOwnedCount} bônus exclusiva{bonusOwnedCount > 1 ? 's' : ''}
+                  </span>
+                )}
               </span>
               <span className="text-gothic-gold font-mono">{progressPct}%</span>
             </div>
@@ -673,7 +726,7 @@ export default function TcgAlbumClient({ shopKey }: { shopKey: string }) {
           </div>
 
           {/* Abas */}
-          <div className="grid grid-cols-2 sm:inline-flex gap-1.5 rounded-2xl bg-zinc-950/90 border border-zinc-800 p-1">
+          <div className="grid grid-cols-2 sm:inline-flex sm:flex-wrap gap-1.5 rounded-2xl bg-zinc-950/90 border border-zinc-800 p-1">
             <button
               type="button"
               onClick={() => setTab('album')}
@@ -731,6 +784,18 @@ export default function TcgAlbumClient({ shopKey }: { shopKey: string }) {
                   {pendingIncomingCount}
                 </span>
               )}
+            </button>
+            <button
+              type="button"
+              onClick={() => setTab('chronicles')}
+              className={`col-span-2 sm:col-span-1 px-3.5 py-2 rounded-xl text-xs font-bold inline-flex items-center justify-center gap-1.5 transition-all ${
+                tab === 'chronicles'
+                  ? 'bg-lycoris-700 text-white border border-lycoris-400/50'
+                  : 'text-zinc-400 hover:text-white border border-transparent'
+              }`}
+            >
+              <History className="w-3.5 h-3.5 shrink-0" />
+              <span>Crônicas</span>
             </button>
           </div>
         </header>
@@ -851,6 +916,7 @@ export default function TcgAlbumClient({ shopKey }: { shopKey: string }) {
                   const locked = uc?.locked_qty || 0;
                   const isOwned = qty > 0;
                   const meta = TCG_RARITY_META[card.rarity];
+                  const limited = getTcgLimitedBadgeMeta(card);
 
                   return (
                     <button
@@ -912,6 +978,14 @@ export default function TcgAlbumClient({ shopKey }: { shopKey: string }) {
                           </span>
                         )}
 
+                        {limited && (
+                          <span
+                            className={`absolute bottom-1.5 left-1.5 px-1.5 py-0.5 rounded-full border text-[8px] font-mono font-black leading-none ${limited.badgeCls}`}
+                          >
+                            {limited.label}
+                          </span>
+                        )}
+
                         {locked > 0 && (
                           <span className="absolute bottom-1.5 right-1.5 px-1.5 py-0.5 rounded bg-amber-950/90 border border-amber-400/60 text-amber-200 text-[9px] font-bold inline-flex items-center gap-0.5">
                             <ArrowLeftRight className="w-2.5 h-2.5" />
@@ -941,72 +1015,80 @@ export default function TcgAlbumClient({ shopKey }: { shopKey: string }) {
         {tab === 'packs' && (
           <section className="space-y-4">
             {/* Compra opcional de pacotes */}
-            {data.config.pack_shop_enabled && buyableSets.length > 0 && (
-              <div className="rounded-3xl bg-gradient-to-r from-[#1c0c15] via-[#100d15] to-[#1a1309] border border-gothic-gold/45 p-4 sm:p-5 flex flex-col md:flex-row items-center gap-5">
-                <img
-                  src={TCG_ASSETS.packClosed}
-                  alt="Pacotinho Lycoris TCG"
-                  className="w-24 sm:w-28 aspect-[3/4] object-contain shrink-0 drop-shadow-2xl lycoris-tcg-pack-float"
-                />
-                <div className="flex-1 space-y-2 text-center md:text-left">
-                  <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-amber-950/80 border border-gothic-gold/50 text-[10px] font-black uppercase tracking-wider text-gothic-gold">
-                    <ShoppingBag className="w-3 h-3" />
-                    Loja de Pacotinhos
-                  </span>
-                  <h2 className="font-serif text-lg sm:text-xl font-black text-white">
-                    {buyableSets.length === 1
-                      ? `Booster: ${buyableSets[0].name} (${data.config.cards_per_pack} cartas)`
-                      : `Booster Lycoris TCG (${data.config.cards_per_pack} cartas)`}
-                  </h2>
-                  <p className="text-xs text-zinc-400">
-                    Conteúdo sorteado apenas no momento do rasgo.{' '}
-                    {remainingBuys !== null
-                      ? `Restam ${remainingBuys} de ${data.config.pack_daily_buy_limit} compra(s) hoje.`
-                      : 'Sem limite diário de compra.'}
-                  </p>
-                  {buyableSets.length > 1 && (
-                    <select
-                      value={effectiveBuySetId}
-                      onChange={(e) => setBuySetId(e.target.value)}
-                      className="px-3 py-1.5 rounded-xl bg-black border border-zinc-700 text-xs text-white focus:border-gothic-gold focus:outline-none"
-                    >
-                      <option value="">Todas as coleções da loja</option>
-                      {buyableSets.map((s) => (
-                        <option key={s.id} value={s.id}>
-                          Somente: {s.name}
-                        </option>
-                      ))}
-                    </select>
-                  )}
+            {data.config.pack_shop_enabled && buyableSets.length > 0 && (() => {
+              const selectedShopSet = effectiveBuySetId
+                ? setMap.get(effectiveBuySetId) || null
+                : null;
+              const shopPackArt = resolveTcgPackImages(selectedShopSet, data.config);
+              return (
+                <div className="rounded-3xl bg-gradient-to-r from-[#1c0c15] via-[#100d15] to-[#1a1309] border border-gothic-gold/45 p-4 sm:p-5 flex flex-col md:flex-row items-center gap-5">
+                  <img
+                    src={shopPackArt.closedUrl}
+                    alt={selectedShopSet ? `Pacotinho ${selectedShopSet.name}` : 'Pacotinho Lycoris TCG'}
+                    className="w-24 sm:w-28 aspect-[3/4] object-contain shrink-0 drop-shadow-2xl lycoris-tcg-pack-float"
+                  />
+                  <div className="flex-1 space-y-2 text-center md:text-left">
+                    <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-amber-950/80 border border-gothic-gold/50 text-[10px] font-black uppercase tracking-wider text-gothic-gold">
+                      <ShoppingBag className="w-3 h-3" />
+                      Loja de Pacotinhos
+                    </span>
+                    <h2 className="font-serif text-lg sm:text-xl font-black text-white">
+                      {buyableSets.length === 1
+                        ? `Booster: ${buyableSets[0].name} (${data.config.cards_per_pack} cartas)`
+                        : selectedShopSet
+                        ? `Booster: ${selectedShopSet.name} (${data.config.cards_per_pack} cartas)`
+                        : `Booster Lycoris TCG (${data.config.cards_per_pack} cartas)`}
+                    </h2>
+                    <p className="text-xs text-zinc-400">
+                      Conteúdo sorteado apenas no momento do rasgo.{' '}
+                      {remainingBuys !== null
+                        ? `Restam ${remainingBuys} de ${data.config.pack_daily_buy_limit} compra(s) hoje.`
+                        : 'Sem limite diário de compra.'}
+                    </p>
+                    {buyableSets.length > 1 && (
+                      <select
+                        value={effectiveBuySetId}
+                        onChange={(e) => setBuySetId(e.target.value)}
+                        className="px-3 py-1.5 rounded-xl bg-black border border-zinc-700 text-xs text-white focus:border-gothic-gold focus:outline-none"
+                      >
+                        <option value="">Todas as coleções da loja</option>
+                        {buyableSets.map((s) => (
+                          <option key={s.id} value={s.id}>
+                            Somente: {s.name}
+                          </option>
+                        ))}
+                      </select>
+                    )}
+                  </div>
+                  <div className="w-full md:w-auto flex flex-col items-stretch md:items-end gap-2 shrink-0">
+                    <p className="font-mono text-lg font-black text-gothic-gold text-center md:text-right">
+                      {data.config.pack_shop_price.toLocaleString('pt-BR')} {currencyName}
+                    </p>
+                    {data.linked ? (
+                      <button
+                        type="button"
+                        disabled={
+                          buyingPack ||
+                          (remainingBuys !== null && remainingBuys <= 0) ||
+                          (data.wallet?.balance || 0) < data.config.pack_shop_price
+                        }
+                        onClick={handleBuyPack}
+                        className="px-5 py-2.5 rounded-xl bg-gradient-to-r from-amber-500 to-lycoris-600 hover:brightness-110 disabled:opacity-45 text-white text-xs font-black uppercase tracking-wider shadow-lg"
+                      >
+                        {buyingPack ? 'Comprando...' : 'Comprar Pacotinho'}
+                      </button>
+                    ) : (
+                      <Link
+                        href={shopUrl}
+                        className="px-5 py-2.5 rounded-xl bg-zinc-800 hover:bg-zinc-700 text-white text-xs font-bold text-center"
+                      >
+                        Entre na Loja
+                      </Link>
+                    )}
+                  </div>
                 </div>
-                <div className="w-full md:w-auto flex flex-col items-stretch md:items-end gap-2 shrink-0">
-                  <p className="font-mono text-lg font-black text-gothic-gold text-center md:text-right">
-                    {data.config.pack_shop_price.toLocaleString('pt-BR')} {currencyName}
-                  </p>
-                  {data.linked ? (
-                    <button
-                      type="button"
-                      disabled={
-                        buyingPack ||
-                        (remainingBuys !== null && remainingBuys <= 0) ||
-                        (data.wallet?.balance || 0) < data.config.pack_shop_price
-                      }
-                      onClick={handleBuyPack}
-                      className="px-5 py-2.5 rounded-xl bg-gradient-to-r from-amber-500 to-lycoris-600 hover:brightness-110 disabled:opacity-45 text-white text-xs font-black uppercase tracking-wider shadow-lg"
-                    >
-                      {buyingPack ? 'Comprando...' : 'Comprar Pacotinho'}
-                    </button>
-                  ) : (
-                    <Link
-                      href={shopUrl}
-                      className="px-5 py-2.5 rounded-xl bg-zinc-800 hover:bg-zinc-700 text-white text-xs font-bold text-center"
-                    >
-                      Entre na Loja
-                    </Link>
-                  )}
-                </div>
-              </div>
-            )}
+              );
+            })()}
 
             {/* Pacotes Lacrados do Jogador */}
             <div className="rounded-2xl bg-zinc-950/85 border border-zinc-800 p-4 sm:p-5 space-y-3">
@@ -1031,15 +1113,17 @@ export default function TcgAlbumClient({ shopKey }: { shopKey: string }) {
                         : pack.source === 'shop_buy'
                         ? 'Loja'
                         : 'Presente';
-                    const sName = pack.set_id ? setMap.get(pack.set_id)?.name : 'Coleção Geral';
+                    const packSet = pack.set_id ? setMap.get(pack.set_id) || null : null;
+                    const sName = packSet?.name || 'Coleção Geral';
+                    const packArt = resolveTcgPackImages(packSet, data.config);
                     return (
                       <div
                         key={pack.id}
                         className="rounded-2xl bg-black/70 border border-gothic-gold/35 p-3 flex flex-col items-center text-center gap-2.5"
                       >
                         <img
-                          src={TCG_ASSETS.packClosed}
-                          alt="Pacotinho fechado"
+                          src={packArt.closedUrl}
+                          alt={`Pacotinho fechado ${sName}`}
                           className="w-24 sm:w-28 aspect-[3/4] object-contain drop-shadow-xl"
                         />
                         <div className="space-y-0.5">
@@ -1047,7 +1131,7 @@ export default function TcgAlbumClient({ shopKey }: { shopKey: string }) {
                             {sourceLabel}
                           </span>
                           <p className="text-xs font-bold text-white truncate max-w-[140px]">
-                            {sName || 'Coleção Geral'}
+                            {sName}
                           </p>
                           <p className="text-[10px] text-zinc-400 font-mono">
                             {pack.cards_count} cartas
@@ -1125,6 +1209,14 @@ export default function TcgAlbumClient({ shopKey }: { shopKey: string }) {
             onRespondTrade={handleRespondTrade}
           />
         )}
+        {/* ===================== ABA: CRÔNICAS DO TCG ===================== */}
+        {tab === 'chronicles' && (
+          <TcgChroniclesTab
+            linked={data.linked}
+            events={data.tcgEvents || []}
+            sharedCardMedia={data.sharedCardMedia || {}}
+          />
+        )}
       </div>
 
       {/* Modal de Inspeção da Carta */}
@@ -1147,6 +1239,7 @@ export default function TcgAlbumClient({ shopKey }: { shopKey: string }) {
 
             {(() => {
               const meta = TCG_RARITY_META[inspectCard.rarity];
+              const limited = getTcgLimitedBadgeMeta(inspectCard);
               const isOwned = inspectOwnedQty > 0;
               return (
                 <>
@@ -1166,12 +1259,19 @@ export default function TcgAlbumClient({ shopKey }: { shopKey: string }) {
                   </div>
 
                   <div className="text-center space-y-1.5">
-                    <div className="flex items-center justify-center gap-2">
+                    <div className="flex flex-wrap items-center justify-center gap-2">
                       <span
                         className={`px-2.5 py-0.5 rounded-full border text-[10px] font-black uppercase tracking-wider ${meta.badgeCls}`}
                       >
                         {meta.label}
                       </span>
+                      {limited && (
+                        <span
+                          className={`px-2.5 py-0.5 rounded-full border text-[10px] font-mono font-black ${limited.badgeCls}`}
+                        >
+                          {limited.label}
+                        </span>
+                      )}
                       <span className="font-mono text-xs text-zinc-400">
                         #{String(inspectCard.card_number).padStart(3, '0')}
                       </span>
@@ -1206,6 +1306,11 @@ export default function TcgAlbumClient({ shopKey }: { shopKey: string }) {
                         {inspectCard.flavor_text}
                       </p>
                     )}
+                    {limited && (
+                      <p className="text-[11px] text-amber-300/90 font-semibold">
+                        Edição limitada: não pode ser desencantada (livre para trocas).
+                      </p>
+                    )}
                   </div>
 
                   {isOwned && data.linked && (
@@ -1219,7 +1324,7 @@ export default function TcgAlbumClient({ shopKey }: { shopKey: string }) {
                       </div>
 
                       <div className="flex flex-col sm:flex-row gap-2">
-                        {inspectDisenchantAvail > 0 && inspectDisenchantUnit > 0 && (
+                        {!limited && inspectDisenchantAvail > 0 && inspectDisenchantUnit > 0 && (
                           <button
                             type="button"
                             disabled={disenchantingCardId === inspectCard.id}
@@ -1257,32 +1362,130 @@ export default function TcgAlbumClient({ shopKey }: { shopKey: string }) {
         </div>
       )}
 
+      {/* Popup de Presentes TCG não lidos */}
+      {visibleTcgNotifs.length > 0 && !activePack && (
+        <div className="fixed inset-0 z-[128] flex items-center justify-center p-4 bg-black/80 backdrop-blur-md lycoris-modal-backdrop">
+          <div className="relative w-full max-w-md rounded-3xl bg-gradient-to-b from-[#1a0d16] via-[#0e0a12] to-[#09080c] border-2 border-gothic-gold/70 shadow-2xl overflow-hidden">
+            <div className="px-5 py-4 border-b border-zinc-800/90 flex items-center justify-between gap-3">
+              <div className="flex items-center gap-2.5 min-w-0">
+                <span className="w-10 h-10 rounded-xl bg-amber-950/80 border border-gothic-gold/60 text-gothic-gold flex items-center justify-center shrink-0">
+                  <Gift className="w-5 h-5" />
+                </span>
+                <div className="min-w-0">
+                  <p className="text-[10px] font-black uppercase tracking-wider text-gothic-gold">
+                    Presente do Administrador
+                  </p>
+                  <h3 className="font-serif text-base font-black text-white leading-tight">
+                    {visibleTcgNotifs.length > 1
+                      ? 'Novos Presentes no seu Álbum!'
+                      : 'Você recebeu um Presente TCG!'}
+                  </h3>
+                </div>
+              </div>
+              <button
+                type="button"
+                disabled={dismissingTcgNotifs}
+                onClick={() => void handleDismissTcgNotifs(false)}
+                aria-label="Fechar aviso"
+                className="w-8 h-8 rounded-full bg-zinc-900 border border-zinc-700 text-zinc-300 flex items-center justify-center shrink-0"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="p-4 space-y-2.5 max-h-[55vh] overflow-y-auto">
+              {visibleTcgNotifs.map((n) => {
+                const isPack = n.kind === 'tcg_pack_gift';
+                return (
+                  <div
+                    key={n.id}
+                    className="rounded-2xl bg-amber-950/25 border border-gothic-gold/40 p-3 flex items-start gap-3"
+                  >
+                    <div className="w-11 h-14 rounded-lg bg-black/70 border border-gothic-gold/40 flex items-center justify-center overflow-hidden shrink-0">
+                      {isPack ? (
+                        <img
+                          src={n.tcg_pack_image_url || TCG_ASSETS.packClosed}
+                          alt="Pacotinho recebido"
+                          className="w-full h-full object-contain p-0.5"
+                        />
+                      ) : (
+                        <Sparkles className="w-5 h-5 text-gothic-gold" />
+                      )}
+                    </div>
+                    <div className="min-w-0 flex-1 space-y-1">
+                      <div className="flex flex-wrap items-center justify-between gap-1.5">
+                        <span className="text-xs font-extrabold text-white">{n.title}</span>
+                        <span className="px-2 py-0.5 rounded-full bg-amber-950/90 border border-gothic-gold/60 text-gothic-gold text-[10px] font-mono font-black">
+                          +{n.quantity || 1}x
+                        </span>
+                      </div>
+                      {n.message && (
+                        <p className="text-xs text-zinc-200 leading-snug">{n.message}</p>
+                      )}
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+
+            <div className="px-5 py-4 border-t border-zinc-800/90 bg-black/45 flex flex-col sm:flex-row gap-2">
+              {visibleTcgNotifs.some((n) => n.kind === 'tcg_pack_gift') &&
+                data.sealedPacks.length > 0 && (
+                  <button
+                    type="button"
+                    disabled={dismissingTcgNotifs}
+                    onClick={() => void handleDismissTcgNotifs(true)}
+                    className="flex-1 py-2.5 rounded-xl bg-gradient-to-r from-amber-500 to-lycoris-600 hover:brightness-110 disabled:opacity-60 text-white text-xs font-black uppercase tracking-wider inline-flex items-center justify-center gap-1.5 shadow-lg"
+                  >
+                    <Package className="w-4 h-4" />
+                    Abrir Pacotinho
+                  </button>
+                )}
+              <button
+                type="button"
+                disabled={dismissingTcgNotifs}
+                onClick={() => void handleDismissTcgNotifs(false)}
+                className="flex-1 py-2.5 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-zinc-700 disabled:opacity-60 text-zinc-100 text-xs font-bold uppercase tracking-wider"
+              >
+                {dismissingTcgNotifs ? 'Fechando...' : 'Entendido'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
       {/* Overlay de Abertura de Pacotinho (Zero Spoiler) */}
-      <TcgPackOpenOverlay
-        open={Boolean(activePack)}
-        packId={activePack?.id || null}
-        packLabel={
-          activePack?.set_id
-            ? setMap.get(activePack.set_id)?.name || 'Pacotinho Lycoris TCG'
-            : 'Pacotinho Lycoris TCG'
-        }
-        cardsCount={activePack?.cards_count || data.config.cards_per_pack}
-        shopKey={shopKey}
-        currencyName={currencyName}
-        remainingPacksCount={data.sealedPacks.filter((p) => p.id !== activePack?.id).length}
-        onClose={() => {
-          setActivePackId(null);
-          void loadData(true);
-        }}
-        onOpened={() => {
-          // Recarrega silenciosamente depois que o resumo for fechado
-        }}
-        onOpenNext={() => {
-          if (nextPackId) setActivePackId(nextPackId);
-          else setActivePackId(null);
-        }}
-        onQuickDisenchant={handleQuickDisenchantFromPack}
-      />
+      {(() => {
+        const activePackSet = activePack?.set_id
+          ? setMap.get(activePack.set_id) || null
+          : null;
+        const activePackArt = resolveTcgPackImages(activePackSet, data.config);
+        return (
+          <TcgPackOpenOverlay
+            open={Boolean(activePack)}
+            packId={activePack?.id || null}
+            packLabel={activePackSet?.name || 'Pacotinho Lycoris TCG'}
+            packClosedUrl={activePackArt.closedUrl}
+            packOpenUrl={activePackArt.openUrl}
+            cardsCount={activePack?.cards_count || data.config.cards_per_pack}
+            shopKey={shopKey}
+            currencyName={currencyName}
+            remainingPacksCount={data.sealedPacks.filter((p) => p.id !== activePack?.id).length}
+            onClose={() => {
+              setActivePackId(null);
+              void loadData(true);
+            }}
+            onOpened={() => {
+              // Recarrega silenciosamente depois que o resumo for fechado
+            }}
+            onOpenNext={() => {
+              if (nextPackId) setActivePackId(nextPackId);
+              else setActivePackId(null);
+            }}
+            onQuickDisenchant={handleQuickDisenchantFromPack}
+          />
+        );
+      })()}
     </div>
   );
 }

@@ -132,6 +132,13 @@ export async function GET(request: Request) {
 
   const sets = setsRes.data || [];
   const rawCards = cardsRes.data || [];
+  const sealedPacks = sealedPacksRes.data || [];
+  const rawUserCards = userCardsRes.data || [];
+  const supplyCountMap = new Map<string, number>();
+  for (const row of rawUserCards) {
+    const cid = String(row.card_id);
+    supplyCountMap.set(cid, (supplyCountMap.get(cid) || 0) + Math.max(0, Number(row.quantity || 0)));
+  }
   const unprotectedCount = rawCards.filter((c) => !isPrivateTcgImageUrl(c.image_url)).length;
   const adminSignedMap = await signTcgImageUrlMap(
     rawCards.map((c) => (typeof c.image_url === 'string' ? c.image_url : null)),
@@ -139,14 +146,13 @@ export async function GET(request: Request) {
   );
   const cards = rawCards.map((c) => ({
     ...c,
+    supply_count: supplyCountMap.get(String(c.id)) || 0,
     raw_image_url: typeof c.image_url === 'string' ? c.image_url : '',
     image_url: resolveSignedTcgImageUrl(
       typeof c.image_url === 'string' ? c.image_url : null,
       adminSignedMap
     ),
   }));
-  const sealedPacks = sealedPacksRes.data || [];
-  const rawUserCards = userCardsRes.data || [];
 
   const collectorMap = new Map<
     string,
@@ -267,6 +273,14 @@ export async function PATCH(request: Request) {
       only_duplicates_tradeable: Boolean(body?.only_duplicates_tradeable),
       allow_disenchant_last_copy: Boolean(body?.allow_disenchant_last_copy),
       last_slot_rare_boost: body?.last_slot_rare_boost !== false,
+      default_pack_closed_url:
+        typeof body?.default_pack_closed_url === 'string' && body.default_pack_closed_url.trim()
+          ? body.default_pack_closed_url.trim().slice(0, 600)
+          : null,
+      default_pack_open_url:
+        typeof body?.default_pack_open_url === 'string' && body.default_pack_open_url.trim()
+          ? body.default_pack_open_url.trim().slice(0, 600)
+          : null,
     });
 
     const { data, error } = await supabaseAdmin
@@ -292,6 +306,8 @@ export async function PATCH(request: Request) {
           only_duplicates_tradeable: clean.only_duplicates_tradeable,
           allow_disenchant_last_copy: clean.allow_disenchant_last_copy,
           last_slot_rare_boost: clean.last_slot_rare_boost,
+          default_pack_closed_url: clean.default_pack_closed_url || null,
+          default_pack_open_url: clean.default_pack_open_url || null,
           updated_at: new Date().toISOString(),
         },
         { onConflict: 'owner_id' }
@@ -358,6 +374,18 @@ export async function POST(request: Request) {
         allow_checkin_drop: body?.allow_checkin_drop !== false,
         sort_order: Math.max(0, Math.round(Number(body?.sort_order ?? 0) || 0)),
       };
+      if (body?.pack_closed_url !== undefined) {
+        payload.pack_closed_url =
+          typeof body.pack_closed_url === 'string' && body.pack_closed_url.trim()
+            ? body.pack_closed_url.trim().slice(0, 600)
+            : null;
+      }
+      if (body?.pack_open_url !== undefined) {
+        payload.pack_open_url =
+          typeof body.pack_open_url === 'string' && body.pack_open_url.trim()
+            ? body.pack_open_url.trim().slice(0, 600)
+            : null;
+      }
       if (!id || hasExplicitSlug) {
         payload.slug = slug;
       }
@@ -388,6 +416,18 @@ export async function POST(request: Request) {
       if (typeof body?.allow_shop_buy === 'boolean') patch.allow_shop_buy = body.allow_shop_buy;
       if (typeof body?.allow_checkin_drop === 'boolean') {
         patch.allow_checkin_drop = body.allow_checkin_drop;
+      }
+      if (body?.pack_closed_url !== undefined) {
+        patch.pack_closed_url =
+          typeof body.pack_closed_url === 'string' && body.pack_closed_url.trim()
+            ? body.pack_closed_url.trim().slice(0, 600)
+            : null;
+      }
+      if (body?.pack_open_url !== undefined) {
+        patch.pack_open_url =
+          typeof body.pack_open_url === 'string' && body.pack_open_url.trim()
+            ? body.pack_open_url.trim().slice(0, 600)
+            : null;
       }
       if (typeof body?.name === 'string') {
         const cleanName = body.name.trim().slice(0, 80);
@@ -519,6 +559,16 @@ export async function POST(request: Request) {
           ? null
           : Math.max(0, Math.round(Number(body.custom_disenchant_value) || 0));
 
+      const rawMaxSupply = body?.max_supply;
+      const parsedMaxSupply =
+        rawMaxSupply === '' || rawMaxSupply === null || rawMaxSupply === undefined
+          ? null
+          : Math.round(Number(rawMaxSupply));
+      const maxSupply =
+        parsedMaxSupply !== null && Number.isFinite(parsedMaxSupply) && parsedMaxSupply >= 1
+          ? Math.min(99999, parsedMaxSupply)
+          : null;
+
       const payload = {
         owner_id: ownerId,
         set_id: setId,
@@ -529,6 +579,7 @@ export async function POST(request: Request) {
         flavor_text: String(body?.flavor_text || '').trim().slice(0, 260),
         element_tag: String(body?.element_tag || '').trim().slice(0, 40),
         custom_disenchant_value: customDisenchant,
+        max_supply: maxSupply,
         is_active: body?.is_active !== false,
         droppable: body?.droppable !== false,
       };
@@ -804,17 +855,28 @@ export async function POST(request: Request) {
       const qty = Math.max(1, Math.min(20, Math.round(Number(body?.qty ?? 1) || 1)));
       const minRarityRaw = String(body?.guaranteed_min_rarity || '').trim();
       const guaranteedMin = isValidTcgRarity(minRarityRaw) ? minRarityRaw : null;
+      const note = String(body?.note || '').trim().slice(0, 200);
 
       if (!supporterId) {
         return NextResponse.json({ error: 'Selecione um participante.' }, { status: 400 });
       }
 
-      const { data: sup } = await supabaseAdmin
-        .from('supporter_points')
-        .select('id, display_nick')
-        .eq('id', supporterId)
-        .eq('owner_id', ownerId)
-        .maybeSingle();
+      const [{ data: sup }, setRes] = await Promise.all([
+        supabaseAdmin
+          .from('supporter_points')
+          .select('id, display_nick')
+          .eq('id', supporterId)
+          .eq('owner_id', ownerId)
+          .maybeSingle(),
+        setId
+          ? supabaseAdmin
+              .from('tcg_sets')
+              .select('id, name')
+              .eq('id', setId)
+              .eq('owner_id', ownerId)
+              .maybeSingle()
+          : Promise.resolve({ data: null }),
+      ]);
       if (!sup) {
         return NextResponse.json({ error: 'Participante não encontrado nesta loja.' }, { status: 404 });
       }
@@ -833,13 +895,130 @@ export async function POST(request: Request) {
       const { error } = await supabaseAdmin.from('tcg_user_packs').insert(rows);
       if (error) return NextResponse.json({ error: error.message }, { status: 500 });
 
+      const setName = setRes.data?.name ? String(setRes.data.name) : null;
+      const baseMsg = setName
+        ? `Você recebeu ${qty} pacotinho(s) lacrado(s) da coleção "${setName}".`
+        : `Você recebeu ${qty} pacotinho(s) lacrado(s) do Lycoris TCG.`;
+      try {
+        await supabaseAdmin.from('supporter_admin_notifications').insert({
+          owner_id: ownerId,
+          supporter_id: supporterId,
+          kind: 'tcg_pack_gift',
+          title: qty > 1 ? `Presente: ${qty} Pacotinhos TCG` : 'Presente: Pacotinho TCG',
+          message: note ? `${baseMsg} Recado: ${note}` : baseMsg,
+          points_delta: 0,
+          relic_key: setId ? `tcg_set:${setId}` : 'tcg_pack',
+          quantity: qty,
+        });
+      } catch {
+        // notificação best-effort
+      }
+
       return NextResponse.json({ ok: true, gifted: qty, nick: sup.display_nick });
+    }
+
+    if (action === 'gift_pack_bulk') {
+      const rawIds: unknown[] = Array.isArray(body?.supporter_ids) ? body.supporter_ids : [];
+      const uniqueIds = Array.from(
+        new Set(rawIds.map((v) => String(v || '').trim()).filter(Boolean))
+      ).slice(0, 200);
+      const setIdRaw = typeof body?.set_id === 'string' ? body.set_id.trim() : '';
+      const setId = setIdRaw || null;
+      const qty = Math.max(1, Math.min(20, Math.round(Number(body?.qty ?? 1) || 1)));
+      const minRarityRaw = String(body?.guaranteed_min_rarity || '').trim();
+      const guaranteedMin = isValidTcgRarity(minRarityRaw) ? minRarityRaw : null;
+      const note = String(body?.note || '').trim().slice(0, 200);
+
+      if (uniqueIds.length === 0) {
+        return NextResponse.json(
+          { error: 'Selecione ao menos 1 participante para o envio em massa.' },
+          { status: 400 }
+        );
+      }
+
+      const [{ data: validSups }, setRes] = await Promise.all([
+        supabaseAdmin
+          .from('supporter_points')
+          .select('id, display_nick')
+          .eq('owner_id', ownerId)
+          .in('id', uniqueIds),
+        setId
+          ? supabaseAdmin
+              .from('tcg_sets')
+              .select('id, name')
+              .eq('id', setId)
+              .eq('owner_id', ownerId)
+              .maybeSingle()
+          : Promise.resolve({ data: null }),
+      ]);
+
+      const recipients = validSups || [];
+      if (recipients.length === 0) {
+        return NextResponse.json(
+          { error: 'Nenhum participante válido encontrado nesta loja.' },
+          { status: 404 }
+        );
+      }
+
+      const { config } = await getOrCreateTcgConfig(ownerId);
+      const packRows = recipients.flatMap((sup) =>
+        Array.from({ length: qty }, () => ({
+          owner_id: ownerId,
+          supporter_id: sup.id,
+          set_id: setId,
+          cards_count: config.cards_per_pack,
+          guaranteed_min_rarity: guaranteedMin,
+          status: 'sealed',
+          source: 'admin_gift',
+        }))
+      );
+
+      // Inserção em chunks para segurança
+      for (let i = 0; i < packRows.length; i += 250) {
+        const chunk = packRows.slice(i, i + 250);
+        const { error: insErr } = await supabaseAdmin.from('tcg_user_packs').insert(chunk);
+        if (insErr) {
+          return NextResponse.json({ error: insErr.message }, { status: 500 });
+        }
+      }
+
+      const setName = setRes.data?.name ? String(setRes.data.name) : null;
+      const baseMsg = setName
+        ? `Você recebeu ${qty} pacotinho(s) lacrado(s) da coleção "${setName}".`
+        : `Você recebeu ${qty} pacotinho(s) lacrado(s) do Lycoris TCG.`;
+      const notifRows = recipients.map((sup) => ({
+        owner_id: ownerId,
+        supporter_id: sup.id,
+        kind: 'tcg_pack_gift',
+        title: qty > 1 ? `Presente: ${qty} Pacotinhos TCG` : 'Presente: Pacotinho TCG',
+        message: note ? `${baseMsg} Recado: ${note}` : baseMsg,
+        points_delta: 0,
+        relic_key: setId ? `tcg_set:${setId}` : 'tcg_pack',
+        quantity: qty,
+      }));
+      try {
+        for (let i = 0; i < notifRows.length; i += 250) {
+          await supabaseAdmin
+            .from('supporter_admin_notifications')
+            .insert(notifRows.slice(i, i + 250));
+        }
+      } catch {
+        // notificação best-effort
+      }
+
+      return NextResponse.json({
+        ok: true,
+        recipientsCount: recipients.length,
+        packsTotal: packRows.length,
+        qtyEach: qty,
+      });
     }
 
     if (action === 'gift_card') {
       const supporterId = String(body?.supporter_id || '').trim();
       const cardId = String(body?.card_id || '').trim();
       const qty = Math.max(1, Math.min(20, Math.round(Number(body?.qty ?? 1) || 1)));
+      const note = String(body?.note || '').trim().slice(0, 200);
 
       if (!supporterId || !cardId) {
         return NextResponse.json({ error: 'Selecione participante e carta.' }, { status: 400 });
@@ -854,7 +1033,7 @@ export async function POST(request: Request) {
           .maybeSingle(),
         supabaseAdmin
           .from('tcg_cards')
-          .select('id, name')
+          .select('id, name, card_number, max_supply, set_id')
           .eq('id', cardId)
           .eq('owner_id', ownerId)
           .maybeSingle(),
@@ -862,6 +1041,29 @@ export async function POST(request: Request) {
 
       if (!sup || !card) {
         return NextResponse.json({ error: 'Participante ou carta não encontrados.' }, { status: 404 });
+      }
+
+      // Verifica teto global de circulação quando a carta é limitada
+      if (card.max_supply != null && Number(card.max_supply) >= 1) {
+        const { data: circRows } = await supabaseAdmin
+          .from('tcg_user_cards')
+          .select('quantity')
+          .eq('card_id', cardId)
+          .gt('quantity', 0);
+        const totalInCirc = (circRows || []).reduce((acc, r) => acc + Number(r.quantity || 0), 0);
+        const maxS = Number(card.max_supply);
+        if (totalInCirc + qty > maxS) {
+          const left = Math.max(0, maxS - totalInCirc);
+          return NextResponse.json(
+            {
+              error:
+                left <= 0
+                  ? `Tiragem esgotada (${totalInCirc}/${maxS}). Esta carta exclusiva atingiu o limite em circulação.`
+                  : `Limite de tiragem excedido: restam apenas ${left} cópia(s) disponíveis (${totalInCirc}/${maxS}).`,
+            },
+            { status: 400 }
+          );
+        }
       }
 
       const { data: curr } = await supabaseAdmin
@@ -884,6 +1086,22 @@ export async function POST(request: Request) {
         { onConflict: 'owner_id,supporter_id,card_id' }
       );
       if (error) return NextResponse.json({ error: error.message }, { status: 500 });
+
+      const baseMsg = `Você recebeu ${qty}x a carta #${String(card.card_number || 0).padStart(3, '0')} — "${card.name}".`;
+      try {
+        await supabaseAdmin.from('supporter_admin_notifications').insert({
+          owner_id: ownerId,
+          supporter_id: supporterId,
+          kind: 'tcg_card_gift',
+          title: qty > 1 ? `Presente: ${qty}x Carta TCG` : 'Presente: Carta TCG',
+          message: note ? `${baseMsg} Recado: ${note}` : baseMsg,
+          points_delta: 0,
+          relic_key: `tcg_card:${card.id}`,
+          quantity: qty,
+        });
+      } catch {
+        // notificação best-effort
+      }
 
       return NextResponse.json({ ok: true, gifted: qty, nick: sup.display_nick, cardName: card.name });
     }
@@ -937,7 +1155,7 @@ export async function POST(request: Request) {
           .maybeSingle(),
         supabaseAdmin
           .from('tcg_cards')
-          .select('id, name')
+          .select('id, name, card_number, max_supply')
           .eq('id', cardId)
           .eq('owner_id', ownerId)
           .maybeSingle(),
@@ -958,6 +1176,7 @@ export async function POST(request: Request) {
         .eq('card_id', cardId)
         .maybeSingle();
 
+      const prevQty = Math.max(0, Number(curr?.quantity || 0));
       const lockedQty = Math.max(0, Number(curr?.locked_qty || 0));
       if (nextQty < lockedQty) {
         return NextResponse.json(
@@ -966,6 +1185,29 @@ export async function POST(request: Request) {
           },
           { status: 400 }
         );
+      }
+
+      const delta = nextQty - prevQty;
+      if (delta > 0 && card.max_supply != null && Number(card.max_supply) >= 1) {
+        const { data: circRows } = await supabaseAdmin
+          .from('tcg_user_cards')
+          .select('quantity')
+          .eq('card_id', cardId)
+          .gt('quantity', 0);
+        const totalInCirc = (circRows || []).reduce((acc, r) => acc + Number(r.quantity || 0), 0);
+        const maxS = Number(card.max_supply);
+        if (totalInCirc + delta > maxS) {
+          const left = Math.max(0, maxS - totalInCirc);
+          return NextResponse.json(
+            {
+              error:
+                left <= 0
+                  ? `Tiragem esgotada (${totalInCirc}/${maxS}). Não é possível adicionar mais cópias desta carta exclusiva.`
+                  : `Limite de tiragem excedido: restam apenas ${left} cópia(s) disponíveis (${totalInCirc}/${maxS}).`,
+            },
+            { status: 400 }
+          );
+        }
       }
 
       if (nextQty === 0) {
@@ -1005,6 +1247,23 @@ export async function POST(request: Request) {
         });
         if (insErr) {
           return NextResponse.json({ error: insErr.message }, { status: 500 });
+        }
+      }
+
+      if (delta > 0) {
+        try {
+          await supabaseAdmin.from('supporter_admin_notifications').insert({
+            owner_id: ownerId,
+            supporter_id: supporterId,
+            kind: 'tcg_card_gift',
+            title: delta > 1 ? `Presente: ${delta}x Carta TCG` : 'Presente: Carta TCG',
+            message: `Você recebeu ${delta}x a carta #${String(card.card_number || 0).padStart(3, '0')} — "${card.name}".`,
+            points_delta: 0,
+            relic_key: `tcg_card:${card.id}`,
+            quantity: delta,
+          });
+        } catch {
+          // notificação best-effort
         }
       }
 

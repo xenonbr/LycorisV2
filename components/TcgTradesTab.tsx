@@ -17,6 +17,7 @@ import {
   TCG_ASSETS,
   TCG_RARITIES,
   TCG_RARITY_META,
+  getTcgLimitedBadgeMeta,
   type TcgCard,
   type TcgConfig,
   type TcgRarity,
@@ -682,6 +683,17 @@ export default function TcgTradesTab({
                             Única
                           </span>
                         )}
+                        {(() => {
+                          const lim = getTcgLimitedBadgeMeta(card);
+                          if (!lim) return null;
+                          return (
+                            <span
+                              className={`absolute bottom-10 left-1 px-1.5 py-0.5 rounded-full border text-[8px] font-mono font-black ${lim.badgeCls}`}
+                            >
+                              {lim.shortLabel}
+                            </span>
+                          );
+                        })()}
                         <div className="absolute inset-x-0 bottom-0 p-1.5 bg-gradient-to-t from-black/95 via-black/75 to-transparent">
                           <p className="text-[10px] font-bold text-white truncate">{card.name}</p>
                           <p className="text-[8px] font-mono text-zinc-400">
@@ -850,6 +862,17 @@ export default function TcgTradesTab({
                                 Nova
                               </span>
                             )}
+                            {(() => {
+                              const lim = getTcgLimitedBadgeMeta(card);
+                              if (!lim) return null;
+                              return (
+                                <span
+                                  className={`absolute bottom-10 left-1 px-1.5 py-0.5 rounded-full border text-[8px] font-mono font-black ${lim.badgeCls}`}
+                                >
+                                  {lim.shortLabel}
+                                </span>
+                              );
+                            })()}
                             <div className="absolute inset-x-0 bottom-0 p-1.5 bg-gradient-to-t from-black/95 via-black/75 to-transparent">
                               <p className="text-[10px] font-bold text-white truncate">
                                 {displayName}

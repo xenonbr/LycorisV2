@@ -82,7 +82,12 @@ export default function AdminBonusNotificationModal({
   if (!isVisible || typeof document === 'undefined') return null;
 
   const hasAdminPositive = notifications.some(
-    (n) => n.kind === 'points_bonus' || n.kind === 'relic_gift' || n.kind === 'ticket_gift'
+    (n) =>
+      n.kind === 'points_bonus' ||
+      n.kind === 'relic_gift' ||
+      n.kind === 'ticket_gift' ||
+      n.kind === 'tcg_pack_gift' ||
+      n.kind === 'tcg_card_gift'
   );
   const hasNegative = notifications.some((n) => n.kind === 'points_deduct');
   const hasTransfer = notifications.some((n) => n.kind === 'transfer_received');
@@ -190,6 +195,8 @@ export default function AdminBonusNotificationModal({
             const isDeduct = n.kind === 'points_deduct';
             const isTicket = n.kind === 'ticket_gift';
             const isRelic = n.kind === 'relic_gift';
+            const isTcgPack = n.kind === 'tcg_pack_gift';
+            const isTcgCard = n.kind === 'tcg_card_gift';
             const isTransfer = n.kind === 'transfer_received';
             const isRefund = n.kind === 'shop_refund';
             const relicMeta =
@@ -205,7 +212,7 @@ export default function AdminBonusNotificationModal({
                     ? 'bg-rose-950/35 border-rose-500/45'
                     : isRefund
                     ? 'bg-sky-950/35 border-sky-500/45'
-                    : isTicket || isRelic
+                    : isTicket || isRelic || isTcgPack || isTcgCard
                     ? 'bg-amber-950/30 border-gothic-gold/45'
                     : 'bg-emerald-950/35 border-emerald-500/45'
                 }`}
@@ -216,12 +223,20 @@ export default function AdminBonusNotificationModal({
                       ? 'bg-rose-950/90 border-rose-500/50 text-rose-300'
                       : isRefund
                       ? 'bg-sky-950/90 border-sky-500/50 text-sky-300'
-                      : isTicket || isRelic
+                      : isTicket || isRelic || isTcgPack || isTcgCard
                       ? 'bg-black border-gothic-gold/50 text-gothic-gold'
                       : 'bg-emerald-950/90 border-emerald-500/50 text-emerald-300'
                   }`}
                 >
-                  {isRelic && n.relic_key ? (
+                  {isTcgPack ? (
+                    <img
+                      src={n.tcg_pack_image_url || '/icons/grimoire/tcg/tcg_pack_closed.webp'}
+                      alt="Pacotinho Lycoris TCG"
+                      className="w-full h-full object-contain p-0.5"
+                    />
+                  ) : isTcgCard ? (
+                    <Sparkles className="w-4 h-4 text-gothic-gold" />
+                  ) : isRelic && n.relic_key ? (
                     <GrimoireRelicIcon
                       relicKey={n.relic_key}
                       className="w-full h-full object-cover"
@@ -257,7 +272,15 @@ export default function AdminBonusNotificationModal({
                           {n.points_delta.toLocaleString('pt-BR')} {currencyName}
                         </span>
                       )}
-                      {(isTicket || isRefund) && n.discount_percent ? (
+                      {isTcgPack ? (
+                        <span className="px-2 py-0.5 rounded-full text-[11px] font-mono font-black bg-amber-950/90 border border-gothic-gold/60 text-gothic-gold">
+                          +{n.quantity || 1}x {n.tcg_set_name ? `Pacote (${n.tcg_set_name})` : 'Pacotinho TCG'}
+                        </span>
+                      ) : isTcgCard ? (
+                        <span className="px-2 py-0.5 rounded-full text-[11px] font-mono font-black bg-purple-950/90 border border-purple-400/60 text-purple-100">
+                          +{n.quantity || 1}x Carta TCG
+                        </span>
+                      ) : (isTicket || isRefund) && n.discount_percent ? (
                         <span className="px-2 py-0.5 rounded-full text-[11px] font-mono font-black bg-amber-950/90 border border-gothic-gold/60 text-gothic-gold">
                           {isTicket && n.quantity && n.quantity > 1 ? `${n.quantity}x ` : ''}-
                           {n.discount_percent}% OFF{isRefund ? ' devolvido' : ''}

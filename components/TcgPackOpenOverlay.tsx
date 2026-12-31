@@ -16,6 +16,7 @@ import {
 import {
   TCG_ASSETS,
   TCG_RARITY_META,
+  getTcgLimitedBadgeMeta,
   type TcgOpenedCard,
 } from '@/lib/tcg';
 import {
@@ -33,6 +34,8 @@ export interface TcgPackOpenOverlayProps {
   open: boolean;
   packId: string | null;
   packLabel?: string;
+  packClosedUrl?: string | null;
+  packOpenUrl?: string | null;
   cardsCount?: number;
   shopKey: string;
   currencyName: string;
@@ -49,6 +52,8 @@ export default function TcgPackOpenOverlay({
   open,
   packId,
   packLabel = 'Pacotinho Lycoris TCG',
+  packClosedUrl,
+  packOpenUrl,
   cardsCount = 3,
   shopKey,
   currencyName,
@@ -343,7 +348,11 @@ export default function TcgPackOpenOverlay({
             >
               <div className="pointer-events-none absolute inset-6 rounded-full bg-lycoris-600/20 blur-3xl group-hover:bg-gothic-gold/25 transition-colors" />
               <img
-                src={phase === 'tearing' ? TCG_ASSETS.packOpen : TCG_ASSETS.packClosed}
+                src={
+                  phase === 'tearing'
+                    ? packOpenUrl || packClosedUrl || TCG_ASSETS.packOpen
+                    : packClosedUrl || TCG_ASSETS.packClosed
+                }
                 alt={phase === 'tearing' ? 'Pacotinho abrindo' : 'Pacotinho fechado'}
                 draggable={false}
                 className={`relative z-10 w-full h-full object-contain drop-shadow-[0_22px_36px_rgba(0,0,0,0.85)] transition-transform ${
@@ -539,6 +548,7 @@ export default function TcgPackOpenOverlay({
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
               {openedCards.map((card) => {
                 const meta = TCG_RARITY_META[card.rarity];
+                const limited = getTcgLimitedBadgeMeta(card);
                 const isDup = !card.is_new;
                 const alreadySold = Boolean(disenchantedIds[card.id]);
                 const busy = disenchantingId === card.id;
@@ -573,6 +583,13 @@ export default function TcgPackOpenOverlay({
                           Nova
                         </span>
                       )}
+                      {limited && (
+                        <span
+                          className={`absolute bottom-1.5 left-1.5 right-1.5 px-1.5 py-0.5 rounded-full border text-[9px] font-mono font-black text-center ${limited.badgeCls}`}
+                        >
+                          {limited.label}
+                        </span>
+                      )}
                     </div>
                     <div className="text-center space-y-0.5">
                       <p className="text-xs font-bold text-white truncate">{card.name}</p>
@@ -580,7 +597,7 @@ export default function TcgPackOpenOverlay({
                         #{String(card.card_number).padStart(3, '0')} · {card.element_tag}
                       </p>
                     </div>
-                    {isDup && onQuickDisenchant && card.disenchant_value > 0 && (
+                    {isDup && !limited && onQuickDisenchant && card.disenchant_value > 0 && (
                       <button
                         type="button"
                         disabled={busy || alreadySold}

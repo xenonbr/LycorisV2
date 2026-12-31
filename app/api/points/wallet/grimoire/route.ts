@@ -103,6 +103,7 @@ export async function GET(request: Request) {
         .select('*')
         .eq('owner_id', ownerId)
         .not('event_type', 'in', '("test","lens_recon")')
+        .or('relic_key.is.null,relic_key.neq.tcg_pack')
         .order('created_at', { ascending: false })
         .limit(20),
       supabaseAdmin
@@ -259,6 +260,7 @@ export async function GET(request: Request) {
             .select('*')
             .eq('owner_id', ownerId)
             .neq('event_type', 'test')
+            .or('relic_key.is.null,relic_key.neq.tcg_pack')
             .eq('actor_nick', myWalletNick)
             .order('created_at', { ascending: false })
             .limit(30),
@@ -267,6 +269,7 @@ export async function GET(request: Request) {
             .select('*')
             .eq('owner_id', ownerId)
             .not('event_type', 'in', '("test","lens_recon")')
+            .or('relic_key.is.null,relic_key.neq.tcg_pack')
             .eq('target_nick', myWalletNick)
             .order('created_at', { ascending: false })
             .limit(30),

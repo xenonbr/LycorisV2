@@ -353,13 +353,17 @@ export interface AdminWalletNotification {
     | 'relic_gift'
     | 'ticket_gift'
     | 'transfer_received'
-    | 'shop_refund';
+    | 'shop_refund'
+    | 'tcg_pack_gift'
+    | 'tcg_card_gift';
   title: string;
   message: string;
   points_delta: number;
   relic_key?: string | null;
   quantity?: number;
   discount_percent?: number | null;
+  tcg_pack_image_url?: string | null;
+  tcg_set_name?: string | null;
   created_at: string;
 }
 

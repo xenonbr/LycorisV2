@@ -39,6 +39,7 @@ export async function GET(request: Request) {
           .select('*')
           .eq('owner_id', ownerId)
           .eq('actor_nick', eventsNick)
+          .or('relic_key.is.null,relic_key.neq.tcg_pack')
           .order('created_at', { ascending: false })
           .limit(eventsLimit),
         supabaseAdmin
@@ -46,12 +47,14 @@ export async function GET(request: Request) {
           .select('*')
           .eq('owner_id', ownerId)
           .eq('target_nick', eventsNick)
+          .or('relic_key.is.null,relic_key.neq.tcg_pack')
           .order('created_at', { ascending: false })
           .limit(eventsLimit),
         supabaseAdmin
           .from('grimoire_events')
           .select('*')
           .eq('owner_id', ownerId)
+          .or('relic_key.is.null,relic_key.neq.tcg_pack')
           .order('created_at', { ascending: false })
           .limit(200),
       ])
@@ -60,6 +63,7 @@ export async function GET(request: Request) {
           .from('grimoire_events')
           .select('*')
           .eq('owner_id', ownerId)
+          .or('relic_key.is.null,relic_key.neq.tcg_pack')
           .order('created_at', { ascending: false })
           .limit(eventsLimit),
         Promise.resolve({ data: [] as any[] }),

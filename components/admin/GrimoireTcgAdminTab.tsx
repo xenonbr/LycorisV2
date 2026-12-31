@@ -4,16 +4,19 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   AlertTriangle,
   ArrowLeftRight,
+  CheckSquare,
   FolderPlus,
   Gift,
   Layers,
   Link2,
+  Package,
   Pencil,
   Plus,
   RefreshCw,
   Save,
   Search,
   ShieldCheck,
+  Square,
   Trash2,
   Upload,
   X,
@@ -25,8 +28,10 @@ import {
   TCG_RARITY_META,
   TCG_WEEKDAY_LABELS,
   getNextTcgDropSummary,
+  getTcgLimitedBadgeMeta,
   getTcgSetOriginMeta,
   normalizeTcgConfig,
+  resolveTcgPackImages,
   type TcgCard,
   type TcgConfig,
   type TcgDropMode,
@@ -88,6 +93,19 @@ async function uploadCardWebp(file: File): Promise<{ url: string; previewUrl: st
     url: String(data.url),
     previewUrl: typeof data.previewUrl === 'string' ? data.previewUrl : null,
   };
+}
+
+async function uploadPackArtWebp(file: File): Promise<string> {
+  const compressed = await compressImageFile(file, 720, 0.86);
+  const fd = new FormData();
+  fd.append('file', compressed);
+  fd.append('folder', 'points');
+  const res = await api('/api/upload', { method: 'POST', body: fd });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok || !data?.url) {
+    throw new Error(data?.error || 'Falha ao enviar arte do pacotinho.');
+  }
+  return String(data.url);
 }
 
 function normalizeSearchText(text: string): string {
@@ -248,6 +266,9 @@ function GrimoireTcgAdminTab({
   const [editingSetId, setEditingSetId] = useState<string | null>(null);
   const [editSetName, setEditSetName] = useState('');
   const [editSetDesc, setEditSetDesc] = useState('');
+  const [editSetPackClosedUrl, setEditSetPackClosedUrl] = useState<string | null>(null);
+  const [editSetPackOpenUrl, setEditSetPackOpenUrl] = useState<string | null>(null);
+  const [uploadingPackArt, setUploadingPackArt] = useState<string | null>(null);
 
   // Adicionar / editar 1 carta
   const [editingCardId, setEditingCardId] = useState<string | null>(null);
@@ -259,6 +280,7 @@ function GrimoireTcgAdminTab({
   const [cardFormNumber, setCardFormNumber] = useState('');
   const [cardFormFlavor, setCardFormFlavor] = useState('');
   const [cardFormCustomDisenchant, setCardFormCustomDisenchant] = useState('');
+  const [cardFormMaxSupply, setCardFormMaxSupply] = useState('');
   const [cardFormImageUrl, setCardFormImageUrl] = useState('');
   const [cardFormPreviewUrl, setCardFormPreviewUrl] = useState('');
   const [migratingVault, setMigratingVault] = useState(false);
@@ -278,6 +300,8 @@ function GrimoireTcgAdminTab({
 
   // Presentear
   const [giftSupporterId, setGiftSupporterId] = useState('');
+  const [giftBulkSupporterIds, setGiftBulkSupporterIds] = useState<string[]>([]);
+  const [giftNote, setGiftNote] = useState('');
   const [giftSearch, setGiftSearch] = useState('');
   const [giftOnlyLinked, setGiftOnlyLinked] = useState(true);
   const [giftHighlightIdx, setGiftHighlightIdx] = useState(0);
@@ -467,6 +491,8 @@ function GrimoireTcgAdminTab({
       allow_checkin_drop?: boolean;
       name?: string;
       description?: string;
+      pack_closed_url?: string | null;
+      pack_open_url?: string | null;
     },
     successMsg?: string
   ) => {
@@ -501,10 +527,39 @@ function GrimoireTcgAdminTab({
     }
   };
 
+  const handleUploadPackArt = async (
+    target: 'global-closed' | 'global-open' | 'set-closed' | 'set-open',
+    file: File
+  ) => {
+    setUploadingPackArt(target);
+    try {
+      const url = await uploadPackArtWebp(file);
+      if (target === 'global-closed') {
+        setConfig((p) => ({ ...p, default_pack_closed_url: url }));
+        notify('success', 'Arte do pacotinho padrão (fechado) enviada! Clique em Salvar.');
+      } else if (target === 'global-open') {
+        setConfig((p) => ({ ...p, default_pack_open_url: url }));
+        notify('success', 'Arte do pacotinho padrão (aberto) enviada! Clique em Salvar.');
+      } else if (target === 'set-closed') {
+        setEditSetPackClosedUrl(url);
+        notify('success', 'PNG do pacotinho fechado da coleção enviado! Clique em Salvar.');
+      } else {
+        setEditSetPackOpenUrl(url);
+        notify('success', 'PNG do pacotinho aberto da coleção enviado! Clique em Salvar.');
+      }
+    } catch (err: any) {
+      notify('error', err?.message || 'Erro ao enviar PNG do pacotinho.');
+    } finally {
+      setUploadingPackArt(null);
+    }
+  };
+
   const startEditSet = (set: TcgSet) => {
     setEditingSetId(set.id);
     setEditSetName(set.name);
     setEditSetDesc(set.description || '');
+    setEditSetPackClosedUrl(set.pack_closed_url || null);
+    setEditSetPackOpenUrl(set.pack_open_url || null);
   };
 
   const saveEditSet = async (setId: string) => {
@@ -515,7 +570,12 @@ function GrimoireTcgAdminTab({
     }
     const ok = await handlePatchSet(
       setId,
-      { name: cleanName, description: editSetDesc.trim() },
+      {
+        name: cleanName,
+        description: editSetDesc.trim(),
+        pack_closed_url: editSetPackClosedUrl || null,
+        pack_open_url: editSetPackOpenUrl || null,
+      },
       'Coleção atualizada!'
     );
     if (ok) {
@@ -532,6 +592,7 @@ function GrimoireTcgAdminTab({
     setCardFormNumber('');
     setCardFormFlavor('');
     setCardFormCustomDisenchant('');
+    setCardFormMaxSupply('');
     setCardFormImageUrl('');
     setCardFormPreviewUrl('');
     setCardFormDroppable(true);
@@ -549,6 +610,9 @@ function GrimoireTcgAdminTab({
     setCardFormFlavor(card.flavor_text || '');
     setCardFormCustomDisenchant(
       typeof card.custom_disenchant_value === 'number' ? String(card.custom_disenchant_value) : ''
+    );
+    setCardFormMaxSupply(
+      typeof card.max_supply === 'number' && card.max_supply > 0 ? String(card.max_supply) : ''
     );
     setCardFormImageUrl(card.raw_image_url || card.image_url || '');
     setCardFormPreviewUrl(card.image_url || '');
@@ -645,6 +709,10 @@ function GrimoireTcgAdminTab({
           element_tag: cardFormTag.trim(),
           custom_disenchant_value:
             cardFormCustomDisenchant.trim() === '' ? null : Number(cardFormCustomDisenchant),
+          max_supply:
+            cardFormMaxSupply.trim() === '' || Number(cardFormMaxSupply) <= 0
+              ? null
+              : Math.round(Number(cardFormMaxSupply)),
           droppable: cardFormDroppable,
           is_active: cardFormActive,
         }),
@@ -761,26 +829,39 @@ function GrimoireTcgAdminTab({
   };
 
   const handleGift = async () => {
-    if (!giftSupporterId || giftBusy) return;
+    if (giftBusy) return;
+    const isBulkPack = giftType === 'pack' && giftBulkSupporterIds.length > 0;
+    if (!isBulkPack && !giftSupporterId) return;
     const safeQty = Math.max(1, Math.min(20, Math.round(Number(giftPackQty) || 1)));
     setGiftPackQty(safeQty);
     setGiftBusy(true);
     try {
-      const payload =
-        giftType === 'pack'
-          ? {
-              action: 'gift_pack',
-              supporter_id: giftSupporterId,
-              qty: safeQty,
-              set_id: giftSetId || null,
-              guaranteed_min_rarity: giftMinRarity || null,
-            }
-          : {
-              action: 'gift_card',
-              supporter_id: giftSupporterId,
-              card_id: giftCardId,
-              qty: safeQty,
-            };
+      const cleanNote = giftNote.trim().slice(0, 200);
+      const payload = isBulkPack
+        ? {
+            action: 'gift_pack_bulk',
+            supporter_ids: giftBulkSupporterIds,
+            qty: safeQty,
+            set_id: giftSetId || null,
+            guaranteed_min_rarity: giftMinRarity || null,
+            note: cleanNote,
+          }
+        : giftType === 'pack'
+        ? {
+            action: 'gift_pack',
+            supporter_id: giftSupporterId,
+            qty: safeQty,
+            set_id: giftSetId || null,
+            guaranteed_min_rarity: giftMinRarity || null,
+            note: cleanNote,
+          }
+        : {
+            action: 'gift_card',
+            supporter_id: giftSupporterId,
+            card_id: giftCardId,
+            qty: safeQty,
+            note: cleanNote,
+          };
       const res = await api('/api/points/tcg', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -791,12 +872,21 @@ function GrimoireTcgAdminTab({
         notify('error', json?.error || 'Falha ao enviar presente.');
         return;
       }
-      notify(
-        'success',
-        giftType === 'pack'
-          ? `${safeQty} pacotinho(s) enviado(s) para ${json.nick}!`
-          : `${safeQty}x ${json.cardName} enviada(s) para ${json.nick}!`
-      );
+      if (isBulkPack) {
+        notify(
+          'success',
+          `${json.packsTotal} pacotinho(s) enviado(s) (${json.qtyEach}x para ${json.recipientsCount} jogador(es)) com notificação!`
+        );
+        setGiftBulkSupporterIds([]);
+      } else {
+        notify(
+          'success',
+          giftType === 'pack'
+            ? `${safeQty} pacotinho(s) enviado(s) para ${json.nick} com notificação!`
+            : `${safeQty}x ${json.cardName} enviada(s) para ${json.nick} com notificação!`
+        );
+      }
+      setGiftNote('');
       await loadAll(true);
     } finally {
       setGiftBusy(false);
@@ -1231,6 +1321,100 @@ function GrimoireTcgAdminTab({
               />
             </div>
           </div>
+
+          {/* Arte padrão global dos pacotinhos */}
+          <div className="rounded-xl bg-black/50 border border-zinc-800/90 p-3.5 space-y-2.5">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <Package className="w-4 h-4 text-gothic-gold shrink-0" />
+                <span className="text-xs font-bold text-white">
+                  Pacotinho Padrão Global (Fechado &amp; Aberto)
+                </span>
+              </div>
+              {(config.default_pack_closed_url || config.default_pack_open_url) && (
+                <button
+                  type="button"
+                  onClick={() =>
+                    setConfig((p) => ({
+                      ...p,
+                      default_pack_closed_url: null,
+                      default_pack_open_url: null,
+                    }))
+                  }
+                  className="text-[10px] font-bold text-rose-300 hover:text-rose-200"
+                >
+                  Restaurar Oficial
+                </button>
+              )}
+            </div>
+            <p className="text-[10px] text-zinc-400">
+              Usado quando uma coleção não tiver pacotinho próprio. Envie PNGs transparentes (convertidos em WebP mantendo transparência). Lembre-se de clicar em <strong>Salvar</strong> no topo após enviar.
+            </p>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              {(['global-closed', 'global-open'] as const).map((target) => {
+                const isClosed = target === 'global-closed';
+                const currentUrl = isClosed
+                  ? config.default_pack_closed_url
+                  : config.default_pack_open_url;
+                const preview =
+                  currentUrl || (isClosed ? TCG_ASSETS.packClosed : TCG_ASSETS.packOpen);
+                return (
+                  <div
+                    key={target}
+                    className="rounded-xl bg-zinc-950/90 border border-zinc-800 p-2.5 flex items-center gap-3"
+                  >
+                    <img
+                      src={preview}
+                      alt={isClosed ? 'Pacotinho padrão fechado' : 'Pacotinho padrão aberto'}
+                      className="w-12 h-16 object-contain rounded-lg bg-black/70 border border-zinc-800 p-1 shrink-0"
+                    />
+                    <div className="min-w-0 flex-1 space-y-1.5">
+                      <p className="text-[11px] font-bold text-zinc-200">
+                        {isClosed ? 'PNG Fechado' : 'PNG Aberto'}
+                        {currentUrl && (
+                          <span className="ml-1.5 text-[9px] font-mono text-emerald-300">
+                            custom
+                          </span>
+                        )}
+                      </p>
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <label className="cursor-pointer px-2.5 py-1 rounded-lg bg-zinc-900 hover:bg-zinc-800 border border-gothic-gold/45 text-gothic-gold text-[10px] font-bold inline-flex items-center gap-1">
+                          <Upload className="w-3 h-3" />
+                          {uploadingPackArt === target ? 'Enviando...' : 'Enviar PNG'}
+                          <input
+                            type="file"
+                            accept="image/png,image/webp,image/*"
+                            className="hidden"
+                            disabled={Boolean(uploadingPackArt)}
+                            onChange={(e) => {
+                              const f = e.target.files?.[0];
+                              if (f) void handleUploadPackArt(target, f);
+                              e.target.value = '';
+                            }}
+                          />
+                        </label>
+                        {currentUrl && (
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setConfig((p) =>
+                                isClosed
+                                  ? { ...p, default_pack_closed_url: null }
+                                  : { ...p, default_pack_open_url: null }
+                              )
+                            }
+                            className="px-2 py-1 rounded-lg bg-zinc-900 hover:bg-rose-950/70 border border-zinc-700 text-zinc-400 hover:text-rose-200 text-[10px] font-bold"
+                          >
+                            Limpar
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
         </div>
       )}
 
@@ -1341,7 +1525,7 @@ function GrimoireTcgAdminTab({
                       className="rounded-xl bg-black/60 border border-zinc-800/90 p-3 space-y-2"
                     >
                       {isEditing ? (
-                        <div className="space-y-2">
+                        <div className="space-y-2.5">
                           <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                             <input
                               type="text"
@@ -1360,6 +1544,64 @@ function GrimoireTcgAdminTab({
                               className="px-3 py-1.5 rounded-lg bg-zinc-950 border border-zinc-700 text-xs text-white focus:border-gothic-gold focus:outline-none"
                             />
                           </div>
+                          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                            {(['set-closed', 'set-open'] as const).map((target) => {
+                              const isClosed = target === 'set-closed';
+                              const urlVal = isClosed ? editSetPackClosedUrl : editSetPackOpenUrl;
+                              const fallbackPreview = isClosed
+                                ? config.default_pack_closed_url || TCG_ASSETS.packClosed
+                                : editSetPackClosedUrl ||
+                                  config.default_pack_open_url ||
+                                  TCG_ASSETS.packOpen;
+                              return (
+                                <div
+                                  key={target}
+                                  className="rounded-lg bg-zinc-950/90 border border-zinc-800 p-2 flex items-center gap-2.5"
+                                >
+                                  <img
+                                    src={urlVal || fallbackPreview}
+                                    alt={isClosed ? 'Pacote fechado' : 'Pacote aberto'}
+                                    className="w-10 h-12 object-contain rounded bg-black/70 border border-zinc-800 p-0.5 shrink-0"
+                                  />
+                                  <div className="min-w-0 flex-1 space-y-1">
+                                    <p className="text-[10px] font-bold text-zinc-200 truncate">
+                                      {isClosed ? 'Pacotinho Fechado' : 'Pacotinho Aberto'}
+                                    </p>
+                                    <div className="flex flex-wrap items-center gap-1">
+                                      <label className="cursor-pointer px-2 py-0.5 rounded bg-zinc-900 hover:bg-zinc-800 border border-gothic-gold/45 text-gothic-gold text-[10px] font-bold inline-flex items-center gap-1">
+                                        <Upload className="w-2.5 h-2.5" />
+                                        {uploadingPackArt === target ? 'Enviando...' : 'PNG'}
+                                        <input
+                                          type="file"
+                                          accept="image/png,image/webp,image/*"
+                                          className="hidden"
+                                          disabled={Boolean(uploadingPackArt)}
+                                          onChange={(e) => {
+                                            const f = e.target.files?.[0];
+                                            if (f) void handleUploadPackArt(target, f);
+                                            e.target.value = '';
+                                          }}
+                                        />
+                                      </label>
+                                      {urlVal && (
+                                        <button
+                                          type="button"
+                                          onClick={() =>
+                                            isClosed
+                                              ? setEditSetPackClosedUrl(null)
+                                              : setEditSetPackOpenUrl(null)
+                                          }
+                                          className="px-2 py-0.5 rounded bg-zinc-900 hover:bg-rose-950/70 border border-zinc-700 text-zinc-400 hover:text-rose-200 text-[10px] font-bold"
+                                        >
+                                          Padrão
+                                        </button>
+                                      )}
+                                    </div>
+                                  </div>
+                                </div>
+                              );
+                            })}
+                          </div>
                           <div className="flex items-center justify-end gap-2">
                             <button
                               type="button"
@@ -1371,7 +1613,7 @@ function GrimoireTcgAdminTab({
                             </button>
                             <button
                               type="button"
-                              disabled={isBusy || !editSetName.trim()}
+                              disabled={isBusy || Boolean(uploadingPackArt) || !editSetName.trim()}
                               onClick={() => void saveEditSet(s.id)}
                               className="px-3 py-1.5 rounded-lg bg-emerald-700 hover:bg-emerald-600 disabled:opacity-50 text-[11px] font-bold text-white inline-flex items-center gap-1"
                             >
@@ -1382,25 +1624,37 @@ function GrimoireTcgAdminTab({
                         </div>
                       ) : (
                         <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-2.5">
-                          <div className="min-w-0 space-y-0.5">
-                            <div className="flex flex-wrap items-center gap-2">
-                              <span className="text-xs font-bold text-white truncate">
-                                {s.name}
-                              </span>
-                              <span
-                                className={`px-2 py-0.5 rounded-full border text-[9px] font-black uppercase tracking-wider shrink-0 ${origin.badgeCls}`}
-                              >
-                                {origin.label}
-                              </span>
-                              <span className="text-[10px] font-mono text-zinc-500 shrink-0">
-                                {setCardCount} {setCardCount === 1 ? 'carta' : 'cartas'}
-                              </span>
+                          <div className="flex items-center gap-2.5 min-w-0">
+                            <img
+                              src={resolveTcgPackImages(s, config).closedUrl}
+                              alt={`Pacotinho ${s.name}`}
+                              className="w-8 h-10 object-contain rounded bg-black/60 border border-zinc-800 p-0.5 shrink-0"
+                            />
+                            <div className="min-w-0 space-y-0.5">
+                              <div className="flex flex-wrap items-center gap-2">
+                                <span className="text-xs font-bold text-white truncate">
+                                  {s.name}
+                                </span>
+                                <span
+                                  className={`px-2 py-0.5 rounded-full border text-[9px] font-black uppercase tracking-wider shrink-0 ${origin.badgeCls}`}
+                                >
+                                  {origin.label}
+                                </span>
+                                {s.pack_closed_url && (
+                                  <span className="px-1.5 py-0.5 rounded-full border bg-amber-950/75 border-gothic-gold/50 text-gothic-gold text-[9px] font-bold shrink-0">
+                                    Pacote próprio
+                                  </span>
+                                )}
+                                <span className="text-[10px] font-mono text-zinc-500 shrink-0">
+                                  {setCardCount} {setCardCount === 1 ? 'carta' : 'cartas'}
+                                </span>
+                              </div>
+                              {s.description && (
+                                <p className="text-[11px] text-zinc-400 truncate">
+                                  {s.description}
+                                </p>
+                              )}
                             </div>
-                            {s.description && (
-                              <p className="text-[11px] text-zinc-400 truncate">
-                                {s.description}
-                              </p>
-                            )}
                           </div>
 
                           <div className="flex flex-wrap items-center gap-1.5 shrink-0">
@@ -1577,11 +1831,21 @@ function GrimoireTcgAdminTab({
                   className="px-3 py-2 rounded-xl bg-black border border-zinc-700 text-xs text-white font-mono"
                 />
                 <input
+                  type="number"
+                  min={0}
+                  max={99999}
+                  value={cardFormMaxSupply}
+                  onChange={(e) => setCardFormMaxSupply(e.target.value)}
+                  placeholder="Tiragem máx. (0 = ilimitada)"
+                  title="Limite global de cópias em circulação (deixe vazio ou 0 para ilimitada)"
+                  className="px-3 py-2 rounded-xl bg-black border border-zinc-700 text-xs text-white font-mono"
+                />
+                <input
                   type="text"
                   value={cardFormFlavor}
                   onChange={(e) => setCardFormFlavor(e.target.value)}
                   placeholder="Frase / lore da carta (opcional)"
-                  className="sm:col-span-2 px-3 py-2 rounded-xl bg-black border border-zinc-700 text-xs text-white"
+                  className="px-3 py-2 rounded-xl bg-black border border-zinc-700 text-xs text-white"
                 />
                 <label className="cursor-pointer px-3 py-2 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-dashed border-gothic-gold/55 text-gothic-gold text-xs font-bold inline-flex items-center justify-center gap-1.5">
                   <Upload className="w-3.5 h-3.5" />
@@ -1855,6 +2119,7 @@ function GrimoireTcgAdminTab({
               <div className="grid grid-cols-2 sm:grid-cols-4 md:grid-cols-5 lg:grid-cols-6 gap-2.5 max-h-[500px] overflow-y-auto pr-1">
                 {filteredCards.map((c) => {
                   const meta = TCG_RARITY_META[c.rarity];
+                  const limited = getTcgLimitedBadgeMeta(c);
                   return (
                     <div
                       key={c.id}
@@ -1872,6 +2137,14 @@ function GrimoireTcgAdminTab({
                         <span className={`absolute top-1 left-1 px-1.5 py-0.5 rounded-full border text-[8px] font-black uppercase ${meta.badgeCls}`}>
                           {meta.shortLabel}
                         </span>
+                        {limited && (
+                          <span
+                            className={`absolute bottom-1 right-1 px-1.5 py-0.5 rounded-full border text-[8px] font-mono font-black ${limited.badgeCls}`}
+                            title={`Tiragem limitada: ${limited.used} de ${limited.max} em circulação`}
+                          >
+                            {limited.shortLabel}
+                          </span>
+                        )}
                       </div>
                       <p className="text-[10px] font-bold text-white truncate">{c.name}</p>
                       <p className="text-[9px] text-zinc-500 font-mono truncate">
@@ -1910,6 +2183,7 @@ function GrimoireTcgAdminTab({
           supporters={supporters}
           sets={sets}
           cards={cards}
+          config={config}
           collections={collections}
           onNotify={notify}
           onRefresh={handleRefreshCollections}
@@ -1987,7 +2261,58 @@ function GrimoireTcgAdminTab({
                   </button>
                 </div>
 
-                {giftSelectedSupporter && (
+                {giftType === 'pack' && (
+                  <div className="flex flex-wrap items-center gap-1.5 text-[10px]">
+                    <span className="text-zinc-400 font-semibold mr-1">
+                      Envio em massa:
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setGiftBulkSupporterIds(
+                          giftFilteredSupporters.slice(0, 200).map((s) => s.id)
+                        )
+                      }
+                      className="px-2.5 py-1 rounded-lg bg-zinc-900 hover:bg-zinc-800 border border-zinc-700 text-zinc-200 font-bold"
+                    >
+                      Selecionar filtrados ({Math.min(200, giftFilteredSupporters.length)})
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setGiftBulkSupporterIds(
+                          supporters
+                            .filter((s) => s.wallet_link_status === 'linked')
+                            .slice(0, 200)
+                            .map((s) => s.id)
+                        )
+                      }
+                      className="px-2.5 py-1 rounded-lg bg-emerald-950/70 hover:bg-emerald-900/70 border border-emerald-500/45 text-emerald-200 font-bold"
+                    >
+                      Todas vinculadas ({linkedSupportersCount})
+                    </button>
+                    {giftBulkSupporterIds.length > 0 && (
+                      <button
+                        type="button"
+                        onClick={() => setGiftBulkSupporterIds([])}
+                        className="px-2.5 py-1 rounded-lg bg-rose-950/60 hover:bg-rose-900/60 border border-rose-500/40 text-rose-200 font-bold"
+                      >
+                        Limpar ({giftBulkSupporterIds.length})
+                      </button>
+                    )}
+                  </div>
+                )}
+
+                {giftType === 'pack' && giftBulkSupporterIds.length > 0 && (
+                  <div className="rounded-xl bg-emerald-950/35 border border-emerald-500/45 px-3 py-2 text-[11px] text-emerald-200 flex items-center justify-between gap-2">
+                    <span>
+                      <strong>{giftBulkSupporterIds.length}</strong> jogador(es) selecionado(s) para receber{' '}
+                      <strong>{giftPackQty}x</strong> pacotinho(s) cada ({giftBulkSupporterIds.length * giftPackQty} no total).
+                    </span>
+                  </div>
+                )}
+
+                {giftSelectedSupporter && !(giftType === 'pack' && giftBulkSupporterIds.length > 0) && (
                   <div className="rounded-xl bg-amber-950/40 border border-gothic-gold/50 px-3 py-2 flex items-center justify-between gap-2">
                     <div className="min-w-0">
                       <p className="text-xs font-bold text-gothic-gold truncate flex items-center gap-1.5">
@@ -2025,7 +2350,11 @@ function GrimoireTcgAdminTab({
                     </div>
                   ) : (
                     giftFilteredSupporters.slice(0, 80).map((s, idx) => {
-                      const isSelected = s.id === giftSupporterId;
+                      const isBulkChecked = giftType === 'pack' && giftBulkSupporterIds.includes(s.id);
+                      const isSelected =
+                        giftType === 'pack' && giftBulkSupporterIds.length > 0
+                          ? isBulkChecked
+                          : s.id === giftSupporterId;
                       const isHighlighted = idx === giftHighlightIdx;
                       const isLinked = s.wallet_link_status === 'linked';
                       return (
@@ -2033,7 +2362,19 @@ function GrimoireTcgAdminTab({
                           key={s.id}
                           type="button"
                           onMouseEnter={() => setGiftHighlightIdx(idx)}
-                          onClick={() => setGiftSupporterId(s.id)}
+                          onClick={() => {
+                            if (giftType === 'pack' && giftBulkSupporterIds.length > 0) {
+                              setGiftBulkSupporterIds((prev) =>
+                                prev.includes(s.id)
+                                  ? prev.filter((id) => id !== s.id)
+                                  : prev.length < 200
+                                  ? [...prev, s.id]
+                                  : prev
+                              );
+                            } else {
+                              setGiftSupporterId(s.id);
+                            }
+                          }}
                           className={`w-full px-3 py-2 text-left flex items-center justify-between gap-2 transition-colors ${
                             isSelected
                               ? 'bg-amber-950/60 border-l-2 border-l-gothic-gold text-white'
@@ -2042,35 +2383,61 @@ function GrimoireTcgAdminTab({
                               : 'text-zinc-200 hover:bg-zinc-900/70'
                           }`}
                         >
-                          <div className="min-w-0 space-y-0.5">
-                            <div className="flex items-center gap-1.5 flex-wrap">
+                          <div className="flex items-center gap-2 min-w-0">
+                            {giftType === 'pack' && (
                               <span
-                                className={`text-xs font-bold truncate ${
-                                  isSelected ? 'text-gothic-gold' : 'text-white'
-                                }`}
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  setGiftBulkSupporterIds((prev) =>
+                                    prev.includes(s.id)
+                                      ? prev.filter((id) => id !== s.id)
+                                      : prev.length < 200
+                                      ? [...prev, s.id]
+                                      : prev
+                                  );
+                                }}
+                                className="text-zinc-400 hover:text-gothic-gold shrink-0"
+                                role="checkbox"
+                                aria-checked={isBulkChecked}
+                                aria-label={`Marcar ${s.display_nick} para envio em massa`}
                               >
-                                {s.display_nick}
+                                {isBulkChecked ? (
+                                  <CheckSquare className="w-4 h-4 text-gothic-gold" />
+                                ) : (
+                                  <Square className="w-4 h-4" />
+                                )}
                               </span>
-                              {isLinked ? (
-                                <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-emerald-950/80 border border-emerald-500/40 text-emerald-300 text-[9px] font-bold shrink-0">
-                                  <Link2 className="w-2.5 h-2.5 shrink-0" />
-                                  {s.wallet_link_username
-                                    ? `@${s.wallet_link_username.replace(/^@/, '')}`
-                                    : 'Vinculada'}
+                            )}
+                            <div className="min-w-0 space-y-0.5">
+                              <div className="flex items-center gap-1.5 flex-wrap">
+                                <span
+                                  className={`text-xs font-bold truncate ${
+                                    isSelected ? 'text-gothic-gold' : 'text-white'
+                                  }`}
+                                >
+                                  {s.display_nick}
                                 </span>
-                              ) : (
-                                <span className="inline-flex items-center px-1.5 py-0.5 rounded bg-zinc-900 border border-zinc-700/80 text-zinc-400 text-[9px] font-semibold shrink-0">
-                                  Sem vínculo
-                                </span>
-                              )}
+                                {isLinked ? (
+                                  <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-emerald-950/80 border border-emerald-500/40 text-emerald-300 text-[9px] font-bold shrink-0">
+                                    <Link2 className="w-2.5 h-2.5 shrink-0" />
+                                    {s.wallet_link_username
+                                      ? `@${s.wallet_link_username.replace(/^@/, '')}`
+                                      : 'Vinculada'}
+                                  </span>
+                                ) : (
+                                  <span className="inline-flex items-center px-1.5 py-0.5 rounded bg-zinc-900 border border-zinc-700/80 text-zinc-400 text-[9px] font-semibold shrink-0">
+                                    Sem vínculo
+                                  </span>
+                                )}
+                              </div>
+                              <p className="text-[10px] font-mono text-zinc-400">
+                                Saldo: {Number(s.balance || 0).toLocaleString('pt-BR')} {currencyName}
+                              </p>
                             </div>
-                            <p className="text-[10px] font-mono text-zinc-400">
-                              Saldo: {Number(s.balance || 0).toLocaleString('pt-BR')} {currencyName}
-                            </p>
                           </div>
                           {isSelected && (
                             <span className="px-2 py-0.5 rounded-full bg-gothic-gold text-black text-[9px] font-extrabold shrink-0">
-                              Selecionado
+                              {giftType === 'pack' && giftBulkSupporterIds.length > 0 ? 'Marcado' : 'Selecionado'}
                             </span>
                           )}
                         </button>
@@ -2094,7 +2461,10 @@ function GrimoireTcgAdminTab({
                 </button>
                 <button
                   type="button"
-                  onClick={() => setGiftType('card')}
+                  onClick={() => {
+                    setGiftType('card');
+                    setGiftBulkSupporterIds([]);
+                  }}
                   className={`flex-1 py-1.5 rounded-xl text-xs font-bold border ${
                     giftType === 'card'
                       ? 'bg-lycoris-700 border-lycoris-400 text-white'
@@ -2163,32 +2533,41 @@ function GrimoireTcgAdminTab({
                     )}
                   </div>
 
-                  {giftSelectedCard && (
-                    <div className="rounded-xl bg-amber-950/35 border border-gothic-gold/45 px-2.5 py-2 flex items-center gap-2.5">
-                      <img
-                        src={giftSelectedCard.image_url || TCG_ASSETS.cardBack}
-                        alt={giftSelectedCard.name}
-                        className="w-8 h-11 rounded object-cover border border-zinc-700 shrink-0"
-                      />
-                      <div className="min-w-0 flex-1">
-                        <p className="text-xs font-bold text-gothic-gold truncate">
-                          #{String(giftSelectedCard.card_number).padStart(3, '0')} {giftSelectedCard.name}
-                        </p>
-                        <p className="text-[10px] text-zinc-400">
-                          {TCG_RARITY_META[giftSelectedCard.rarity].label}
-                          {giftSelectedCard.element_tag ? ` · ${giftSelectedCard.element_tag}` : ''}
-                        </p>
+                  {giftSelectedCard && (() => {
+                    const selLim = getTcgLimitedBadgeMeta(giftSelectedCard);
+                    return (
+                      <div className="rounded-xl bg-amber-950/35 border border-gothic-gold/45 px-2.5 py-2 flex items-center gap-2.5">
+                        <img
+                          src={giftSelectedCard.image_url || TCG_ASSETS.cardBack}
+                          alt={giftSelectedCard.name}
+                          className="w-8 h-11 rounded object-cover border border-zinc-700 shrink-0"
+                        />
+                        <div className="min-w-0 flex-1">
+                          <p className="text-xs font-bold text-gothic-gold truncate flex items-center gap-1.5">
+                            #{String(giftSelectedCard.card_number).padStart(3, '0')} {giftSelectedCard.name}
+                            {selLim && (
+                              <span className={`px-1.5 py-0.5 rounded-full border text-[8px] font-mono font-black shrink-0 ${selLim.badgeCls}`}>
+                                {selLim.label}
+                              </span>
+                            )}
+                          </p>
+                          <p className="text-[10px] text-zinc-400">
+                            {TCG_RARITY_META[giftSelectedCard.rarity].label}
+                            {giftSelectedCard.element_tag ? ` · ${giftSelectedCard.element_tag}` : ''}
+                            {selLim?.soldOut ? ' · Sem vagas disponíveis para envio' : ''}
+                          </p>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => setGiftCardId('')}
+                          aria-label="Limpar carta selecionada"
+                          className="p-1 rounded-lg text-zinc-400 hover:text-white hover:bg-zinc-900"
+                        >
+                          <X className="w-3.5 h-3.5" />
+                        </button>
                       </div>
-                      <button
-                        type="button"
-                        onClick={() => setGiftCardId('')}
-                        aria-label="Limpar carta selecionada"
-                        className="p-1 rounded-lg text-zinc-400 hover:text-white hover:bg-zinc-900"
-                      >
-                        <X className="w-3.5 h-3.5" />
-                      </button>
-                    </div>
-                  )}
+                    );
+                  })()}
 
                   <div className="max-h-48 overflow-y-auto rounded-xl border border-zinc-800/90 bg-black/50 divide-y divide-zinc-800/70">
                     {giftFilteredCards.length === 0 ? (
@@ -2198,6 +2577,7 @@ function GrimoireTcgAdminTab({
                     ) : (
                       giftFilteredCards.slice(0, 80).map((c) => {
                         const meta = TCG_RARITY_META[c.rarity];
+                        const lim = getTcgLimitedBadgeMeta(c);
                         const isSelected = c.id === giftCardId;
                         return (
                           <button
@@ -2217,12 +2597,20 @@ function GrimoireTcgAdminTab({
                               className={`w-7 h-10 rounded object-cover border shrink-0 ${meta.borderCls}`}
                             />
                             <div className="min-w-0 flex-1">
-                              <p className="text-xs font-bold text-white truncate">
-                                #{String(c.card_number).padStart(3, '0')} {c.name}
+                              <p className="text-xs font-bold text-white truncate flex items-center gap-1.5">
+                                <span className="truncate">
+                                  #{String(c.card_number).padStart(3, '0')} {c.name}
+                                </span>
+                                {lim && (
+                                  <span className={`px-1.5 py-0.5 rounded-full border text-[8px] font-mono font-black shrink-0 ${lim.badgeCls}`}>
+                                    {lim.shortLabel}
+                                  </span>
+                                )}
                               </p>
                               <p className="text-[10px] truncate" style={{ color: meta.colorHex }}>
                                 {meta.shortLabel}
                                 {c.element_tag ? ` · ${c.element_tag}` : ''}
+                                {lim?.soldOut ? ' · ESGOTADA' : ''}
                               </p>
                             </div>
                             {isSelected && (
@@ -2238,6 +2626,15 @@ function GrimoireTcgAdminTab({
                 </div>
               )}
 
+              <input
+                type="text"
+                value={giftNote}
+                onChange={(e) => setGiftNote(e.target.value)}
+                maxLength={200}
+                placeholder="Recado opcional que aparece na notificação do jogador..."
+                className="w-full px-3 py-2 rounded-xl bg-black border border-zinc-700 text-xs text-white placeholder:text-zinc-500 focus:border-gothic-gold focus:outline-none"
+              />
+
               <div className="flex items-center gap-2 pt-1">
                 <span className="text-xs text-zinc-400">Qtd (1–20):</span>
                 <FreeNumberInput
@@ -2251,11 +2648,22 @@ function GrimoireTcgAdminTab({
                 />
                 <button
                   type="button"
-                  disabled={giftBusy || !giftSupporterId || (giftType === 'card' && !giftCardId)}
+                  disabled={
+                    giftBusy ||
+                    (giftType === 'pack'
+                      ? giftBulkSupporterIds.length === 0 && !giftSupporterId
+                      : !giftSupporterId ||
+                        !giftCardId ||
+                        Boolean(getTcgLimitedBadgeMeta(giftSelectedCard)?.soldOut))
+                  }
                   onClick={handleGift}
                   className="ml-auto px-4 py-2 rounded-xl bg-gradient-to-r from-amber-500 to-lycoris-600 hover:brightness-110 disabled:opacity-45 text-white text-xs font-black"
                 >
-                  {giftBusy ? 'Enviando...' : 'Enviar Presente'}
+                  {giftBusy
+                    ? 'Enviando...'
+                    : giftType === 'pack' && giftBulkSupporterIds.length > 0
+                    ? `Enviar para ${giftBulkSupporterIds.length} jogador(es)`
+                    : 'Enviar Presente'}
                 </button>
               </div>
             </div>

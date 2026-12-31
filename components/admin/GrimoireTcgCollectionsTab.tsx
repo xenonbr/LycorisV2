@@ -19,7 +19,10 @@ import {
   TCG_ASSETS,
   TCG_RARITIES,
   TCG_RARITY_META,
+  getTcgLimitedBadgeMeta,
+  resolveTcgPackImages,
   type TcgCard,
+  type TcgConfig,
   type TcgRarity,
   type TcgSet,
 } from '@/lib/tcg';
@@ -51,6 +54,7 @@ interface GrimoireTcgCollectionsTabProps {
   supporters: SupporterPointsRecord[];
   sets: TcgSet[];
   cards: TcgCard[];
+  config?: TcgConfig;
   collections: AdminTcgCollectorRecord[];
   onNotify: (type: 'success' | 'error', text: string) => void;
   onRefresh: () => Promise<void>;
@@ -114,6 +118,7 @@ function GrimoireTcgCollectionsTab({
   supporters,
   sets,
   cards,
+  config,
   collections,
   onNotify,
   onRefresh,
@@ -690,7 +695,7 @@ function GrimoireTcgCollectionsTab({
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div className="flex items-center gap-2">
                   <img
-                    src={TCG_ASSETS.packClosed}
+                    src={resolveTcgPackImages(null, config).closedUrl}
                     alt="Pacotinho fechado"
                     className="w-6 h-8 object-contain shrink-0"
                   />
@@ -879,6 +884,8 @@ function GrimoireTcgCollectionsTab({
                     const isOwned = qty > 0;
                     const isCardBusy = busyKey === `card:${selectedCollector.supporter_id}:${c.id}`;
                     const cannotDecrement = qty <= locked;
+                    const limited = getTcgLimitedBadgeMeta(c);
+                    const cannotIncrement = Boolean(limited?.soldOut);
 
                     return (
                       <div
@@ -905,6 +912,14 @@ function GrimoireTcgCollectionsTab({
                           >
                             {meta.shortLabel}
                           </span>
+                          {limited && (
+                            <span
+                              className={`absolute bottom-1 right-1 px-1.5 py-0.5 rounded-full border text-[8px] font-mono font-black ${limited.badgeCls}`}
+                              title={`Tiragem limitada: ${limited.used}/${limited.max}`}
+                            >
+                              {limited.shortLabel}
+                            </span>
+                          )}
                           {isOwned && (
                             <span
                               className={`absolute top-1 right-1 px-1.5 py-0.5 rounded-full border text-[10px] font-mono font-black ${
@@ -965,7 +980,7 @@ function GrimoireTcgCollectionsTab({
                             </button>
                             <button
                               type="button"
-                              disabled={busyKey !== null}
+                              disabled={busyKey !== null || cannotIncrement}
                               onClick={() =>
                                 void handleSetCardQty(
                                   selectedCollector.supporter_id,
@@ -974,7 +989,11 @@ function GrimoireTcgCollectionsTab({
                                   locked
                                 )
                               }
-                              title="Adicionar 1 cópia"
+                              title={
+                                cannotIncrement
+                                  ? `Tiragem esgotada (${limited?.label})`
+                                  : 'Adicionar 1 cópia'
+                              }
                               className="flex-1 h-7 rounded-lg bg-emerald-950/75 hover:bg-emerald-900 disabled:opacity-35 border border-emerald-500/40 text-emerald-200 inline-flex items-center justify-center"
                             >
                               <Plus className="w-3 h-3" />
