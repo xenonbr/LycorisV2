@@ -111,7 +111,7 @@ export default function TcgAlbumClient({ shopKey }: { shopKey: string }) {
   const [togglingPrivacy, setTogglingPrivacy] = useState(false);
 
   // Estado de trocas
-  const [tradeSubTab, setTradeSubTab] = useState<'incoming' | 'sent' | 'new'>('incoming');
+  const [tradeSubTab, setTradeSubTab] = useState<'incoming' | 'sent' | 'finished' | 'new'>('incoming');
   const [offerCardId, setOfferCardId] = useState('');
   const [offerQty, setOfferQty] = useState(1);
   const [targetPartnerId, setTargetPartnerId] = useState('');
@@ -249,15 +249,26 @@ export default function TcgAlbumClient({ shopKey }: { shopKey: string }) {
 
   const incomingTrades = useMemo(() => {
     if (!data?.wallet) return [];
-    return data.trades.filter((t) => t.target_id === data.wallet?.id);
+    return data.trades.filter((t) => t.target_id === data.wallet?.id && t.status === 'pending');
   }, [data]);
 
   const sentTrades = useMemo(() => {
     if (!data?.wallet) return [];
-    return data.trades.filter((t) => t.proposer_id === data.wallet?.id);
+    return data.trades.filter((t) => t.proposer_id === data.wallet?.id && t.status === 'pending');
   }, [data]);
 
-  const pendingIncomingCount = incomingTrades.filter((t) => t.status === 'pending').length;
+  const finishedTrades = useMemo(() => {
+    if (!data?.wallet) return [];
+    return data.trades
+      .filter((t) => t.status !== 'pending')
+      .sort((a, b) => {
+        const ta = Date.parse(a.resolved_at || a.created_at || '') || 0;
+        const tb = Date.parse(b.resolved_at || b.created_at || '') || 0;
+        return tb - ta;
+      });
+  }, [data]);
+
+  const pendingIncomingCount = incomingTrades.length;
 
   const offerCardUc = offerCardId ? ownedMap.get(offerCardId) : undefined;
   const offerIsLastCopy = Boolean(
@@ -428,10 +439,10 @@ export default function TcgAlbumClient({ shopKey }: { shopKey: string }) {
       showToast(
         'success',
         action === 'accept'
-          ? 'Troca concluída com sucesso!'
+          ? 'Troca concluída! Movida para Finalizadas.'
           : action === 'reject'
-          ? 'Troca recusada.'
-          : 'Troca cancelada e carta liberada.'
+          ? 'Troca recusada e movida para Finalizadas.'
+          : 'Troca cancelada, carta liberada e movida para Finalizadas.'
       );
       await loadData(true);
     } catch {
@@ -1087,8 +1098,10 @@ export default function TcgAlbumClient({ shopKey }: { shopKey: string }) {
             cardMap={cardMap}
             setMap={setMap}
             tradePartners={data.tradePartners}
+            myWalletId={data.wallet?.id || ''}
             incomingTrades={incomingTrades}
             sentTrades={sentTrades}
+            finishedTrades={finishedTrades}
             tradeSubTab={tradeSubTab}
             setTradeSubTab={setTradeSubTab}
             offerCardId={offerCardId}

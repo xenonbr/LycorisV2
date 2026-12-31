@@ -5,6 +5,7 @@ import {
   AlertTriangle,
   ArrowLeftRight,
   Check,
+  History,
   Minus,
   Plus,
   Search,
@@ -31,6 +32,26 @@ export interface TradePartnerEntry {
   cards: Array<{ card_id: string; available: number }>;
 }
 
+type TradeSubTab = 'incoming' | 'sent' | 'finished' | 'new';
+type FinishedFilter = 'all' | 'accepted' | 'rejected' | 'other';
+
+function formatTradeTimestamp(iso?: string | null): string {
+  if (!iso) return '';
+  try {
+    const dt = new Date(iso);
+    if (Number.isNaN(dt.getTime())) return '';
+    return new Intl.DateTimeFormat('pt-BR', {
+      timeZone: 'America/Sao_Paulo',
+      day: '2-digit',
+      month: '2-digit',
+      hour: '2-digit',
+      minute: '2-digit',
+    }).format(dt);
+  } catch {
+    return '';
+  }
+}
+
 interface TcgTradesTabProps {
   linked: boolean;
   config: TcgConfig;
@@ -41,10 +62,12 @@ interface TcgTradesTabProps {
   cardMap: Map<string, TcgCard>;
   setMap: Map<string, TcgSet>;
   tradePartners: TradePartnerEntry[];
+  myWalletId: string;
   incomingTrades: TcgTradeRecord[];
   sentTrades: TcgTradeRecord[];
-  tradeSubTab: 'incoming' | 'sent' | 'new';
-  setTradeSubTab: (tab: 'incoming' | 'sent' | 'new') => void;
+  finishedTrades: TcgTradeRecord[];
+  tradeSubTab: TradeSubTab;
+  setTradeSubTab: (tab: TradeSubTab) => void;
   offerCardId: string;
   setOfferCardId: (id: string) => void;
   offerQty: number;
@@ -75,8 +98,10 @@ export default function TcgTradesTab({
   cardMap,
   setMap,
   tradePartners,
+  myWalletId,
   incomingTrades,
   sentTrades,
+  finishedTrades,
   tradeSubTab,
   setTradeSubTab,
   offerCardId,
@@ -98,6 +123,32 @@ export default function TcgTradesTab({
   onCreateTrade,
   onRespondTrade,
 }: TcgTradesTabProps) {
+  // Filtro rápido da aba Finalizadas
+  const [finishedFilter, setFinishedFilter] = useState<FinishedFilter>('all');
+
+  const finishedCounts = useMemo(() => {
+    let accepted = 0;
+    let rejected = 0;
+    let other = 0;
+    for (const t of finishedTrades) {
+      if (t.status === 'accepted') accepted += 1;
+      else if (t.status === 'rejected') rejected += 1;
+      else other += 1;
+    }
+    return { all: finishedTrades.length, accepted, rejected, other };
+  }, [finishedTrades]);
+
+  const filteredFinishedTrades = useMemo(() => {
+    if (finishedFilter === 'all') return finishedTrades;
+    if (finishedFilter === 'accepted') {
+      return finishedTrades.filter((t) => t.status === 'accepted');
+    }
+    if (finishedFilter === 'rejected') {
+      return finishedTrades.filter((t) => t.status === 'rejected');
+    }
+    return finishedTrades.filter((t) => t.status !== 'accepted' && t.status !== 'rejected');
+  }, [finishedTrades, finishedFilter]);
+
   // Filtros do seletor visual de MINHA oferta
   const [offerSearch, setOfferSearch] = useState('');
   const [offerSetId, setOfferSetId] = useState('all');
@@ -302,6 +353,18 @@ export default function TcgTradesTab({
           }`}
         >
           Enviadas ({sentTrades.length})
+        </button>
+        <button
+          type="button"
+          onClick={() => setTradeSubTab('finished')}
+          className={`px-3.5 py-1.5 rounded-xl text-xs font-bold border inline-flex items-center gap-1.5 transition-colors ${
+            tradeSubTab === 'finished'
+              ? 'bg-zinc-800 border-zinc-500 text-white'
+              : 'bg-zinc-900 border-zinc-800 text-zinc-400 hover:text-white'
+          }`}
+        >
+          <History className="w-3 h-3" />
+          Finalizadas ({finishedTrades.length})
         </button>
         <button
           type="button"
@@ -807,166 +870,249 @@ export default function TcgTradesTab({
         </div>
       )}
 
-      {/* ===================== SUB-ABAS: RECEBIDAS & ENVIADAS (VISUAL) ===================== */}
-      {(tradeSubTab === 'incoming' || tradeSubTab === 'sent') && (
-        <div className="space-y-3">
-          {(tradeSubTab === 'incoming' ? incomingTrades : sentTrades).length === 0 ? (
-            <p className="text-xs text-zinc-500 text-center py-6">
-              Nenhuma proposta nesta aba ainda.
-            </p>
-          ) : (
-            (tradeSubTab === 'incoming' ? incomingTrades : sentTrades).map((t) => {
-              const offerV = resolveCardVisual(t.offer_card_id);
-              const reqV = resolveCardVisual(t.request_card_id);
-              const offerMeta = TCG_RARITY_META[offerV.rarity];
-              const reqMeta = TCG_RARITY_META[reqV.rarity];
-              const isPending = t.status === 'pending';
-              const statusMap: Record<string, { label: string; cls: string }> = {
-                pending: {
-                  label: 'Pendente',
-                  cls: 'bg-amber-950 border-amber-400/50 text-amber-200',
-                },
-                accepted: {
-                  label: 'Aceita',
-                  cls: 'bg-emerald-950 border-emerald-400/50 text-emerald-200',
-                },
-                rejected: {
-                  label: 'Recusada',
-                  cls: 'bg-rose-950 border-rose-400/50 text-rose-200',
-                },
-                cancelled: {
-                  label: 'Cancelada',
-                  cls: 'bg-zinc-900 border-zinc-700 text-zinc-400',
-                },
-                expired: {
-                  label: 'Expirada',
-                  cls: 'bg-zinc-900 border-zinc-700 text-zinc-500',
-                },
-              };
-              const st = statusMap[t.status] || statusMap.pending;
+      {/* ===================== SUB-ABAS: RECEBIDAS, ENVIADAS & FINALIZADAS ===================== */}
+      {(tradeSubTab === 'incoming' || tradeSubTab === 'sent' || tradeSubTab === 'finished') && (() => {
+        const list =
+          tradeSubTab === 'incoming'
+            ? incomingTrades
+            : tradeSubTab === 'sent'
+            ? sentTrades
+            : filteredFinishedTrades;
 
-              return (
-                <div
-                  key={t.id}
-                  className="rounded-2xl bg-black/65 border border-zinc-800 p-3.5 space-y-3"
-                >
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <div className="flex flex-wrap items-center gap-2 text-xs">
-                      <span
-                        className={`px-2 py-0.5 rounded-full border text-[10px] font-bold ${st.cls}`}
-                      >
-                        {st.label}
-                      </span>
-                      <span className="font-bold text-white">
-                        {tradeSubTab === 'incoming'
-                          ? `${t.proposer_nick} propôs:`
-                          : `Para ${t.target_nick}:`}
-                      </span>
-                    </div>
+        return (
+          <div className="space-y-3">
+            {tradeSubTab === 'finished' && (
+              <div className="flex flex-wrap gap-1.5">
+                {(
+                  [
+                    ['all', `Todas (${finishedCounts.all})`, 'bg-gothic-gold text-zinc-950 border-gothic-gold'],
+                    ['accepted', `Aceitas (${finishedCounts.accepted})`, 'bg-emerald-950/90 text-emerald-200 border-emerald-400/60'],
+                    ['rejected', `Recusadas (${finishedCounts.rejected})`, 'bg-rose-950/90 text-rose-200 border-rose-400/60'],
+                    ['other', `Outras (${finishedCounts.other})`, 'bg-zinc-800 text-zinc-100 border-zinc-500'],
+                  ] as const
+                ).map(([id, label, activeCls]) => (
+                  <button
+                    key={id}
+                    type="button"
+                    onClick={() => setFinishedFilter(id)}
+                    className={`px-3 py-1 rounded-full text-[11px] font-bold border transition-colors ${
+                      finishedFilter === id
+                        ? activeCls
+                        : 'bg-zinc-900 border-zinc-800 text-zinc-400 hover:text-white'
+                    }`}
+                  >
+                    {label}
+                  </button>
+                ))}
+              </div>
+            )}
 
-                    {isPending && (
-                      <div className="flex items-center gap-2 shrink-0">
-                        {tradeSubTab === 'incoming' ? (
-                          <>
+            {list.length === 0 ? (
+              <p className="text-xs text-zinc-500 text-center py-6">
+                {tradeSubTab === 'incoming'
+                  ? 'Nenhuma proposta recebida pendente.'
+                  : tradeSubTab === 'sent'
+                  ? 'Nenhuma proposta enviada pendente.'
+                  : finishedTrades.length === 0
+                  ? 'Nenhuma troca finalizada ainda.'
+                  : 'Nenhuma troca com esse filtro.'}
+              </p>
+            ) : (
+              list.map((t) => {
+                const offerV = resolveCardVisual(t.offer_card_id);
+                const reqV = resolveCardVisual(t.request_card_id);
+                const offerMeta = TCG_RARITY_META[offerV.rarity];
+                const reqMeta = TCG_RARITY_META[reqV.rarity];
+                const isPending = t.status === 'pending';
+                const isIncoming = t.target_id === myWalletId;
+                const isAccepted = t.status === 'accepted';
+                const dateLabel =
+                  tradeSubTab === 'finished'
+                    ? formatTradeTimestamp(t.resolved_at || t.created_at)
+                    : '';
+
+                const statusMap: Record<string, { label: string; cls: string }> = {
+                  pending: {
+                    label: 'Pendente',
+                    cls: 'bg-amber-950 border-amber-400/50 text-amber-200',
+                  },
+                  accepted: {
+                    label: 'Aceita',
+                    cls: 'bg-emerald-950 border-emerald-400/50 text-emerald-200',
+                  },
+                  rejected: {
+                    label: 'Recusada',
+                    cls: 'bg-rose-950 border-rose-400/50 text-rose-200',
+                  },
+                  cancelled: {
+                    label: 'Cancelada',
+                    cls: 'bg-zinc-900 border-zinc-700 text-zinc-400',
+                  },
+                  expired: {
+                    label: 'Expirada',
+                    cls: 'bg-zinc-900 border-zinc-700 text-zinc-500',
+                  },
+                };
+                const st = statusMap[t.status] || statusMap.pending;
+
+                const headerText =
+                  tradeSubTab === 'finished'
+                    ? isIncoming
+                      ? `Recebida de ${t.proposer_nick}`
+                      : `Enviada para ${t.target_nick}`
+                    : isIncoming
+                    ? `${t.proposer_nick} propôs:`
+                    : `Para ${t.target_nick}:`;
+
+                const leftLabel = isIncoming
+                  ? tradeSubTab === 'finished'
+                    ? isAccepted
+                      ? 'Você recebeu'
+                      : 'Ofereceu'
+                    : 'Você recebe'
+                  : tradeSubTab === 'finished'
+                  ? isAccepted
+                    ? 'Você entregou'
+                    : 'Você ofereceu'
+                  : 'Você oferece';
+
+                const rightLabel = isIncoming
+                  ? tradeSubTab === 'finished'
+                    ? isAccepted
+                      ? 'Você entregou'
+                      : 'Pediu'
+                    : 'Você entrega'
+                  : tradeSubTab === 'finished'
+                  ? isAccepted
+                    ? 'Você recebeu'
+                    : 'Você pediu'
+                  : 'Você recebe';
+
+                return (
+                  <div
+                    key={t.id}
+                    className="rounded-2xl bg-black/65 border border-zinc-800 p-3.5 space-y-3"
+                  >
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div className="flex flex-wrap items-center gap-2 text-xs">
+                        <span
+                          className={`px-2 py-0.5 rounded-full border text-[10px] font-bold ${st.cls}`}
+                        >
+                          {st.label}
+                        </span>
+                        <span className="font-bold text-white">{headerText}</span>
+                      </div>
+
+                      {isPending ? (
+                        <div className="flex items-center gap-2 shrink-0">
+                          {isIncoming ? (
+                            <>
+                              <button
+                                type="button"
+                                disabled={busyTradeId === t.id}
+                                onClick={() => void onRespondTrade(t.id, 'accept')}
+                                className="px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold inline-flex items-center gap-1 disabled:opacity-50"
+                              >
+                                <Check className="w-3.5 h-3.5" />
+                                Aceitar
+                              </button>
+                              <button
+                                type="button"
+                                disabled={busyTradeId === t.id}
+                                onClick={() => void onRespondTrade(t.id, 'reject')}
+                                className="px-3 py-1.5 rounded-xl bg-zinc-800 hover:bg-rose-900 text-zinc-200 text-xs font-bold disabled:opacity-50"
+                              >
+                                Recusar
+                              </button>
+                            </>
+                          ) : (
                             <button
                               type="button"
                               disabled={busyTradeId === t.id}
-                              onClick={() => void onRespondTrade(t.id, 'accept')}
-                              className="px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold inline-flex items-center gap-1 disabled:opacity-50"
-                            >
-                              <Check className="w-3.5 h-3.5" />
-                              Aceitar
-                            </button>
-                            <button
-                              type="button"
-                              disabled={busyTradeId === t.id}
-                              onClick={() => void onRespondTrade(t.id, 'reject')}
+                              onClick={() => void onRespondTrade(t.id, 'cancel')}
                               className="px-3 py-1.5 rounded-xl bg-zinc-800 hover:bg-rose-900 text-zinc-200 text-xs font-bold disabled:opacity-50"
                             >
-                              Recusar
+                              Cancelar
                             </button>
-                          </>
-                        ) : (
-                          <button
-                            type="button"
-                            disabled={busyTradeId === t.id}
-                            onClick={() => void onRespondTrade(t.id, 'cancel')}
-                            className="px-3 py-1.5 rounded-xl bg-zinc-800 hover:bg-rose-900 text-zinc-200 text-xs font-bold disabled:opacity-50"
-                          >
-                            Cancelar
-                          </button>
-                        )}
+                          )}
+                        </div>
+                      ) : (
+                        dateLabel && (
+                          <span className="text-[10px] font-mono text-zinc-500 shrink-0">
+                            {dateLabel}
+                          </span>
+                        )
+                      )}
+                    </div>
+
+                    <div className="grid grid-cols-1 sm:grid-cols-[1fr_auto_1fr] gap-2.5 items-center">
+                      <div className="flex items-center gap-2.5 rounded-xl bg-zinc-950/90 border border-zinc-800/80 p-2">
+                        <div
+                          className={`w-12 aspect-[5/7] rounded-lg overflow-hidden border shrink-0 ${
+                            offerMeta.isChameleon ? 'lycoris-legendary-card' : offerMeta.borderCls
+                          }`}
+                        >
+                          <img
+                            src={offerV.imageUrl}
+                            alt={offerV.name}
+                            className="w-full h-full object-cover"
+                          />
+                        </div>
+                        <div className="min-w-0 space-y-0.5">
+                          <span className="text-[9px] font-black uppercase tracking-wider text-emerald-300">
+                            {leftLabel}
+                          </span>
+                          <p className="text-xs font-bold text-white truncate">
+                            <span className="font-mono text-gothic-gold mr-1">{t.offer_qty}x</span>
+                            {offerV.name}
+                          </p>
+                          <p className="text-[10px] font-mono text-zinc-400">
+                            #{String(offerV.cardNumber).padStart(3, '0')} · {offerMeta.shortLabel}
+                          </p>
+                        </div>
                       </div>
+
+                      <ArrowLeftRight className="w-4 h-4 text-zinc-500 mx-auto" />
+
+                      <div className="flex items-center gap-2.5 rounded-xl bg-zinc-950/90 border border-zinc-800/80 p-2">
+                        <div
+                          className={`w-12 aspect-[5/7] rounded-lg overflow-hidden border shrink-0 ${
+                            reqMeta.isChameleon ? 'lycoris-legendary-card' : reqMeta.borderCls
+                          }`}
+                        >
+                          <img
+                            src={reqV.imageUrl}
+                            alt={reqV.name}
+                            className="w-full h-full object-cover"
+                          />
+                        </div>
+                        <div className="min-w-0 space-y-0.5">
+                          <span className="text-[9px] font-black uppercase tracking-wider text-amber-300">
+                            {rightLabel}
+                          </span>
+                          <p className="text-xs font-bold text-white truncate">
+                            <span className="font-mono text-gothic-gold mr-1">{t.request_qty}x</span>
+                            {reqV.name}
+                          </p>
+                          <p className="text-[10px] font-mono text-zinc-400">
+                            #{String(reqV.cardNumber).padStart(3, '0')} · {reqMeta.shortLabel}
+                          </p>
+                        </div>
+                      </div>
+                    </div>
+
+                    {t.note && (
+                      <p className="text-[11px] text-zinc-400 italic border-l-2 border-zinc-700 pl-2.5">
+                        {t.note}
+                      </p>
                     )}
                   </div>
-
-                  <div className="grid grid-cols-1 sm:grid-cols-[1fr_auto_1fr] gap-2.5 items-center">
-                    <div className="flex items-center gap-2.5 rounded-xl bg-zinc-950/90 border border-zinc-800/80 p-2">
-                      <div
-                        className={`w-12 aspect-[5/7] rounded-lg overflow-hidden border shrink-0 ${
-                          offerMeta.isChameleon ? 'lycoris-legendary-card' : offerMeta.borderCls
-                        }`}
-                      >
-                        <img
-                          src={offerV.imageUrl}
-                          alt={offerV.name}
-                          className="w-full h-full object-cover"
-                        />
-                      </div>
-                      <div className="min-w-0 space-y-0.5">
-                        <span className="text-[9px] font-black uppercase tracking-wider text-emerald-300">
-                          {tradeSubTab === 'incoming' ? 'Você recebe' : 'Você oferece'}
-                        </span>
-                        <p className="text-xs font-bold text-white truncate">
-                          <span className="font-mono text-gothic-gold mr-1">{t.offer_qty}x</span>
-                          {offerV.name}
-                        </p>
-                        <p className="text-[10px] font-mono text-zinc-400">
-                          #{String(offerV.cardNumber).padStart(3, '0')} · {offerMeta.shortLabel}
-                        </p>
-                      </div>
-                    </div>
-
-                    <ArrowLeftRight className="w-4 h-4 text-zinc-500 mx-auto" />
-
-                    <div className="flex items-center gap-2.5 rounded-xl bg-zinc-950/90 border border-zinc-800/80 p-2">
-                      <div
-                        className={`w-12 aspect-[5/7] rounded-lg overflow-hidden border shrink-0 ${
-                          reqMeta.isChameleon ? 'lycoris-legendary-card' : reqMeta.borderCls
-                        }`}
-                      >
-                        <img
-                          src={reqV.imageUrl}
-                          alt={reqV.name}
-                          className="w-full h-full object-cover"
-                        />
-                      </div>
-                      <div className="min-w-0 space-y-0.5">
-                        <span className="text-[9px] font-black uppercase tracking-wider text-amber-300">
-                          {tradeSubTab === 'incoming' ? 'Você entrega' : 'Você recebe'}
-                        </span>
-                        <p className="text-xs font-bold text-white truncate">
-                          <span className="font-mono text-gothic-gold mr-1">{t.request_qty}x</span>
-                          {reqV.name}
-                        </p>
-                        <p className="text-[10px] font-mono text-zinc-400">
-                          #{String(reqV.cardNumber).padStart(3, '0')} · {reqMeta.shortLabel}
-                        </p>
-                      </div>
-                    </div>
-                  </div>
-
-                  {t.note && (
-                    <p className="text-[11px] text-zinc-400 italic border-l-2 border-zinc-700 pl-2.5">
-                      {t.note}
-                    </p>
-                  )}
-                </div>
-              );
-            })
-          )}
-        </div>
-      )}
+                );
+              })
+            )}
+          </div>
+        );
+      })()}
     </section>
   );
 }
