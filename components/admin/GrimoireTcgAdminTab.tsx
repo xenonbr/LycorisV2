@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
   ArrowLeftRight,
@@ -86,6 +86,7 @@ export default function GrimoireTcgAdminTab({
   onNotify,
 }: GrimoireTcgAdminTabProps) {
   const [loading, setLoading] = useState(true);
+  const [refreshing, setRefreshing] = useState(false);
   const [saving, setSaving] = useState(false);
   const [tableReady, setTableReady] = useState(true);
   const [section, setSection] = useState<'rules' | 'catalog' | 'gift'>('rules');
@@ -147,52 +148,64 @@ export default function GrimoireTcgAdminTab({
   const [giftCardId, setGiftCardId] = useState('');
   const [giftBusy, setGiftBusy] = useState(false);
 
-  const notify = useCallback(
-    (type: 'success' | 'error', text: string) => {
-      onNotify?.(type, text);
+  const onNotifyRef = useRef(onNotify);
+  useEffect(() => {
+    onNotifyRef.current = onNotify;
+  }, [onNotify]);
+
+  const notify = useCallback((type: 'success' | 'error', text: string) => {
+    onNotifyRef.current?.(type, text);
+  }, []);
+
+  const bulkDraftsRef = useRef<BulkDraftItem[]>([]);
+  useEffect(() => {
+    bulkDraftsRef.current = bulkDrafts;
+  }, [bulkDrafts]);
+
+  const loadAll = useCallback(
+    async (silent = false) => {
+      if (silent) setRefreshing(true);
+      else setLoading(true);
+      try {
+        const res = await api('/api/points/tcg');
+        const json = await res.json();
+        if (!res.ok) {
+          notify('error', json?.error || 'Erro ao carregar Lycoris TCG.');
+          return;
+        }
+        setTableReady(json.tableReady !== false);
+        const cfg = normalizeTcgConfig('master', json.config || null);
+        setConfig(cfg);
+        setStreakDaysText((cfg.drop_streak_days || []).join(', '));
+        const fetchedSets = (json.sets || []) as TcgSet[];
+        setSets(fetchedSets);
+        setCards((json.cards || []) as TcgCard[]);
+        setTrades((json.trades || []) as TcgTradeRecord[]);
+        if (json.stats) setStats(json.stats as AdminStats);
+        if (json.starterCatalogCount) setStarterCount(Number(json.starterCatalogCount));
+        if (fetchedSets.length > 0) {
+          setCardFormSetId((prev) => prev || fetchedSets[0].id);
+          setBulkSetId((prev) => prev || fetchedSets[0].id);
+        }
+      } catch {
+        notify('error', 'Erro de conexão ao carregar Lycoris TCG.');
+      } finally {
+        setLoading(false);
+        setRefreshing(false);
+      }
     },
-    [onNotify]
+    [notify]
   );
 
-  const loadAll = useCallback(async () => {
-    setLoading(true);
-    try {
-      const res = await api('/api/points/tcg');
-      const json = await res.json();
-      if (!res.ok) {
-        notify('error', json?.error || 'Erro ao carregar Lycoris TCG.');
-        return;
-      }
-      setTableReady(json.tableReady !== false);
-      const cfg = normalizeTcgConfig('master', json.config || null);
-      setConfig(cfg);
-      setStreakDaysText((cfg.drop_streak_days || []).join(', '));
-      const fetchedSets = (json.sets || []) as TcgSet[];
-      setSets(fetchedSets);
-      setCards((json.cards || []) as TcgCard[]);
-      setTrades((json.trades || []) as TcgTradeRecord[]);
-      if (json.stats) setStats(json.stats as AdminStats);
-      if (json.starterCatalogCount) setStarterCount(Number(json.starterCatalogCount));
-      if (fetchedSets.length > 0) {
-        setCardFormSetId((prev) => prev || fetchedSets[0].id);
-        setBulkSetId((prev) => prev || fetchedSets[0].id);
-      }
-    } catch {
-      notify('error', 'Erro de conexão ao carregar Lycoris TCG.');
-    } finally {
-      setLoading(false);
-    }
-  }, [notify]);
-
   useEffect(() => {
-    void loadAll();
+    void loadAll(false);
   }, [loadAll]);
 
   useEffect(() => {
     return () => {
-      bulkDrafts.forEach((d) => URL.revokeObjectURL(d.previewUrl));
+      bulkDraftsRef.current.forEach((d) => URL.revokeObjectURL(d.previewUrl));
     };
-  }, [bulkDrafts]);
+  }, []);
 
   const oddsSum = useMemo(
     () => TCG_RARITIES.reduce((acc, r) => acc + Number(config.rarity_odds[r] || 0), 0),
@@ -268,7 +281,7 @@ export default function GrimoireTcgAdminTab({
         'success',
         `Lote oficial importado! ${json.created} carta(s) nova(s) adicionada(s), ${json.skipped} já existiam.`
       );
-      await loadAll();
+      await loadAll(true);
     } catch {
       notify('error', 'Erro de conexão ao importar lote.');
     } finally {
@@ -298,7 +311,7 @@ export default function GrimoireTcgAdminTab({
       setNewSetName('');
       setNewSetDesc('');
       notify('success', 'Coleção criada!');
-      await loadAll();
+      await loadAll(true);
     } finally {
       setSavingSet(false);
     }
@@ -383,7 +396,7 @@ export default function GrimoireTcgAdminTab({
       }
       notify('success', editingCardId ? 'Carta atualizada!' : 'Carta adicionada ao álbum!');
       resetCardForm();
-      await loadAll();
+      await loadAll(true);
     } finally {
       setSavingCard(false);
     }
@@ -453,7 +466,7 @@ export default function GrimoireTcgAdminTab({
       setBulkDrafts([]);
       setBulkProgress('');
       notify('success', `${json.created} carta(s) adicionada(s) em lote!`);
-      await loadAll();
+      await loadAll(true);
     } catch (err: any) {
       notify('error', err?.message || 'Erro durante o upload do lote.');
     } finally {
@@ -475,7 +488,7 @@ export default function GrimoireTcgAdminTab({
       return;
     }
     notify('success', 'Carta removida.');
-    await loadAll();
+    await loadAll(true);
   };
 
   const handleGift = async () => {
@@ -513,7 +526,7 @@ export default function GrimoireTcgAdminTab({
           ? `${giftPackQty} pacotinho(s) enviado(s) para ${json.nick}!`
           : `${giftPackQty}x ${json.cardName} enviada(s) para ${json.nick}!`
       );
-      await loadAll();
+      await loadAll(true);
     } finally {
       setGiftBusy(false);
     }
@@ -531,7 +544,7 @@ export default function GrimoireTcgAdminTab({
       return;
     }
     notify('success', 'Troca cancelada e carta destravada.');
-    await loadAll();
+    await loadAll(true);
   };
 
   if (loading) {
@@ -555,10 +568,11 @@ export default function GrimoireTcgAdminTab({
         </p>
         <button
           type="button"
-          onClick={() => void loadAll()}
-          className="px-3.5 py-1.5 rounded-xl bg-amber-600 hover:bg-amber-500 text-zinc-950 font-bold inline-flex items-center gap-1.5"
+          disabled={refreshing}
+          onClick={() => void loadAll(true)}
+          className="px-3.5 py-1.5 rounded-xl bg-amber-600 hover:bg-amber-500 disabled:opacity-60 text-zinc-950 font-bold inline-flex items-center gap-1.5"
         >
-          <RefreshCw className="w-3.5 h-3.5" />
+          <RefreshCw className={`w-3.5 h-3.5 ${refreshing ? 'animate-spin' : ''}`} />
           Verificar Novamente
         </button>
       </div>

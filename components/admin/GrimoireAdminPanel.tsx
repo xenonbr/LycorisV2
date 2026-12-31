@@ -459,6 +459,10 @@ export default function GrimoireAdminPanel({
     onNotifyRef.current = onNotify;
   }, [onNotify]);
 
+  const stableNotify = useCallback((type: 'success' | 'error', text: string) => {
+    onNotifyRef.current(type, text);
+  }, []);
+
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -2988,7 +2992,7 @@ export default function GrimoireAdminPanel({
         <GrimoireTcgAdminTab
           currencyName={currencyName}
           supporters={supporters}
-          onNotify={onNotify}
+          onNotify={stableNotify}
         />
       )}
 
