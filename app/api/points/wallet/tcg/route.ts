@@ -4,6 +4,7 @@ import { resolveAuthenticatedSupporter, resolveShopConfigByKey } from '@/lib/sup
 import { checkActiveShopBan, extractRequestBanIdentifiers } from '@/lib/shopBans';
 import { getOrCreatePointsConfig } from '@/lib/points';
 import { getTcgConfigReadOnly, isMissingTableError } from '@/lib/tcg';
+import { resolveSignedTcgImageUrl, signTcgImageUrlMap } from '@/lib/tcgStorage';
 
 export const dynamic = 'force-dynamic';
 
@@ -76,14 +77,14 @@ export async function GET(request: Request) {
     const [setsRes, cardsRes] = await Promise.all([
       supabaseAdmin
         .from('tcg_sets')
-        .select('id, owner_id, slug, name, description, cover_image_url, is_active, sort_order, created_at')
+        .select('id, slug, name, description, cover_image_url, is_active, sort_order, created_at')
         .eq('owner_id', ownerId)
         .eq('is_active', true)
         .order('sort_order', { ascending: true })
         .order('created_at', { ascending: true }),
       supabaseAdmin
         .from('tcg_cards')
-        .select('id, owner_id, set_id, card_number, name, rarity, image_url, flavor_text, element_tag, custom_disenchant_value, is_active, droppable, created_at')
+        .select('id, set_id, card_number, name, rarity, image_url, flavor_text, element_tag, custom_disenchant_value, is_active, droppable, created_at')
         .eq('owner_id', ownerId)
         .eq('is_active', true)
         .order('card_number', { ascending: true }),
@@ -96,6 +97,21 @@ export async function GET(request: Request) {
     const activeSets = setsRes.data || [];
     const activeSetIds = new Set(activeSets.map((s) => String(s.id)));
     const activeCards = (cardsRes.data || []).filter((c) => activeSetIds.has(String(c.set_id)));
+
+    const redactCard = (c: (typeof activeCards)[number]) => ({
+      id: String(c.id),
+      set_id: String(c.set_id),
+      card_number: Number(c.card_number),
+      name: 'Carta Desconhecida',
+      rarity: c.rarity,
+      image_url: null as string | null,
+      flavor_text: '',
+      element_tag: c.element_tag || '',
+      custom_disenchant_value: null as number | null,
+      is_active: true,
+      droppable: Boolean(c.droppable),
+      owned: false,
+    });
 
     const isLinked = Boolean(account && !account.is_blocked && account.link_status === 'linked' && account.supporter_id);
     if (!isLinked || !account?.supporter_id) {
@@ -115,7 +131,7 @@ export async function GET(request: Request) {
           },
           config,
           sets: activeSets,
-          cards: activeCards,
+          cards: activeCards.map(redactCard),
           authenticated: Boolean(account),
           linked: false,
           wallet: null,
@@ -203,6 +219,42 @@ export async function GET(request: Request) {
         .not('supporter_id', 'is', null),
     ]);
 
+    const ownedCardIds = new Set(
+      (userCardsRes.data || [])
+        .filter((uc) => Number(uc.quantity || 0) > 0)
+        .map((uc) => String(uc.card_id))
+    );
+
+    const signedMap = await signTcgImageUrlMap(
+      activeCards
+        .filter((c) => ownedCardIds.has(String(c.id)))
+        .map((c) => (typeof c.image_url === 'string' ? c.image_url : null)),
+      600
+    );
+
+    const sanitizedCards = activeCards.map((c) => {
+      const id = String(c.id);
+      if (!ownedCardIds.has(id)) return redactCard(c);
+      return {
+        id,
+        set_id: String(c.set_id),
+        card_number: Number(c.card_number),
+        name: String(c.name || ''),
+        rarity: c.rarity,
+        image_url: resolveSignedTcgImageUrl(
+          typeof c.image_url === 'string' ? c.image_url : null,
+          signedMap
+        ),
+        flavor_text: String(c.flavor_text || ''),
+        element_tag: String(c.element_tag || ''),
+        custom_disenchant_value:
+          typeof c.custom_disenchant_value === 'number' ? c.custom_disenchant_value : null,
+        is_active: true,
+        droppable: Boolean(c.droppable),
+        owned: true,
+      };
+    });
+
     const wallet = walletRes.data
       ? {
           id: String(walletRes.data.id),
@@ -279,7 +331,7 @@ export async function GET(request: Request) {
         },
         config,
         sets: activeSets,
-        cards: activeCards,
+        cards: sanitizedCards,
         authenticated: true,
         linked: true,
         wallet,

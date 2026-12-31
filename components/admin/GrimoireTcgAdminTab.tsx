@@ -13,12 +13,14 @@ import {
   RefreshCw,
   Save,
   Search,
+  ShieldCheck,
   Trash2,
   Upload,
   X,
 } from 'lucide-react';
 import { SupporterPointsRecord } from '@/lib/types';
 import {
+  TCG_ASSETS,
   TCG_RARITIES,
   TCG_RARITY_META,
   TCG_WEEKDAY_LABELS,
@@ -49,6 +51,7 @@ interface AdminStats {
   totalOpenedPacks: number;
   pendingTrades: number;
   collectorsCount?: number;
+  unprotectedCount?: number;
 }
 
 interface BulkDraftItem {
@@ -70,17 +73,20 @@ function fileNameToCardTitle(filename: string): string {
     .slice(0, 80);
 }
 
-async function uploadCardWebp(file: File): Promise<string> {
+async function uploadCardWebp(file: File): Promise<{ url: string; previewUrl: string | null }> {
   const compressed = await compressImageFile(file, 700, 0.84);
   const fd = new FormData();
   fd.append('file', compressed);
-  fd.append('folder', 'points');
+  fd.append('folder', 'tcg_cards');
   const res = await api('/api/upload', { method: 'POST', body: fd });
   const data = await res.json().catch(() => ({}));
   if (!res.ok || !data?.url) {
     throw new Error(data?.error || 'Falha ao enviar imagem WebP.');
   }
-  return String(data.url);
+  return {
+    url: String(data.url),
+    previewUrl: typeof data.previewUrl === 'string' ? data.previewUrl : null,
+  };
 }
 
 function normalizeSearchText(text: string): string {
@@ -246,6 +252,9 @@ function GrimoireTcgAdminTab({
   const [cardFormFlavor, setCardFormFlavor] = useState('');
   const [cardFormCustomDisenchant, setCardFormCustomDisenchant] = useState('');
   const [cardFormImageUrl, setCardFormImageUrl] = useState('');
+  const [cardFormPreviewUrl, setCardFormPreviewUrl] = useState('');
+  const [migratingVault, setMigratingVault] = useState(false);
+  const [migrateVaultStatus, setMigrateVaultStatus] = useState('');
   const [cardFormDroppable, setCardFormDroppable] = useState(true);
   const [cardFormActive, setCardFormActive] = useState(true);
   const [uploadingSingle, setUploadingSingle] = useState(false);
@@ -447,6 +456,7 @@ function GrimoireTcgAdminTab({
     setCardFormFlavor('');
     setCardFormCustomDisenchant('');
     setCardFormImageUrl('');
+    setCardFormPreviewUrl('');
     setCardFormDroppable(true);
     setCardFormActive(true);
   };
@@ -462,7 +472,8 @@ function GrimoireTcgAdminTab({
     setCardFormCustomDisenchant(
       typeof card.custom_disenchant_value === 'number' ? String(card.custom_disenchant_value) : ''
     );
-    setCardFormImageUrl(card.image_url);
+    setCardFormImageUrl(card.raw_image_url || card.image_url || '');
+    setCardFormPreviewUrl(card.image_url || '');
     setCardFormDroppable(card.droppable);
     setCardFormActive(card.is_active);
     setSection('catalog');
@@ -471,16 +482,66 @@ function GrimoireTcgAdminTab({
   const handleUploadSingle = async (file: File) => {
     setUploadingSingle(true);
     try {
-      const url = await uploadCardWebp(file);
+      const { url, previewUrl } = await uploadCardWebp(file);
       setCardFormImageUrl(url);
+      setCardFormPreviewUrl(previewUrl || url);
       if (!cardFormName.trim()) {
         setCardFormName(fileNameToCardTitle(file.name));
       }
-      notify('success', 'Imagem enviada e comprimida em WebP!');
+      notify('success', 'Imagem enviada ao cofre privado em WebP!');
     } catch (err: any) {
       notify('error', err?.message || 'Erro ao enviar imagem.');
     } finally {
       setUploadingSingle(false);
+    }
+  };
+
+  const handleMigratePrivateVault = async () => {
+    if (migratingVault) return;
+    setMigratingVault(true);
+    setMigrateVaultStatus('Iniciando blindagem no cofre privado...');
+    let totalMigrated = 0;
+    let totalFailed = 0;
+    let lastErrors: string[] = [];
+    try {
+      for (let round = 0; round < 20; round++) {
+        const res = await api('/api/points/tcg', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ action: 'migrate_private_storage', limit: 20 }),
+        });
+        const json = await res.json().catch(() => ({}));
+        if (!res.ok || !json?.ok) {
+          throw new Error(json?.error || 'Falha durante a migração para o cofre privado.');
+        }
+        const migrated = Number(json.migrated || 0);
+        const failed = Number(json.failed || 0);
+        const remaining = Number(json.remaining || 0);
+        totalMigrated += migrated;
+        totalFailed += failed;
+        if (Array.isArray(json.errors) && json.errors.length > 0) {
+          lastErrors = json.errors as string[];
+        }
+        setMigrateVaultStatus(
+          `Blindadas: ${totalMigrated} · Restantes: ${remaining}${totalFailed > 0 ? ` · Falhas: ${totalFailed}` : ''}`
+        );
+        if (remaining <= 0 || (migrated === 0 && failed >= 0)) {
+          break;
+        }
+      }
+      await loadAll(true);
+      if (totalFailed > 0) {
+        notify(
+          'error',
+          `${totalMigrated} carta(s) blindada(s), ${totalFailed} falha(s). ${lastErrors[0] || ''}`
+        );
+      } else {
+        notify('success', `${totalMigrated} carta(s) blindada(s) no cofre privado!`);
+      }
+    } catch (err: any) {
+      notify('error', err?.message || 'Erro ao blindar cartas no cofre privado.');
+    } finally {
+      setMigratingVault(false);
     }
   };
 
@@ -558,7 +619,7 @@ function GrimoireTcgAdminTab({
       for (let i = 0; i < bulkDrafts.length; i++) {
         const d = bulkDrafts[i];
         setBulkProgress(`Comprimindo e enviando ${i + 1}/${bulkDrafts.length}...`);
-        const url = await uploadCardWebp(d.file);
+        const { url } = await uploadCardWebp(d.file);
         prepared.push({
           name: d.name.trim() || `Carta ${i + 1}`,
           rarity: d.rarity,
@@ -1089,6 +1150,34 @@ function GrimoireTcgAdminTab({
       {/* ===================== SEÇÃO 2: CARTAS & LOTES ===================== */}
       {section === 'catalog' && (
         <div className="space-y-4">
+          {Number(stats.unprotectedCount || 0) > 0 && (
+            <div className="rounded-2xl bg-amber-950/45 border border-amber-400/60 p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div className="space-y-1 min-w-0">
+                <h5 className="text-xs font-black text-amber-200 uppercase tracking-wider flex items-center gap-1.5">
+                  <ShieldCheck className="w-4 h-4 text-amber-300 shrink-0" />
+                  Cofre Privado — {stats.unprotectedCount} carta(s) ainda em URL pública
+                </h5>
+                <p className="text-[11px] text-zinc-200 leading-relaxed">
+                  Mova as cartas existentes para o bucket privado <code className="px-1 py-0.5 rounded bg-black/60 text-gothic-gold">tcg-cards-private</code> com URLs assinadas (remove automaticamente as cópias antigas do bucket público). Este aviso some sozinho ao zerar.
+                </p>
+                {migrateVaultStatus && (
+                  <p className="text-[11px] font-mono text-amber-300">{migrateVaultStatus}</p>
+                )}
+              </div>
+              <button
+                type="button"
+                disabled={migratingVault}
+                onClick={() => void handleMigratePrivateVault()}
+                className="px-4 py-2.5 rounded-xl bg-gradient-to-r from-amber-500 to-lycoris-600 hover:brightness-110 disabled:opacity-55 text-white text-xs font-black inline-flex items-center justify-center gap-1.5 shrink-0"
+              >
+                <ShieldCheck className={`w-3.5 h-3.5 ${migratingVault ? 'animate-pulse' : ''}`} />
+                {migratingVault
+                  ? 'Blindando...'
+                  : `Blindar ${stats.unprotectedCount} cartas no Cofre Privado`}
+              </button>
+            </div>
+          )}
+
           {/* Nova Coleção */}
           <div className="rounded-2xl bg-zinc-950/85 border border-zinc-800 p-4 space-y-2.5">
             <h5 className="font-serif text-sm font-bold text-white flex items-center gap-2">
@@ -1267,9 +1356,9 @@ function GrimoireTcgAdminTab({
                       : TCG_RARITY_META[cardFormRarity].borderCls
                   }`}
                 >
-                  {cardFormImageUrl ? (
+                  {cardFormPreviewUrl || cardFormImageUrl ? (
                     <img
-                      src={cardFormImageUrl}
+                      src={cardFormPreviewUrl || cardFormImageUrl}
                       alt="Preview"
                       className="w-full h-full object-cover"
                     />
@@ -1487,7 +1576,7 @@ function GrimoireTcgAdminTab({
                     >
                       <div className={`relative aspect-[5/7] rounded-lg overflow-hidden border ${meta.borderCls}`}>
                         <img
-                          src={c.image_url}
+                          src={c.image_url || TCG_ASSETS.cardBack}
                           alt={c.name}
                           loading="lazy"
                           className="w-full h-full object-cover"
@@ -1782,7 +1871,7 @@ function GrimoireTcgAdminTab({
                   {giftSelectedCard && (
                     <div className="rounded-xl bg-amber-950/35 border border-gothic-gold/45 px-2.5 py-2 flex items-center gap-2.5">
                       <img
-                        src={giftSelectedCard.image_url}
+                        src={giftSelectedCard.image_url || TCG_ASSETS.cardBack}
                         alt={giftSelectedCard.name}
                         className="w-8 h-11 rounded object-cover border border-zinc-700 shrink-0"
                       />
@@ -1827,7 +1916,7 @@ function GrimoireTcgAdminTab({
                             }`}
                           >
                             <img
-                              src={c.image_url}
+                              src={c.image_url || TCG_ASSETS.cardBack}
                               alt={c.name}
                               loading="lazy"
                               className={`w-7 h-10 rounded object-cover border shrink-0 ${meta.borderCls}`}

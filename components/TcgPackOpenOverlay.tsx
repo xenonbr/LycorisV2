@@ -157,6 +157,7 @@ export default function TcgPackOpenOverlay({
       const cards = json.cards as TcgOpenedCard[];
       // Preload das artes reveladas apenas DEPOIS do rasgo (zero spoiler antes!)
       cards.forEach((c) => {
+        if (!c.image_url) return;
         const img = new window.Image();
         img.src = c.image_url;
       });
@@ -374,7 +375,7 @@ export default function TcgPackOpenOverlay({
                       }`}
                     >
                       <img
-                        src={currentCard.image_url}
+                        src={currentCard.image_url || TCG_ASSETS.cardBack}
                         alt={currentCard.name}
                         draggable={false}
                         className="w-full h-full object-cover"
@@ -482,7 +483,7 @@ export default function TcgPackOpenOverlay({
                       }`}
                     >
                       <img
-                        src={card.image_url}
+                        src={card.image_url || TCG_ASSETS.cardBack}
                         alt={card.name}
                         className="w-full h-full object-cover"
                       />

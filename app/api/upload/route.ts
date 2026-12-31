@@ -2,11 +2,18 @@ import { NextResponse } from 'next/server';
 import { supabaseAdmin, isSupabaseConfigured } from '@/lib/supabase';
 import {
   isAdminRequest,
+  resolveAdminSession,
   canAccessAdminModule,
   canAccessAnyPartnerStore,
   unauthorized,
   forbiddenMaster,
 } from '@/lib/auth';
+import {
+  TCG_PRIVATE_BUCKET,
+  TCG_PRIVATE_PREFIX,
+  ensurePrivateTcgBucket,
+  sanitizeStorageSegment,
+} from '@/lib/tcgStorage';
 import { AdminModuleKey } from '@/lib/types';
 
 export const dynamic = 'force-dynamic';
@@ -23,6 +30,7 @@ const ALLOWED_FOLDERS = new Set([
   'wheels',
   'overlays',
   'points',
+  'tcg_cards',
 ]);
 // Cada pasta de upload só pode ser usada por quem tem o módulo correspondente liberado
 const FOLDER_MODULE: Record<string, AdminModuleKey> = {
@@ -36,6 +44,7 @@ const FOLDER_MODULE: Record<string, AdminModuleKey> = {
   wheels: 'wheels',
   overlays: 'overlays',
   points: 'points',
+  tcg_cards: 'points',
 };
 
 function detectMediaFormat(
@@ -192,6 +201,39 @@ export async function POST(request: Request) {
         : 'image/jpeg';
 
     if (isSupabaseConfigured && supabaseAdmin) {
+      if (folder === 'tcg_cards') {
+        const session = await resolveAdminSession(request);
+        const safeOwner = sanitizeStorageSegment(session?.accountId || 'master');
+        await ensurePrivateTcgBucket();
+
+        const filePath = `${safeOwner}/${Date.now()}-${crypto.randomUUID().slice(0, 12)}.${ext}`;
+        const { error: uploadError } = await supabaseAdmin.storage
+          .from(TCG_PRIVATE_BUCKET)
+          .upload(filePath, buffer, {
+            contentType: mimeType,
+            cacheControl: '31536000',
+            upsert: false,
+          });
+
+        if (uploadError) {
+          return NextResponse.json(
+            { error: 'Falha ao salvar carta no cofre privado.' },
+            { status: 400 }
+          );
+        }
+
+        const { data: signedData } = await supabaseAdmin.storage
+          .from(TCG_PRIVATE_BUCKET)
+          .createSignedUrl(filePath, 3600);
+
+        return NextResponse.json({
+          url: `${TCG_PRIVATE_PREFIX}${filePath}`,
+          previewUrl: signedData?.signedUrl || null,
+          size: buffer.length,
+          path: filePath,
+        });
+      }
+
       await ensureBucket();
 
       const filePath = `${folder}/${Date.now()}-${crypto.randomUUID().slice(0, 8)}.${ext}`;

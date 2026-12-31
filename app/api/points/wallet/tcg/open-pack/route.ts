@@ -3,6 +3,8 @@ import { supabaseAdmin, isSupabaseConfigured } from '@/lib/supabase';
 import { resolveAuthenticatedSupporter, resolveShopConfigByKey } from '@/lib/supporterAuth';
 import { checkActiveShopBan, extractRequestBanIdentifiers } from '@/lib/shopBans';
 
+import { resolveSignedTcgImageUrl, signTcgImageUrlMap } from '@/lib/tcgStorage';
+
 export const dynamic = 'force-dynamic';
 
 export async function POST(request: Request) {
@@ -50,12 +52,31 @@ export async function POST(request: Request) {
       );
     }
 
-    const res = data as { ok?: boolean; error?: string } | null;
+    const res = data as {
+      ok?: boolean;
+      error?: string;
+      cards?: Array<{ image_url?: string | null; [key: string]: unknown }>;
+      [key: string]: unknown;
+    } | null;
     if (!res?.ok) {
       return NextResponse.json(
         { error: res?.error || 'Não foi possível abrir este pacotinho.' },
         { status: 400 }
       );
+    }
+
+    if (Array.isArray(res.cards) && res.cards.length > 0) {
+      const signedMap = await signTcgImageUrlMap(
+        res.cards.map((c) => (typeof c.image_url === 'string' ? c.image_url : null)),
+        600
+      );
+      res.cards = res.cards.map((c) => ({
+        ...c,
+        image_url: resolveSignedTcgImageUrl(
+          typeof c.image_url === 'string' ? c.image_url : null,
+          signedMap
+        ),
+      }));
     }
 
     return NextResponse.json(res, { headers: { 'Cache-Control': 'no-store' } });

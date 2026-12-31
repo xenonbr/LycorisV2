@@ -138,12 +138,14 @@ export interface TcgSet {
 
 export interface TcgCard {
   id: string;
-  owner_id: string;
+  owner_id?: string;
   set_id: string;
   card_number: number;
   name: string;
   rarity: TcgRarity;
-  image_url: string;
+  image_url: string | null;
+  raw_image_url?: string;
+  owned?: boolean;
   flavor_text: string;
   element_tag: string;
   custom_disenchant_value?: number | null;
@@ -175,7 +177,7 @@ export interface TcgOpenedCard {
   card_number: number;
   name: string;
   rarity: TcgRarity;
-  image_url: string;
+  image_url: string | null;
   flavor_text: string;
   element_tag: string;
   is_new: boolean;

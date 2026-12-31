@@ -893,7 +893,7 @@ function GrimoireTcgCollectionsTab({
                           }`}
                         >
                           <img
-                            src={c.image_url}
+                            src={c.image_url || TCG_ASSETS.cardBack}
                             alt={c.name}
                             loading="lazy"
                             className={`w-full h-full object-cover ${

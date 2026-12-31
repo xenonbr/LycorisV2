@@ -1,3 +1,5 @@
+import { readFile } from 'fs/promises';
+import path from 'path';
 import { NextResponse } from 'next/server';
 import { supabaseAdmin, isSupabaseConfigured } from '@/lib/supabase';
 import { resolveAdminSession, forbiddenMaster } from '@/lib/auth';
@@ -11,6 +13,19 @@ import {
   normalizeRarityOdds,
   normalizeTcgConfig,
 } from '@/lib/tcg';
+import {
+  TCG_PRIVATE_BUCKET,
+  TCG_PRIVATE_PREFIX,
+  TCG_PUBLIC_MEDIA_BUCKET,
+  ensurePrivateTcgBucket,
+  extractPrivateTcgPath,
+  extractPublicLycorisMediaPath,
+  isPrivateTcgImageUrl,
+  normalizeStoredTcgImageUrl,
+  resolveSignedTcgImageUrl,
+  sanitizeStorageSegment,
+  signTcgImageUrlMap,
+} from '@/lib/tcgStorage';
 import { TCG_STARTER_CATALOG, TCG_STARTER_SET } from '@/lib/tcgStarterCatalog';
 
 export const dynamic = 'force-dynamic';
@@ -53,6 +68,7 @@ export async function GET(request: Request) {
           totalOpenedPacks: 0,
           pendingTrades: 0,
           collectorsCount: 0,
+          unprotectedCount: 0,
         },
         starterCatalogCount: TCG_STARTER_CATALOG.length,
       },
@@ -117,7 +133,20 @@ export async function GET(request: Request) {
   }
 
   const sets = setsRes.data || [];
-  const cards = cardsRes.data || [];
+  const rawCards = cardsRes.data || [];
+  const unprotectedCount = rawCards.filter((c) => !isPrivateTcgImageUrl(c.image_url)).length;
+  const adminSignedMap = await signTcgImageUrlMap(
+    rawCards.map((c) => (typeof c.image_url === 'string' ? c.image_url : null)),
+    3600
+  );
+  const cards = rawCards.map((c) => ({
+    ...c,
+    raw_image_url: typeof c.image_url === 'string' ? c.image_url : '',
+    image_url: resolveSignedTcgImageUrl(
+      typeof c.image_url === 'string' ? c.image_url : null,
+      adminSignedMap
+    ),
+  }));
   const sealedPacks = sealedPacksRes.data || [];
   const rawUserCards = userCardsRes.data || [];
 
@@ -190,6 +219,7 @@ export async function GET(request: Request) {
         totalOpenedPacks: Number(openedCountRes.count || 0),
         pendingTrades: rawTrades.filter((t) => t.status === 'pending').length,
         collectorsCount: collections.length,
+        unprotectedCount,
       },
       starterCatalogCount: TCG_STARTER_CATALOG.length,
     },
@@ -428,7 +458,7 @@ export async function POST(request: Request) {
       const setId = String(body?.set_id || '').trim();
       const name = String(body?.name || '').trim().slice(0, 80);
       const rarity = String(body?.rarity || 'common').trim();
-      const imageUrl = String(body?.image_url || '').trim();
+      const imageUrl = normalizeStoredTcgImageUrl(String(body?.image_url || '').trim());
 
       if (!setId || !name || !imageUrl || !isValidTcgRarity(rarity)) {
         return NextResponse.json(
@@ -533,7 +563,7 @@ export async function POST(request: Request) {
         .map((item: any) => {
           const name = String(item?.name || '').trim().slice(0, 80);
           const rarity = String(item?.rarity || 'common').trim();
-          const imageUrl = String(item?.image_url || '').trim();
+          const imageUrl = normalizeStoredTcgImageUrl(String(item?.image_url || '').trim());
           if (!name || !imageUrl || !isValidTcgRarity(rarity)) return null;
           return {
             owner_id: ownerId,
@@ -567,13 +597,167 @@ export async function POST(request: Request) {
       if (!id) {
         return NextResponse.json({ error: 'ID da carta obrigatório.' }, { status: 400 });
       }
+      const { data: existingCard } = await supabaseAdmin
+        .from('tcg_cards')
+        .select('id, image_url')
+        .eq('id', id)
+        .eq('owner_id', ownerId)
+        .maybeSingle();
+
       const { error } = await supabaseAdmin
         .from('tcg_cards')
         .delete()
         .eq('id', id)
         .eq('owner_id', ownerId);
       if (error) return NextResponse.json({ error: error.message }, { status: 500 });
+
+      const rawUrl = typeof existingCard?.image_url === 'string' ? existingCard.image_url : '';
+      if (isPrivateTcgImageUrl(rawUrl)) {
+        try {
+          const { count } = await supabaseAdmin
+            .from('tcg_cards')
+            .select('id', { count: 'exact', head: true })
+            .eq('image_url', rawUrl);
+          if ((count || 0) === 0) {
+            const p = extractPrivateTcgPath(rawUrl);
+            if (p) {
+              await supabaseAdmin.storage.from(TCG_PRIVATE_BUCKET).remove([p]);
+            }
+          }
+        } catch {
+          // limpeza best-effort
+        }
+      }
       return NextResponse.json({ ok: true });
+    }
+
+    if (action === 'migrate_private_storage') {
+      const limit = Math.max(1, Math.min(30, Math.round(Number(body?.limit ?? 20) || 20)));
+      await ensurePrivateTcgBucket();
+      const safeOwner = sanitizeStorageSegment(ownerId);
+
+      const { data: batchRows, error: fetchErr } = await supabaseAdmin
+        .from('tcg_cards')
+        .select('id, name, image_url')
+        .eq('owner_id', ownerId)
+        .not('image_url', 'like', `${TCG_PRIVATE_PREFIX}%`)
+        .order('created_at', { ascending: true })
+        .limit(limit);
+
+      if (fetchErr) {
+        return NextResponse.json({ error: fetchErr.message }, { status: 500 });
+      }
+
+      const toMigrate = batchRows || [];
+      let migrated = 0;
+      let failed = 0;
+      const errors: string[] = [];
+
+      for (const card of toMigrate) {
+        const oldUrl = String(card.image_url || '').trim();
+        try {
+          let buf: Buffer | null = null;
+          let contentType = 'image/webp';
+          let ext = 'webp';
+          let publicMediaOldPath: string | null = null;
+
+          if (oldUrl.includes('/storage/v1/object/public/lycoris-media/')) {
+            publicMediaOldPath = extractPublicLycorisMediaPath(oldUrl);
+            if (!publicMediaOldPath) {
+              throw new Error('Caminho inválido em lycoris-media.');
+            }
+            const { data: blob, error: dlErr } = await supabaseAdmin.storage
+              .from(TCG_PUBLIC_MEDIA_BUCKET)
+              .download(publicMediaOldPath);
+            if (dlErr || !blob) {
+              throw new Error(dlErr?.message || 'Falha ao baixar imagem pública antiga.');
+            }
+            buf = Buffer.from(await blob.arrayBuffer());
+            contentType = blob.type || 'image/webp';
+            const extMatch = publicMediaOldPath.match(/\.([a-zA-Z0-9]+)$/);
+            if (extMatch) ext = extMatch[1].toLowerCase();
+          } else if (oldUrl.startsWith('/icons/grimoire/tcg/cards/')) {
+            const relPath = oldUrl.replace(/^\/+/, '');
+            const absPath = path.join(process.cwd(), 'public', relPath);
+            try {
+              buf = await readFile(absPath);
+            } catch {
+              const fallbackUrl = new URL(oldUrl, request.url);
+              const fRes = await fetch(fallbackUrl.toString(), { cache: 'no-store' });
+              if (!fRes.ok) {
+                throw new Error(`HTTP ${fRes.status} ao buscar asset local ${oldUrl}`);
+              }
+              buf = Buffer.from(await fRes.arrayBuffer());
+              contentType = fRes.headers.get('content-type') || 'image/webp';
+            }
+            const extMatch = relPath.match(/\.([a-zA-Z0-9]+)$/);
+            if (extMatch) ext = extMatch[1].toLowerCase();
+          } else {
+            throw new Error(`Origem de URL não suportada para migração automática: ${oldUrl.slice(0, 60)}`);
+          }
+
+          if (!buf || buf.length === 0) {
+            throw new Error('Arquivo de imagem vazio.');
+          }
+
+          const newPath = `${safeOwner}/${card.id}-${crypto.randomUUID().slice(0, 8)}.${ext}`;
+          const { error: upErr } = await supabaseAdmin.storage
+            .from(TCG_PRIVATE_BUCKET)
+            .upload(newPath, buf, {
+              contentType,
+              cacheControl: '31536000',
+              upsert: false,
+            });
+          if (upErr) {
+            throw new Error(upErr.message || 'Falha no upload privado.');
+          }
+
+          const privateRef = `${TCG_PRIVATE_PREFIX}${newPath}`;
+          const { error: updErr } = await supabaseAdmin
+            .from('tcg_cards')
+            .update({ image_url: privateRef })
+            .eq('id', card.id)
+            .eq('owner_id', ownerId);
+          if (updErr) {
+            await supabaseAdmin.storage.from(TCG_PRIVATE_BUCKET).remove([newPath]);
+            throw new Error(updErr.message || 'Falha ao atualizar URL no banco.');
+          }
+
+          if (publicMediaOldPath) {
+            try {
+              const { count } = await supabaseAdmin
+                .from('tcg_cards')
+                .select('id', { count: 'exact', head: true })
+                .eq('image_url', oldUrl);
+              if ((count || 0) === 0) {
+                await supabaseAdmin.storage.from(TCG_PUBLIC_MEDIA_BUCKET).remove([publicMediaOldPath]);
+              }
+            } catch {
+              // remoção antiga best-effort
+            }
+          }
+
+          migrated += 1;
+        } catch (err) {
+          failed += 1;
+          const msg = err instanceof Error ? err.message : 'Erro desconhecido';
+          errors.push(`${card.name}: ${msg}`);
+        }
+      }
+
+      const { count: remaining } = await supabaseAdmin
+        .from('tcg_cards')
+        .select('id', { count: 'exact', head: true })
+        .eq('owner_id', ownerId)
+        .not('image_url', 'like', `${TCG_PRIVATE_PREFIX}%`);
+
+      return NextResponse.json({
+        ok: true,
+        migrated,
+        failed,
+        remaining: Number(remaining || 0),
+        errors: errors.slice(0, 10),
+      });
     }
 
     if (action === 'gift_pack') {

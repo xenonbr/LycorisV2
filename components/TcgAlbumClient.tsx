@@ -193,8 +193,8 @@ export default function TcgAlbumClient({ shopKey }: { shopKey: string }) {
       if (ownershipFilter === 'missing' && qty > 0) return false;
       if (ownershipFilter === 'duplicates' && qty < 2) return false;
       if (q) {
-        const hitName = c.name.toLowerCase().includes(q);
-        const hitNum = String(c.card_number).padStart(3, '0').includes(q);
+        const hitName = qty > 0 && c.name.toLowerCase().includes(q);
+        const hitNum = String(c.card_number).padStart(3, '0').includes(q.replace(/^#/, ''));
         const hitTag = c.element_tag.toLowerCase().includes(q);
         if (!hitName && !hitNum && !hitTag) return false;
       }
@@ -711,25 +711,30 @@ export default function TcgAlbumClient({ shopKey }: { shopKey: string }) {
                             : ''
                         }`}
                       >
-                        <img
-                          src={card.image_url}
-                          alt={isOwned ? card.name : `Carta #${card.card_number}`}
-                          loading="lazy"
-                          decoding="async"
-                          className={`w-full h-full object-cover transition-transform duration-300 ${
-                            isOwned
-                              ? 'group-hover:scale-[1.04]'
-                              : 'brightness-[0.14] grayscale contrast-125 scale-[1.02]'
-                          }`}
-                        />
-
-                        {!isOwned && (
-                          <div className="absolute inset-0 flex flex-col items-center justify-center gap-1 p-2 text-center bg-black/35">
-                            <Lock className="w-5 h-5 text-zinc-500" />
-                            <span className="font-mono text-[11px] font-black text-zinc-400">
-                              #{String(card.card_number).padStart(3, '0')}
-                            </span>
-                          </div>
+                        {isOwned && card.image_url ? (
+                          <img
+                            src={card.image_url}
+                            alt={card.name}
+                            loading="lazy"
+                            decoding="async"
+                            className="w-full h-full object-cover transition-transform duration-300 group-hover:scale-[1.04]"
+                          />
+                        ) : (
+                          <>
+                            <img
+                              src={TCG_ASSETS.cardBack}
+                              alt={`Carta bloqueada #${card.card_number}`}
+                              loading="lazy"
+                              decoding="async"
+                              className="w-full h-full object-cover brightness-[0.38] saturate-75"
+                            />
+                            <div className="absolute inset-0 flex flex-col items-center justify-center gap-1 p-2 text-center bg-black/35">
+                              <Lock className="w-5 h-5 text-zinc-300/90" />
+                              <span className="font-mono text-[11px] font-black text-zinc-200">
+                                #{String(card.card_number).padStart(3, '0')}
+                              </span>
+                            </div>
+                          </>
                         )}
 
                         <span
@@ -1013,10 +1018,14 @@ export default function TcgAlbumClient({ shopKey }: { shopKey: string }) {
                             const c = cardMap.get(entry.card_id);
                             if (!c) return null;
                             const mine = ownedMap.get(c.id)?.quantity || 0;
+                            const num = String(c.card_number).padStart(3, '0');
+                            const setName = setMap.get(c.set_id)?.name || 'Coleção';
+                            const rarityShort = TCG_RARITY_META[c.rarity].shortLabel;
                             return (
                               <option key={c.id} value={c.id}>
-                                #{String(c.card_number).padStart(3, '0')} {c.name} ({TCG_RARITY_META[c.rarity].shortLabel}
-                                {mine === 0 ? ' · FALTA NO ÁLBUM' : ` · Você tem ${mine}`})
+                                {mine === 0
+                                  ? `#${num} · ${setName} (${rarityShort}) · FALTA NO ÁLBUM`
+                                  : `#${num} ${c.name} (${rarityShort} · Você tem ${mine})`}
                               </option>
                             );
                           })}
@@ -1068,6 +1077,14 @@ export default function TcgAlbumClient({ shopKey }: { shopKey: string }) {
                       (tradeSubTab === 'incoming' ? incomingTrades : sentTrades).map((t) => {
                         const offerC = cardMap.get(t.offer_card_id);
                         const reqC = cardMap.get(t.request_card_id);
+                        const formatTradeCardLabel = (c?: TcgCard) => {
+                          if (!c) return 'Carta';
+                          const num = String(c.card_number).padStart(3, '0');
+                          const mine = ownedMap.get(c.id)?.quantity || 0;
+                          if (mine > 0) return `#${num} ${c.name}`;
+                          const setName = setMap.get(c.set_id)?.name || 'Coleção';
+                          return `Carta #${num} (${setName} · ${TCG_RARITY_META[c.rarity].shortLabel})`;
+                        };
                         const isPending = t.status === 'pending';
                         const statusMap: Record<string, { label: string; cls: string }> = {
                           pending: { label: 'Pendente', cls: 'bg-amber-950 border-amber-400/50 text-amber-200' },
@@ -1095,10 +1112,10 @@ export default function TcgAlbumClient({ shopKey }: { shopKey: string }) {
                               </div>
                               <p className="text-xs text-zinc-300">
                                 {t.offer_qty}x{' '}
-                                <strong className="text-emerald-300">{offerC?.name || 'Carta'}</strong>{' '}
+                                <strong className="text-emerald-300">{formatTradeCardLabel(offerC)}</strong>{' '}
                                 <ArrowLeftRight className="w-3 h-3 inline mx-1 text-zinc-500" />
                                 {t.request_qty}x{' '}
-                                <strong className="text-amber-200">{reqC?.name || 'Carta'}</strong>
+                                <strong className="text-amber-200">{formatTradeCardLabel(reqC)}</strong>
                               </p>
                               {t.note && <p className="text-[11px] text-zinc-400 italic">{t.note}</p>}
                             </div>
@@ -1189,20 +1206,26 @@ export default function TcgAlbumClient({ shopKey }: { shopKey: string }) {
                           : ''
                       }`}
                     >
-                      <img
-                        src={inspectCard.image_url}
-                        alt={isOwned ? inspectCard.name : `Carta #${inspectCard.card_number}`}
-                        className={`w-full h-full object-cover ${
-                          isOwned ? '' : 'brightness-[0.14] grayscale contrast-125'
-                        }`}
-                      />
-                      {!isOwned && (
-                        <div className="absolute inset-0 flex flex-col items-center justify-center gap-1 bg-black/35">
-                          <Lock className="w-7 h-7 text-zinc-500" />
-                          <span className="text-[11px] font-bold text-zinc-400">
-                            Não descoberta
-                          </span>
-                        </div>
+                      {isOwned && inspectCard.image_url ? (
+                        <img
+                          src={inspectCard.image_url}
+                          alt={inspectCard.name}
+                          className="w-full h-full object-cover"
+                        />
+                      ) : (
+                        <>
+                          <img
+                            src={TCG_ASSETS.cardBack}
+                            alt={`Carta bloqueada #${inspectCard.card_number}`}
+                            className="w-full h-full object-cover brightness-[0.38] saturate-75"
+                          />
+                          <div className="absolute inset-0 flex flex-col items-center justify-center gap-1 bg-black/35">
+                            <Lock className="w-7 h-7 text-zinc-300/90" />
+                            <span className="text-[11px] font-bold text-zinc-200">
+                              Não descoberta
+                            </span>
+                          </div>
+                        </>
                       )}
                     </div>
                   </div>
