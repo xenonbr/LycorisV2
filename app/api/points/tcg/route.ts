@@ -45,12 +45,14 @@ export async function GET(request: Request) {
         sets: [],
         cards: [],
         trades: [],
+        collections: [],
         stats: {
           totalCards: 0,
           activeCards: 0,
           totalSealedPacks: 0,
           totalOpenedPacks: 0,
           pendingTrades: 0,
+          collectorsCount: 0,
         },
         starterCatalogCount: TCG_STARTER_CATALOG.length,
       },
@@ -58,36 +60,43 @@ export async function GET(request: Request) {
     );
   }
 
-  const [setsRes, cardsRes, tradesRes, sealedCountRes, openedCountRes] = await Promise.all([
-    supabaseAdmin
-      .from('tcg_sets')
-      .select('*')
-      .eq('owner_id', ownerId)
-      .order('sort_order', { ascending: true })
-      .order('created_at', { ascending: true }),
-    supabaseAdmin
-      .from('tcg_cards')
-      .select('*')
-      .eq('owner_id', ownerId)
-      .order('set_id', { ascending: true })
-      .order('card_number', { ascending: true }),
-    supabaseAdmin
-      .from('tcg_trades')
-      .select('*')
-      .eq('owner_id', ownerId)
-      .order('created_at', { ascending: false })
-      .limit(50),
-    supabaseAdmin
-      .from('tcg_user_packs')
-      .select('id', { count: 'exact', head: true })
-      .eq('owner_id', ownerId)
-      .eq('status', 'sealed'),
-    supabaseAdmin
-      .from('tcg_user_packs')
-      .select('id', { count: 'exact', head: true })
-      .eq('owner_id', ownerId)
-      .eq('status', 'opened'),
-  ]);
+  const [setsRes, cardsRes, tradesRes, sealedPacksRes, openedCountRes, userCardsRes] =
+    await Promise.all([
+      supabaseAdmin
+        .from('tcg_sets')
+        .select('*')
+        .eq('owner_id', ownerId)
+        .order('sort_order', { ascending: true })
+        .order('created_at', { ascending: true }),
+      supabaseAdmin
+        .from('tcg_cards')
+        .select('*')
+        .eq('owner_id', ownerId)
+        .order('set_id', { ascending: true })
+        .order('card_number', { ascending: true }),
+      supabaseAdmin
+        .from('tcg_trades')
+        .select('*')
+        .eq('owner_id', ownerId)
+        .order('created_at', { ascending: false })
+        .limit(50),
+      supabaseAdmin
+        .from('tcg_user_packs')
+        .select('id, supporter_id, set_id, cards_count, guaranteed_min_rarity, source, created_at')
+        .eq('owner_id', ownerId)
+        .eq('status', 'sealed')
+        .order('created_at', { ascending: false }),
+      supabaseAdmin
+        .from('tcg_user_packs')
+        .select('id', { count: 'exact', head: true })
+        .eq('owner_id', ownerId)
+        .eq('status', 'opened'),
+      supabaseAdmin
+        .from('tcg_user_cards')
+        .select('supporter_id, card_id, quantity, locked_qty')
+        .eq('owner_id', ownerId)
+        .gt('quantity', 0),
+    ]);
 
   const rawTrades = tradesRes.data || [];
   const nickIds = new Set<string>();
@@ -109,6 +118,57 @@ export async function GET(request: Request) {
 
   const sets = setsRes.data || [];
   const cards = cardsRes.data || [];
+  const sealedPacks = sealedPacksRes.data || [];
+  const rawUserCards = userCardsRes.data || [];
+
+  const collectorMap = new Map<
+    string,
+    {
+      supporter_id: string;
+      cards: Array<{ card_id: string; quantity: number; locked_qty: number }>;
+      sealed_packs: Array<{
+        id: string;
+        set_id: string | null;
+        cards_count: number;
+        guaranteed_min_rarity: string | null;
+        source: string;
+        created_at: string;
+      }>;
+    }
+  >();
+
+  for (const row of rawUserCards) {
+    const sid = String(row.supporter_id);
+    let entry = collectorMap.get(sid);
+    if (!entry) {
+      entry = { supporter_id: sid, cards: [], sealed_packs: [] };
+      collectorMap.set(sid, entry);
+    }
+    entry.cards.push({
+      card_id: String(row.card_id),
+      quantity: Number(row.quantity || 0),
+      locked_qty: Number(row.locked_qty || 0),
+    });
+  }
+
+  for (const p of sealedPacks) {
+    const sid = String(p.supporter_id);
+    let entry = collectorMap.get(sid);
+    if (!entry) {
+      entry = { supporter_id: sid, cards: [], sealed_packs: [] };
+      collectorMap.set(sid, entry);
+    }
+    entry.sealed_packs.push({
+      id: String(p.id),
+      set_id: p.set_id ? String(p.set_id) : null,
+      cards_count: Number(p.cards_count || 3),
+      guaranteed_min_rarity: p.guaranteed_min_rarity ? String(p.guaranteed_min_rarity) : null,
+      source: String(p.source || 'admin_gift'),
+      created_at: String(p.created_at || ''),
+    });
+  }
+
+  const collections = Array.from(collectorMap.values());
   const trades = rawTrades.map((t) => ({
     ...t,
     proposer_nick: nickMap.get(String(t.proposer_id)) || 'Jogador',
@@ -122,12 +182,14 @@ export async function GET(request: Request) {
       sets,
       cards,
       trades,
+      collections,
       stats: {
         totalCards: cards.length,
         activeCards: cards.filter((c) => c.is_active).length,
-        totalSealedPacks: Number(sealedCountRes.count || 0),
+        totalSealedPacks: sealedPacks.length,
         totalOpenedPacks: Number(openedCountRes.count || 0),
         pendingTrades: rawTrades.filter((t) => t.status === 'pending').length,
+        collectorsCount: collections.length,
       },
       starterCatalogCount: TCG_STARTER_CATALOG.length,
     },
@@ -631,6 +693,157 @@ export async function POST(request: Request) {
       });
       if (error) return NextResponse.json({ error: error.message }, { status: 500 });
       return NextResponse.json(res);
+    }
+
+    if (action === 'set_user_card_qty') {
+      const supporterId = String(body?.supporter_id || '').trim();
+      const cardId = String(body?.card_id || '').trim();
+      const rawQty = Number(body?.quantity);
+      if (!supporterId || !cardId || !Number.isFinite(rawQty)) {
+        return NextResponse.json(
+          { error: 'Informe participante, carta e quantidade válida.' },
+          { status: 400 }
+        );
+      }
+      const nextQty = Math.max(0, Math.min(999, Math.round(rawQty)));
+
+      const [{ data: sup }, { data: card }] = await Promise.all([
+        supabaseAdmin
+          .from('supporter_points')
+          .select('id, display_nick')
+          .eq('id', supporterId)
+          .eq('owner_id', ownerId)
+          .maybeSingle(),
+        supabaseAdmin
+          .from('tcg_cards')
+          .select('id, name')
+          .eq('id', cardId)
+          .eq('owner_id', ownerId)
+          .maybeSingle(),
+      ]);
+
+      if (!sup || !card) {
+        return NextResponse.json(
+          { error: 'Participante ou carta não encontrados nesta loja.' },
+          { status: 404 }
+        );
+      }
+
+      const { data: curr } = await supabaseAdmin
+        .from('tcg_user_cards')
+        .select('quantity, locked_qty')
+        .eq('owner_id', ownerId)
+        .eq('supporter_id', supporterId)
+        .eq('card_id', cardId)
+        .maybeSingle();
+
+      const lockedQty = Math.max(0, Number(curr?.locked_qty || 0));
+      if (nextQty < lockedQty) {
+        return NextResponse.json(
+          {
+            error: `Há ${lockedQty} cópia(s) travada(s) em troca pendente. Cancele a troca antes de reduzir abaixo desse valor.`,
+          },
+          { status: 400 }
+        );
+      }
+
+      if (nextQty === 0) {
+        if (curr) {
+          const { error: delErr } = await supabaseAdmin
+            .from('tcg_user_cards')
+            .delete()
+            .eq('owner_id', ownerId)
+            .eq('supporter_id', supporterId)
+            .eq('card_id', cardId);
+          if (delErr) {
+            return NextResponse.json({ error: delErr.message }, { status: 500 });
+          }
+        }
+      } else if (curr) {
+        const { error: updErr } = await supabaseAdmin
+          .from('tcg_user_cards')
+          .update({
+            quantity: nextQty,
+            updated_at: new Date().toISOString(),
+          })
+          .eq('owner_id', ownerId)
+          .eq('supporter_id', supporterId)
+          .eq('card_id', cardId);
+        if (updErr) {
+          return NextResponse.json({ error: updErr.message }, { status: 500 });
+        }
+      } else {
+        const { error: insErr } = await supabaseAdmin.from('tcg_user_cards').insert({
+          owner_id: ownerId,
+          supporter_id: supporterId,
+          card_id: cardId,
+          quantity: nextQty,
+          locked_qty: 0,
+          first_obtained_at: new Date().toISOString(),
+          updated_at: new Date().toISOString(),
+        });
+        if (insErr) {
+          return NextResponse.json({ error: insErr.message }, { status: 500 });
+        }
+      }
+
+      return NextResponse.json({
+        ok: true,
+        quantity: nextQty,
+        locked_qty: lockedQty,
+        nick: sup.display_nick,
+        cardName: card.name,
+      });
+    }
+
+    if (action === 'remove_sealed_pack') {
+      const supporterId = String(body?.supporter_id || '').trim();
+      const packId = typeof body?.pack_id === 'string' ? body.pack_id.trim() : '';
+      if (!supporterId) {
+        return NextResponse.json({ error: 'Selecione um participante.' }, { status: 400 });
+      }
+
+      let targetPackId = packId;
+      if (!targetPackId) {
+        const { data: latestPack } = await supabaseAdmin
+          .from('tcg_user_packs')
+          .select('id')
+          .eq('owner_id', ownerId)
+          .eq('supporter_id', supporterId)
+          .eq('status', 'sealed')
+          .order('created_at', { ascending: false })
+          .limit(1)
+          .maybeSingle();
+        if (!latestPack?.id) {
+          return NextResponse.json(
+            { error: 'Nenhum pacotinho lacrado encontrado para remover.' },
+            { status: 404 }
+          );
+        }
+        targetPackId = String(latestPack.id);
+      }
+
+      const { data: removed, error: rmErr } = await supabaseAdmin
+        .from('tcg_user_packs')
+        .delete()
+        .eq('id', targetPackId)
+        .eq('owner_id', ownerId)
+        .eq('supporter_id', supporterId)
+        .eq('status', 'sealed')
+        .select('id')
+        .maybeSingle();
+
+      if (rmErr) {
+        return NextResponse.json({ error: rmErr.message }, { status: 500 });
+      }
+      if (!removed?.id) {
+        return NextResponse.json(
+          { error: 'Nenhum pacotinho lacrado encontrado para remover.' },
+          { status: 404 }
+        );
+      }
+
+      return NextResponse.json({ ok: true, removed_pack_id: String(removed.id) });
     }
 
     return NextResponse.json({ error: 'Ação inválida.' }, { status: 400 });

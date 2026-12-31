@@ -32,6 +32,9 @@ import {
   type TcgTradeRecord,
 } from '@/lib/tcg';
 import { api, compressImageFile } from './adminApi';
+import GrimoireTcgCollectionsTab, {
+  type AdminTcgCollectorRecord,
+} from './GrimoireTcgCollectionsTab';
 
 interface GrimoireTcgAdminTabProps {
   currencyName: string;
@@ -45,6 +48,7 @@ interface AdminStats {
   totalSealedPacks: number;
   totalOpenedPacks: number;
   pendingTrades: number;
+  collectorsCount?: number;
 }
 
 interface BulkDraftItem {
@@ -206,13 +210,14 @@ function GrimoireTcgAdminTab({
   const [refreshing, setRefreshing] = useState(false);
   const [saving, setSaving] = useState(false);
   const [tableReady, setTableReady] = useState(true);
-  const [section, setSection] = useState<'rules' | 'catalog' | 'gift'>('rules');
+  const [section, setSection] = useState<'rules' | 'catalog' | 'collections' | 'gift'>('rules');
 
   const [config, setConfig] = useState<TcgConfig>(() => normalizeTcgConfig('master', null));
   const [streakDaysText, setStreakDaysText] = useState('2, 5, 7, 10, 14');
   const [sets, setSets] = useState<TcgSet[]>([]);
   const [cards, setCards] = useState<TcgCard[]>([]);
   const [trades, setTrades] = useState<TcgTradeRecord[]>([]);
+  const [collections, setCollections] = useState<AdminTcgCollectorRecord[]>([]);
   const [stats, setStats] = useState<AdminStats>({
     totalCards: 0,
     activeCards: 0,
@@ -305,6 +310,9 @@ function GrimoireTcgAdminTab({
         setSets(fetchedSets);
         setCards((json.cards || []) as TcgCard[]);
         setTrades((json.trades || []) as TcgTradeRecord[]);
+        setCollections(
+          Array.isArray(json.collections) ? (json.collections as AdminTcgCollectorRecord[]) : []
+        );
         if (json.stats) setStats(json.stats as AdminStats);
         if (fetchedSets.length > 0) {
           setCardFormSetId((prev) => prev || fetchedSets[0].id);
@@ -320,6 +328,16 @@ function GrimoireTcgAdminTab({
     },
     [notify]
   );
+
+  const handleRefreshCollections = useCallback(async () => {
+    await loadAll(true);
+  }, [loadAll]);
+
+  const handleJumpToGift = useCallback((supporterId: string, isLinked: boolean) => {
+    setGiftSupporterId(supporterId);
+    if (!isLinked) setGiftOnlyLinked(false);
+    setSection('gift');
+  }, []);
 
   useEffect(() => {
     void loadAll(false);
@@ -741,6 +759,7 @@ function GrimoireTcgAdminTab({
             [
               ['rules', 'Regras & Drops'],
               ['catalog', `Cartas & Lotes (${stats.totalCards})`],
+              ['collections', `Coleções (${collections.length})`],
               ['gift', 'Presentear & Trocas'],
             ] as const
           ).map(([id, label]) => (
@@ -1507,7 +1526,21 @@ function GrimoireTcgAdminTab({
         </div>
       )}
 
-      {/* ===================== SEÇÃO 3: PRESENTEAR & TROCAS ===================== */}
+      {/* ===================== SEÇÃO 3: COLEÇÕES DOS PARTICIPANTES ===================== */}
+      {section === 'collections' && (
+        <GrimoireTcgCollectionsTab
+          currencyName={currencyName}
+          supporters={supporters}
+          sets={sets}
+          cards={cards}
+          collections={collections}
+          onNotify={notify}
+          onRefresh={handleRefreshCollections}
+          onJumpToGift={handleJumpToGift}
+        />
+      )}
+
+      {/* ===================== SEÇÃO 4: PRESENTEAR & TROCAS ===================== */}
       {section === 'gift' && (
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
           <div className="rounded-2xl bg-zinc-950/85 border border-zinc-800 p-4 space-y-3">
