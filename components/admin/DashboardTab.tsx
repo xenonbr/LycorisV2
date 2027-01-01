@@ -1107,23 +1107,26 @@ export default function DashboardTab({
                   { id: 'gift', label: 'Presentear', icon: Gift },
                   { id: 'chronicles', label: 'Crônicas', icon: ScrollText },
                   { id: 'backpacks', label: 'Mochilas', icon: Backpack },
-                  { id: 'tcg', label: 'Lycoris TCG', icon: Layers },
                 ] as const
               ).map(({ id, label, icon: Icon }) => (
                 <button
                   key={id}
                   type="button"
                   onClick={() => jumpToPoints('grimoire', null, id)}
-                  className={`px-2.5 py-1.5 rounded-xl border text-[11px] font-bold inline-flex items-center gap-1 transition-colors ${
-                    id === 'tcg'
-                      ? 'bg-lycoris-950/65 hover:bg-lycoris-900/70 border-lycoris-500/50 text-lycoris-100'
-                      : 'bg-zinc-900/90 hover:bg-lycoris-950/70 border-zinc-800 hover:border-lycoris-500/50 text-zinc-200'
-                  }`}
+                  className="px-2.5 py-1.5 rounded-xl border text-[11px] font-bold inline-flex items-center gap-1 transition-colors bg-zinc-900/90 hover:bg-lycoris-950/70 border-zinc-800 hover:border-lycoris-500/50 text-zinc-200"
                 >
                   <Icon className="w-3 h-3 text-lycoris-400" />
                   <span>{label}</span>
                 </button>
               ))}
+              <button
+                type="button"
+                onClick={() => jumpToPoints('tcg')}
+                className="px-2.5 py-1.5 rounded-xl border text-[11px] font-bold inline-flex items-center gap-1 transition-colors bg-lycoris-950/65 hover:bg-lycoris-900/70 border-lycoris-500/50 text-lycoris-100"
+              >
+                <Layers className="w-3 h-3 text-lycoris-400" />
+                <span>Lycoris TCG</span>
+              </button>
             </div>
           </div>
         )}
@@ -1220,6 +1223,14 @@ export default function DashboardTab({
               >
                 <FlaskConical className="w-3.5 h-3.5" />
                 <span>Jarro</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => jumpToPoints('tcg')}
+                className="px-3 py-2 rounded-xl bg-lycoris-950/65 hover:bg-lycoris-900/70 border border-lycoris-500/45 text-xs font-bold text-lycoris-200 inline-flex items-center gap-1"
+              >
+                <Layers className="w-3.5 h-3.5" />
+                <span>Lycoris TCG</span>
               </button>
             </div>
           </div>

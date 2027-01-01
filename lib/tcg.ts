@@ -138,8 +138,24 @@ export interface TcgSet {
   is_active: boolean;
   allow_shop_buy?: boolean;
   allow_checkin_drop?: boolean;
+  /** Preco individual do pacotinho na loja (null = usa o preco padrao global). */
+  pack_price?: number | null;
+  /** Peso relativo no sorteio da edicao do drop diario (1-10000, padrao 100). */
+  checkin_drop_weight?: number;
   sort_order: number;
   created_at?: string;
+}
+
+export const TCG_DEFAULT_DROP_WEIGHT = 100;
+
+/** Preco efetivo do pacotinho de uma colecao (individual ou padrao global). */
+export function getTcgSetPackPrice(
+  set: Pick<TcgSet, 'pack_price'> | null | undefined,
+  config: Pick<TcgConfig, 'pack_shop_price'> | null | undefined
+): number {
+  const own = set?.pack_price;
+  if (typeof own === 'number' && Number.isFinite(own) && own >= 0) return Math.round(own);
+  return Math.max(0, Math.round(Number(config?.pack_shop_price ?? 150)));
 }
 
 export type TcgSetOriginKey =

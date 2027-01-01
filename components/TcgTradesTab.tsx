@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useEffect, useMemo, useState } from 'react';
+import { TcgProgressiveImage, useProgressiveGrid } from './TcgProgressiveGrid';
 import {
   AlertTriangle,
   ArrowLeftRight,
@@ -257,6 +258,19 @@ export default function TcgTradesTab({
         return a.card.card_number - b.card.card_number;
       });
   }, [selectedPartner, cardMap, sharedCardMedia, ownedMap, reqSetId, reqRarity, reqOnlyMissing, reqSearch]);
+
+  const offerGrid = useProgressiveGrid(
+    filteredOfferEntries.length,
+    `${offerSetId}|${offerRarity}|${filteredOfferEntries.length}|${filteredOfferEntries[0]?.card.id ?? ''}`,
+    { base: 3, sm: 4 }
+  );
+  const requestGrid = useProgressiveGrid(
+    filteredRequestEntries.length,
+    `${selectedPartner?.id ?? ''}|${reqSetId}|${reqRarity}|${filteredRequestEntries.length}|${
+      filteredRequestEntries[0]?.card.id ?? ''
+    }`,
+    { base: 3, sm: 4 }
+  );
 
   const selectedOfferEntry = useMemo(
     () => myTradeableEntries.find((e) => e.card.id === offerCardId) || null,
@@ -649,7 +663,8 @@ export default function TcgTradesTab({
                 </p>
               ) : (
                 <div className="max-h-[380px] overflow-y-auto grid grid-cols-3 sm:grid-cols-4 gap-2 pr-1">
-                  {filteredOfferEntries.map(({ card, avail, quantity }) => {
+                  {filteredOfferEntries.slice(0, offerGrid.visibleCount).map(({ card, avail, quantity }, gIdx) => {
+                    const gridItem = offerGrid.itemProps(gIdx);
                     const selected = offerCardId === card.id;
                     const meta = TCG_RARITY_META[card.rarity];
                     return (
@@ -661,7 +676,8 @@ export default function TcgTradesTab({
                           setOfferQty(1);
                           setConfirmLastCopy(false);
                         }}
-                        className={`relative aspect-[5/7] rounded-xl overflow-hidden border-2 text-left transition-all ${
+                        style={gridItem.style}
+                        className={`${gridItem.className} relative aspect-[5/7] rounded-xl overflow-hidden border-2 text-left transition-all ${
                           selected
                             ? 'ring-2 ring-gothic-gold border-gothic-gold scale-[0.98]'
                             : meta.isChameleon
@@ -669,10 +685,11 @@ export default function TcgTradesTab({
                             : meta.borderCls
                         }`}
                       >
-                        <img
+                        <TcgProgressiveImage
                           src={card.image_url || TCG_ASSETS.cardBack}
                           alt={card.name}
-                          loading="lazy"
+                          priority={gridItem.priority}
+                          onSettled={gridItem.onImageSettled}
                           className="w-full h-full object-cover"
                         />
                         <span className="absolute top-1 right-1 px-1.5 py-0.5 rounded bg-black/85 border border-zinc-600 text-[9px] font-mono font-black text-white">
@@ -703,6 +720,7 @@ export default function TcgTradesTab({
                       </button>
                     );
                   })}
+                  <div ref={offerGrid.sentinelRef} aria-hidden className="col-span-full h-px" />
                 </div>
               )}
             </div>
@@ -823,7 +841,8 @@ export default function TcgTradesTab({
                     </p>
                   ) : (
                     <div className="max-h-[300px] overflow-y-auto grid grid-cols-3 sm:grid-cols-4 gap-2 pr-1">
-                      {filteredRequestEntries.map(({ entry, card, shared, myQty }) => {
+                      {filteredRequestEntries.slice(0, requestGrid.visibleCount).map(({ entry, card, shared, myQty }, gIdx) => {
+                        const gridItem = requestGrid.itemProps(gIdx);
                         const selected = requestCardId === card.id;
                         const meta = TCG_RARITY_META[card.rarity];
                         const displayName =
@@ -840,7 +859,8 @@ export default function TcgTradesTab({
                               setRequestCardId(card.id);
                               setRequestQty(1);
                             }}
-                            className={`relative aspect-[5/7] rounded-xl overflow-hidden border-2 text-left transition-all ${
+                            style={gridItem.style}
+                            className={`${gridItem.className} relative aspect-[5/7] rounded-xl overflow-hidden border-2 text-left transition-all ${
                               selected
                                 ? 'ring-2 ring-emerald-400 border-emerald-400 scale-[0.98]'
                                 : meta.isChameleon
@@ -848,10 +868,11 @@ export default function TcgTradesTab({
                                 : meta.borderCls
                             }`}
                           >
-                            <img
+                            <TcgProgressiveImage
                               src={imgUrl}
                               alt={displayName}
-                              loading="lazy"
+                              priority={gridItem.priority}
+                              onSettled={gridItem.onImageSettled}
                               className="w-full h-full object-cover"
                             />
                             <span className="absolute top-1 right-1 px-1.5 py-0.5 rounded bg-black/85 border border-zinc-600 text-[9px] font-mono font-black text-white">
@@ -884,6 +905,7 @@ export default function TcgTradesTab({
                           </button>
                         );
                       })}
+                      <div ref={requestGrid.sentinelRef} aria-hidden className="col-span-full h-px" />
                     </div>
                   )}
                 </>

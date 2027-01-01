@@ -32,6 +32,7 @@ import {
   getTcgSetOriginMeta,
   normalizeTcgConfig,
   resolveTcgPackImages,
+  getTcgSetPackPrice,
   type TcgCard,
   type TcgConfig,
   type TcgDropMode,
@@ -241,6 +242,29 @@ function GrimoireTcgAdminTab({
   const [streakDaysText, setStreakDaysText] = useState('2, 5, 7, 10, 14');
   const [sets, setSets] = useState<TcgSet[]>([]);
   const [cards, setCards] = useState<TcgCard[]>([]);
+
+  // % efetiva real de cada edicao no drop diario (pesos relativos entre colecoes elegiveis)
+  const dropShares = useMemo(() => {
+    const eligible = sets.filter(
+      (s) =>
+        s.is_active !== false &&
+        s.allow_checkin_drop !== false &&
+        cards.some(
+          (c) =>
+            c.set_id === s.id &&
+            c.is_active !== false &&
+            c.droppable !== false &&
+            (c.max_supply == null || Number(c.supply_count || 0) < Number(c.max_supply))
+        )
+    );
+    const total = eligible.reduce((acc, s) => acc + Math.max(1, Number(s.checkin_drop_weight ?? 100)), 0);
+    const map = new Map<string, number>();
+    if (total <= 0) return map;
+    for (const s of eligible) {
+      map.set(s.id, (Math.max(1, Number(s.checkin_drop_weight ?? 100)) / total) * 100);
+    }
+    return map;
+  }, [sets, cards]);
   const [trades, setTrades] = useState<TcgTradeRecord[]>([]);
   const [collections, setCollections] = useState<AdminTcgCollectorRecord[]>([]);
   const [stats, setStats] = useState<AdminStats>({
@@ -261,11 +285,15 @@ function GrimoireTcgAdminTab({
   const [newSetDesc, setNewSetDesc] = useState('');
   const [newSetAllowShop, setNewSetAllowShop] = useState(true);
   const [newSetAllowCheckin, setNewSetAllowCheckin] = useState(true);
+  const [newSetPackPrice, setNewSetPackPrice] = useState('');
+  const [newSetDropWeight, setNewSetDropWeight] = useState(100);
   const [savingSet, setSavingSet] = useState(false);
   const [patchingSetId, setPatchingSetId] = useState<string | null>(null);
   const [editingSetId, setEditingSetId] = useState<string | null>(null);
   const [editSetName, setEditSetName] = useState('');
   const [editSetDesc, setEditSetDesc] = useState('');
+  const [editSetPackPrice, setEditSetPackPrice] = useState('');
+  const [editSetDropWeight, setEditSetDropWeight] = useState(100);
   const [editSetPackClosedUrl, setEditSetPackClosedUrl] = useState<string | null>(null);
   const [editSetPackOpenUrl, setEditSetPackOpenUrl] = useState<string | null>(null);
   const [uploadingPackArt, setUploadingPackArt] = useState<string | null>(null);
@@ -464,6 +492,8 @@ function GrimoireTcgAdminTab({
           description: newSetDesc.trim(),
           allow_shop_buy: newSetAllowShop,
           allow_checkin_drop: newSetAllowCheckin,
+          pack_price: newSetPackPrice.trim() === '' ? null : Number(newSetPackPrice),
+          checkin_drop_weight: newSetDropWeight,
           sort_order: sets.length,
         }),
       });
@@ -476,6 +506,8 @@ function GrimoireTcgAdminTab({
       setNewSetDesc('');
       setNewSetAllowShop(true);
       setNewSetAllowCheckin(true);
+      setNewSetPackPrice('');
+      setNewSetDropWeight(100);
       notify('success', 'Coleção criada!');
       await loadAll(true);
     } finally {
@@ -489,6 +521,8 @@ function GrimoireTcgAdminTab({
       is_active?: boolean;
       allow_shop_buy?: boolean;
       allow_checkin_drop?: boolean;
+      pack_price?: number | null;
+      checkin_drop_weight?: number;
       name?: string;
       description?: string;
       pack_closed_url?: string | null;
@@ -558,6 +592,8 @@ function GrimoireTcgAdminTab({
     setEditingSetId(set.id);
     setEditSetName(set.name);
     setEditSetDesc(set.description || '');
+    setEditSetPackPrice(set.pack_price != null ? String(set.pack_price) : '');
+    setEditSetDropWeight(Math.max(1, Number(set.checkin_drop_weight ?? 100)));
     setEditSetPackClosedUrl(set.pack_closed_url || null);
     setEditSetPackOpenUrl(set.pack_open_url || null);
   };
@@ -573,6 +609,8 @@ function GrimoireTcgAdminTab({
       {
         name: cleanName,
         description: editSetDesc.trim(),
+        pack_price: editSetPackPrice.trim() === '' ? null : Number(editSetPackPrice),
+        checkin_drop_weight: editSetDropWeight,
         pack_closed_url: editSetPackClosedUrl || null,
         pack_open_url: editSetPackOpenUrl || null,
       },
@@ -1066,7 +1104,7 @@ function GrimoireTcgAdminTab({
             </div>
             <div className="space-y-1">
               <label className="text-[11px] font-bold text-zinc-300">
-                Preço na Loja ({currencyName})
+                Preço Padrão na Loja ({currencyName}) — fallback
               </label>
               <FreeNumberInput
                 value={config.pack_shop_price}
@@ -1506,6 +1544,34 @@ function GrimoireTcgAdminTab({
                   <span>Cai no Check-in</span>
                 </label>
               </div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 pt-1">
+                <div className="space-y-1">
+                  <label className="text-[10px] font-bold text-zinc-400">
+                    Preço do pacotinho ({currencyName}) — vazio = preço padrão
+                  </label>
+                  <input
+                    type="text"
+                    inputMode="numeric"
+                    value={newSetPackPrice}
+                    onChange={(e) => setNewSetPackPrice(e.target.value.replace(/\D+/g, '').slice(0, 7))}
+                    placeholder={`Padrão: ${config.pack_shop_price}`}
+                    className="w-full px-3 py-1.5 rounded-lg bg-black border border-zinc-700 text-xs font-mono text-white focus:border-gothic-gold focus:outline-none"
+                  />
+                </div>
+                <div className="space-y-1">
+                  <label className="text-[10px] font-bold text-zinc-400">
+                    Peso no Drop do Check-in (1 a 10000, padrão 100)
+                  </label>
+                  <FreeNumberInput
+                    value={newSetDropWeight}
+                    min={1}
+                    max={10000}
+                    fallback={100}
+                    onChangeValue={setNewSetDropWeight}
+                    className="w-full px-3 py-1.5 rounded-lg bg-black border border-zinc-700 text-xs font-mono text-white"
+                  />
+                </div>
+              </div>
             </div>
 
             {sets.length > 0 && (
@@ -1602,6 +1668,36 @@ function GrimoireTcgAdminTab({
                               );
                             })}
                           </div>
+                          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                            <div className="space-y-1">
+                              <label className="text-[10px] font-bold text-zinc-400">
+                                Preço do pacotinho ({currencyName}) — vazio = padrão ({config.pack_shop_price})
+                              </label>
+                              <input
+                                type="text"
+                                inputMode="numeric"
+                                value={editSetPackPrice}
+                                onChange={(e) =>
+                                  setEditSetPackPrice(e.target.value.replace(/\D+/g, '').slice(0, 7))
+                                }
+                                placeholder={`Padrão: ${config.pack_shop_price}`}
+                                className="w-full px-3 py-1.5 rounded-lg bg-zinc-950 border border-zinc-700 text-xs font-mono text-white focus:border-gothic-gold focus:outline-none"
+                              />
+                            </div>
+                            <div className="space-y-1">
+                              <label className="text-[10px] font-bold text-zinc-400">
+                                Peso no Drop do Check-in (1 a 10000)
+                              </label>
+                              <FreeNumberInput
+                                value={editSetDropWeight}
+                                min={1}
+                                max={10000}
+                                fallback={100}
+                                onChangeValue={setEditSetDropWeight}
+                                className="w-full px-3 py-1.5 rounded-lg bg-zinc-950 border border-zinc-700 text-xs font-mono text-white"
+                              />
+                            </div>
+                          </div>
                           <div className="flex items-center justify-end gap-2">
                             <button
                               type="button"
@@ -1643,6 +1739,15 @@ function GrimoireTcgAdminTab({
                                 {s.pack_closed_url && (
                                   <span className="px-1.5 py-0.5 rounded-full border bg-amber-950/75 border-gothic-gold/50 text-gothic-gold text-[9px] font-bold shrink-0">
                                     Pacote próprio
+                                  </span>
+                                )}
+                                <span className="px-1.5 py-0.5 rounded-full border bg-zinc-900 border-zinc-700 text-zinc-200 text-[9px] font-bold shrink-0">
+                                  {getTcgSetPackPrice(s, config).toLocaleString('pt-BR')} {currencyName}
+                                  {s.pack_price == null ? ' (padrão)' : ''}
+                                </span>
+                                {checkinOn && activeOn && dropShares.has(s.id) && (
+                                  <span className="px-1.5 py-0.5 rounded-full border bg-sky-950/70 border-sky-500/45 text-sky-200 text-[9px] font-bold shrink-0">
+                                    Drop: {(dropShares.get(s.id) || 0).toFixed(1).replace('.', ',')}% (peso {Math.max(1, Number(s.checkin_drop_weight ?? 100))})
                                   </span>
                                 )}
                                 <span className="text-[10px] font-mono text-zinc-500 shrink-0">

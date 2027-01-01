@@ -81,7 +81,7 @@ export async function GET(request: Request) {
     const [setsRes, cardsRes] = await Promise.all([
       supabaseAdmin
         .from('tcg_sets')
-        .select('id, slug, name, description, cover_image_url, pack_closed_url, pack_open_url, is_active, allow_shop_buy, allow_checkin_drop, sort_order, created_at')
+        .select('id, slug, name, description, cover_image_url, pack_closed_url, pack_open_url, is_active, allow_shop_buy, allow_checkin_drop, pack_price, sort_order, created_at')
         .eq('owner_id', ownerId)
         .eq('is_active', true)
         .order('sort_order', { ascending: true })

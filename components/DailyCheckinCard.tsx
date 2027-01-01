@@ -141,10 +141,15 @@ export default function DailyCheckinCard({
     null
   );
   const [lootboxDrop, setLootboxDrop] = useState<LootboxDropPayload | null>(null);
-  const [tcgPackDrop, setTcgPackDrop] = useState<{ id: string; cardsCount: number } | null>(null);
-  const [queuedTcgPack, setQueuedTcgPack] = useState<{ id: string; cardsCount: number } | null>(
-    null
-  );
+  type TcgPackDropInfo = {
+    id: string;
+    cardsCount: number;
+    setName?: string | null;
+    closedUrl?: string | null;
+    openUrl?: string | null;
+  };
+  const [tcgPackDrop, setTcgPackDrop] = useState<TcgPackDropInfo | null>(null);
+  const [queuedTcgPack, setQueuedTcgPack] = useState<TcgPackDropInfo | null>(null);
 
   useEffect(() => {
     if (secretCooldownSec <= 0) return;
@@ -395,6 +400,9 @@ export default function DailyCheckinCard({
         const packPayload = {
           id: String(json.dropped_tcg_pack.id),
           cardsCount: Number(json.dropped_tcg_pack.cards_count || 3),
+          setName: json.dropped_tcg_pack.set_name ? String(json.dropped_tcg_pack.set_name) : null,
+          closedUrl: json.dropped_tcg_pack.pack_closed_url || null,
+          openUrl: json.dropped_tcg_pack.pack_open_url || null,
         };
         if (hasLootboxDrop) {
           setQueuedTcgPack(packPayload);
@@ -1036,6 +1044,9 @@ export default function DailyCheckinCard({
         open={Boolean(tcgPackDrop)}
         packId={tcgPackDrop?.id || null}
         cardsCount={tcgPackDrop?.cardsCount || 3}
+        packLabel={tcgPackDrop?.setName ? `Booster: ${tcgPackDrop.setName}` : undefined}
+        packClosedUrl={tcgPackDrop?.closedUrl}
+        packOpenUrl={tcgPackDrop?.openUrl}
         shopKey={shopKey}
         currencyName={currency.currency_name}
         onClose={() => setTcgPackDrop(null)}

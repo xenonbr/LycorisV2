@@ -39,6 +39,88 @@ function slugify(raw: string): string {
     .slice(0, 64);
 }
 
+/** Preco opcional do pacote por colecao: vazio/invalido = null (usa preco padrao). */
+function parsePackPrice(raw: unknown): number | null {
+  if (raw === null || raw === '' || raw === undefined) return null;
+  const n = Math.round(Number(raw));
+  if (!Number.isFinite(n) || n < 0) return null;
+  return Math.min(n, 1_000_000);
+}
+
+function parseDropWeight(raw: unknown): number {
+  const n = Math.round(Number(raw));
+  if (!Number.isFinite(n)) return 100;
+  return Math.min(10000, Math.max(1, n));
+}
+
+/**
+ * Sorteia (ponderado por checkin_drop_weight) a colecao de cada pacote de presente
+ * quando o admin escolhe "Todas as colecoes de drop". Retorna null por pacote se
+ * nao houver colecao elegivel (comportamento legado: pacote misto).
+ */
+async function buildDropSetPicker(ownerId: string) {
+  if (!supabaseAdmin) return { pick: (): string | null => null, names: new Map<string, string>() };
+  const [setsRes, cardsRes] = await Promise.all([
+    supabaseAdmin
+      .from('tcg_sets')
+      .select('id, name, checkin_drop_weight')
+      .eq('owner_id', ownerId)
+      .eq('is_active', true)
+      .eq('allow_checkin_drop', true),
+    supabaseAdmin
+      .from('tcg_cards')
+      .select('id, set_id, max_supply')
+      .eq('owner_id', ownerId)
+      .eq('is_active', true)
+      .eq('droppable', true),
+  ]);
+  const cards = cardsRes.data || [];
+  const limitedIds = cards.filter((c) => c.max_supply != null).map((c) => String(c.id));
+  const supply = new Map<string, number>();
+  if (limitedIds.length > 0) {
+    const { data: ucRows } = await supabaseAdmin
+      .from('tcg_user_cards')
+      .select('card_id, quantity')
+      .in('card_id', limitedIds)
+      .gt('quantity', 0);
+    for (const r of ucRows || []) {
+      const k = String(r.card_id);
+      supply.set(k, (supply.get(k) || 0) + Number(r.quantity || 0));
+    }
+  }
+  const available = new Set<string>();
+  for (const c of cards) {
+    if (c.max_supply == null || (supply.get(String(c.id)) || 0) < Number(c.max_supply)) {
+      available.add(String(c.set_id));
+    }
+  }
+  const pool = (setsRes.data || [])
+    .filter((st) => available.has(String(st.id)))
+    .map((st) => ({
+      id: String(st.id),
+      name: String(st.name),
+      w: Math.max(1, Number(st.checkin_drop_weight ?? 100)),
+    }));
+  const total = pool.reduce((a, x) => a + x.w, 0);
+  const names = new Map(pool.map((x) => [x.id, x.name] as const));
+  const pick = (): string | null => {
+    if (pool.length === 0 || total <= 0) return null;
+    let roll = Math.random() * total;
+    for (const x of pool) {
+      roll -= x.w;
+      if (roll < 0) return x.id;
+    }
+    return pool[pool.length - 1].id;
+  };
+  return { pick, names };
+}
+
+function summarizeDrawnSets(counts: Map<string, number>, names: Map<string, string>): string {
+  return Array.from(counts.entries())
+    .map(([id, n]) => `${n}x ${names.get(id) || 'Lycoris TCG'}`)
+    .join(' + ');
+}
+
 export async function GET(request: Request) {
   const session = await resolveAdminSession(request);
   if (!session || (!session.isMaster && !session.modules.points)) {
@@ -50,6 +132,10 @@ export async function GET(request: Request) {
 
   const ownerId = session.accountId || 'master';
   const { tableReady, config } = await getOrCreateTcgConfig(ownerId);
+
+  if (new URL(request.url).searchParams.get('mode') === 'status') {
+    return NextResponse.json({ enabled: Boolean(tableReady && config?.is_enabled) });
+  }
 
   if (!tableReady) {
     return NextResponse.json(
@@ -374,6 +460,12 @@ export async function POST(request: Request) {
         allow_checkin_drop: body?.allow_checkin_drop !== false,
         sort_order: Math.max(0, Math.round(Number(body?.sort_order ?? 0) || 0)),
       };
+      if (body?.pack_price !== undefined) {
+        payload.pack_price = parsePackPrice(body.pack_price);
+      }
+      if (body?.checkin_drop_weight !== undefined) {
+        payload.checkin_drop_weight = parseDropWeight(body.checkin_drop_weight);
+      }
       if (body?.pack_closed_url !== undefined) {
         payload.pack_closed_url =
           typeof body.pack_closed_url === 'string' && body.pack_closed_url.trim()
@@ -416,6 +508,10 @@ export async function POST(request: Request) {
       if (typeof body?.allow_shop_buy === 'boolean') patch.allow_shop_buy = body.allow_shop_buy;
       if (typeof body?.allow_checkin_drop === 'boolean') {
         patch.allow_checkin_drop = body.allow_checkin_drop;
+      }
+      if (body?.pack_price !== undefined) patch.pack_price = parsePackPrice(body.pack_price);
+      if (body?.checkin_drop_weight !== undefined) {
+        patch.checkin_drop_weight = parseDropWeight(body.checkin_drop_weight);
       }
       if (body?.pack_closed_url !== undefined) {
         patch.pack_closed_url =
@@ -882,22 +978,32 @@ export async function POST(request: Request) {
       }
 
       const { config } = await getOrCreateTcgConfig(ownerId);
-      const rows = Array.from({ length: qty }, () => ({
-        owner_id: ownerId,
-        supporter_id: supporterId,
-        set_id: setId,
-        cards_count: config.cards_per_pack,
-        guaranteed_min_rarity: guaranteedMin,
-        status: 'sealed',
-        source: 'admin_gift',
-      }));
+      const picker = setId ? null : await buildDropSetPicker(ownerId);
+      const drawnCounts = new Map<string, number>();
+      const rows = Array.from({ length: qty }, () => {
+        const drawn = setId ? setId : picker?.pick() ?? null;
+        if (!setId && drawn) drawnCounts.set(drawn, (drawnCounts.get(drawn) || 0) + 1);
+        return {
+          owner_id: ownerId,
+          supporter_id: supporterId,
+          set_id: drawn,
+          cards_count: config.cards_per_pack,
+          guaranteed_min_rarity: guaranteedMin,
+          status: 'sealed',
+          source: 'admin_gift',
+        };
+      });
 
       const { error } = await supabaseAdmin.from('tcg_user_packs').insert(rows);
       if (error) return NextResponse.json({ error: error.message }, { status: 500 });
 
       const setName = setRes.data?.name ? String(setRes.data.name) : null;
+      const drawnSummary =
+        !setId && picker && drawnCounts.size > 0 ? summarizeDrawnSets(drawnCounts, picker.names) : null;
       const baseMsg = setName
         ? `Você recebeu ${qty} pacotinho(s) lacrado(s) da coleção "${setName}".`
+        : drawnSummary
+        ? `Você recebeu ${qty} pacotinho(s) lacrado(s): ${drawnSummary}.`
         : `Você recebeu ${qty} pacotinho(s) lacrado(s) do Lycoris TCG.`;
       try {
         await supabaseAdmin.from('supporter_admin_notifications').insert({
@@ -961,16 +1067,26 @@ export async function POST(request: Request) {
       }
 
       const { config } = await getOrCreateTcgConfig(ownerId);
+      const picker = setId ? null : await buildDropSetPicker(ownerId);
+      const drawnBySupporter = new Map<string, Map<string, number>>();
       const packRows = recipients.flatMap((sup) =>
-        Array.from({ length: qty }, () => ({
-          owner_id: ownerId,
-          supporter_id: sup.id,
-          set_id: setId,
-          cards_count: config.cards_per_pack,
-          guaranteed_min_rarity: guaranteedMin,
-          status: 'sealed',
-          source: 'admin_gift',
-        }))
+        Array.from({ length: qty }, () => {
+          const drawn = setId ? setId : picker?.pick() ?? null;
+          if (!setId && drawn) {
+            const m = drawnBySupporter.get(sup.id) || new Map<string, number>();
+            m.set(drawn, (m.get(drawn) || 0) + 1);
+            drawnBySupporter.set(sup.id, m);
+          }
+          return {
+            owner_id: ownerId,
+            supporter_id: sup.id,
+            set_id: drawn,
+            cards_count: config.cards_per_pack,
+            guaranteed_min_rarity: guaranteedMin,
+            status: 'sealed',
+            source: 'admin_gift',
+          };
+        })
       );
 
       // Inserção em chunks para segurança
@@ -986,16 +1102,23 @@ export async function POST(request: Request) {
       const baseMsg = setName
         ? `Você recebeu ${qty} pacotinho(s) lacrado(s) da coleção "${setName}".`
         : `Você recebeu ${qty} pacotinho(s) lacrado(s) do Lycoris TCG.`;
-      const notifRows = recipients.map((sup) => ({
-        owner_id: ownerId,
-        supporter_id: sup.id,
-        kind: 'tcg_pack_gift',
-        title: qty > 1 ? `Presente: ${qty} Pacotinhos TCG` : 'Presente: Pacotinho TCG',
-        message: note ? `${baseMsg} Recado: ${note}` : baseMsg,
-        points_delta: 0,
-        relic_key: setId ? `tcg_set:${setId}` : 'tcg_pack',
-        quantity: qty,
-      }));
+      const notifRows = recipients.map((sup) => {
+        const counts = drawnBySupporter.get(sup.id);
+        const perMsg =
+          !setName && picker && counts && counts.size > 0
+            ? `Você recebeu ${qty} pacotinho(s) lacrado(s): ${summarizeDrawnSets(counts, picker.names)}.`
+            : baseMsg;
+        return {
+          owner_id: ownerId,
+          supporter_id: sup.id,
+          kind: 'tcg_pack_gift',
+          title: qty > 1 ? `Presente: ${qty} Pacotinhos TCG` : 'Presente: Pacotinho TCG',
+          message: note ? `${perMsg} Recado: ${note}` : perMsg,
+          points_delta: 0,
+          relic_key: setId ? `tcg_set:${setId}` : 'tcg_pack',
+          quantity: qty,
+        };
+      });
       try {
         for (let i = 0; i < notifRows.length; i += 250) {
           await supabaseAdmin

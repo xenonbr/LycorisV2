@@ -114,7 +114,14 @@ export async function POST(request: Request) {
     void broadcastPointsUpdate(shop.owner_id);
 
     // Drop independente de pacotinho Lycoris TCG (falha ou tabela não migrada nunca quebra o check-in)
-    let droppedTcgPack: { id: string; cards_count: number } | null = null;
+    let droppedTcgPack: {
+      id: string;
+      cards_count: number;
+      set_id: string | null;
+      set_name: string | null;
+      pack_closed_url: string | null;
+      pack_open_url: string | null;
+    } | null = null;
     try {
       const { data: tcgDropRes } = await supabaseAdmin.rpc('try_award_tcg_checkin_pack', {
         p_owner_id: shop.owner_id,
@@ -122,11 +129,23 @@ export async function POST(request: Request) {
         p_streak_day: Number(result.streak_day || 1),
         p_checkin_date: result.checkin_date || null,
       });
-      const parsedTcg = tcgDropRes as { awarded?: boolean; pack_id?: string; cards_count?: number } | null;
+      const parsedTcg = tcgDropRes as {
+        awarded?: boolean;
+        pack_id?: string;
+        cards_count?: number;
+        set_id?: string | null;
+        set_name?: string | null;
+        pack_closed_url?: string | null;
+        pack_open_url?: string | null;
+      } | null;
       if (parsedTcg?.awarded && parsedTcg.pack_id) {
         droppedTcgPack = {
           id: String(parsedTcg.pack_id),
           cards_count: Number(parsedTcg.cards_count || 3),
+          set_id: parsedTcg.set_id ? String(parsedTcg.set_id) : null,
+          set_name: parsedTcg.set_name ? String(parsedTcg.set_name) : null,
+          pack_closed_url: parsedTcg.pack_closed_url ? String(parsedTcg.pack_closed_url) : null,
+          pack_open_url: parsedTcg.pack_open_url ? String(parsedTcg.pack_open_url) : null,
         };
       }
     } catch {

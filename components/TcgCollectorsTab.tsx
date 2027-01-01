@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useMemo, useState } from 'react';
+import { TcgProgressiveImage, useProgressiveGrid } from './TcgProgressiveGrid';
 import Link from 'next/link';
 import {
   ArrowLeftRight,
@@ -199,6 +200,14 @@ export default function TcgCollectorsTab({
     myOwnedMap,
     sharedCardMedia,
   ]);
+
+  const collectorGrid = useProgressiveGrid(
+    displayedCards.length,
+    `${activeCollector?.id ?? ''}|${displayedCards.length}|${displayedCards[0]?.id ?? ''}|${
+      displayedCards[displayedCards.length - 1]?.id ?? ''
+    }`,
+    { base: 2, sm: 3, md: 4 }
+  );
 
   const previewCard = previewCardId ? cardMap.get(previewCardId) || null : null;
   const previewEntry = previewCardId ? activeEntryMap.get(previewCardId) : undefined;
@@ -526,8 +535,10 @@ export default function TcgCollectorsTab({
                     Nenhuma carta nesta categoria com os filtros atuais.
                   </div>
                 ) : (
+                  <>
                   <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-3">
-                    {displayedCards.map((card) => {
+                    {displayedCards.slice(0, collectorGrid.visibleCount).map((card, cardIndex) => {
+                      const gridItem = collectorGrid.itemProps(cardIndex);
                       const entry = activeEntryMap.get(card.id);
                       const qty = entry?.quantity || 0;
                       const avail = entry?.available || 0;
@@ -543,7 +554,8 @@ export default function TcgCollectorsTab({
                       return (
                         <div
                           key={card.id}
-                          className="flex flex-col rounded-2xl bg-black/60 border border-zinc-800/90 overflow-hidden"
+                          style={gridItem.style}
+                          className={`${gridItem.className} flex flex-col rounded-2xl bg-black/60 border border-zinc-800/90 overflow-hidden`}
                         >
                           <button
                             type="button"
@@ -556,16 +568,17 @@ export default function TcgCollectorsTab({
                                 : 'border-zinc-800'
                             }`}
                           >
-                            <img
+                            <TcgProgressiveImage
                               src={imgUrl}
                               alt={
                                 hasCard && shared?.name
                                   ? shared.name
                                   : `Carta #${String(card.card_number).padStart(3, '0')}`
                               }
-                              loading="lazy"
+                              priority={gridItem.priority}
+                              onSettled={gridItem.onImageSettled}
                               className={`w-full h-full object-cover ${
-                                hasCard ? '' : 'opacity-35 grayscale'
+                                hasCard ? '' : 'brightness-[0.35] grayscale'
                               }`}
                             />
                             <div className="absolute top-1.5 left-1.5 right-1.5 flex items-start justify-between gap-1">
@@ -626,6 +639,8 @@ export default function TcgCollectorsTab({
                       );
                     })}
                   </div>
+                  <div ref={collectorGrid.sentinelRef} aria-hidden className="h-px w-full" />
+                  </>
                 )}
               </>
             )}

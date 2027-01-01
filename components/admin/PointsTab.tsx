@@ -32,6 +32,7 @@ import {
   Link2Off,
   Ban,
   FlaskConical,
+  Layers,
 } from 'lucide-react';
 import {
   EnigmaLockIcon,
@@ -52,9 +53,10 @@ import { supabase } from '@/lib/supabase';
 import { api, compressImageFile, escapeCsvCell, formatBytes } from './adminApi';
 import PointsShopManager, { PointsShopFocusSection } from './PointsShopManager';
 import GrimoireAdminPanel, { GrimoireAdminSubTab } from './GrimoireAdminPanel';
+import GrimoireTcgAdminTab from './GrimoireTcgAdminTab';
 import PointsJarAdminPanel from './PointsJarAdminPanel';
 
-export type PointsTabInitialView = 'wallets' | 'ledger' | 'shop' | 'grimoire' | 'checkin' | 'jar';
+export type PointsTabInitialView = 'wallets' | 'ledger' | 'shop' | 'grimoire' | 'checkin' | 'jar' | 'tcg';
 
 function CurrencyBadgeIcon({
   config,
@@ -173,7 +175,7 @@ const REASON_LABELS: Record<PointsLedgerEntry['reason'], { label: string; tone: 
 export default function PointsTab({
   initialSupporters = [],
   initialConfig = null,
-  initialView = 'wallets',
+  initialView: rawInitialView = 'wallets',
   initialGrimoireSubTab,
   focusShopSection = null,
   focusNonce = 0,
@@ -198,12 +200,20 @@ export default function PointsTab({
       checkin_repeat_bonus: true,
     }
   );
+  // Compatibilidade: navegacao legada 'grimoire' + sub-aba 'tcg' agora abre a aba propria do TCG.
+  const initialView: PointsTabInitialView =
+    rawInitialView === 'grimoire' && (initialGrimoireSubTab as string | undefined) === 'tcg'
+      ? 'tcg'
+      : rawInitialView;
   const [supporters, setSupporters] = useState<SupporterPointsRecord[]>(initialSupporters);
   const [ledger, setLedger] = useState<PointsLedgerEntry[]>([]);
 
   // Sub-aba: carteiras vs extrato vs loja vs jarro
   const [viewMode, setViewMode] = useState<'wallets' | 'ledger' | 'shop'>(
-    initialView === 'grimoire' || initialView === 'checkin' || initialView === 'jar'
+    initialView === 'grimoire' ||
+    initialView === 'checkin' ||
+    initialView === 'jar' ||
+    initialView === 'tcg'
       ? 'wallets'
       : initialView
   );
@@ -212,6 +222,25 @@ export default function PointsTab({
   const [showCheckinConfig, setShowCheckinConfig] = useState(initialView === 'checkin');
   const [showGrimoireConfig, setShowGrimoireConfig] = useState(initialView === 'grimoire');
   const [showJarConfig, setShowJarConfig] = useState(initialView === 'jar');
+  const [showTcgConfig, setShowTcgConfig] = useState(initialView === 'tcg');
+  const [tcgEnabled, setTcgEnabled] = useState<boolean | null>(null);
+
+  useEffect(() => {
+    let cancelled = false;
+    (async () => {
+      try {
+        const res = await api('/api/points/tcg?mode=status');
+        if (!res.ok) return;
+        const json = await res.json();
+        if (!cancelled && typeof json?.enabled === 'boolean') setTcgEnabled(json.enabled);
+      } catch {
+        /* indicador opcional */
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [showTcgConfig]);
 
   useEffect(() => {
     if (focusNonce > 0) {
@@ -219,14 +248,23 @@ export default function PointsTab({
         setShowGrimoireConfig(true);
         setShowCheckinConfig(false);
         setShowJarConfig(false);
+        setShowTcgConfig(false);
         setShowConfig(false);
       } else if (initialView === 'checkin') {
         setShowCheckinConfig(true);
         setShowGrimoireConfig(false);
         setShowJarConfig(false);
+        setShowTcgConfig(false);
         setShowConfig(false);
       } else if (initialView === 'jar') {
         setShowJarConfig(true);
+        setShowGrimoireConfig(false);
+        setShowCheckinConfig(false);
+        setShowTcgConfig(false);
+        setShowConfig(false);
+      } else if (initialView === 'tcg') {
+        setShowTcgConfig(true);
+        setShowJarConfig(false);
         setShowGrimoireConfig(false);
         setShowCheckinConfig(false);
         setShowConfig(false);
@@ -234,6 +272,7 @@ export default function PointsTab({
         setShowGrimoireConfig(false);
         setShowCheckinConfig(false);
         setShowJarConfig(false);
+        setShowTcgConfig(false);
         setViewMode(initialView);
       }
     }
@@ -1005,6 +1044,7 @@ export default function PointsTab({
             onClick={() => {
               setShowGrimoireConfig(false);
               setShowJarConfig(false);
+              setShowTcgConfig(false);
               setShowCheckinConfig((v) => !v);
             }}
             className={`px-3 py-2 rounded-xl border text-xs font-semibold inline-flex items-center gap-1.5 transition-colors ${
@@ -1029,6 +1069,7 @@ export default function PointsTab({
             onClick={() => {
               setShowCheckinConfig(false);
               setShowJarConfig(false);
+              setShowTcgConfig(false);
               setShowGrimoireConfig((v) => !v);
             }}
             className={`px-3 py-2 rounded-xl border text-xs font-semibold inline-flex items-center gap-1.5 transition-colors ${
@@ -1046,6 +1087,7 @@ export default function PointsTab({
             onClick={() => {
               setShowCheckinConfig(false);
               setShowGrimoireConfig(false);
+              setShowTcgConfig(false);
               setShowJarConfig((v) => !v);
             }}
             className={`px-3 py-2 rounded-xl border text-xs font-semibold inline-flex items-center gap-1.5 transition-colors ${
@@ -1056,6 +1098,31 @@ export default function PointsTab({
           >
             <FlaskConical className="w-3.5 h-3.5 text-lycoris-400" />
             <span>Jarro</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => {
+              setShowCheckinConfig(false);
+              setShowGrimoireConfig(false);
+              setShowJarConfig(false);
+              setShowTcgConfig((v) => !v);
+            }}
+            className={`px-3 py-2 rounded-xl border text-xs font-semibold inline-flex items-center gap-1.5 transition-colors ${
+              showTcgConfig
+                ? 'bg-lycoris-950/90 border-gothic-gold/75 text-gothic-gold'
+                : tcgEnabled
+                ? 'bg-lycoris-950/45 hover:bg-lycoris-950/75 border-lycoris-500/45 text-lycoris-100'
+                : 'bg-zinc-900 hover:bg-zinc-800 border-zinc-700 text-zinc-200'
+            }`}
+          >
+            <Layers className="w-3.5 h-3.5 text-lycoris-400" />
+            <span>Lycoris TCG</span>
+            <span
+              className={`w-2 h-2 rounded-full ${
+                tcgEnabled ? 'bg-emerald-400 animate-pulse' : 'bg-zinc-600'
+              }`}
+            />
           </button>
 
           <button
@@ -1746,7 +1813,7 @@ export default function PointsTab({
         )}
 
         {/* Sub-abas + Busca + Ordenação (alterna para Rank de Ofensiva & Histórico quando Check-in Diário está ativo) */}
-        {showGrimoireConfig || showJarConfig ? null : showCheckinConfig ? (
+        {showGrimoireConfig || showJarConfig || showTcgConfig ? null : showCheckinConfig ? (
           <div className="flex flex-col sm:flex-row sm:flex-wrap sm:items-center gap-2 pt-2 border-t border-orange-500/25">
             <div className="grid grid-cols-2 sm:inline-flex items-center gap-1 w-full sm:w-auto rounded-xl bg-zinc-900 border border-orange-500/30 p-1">
               <button
@@ -1886,7 +1953,7 @@ export default function PointsTab({
           </div>
         )}
 
-        {!showGrimoireConfig && !showCheckinConfig && !showJarConfig && viewMode === 'wallets' && supporters.length > 0 && (
+        {!showGrimoireConfig && !showCheckinConfig && !showJarConfig && !showTcgConfig && viewMode === 'wallets' && supporters.length > 0 && (
           <div className="flex flex-wrap items-center gap-1.5 pt-1">
             {(
               [
@@ -1958,7 +2025,13 @@ export default function PointsTab({
       </div>
 
       {/* Lista Principal */}
-      {showJarConfig ? (
+      {showTcgConfig ? (
+        <GrimoireTcgAdminTab
+          currencyName={config.currency_name}
+          supporters={supporters}
+          onNotify={(type, text) => onStatusRef.current?.(type, text)}
+        />
+      ) : showJarConfig ? (
         <PointsJarAdminPanel
           currencyName={config.currency_name}
           currencyIconUrl={config.currency_icon_url}
@@ -2467,7 +2540,7 @@ export default function PointsTab({
       )}
 
       {/* Paginação Numerada (apenas Carteiras e Extrato) */}
-      {!showCheckinConfig && !showGrimoireConfig && !showJarConfig && viewMode !== 'shop' && totalPages > 1 && (
+      {!showCheckinConfig && !showGrimoireConfig && !showJarConfig && !showTcgConfig && viewMode !== 'shop' && totalPages > 1 && (
         <div className="flex flex-wrap items-center justify-center gap-1.5 pt-2">
           {Array.from({ length: totalPages }, (_, i) => i + 1).map((p) => (
             <button
